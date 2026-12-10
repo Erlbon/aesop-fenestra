@@ -5370,3 +5370,315 @@ fn aosp_porter_duff_multiply_and_color_state_list_default_color_and_inset_drawab
         Some(DexExecutionResult::Value(DexValue::Float(32.0)))
     );
 }
+
+fn float_array_values(program: &DexProgram, array: &DexValue) -> Vec<f32> {
+    program
+        .array_to_vec(array)
+        .expect("float array should exist")
+        .into_iter()
+        .map(|value| match value {
+            DexValue::Float(value) => value,
+            other => panic!("expected float element, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn builtin_color_to_hsv_follows_skia_rgb_to_hsv() {
+    // cite: skia SkColor.cpp#SkRGBToHSV
+    // cite: frameworks-base Color.java#colorToHSV
+    let program = DexProgram::new(Vec::new());
+    let color_to_hsv = graphics_method("Landroid/graphics/Color;", "colorToHSV", "V", &["I", "[F"]);
+
+    for (color, expected) in [
+        (
+            0xff33_6699_u32 as i32,
+            [210.0_f32, 102.0_f32 / 153.0_f32, 153.0_f32 / 255.0_f32],
+        ),
+        (0xffff_0000_u32 as i32, [0.0, 1.0, 1.0]),
+        (0xff80_8080_u32 as i32, [0.0, 0.0, 128.0_f32 / 255.0_f32]),
+        (
+            0xffff_0080_u32 as i32,
+            [(-128.0_f32 / 255.0_f32 * 60.0_f32) + 360.0_f32, 1.0, 1.0],
+        ),
+    ] {
+        let hsv = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(9.0); 3]);
+        assert_eq!(
+            program.invoke_builtin_method(
+                &color_to_hsv,
+                Some(&test_invocation(vec![DexValue::Int(color), hsv.clone()]))
+            ),
+            Some(DexExecutionResult::Void)
+        );
+        assert_eq!(float_array_values(&program, &hsv), expected);
+    }
+}
+
+#[test]
+fn builtin_color_to_hsv_rejects_short_and_null_arrays() {
+    // cite: frameworks-base Color.java#RGBToHSV
+    let program = DexProgram::new(Vec::new());
+    let color_to_hsv = graphics_method("Landroid/graphics/Color;", "colorToHSV", "V", &["I", "[F"]);
+    let short = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(0.0); 2]);
+
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+        &color_to_hsv,
+        Some(&test_invocation(vec![DexValue::Int(-1), short])),
+    ) else {
+        panic!("short hsv array should throw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/RuntimeException;")
+    );
+    assert_eq!(
+        program.read_stored_instance_field(
+            &exception,
+            &DexFieldId {
+                class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+                type_descriptor: "Ljava/lang/String;".to_owned(),
+                name: "detailMessage".to_owned(),
+            }
+        ),
+        Some(DexValue::String(std::rc::Rc::from(
+            "3 components required for hsv"
+        )))
+    );
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+        &color_to_hsv,
+        Some(&test_invocation(vec![DexValue::Int(-1), DexValue::Null])),
+    ) else {
+        panic!("null hsv array should throw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/NullPointerException;")
+    );
+}
+
+fn drawable_get_padding_method(class_descriptor: &str) -> DexMethodId {
+    graphics_method(
+        class_descriptor,
+        "getPadding",
+        "Z",
+        &["Landroid/graphics/Rect;"],
+    )
+}
+
+fn rect_with_marker(program: &DexProgram) -> DexValue {
+    let rect = program.allocate_object("Landroid/graphics/Rect;".to_owned());
+    for name in ["left", "top", "right", "bottom"] {
+        assert!(program.write_stored_instance_field(
+            &rect,
+            &rect_int_field(name),
+            DexValue::Int(7)
+        ));
+    }
+    rect
+}
+
+fn rect_edges(program: &DexProgram, rect: &DexValue) -> [Option<DexValue>; 4] {
+    ["left", "top", "right", "bottom"]
+        .map(|name| program.read_stored_instance_field(rect, &rect_int_field(name)))
+}
+
+#[test]
+fn builtin_drawable_get_padding_base_class_zeroes_rect_and_returns_false() {
+    // cite: frameworks-base Drawable.java#getPadding
+    // cite: frameworks-base ColorDrawable.java#ColorDrawable
+    let program = DexProgram::new(Vec::new());
+    for class_descriptor in [
+        "Landroid/graphics/drawable/ColorDrawable;",
+        "Landroid/graphics/drawable/VectorDrawable;",
+        "Landroid/graphics/drawable/GradientDrawable;",
+    ] {
+        let drawable = program.allocate_object(class_descriptor.to_owned());
+        let rect = rect_with_marker(&program);
+        let method = if class_descriptor.ends_with("GradientDrawable;") {
+            drawable_get_padding_method(class_descriptor)
+        } else {
+            drawable_get_padding_method("Landroid/graphics/drawable/Drawable;")
+        };
+        assert_eq!(
+            program.invoke_builtin_method(
+                &method,
+                Some(&test_invocation(vec![drawable, rect.clone()]))
+            ),
+            Some(DexExecutionResult::Int(0))
+        );
+        assert_eq!(
+            rect_edges(&program, &rect),
+            [0, 0, 0, 0].map(|v| Some(DexValue::Int(v)))
+        );
+    }
+}
+
+#[test]
+fn builtin_drawable_get_padding_leaves_unresolved_and_layered_drawables_missing() {
+    // cite: frameworks-base LayerDrawable.java#getPadding
+    // cite: frameworks-base DrawableContainer.java#getPadding
+    let program = DexProgram::new(Vec::new());
+    let rect = rect_with_marker(&program);
+    let unresolved = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/graphics/drawable/Drawable;:resource:2131230888",
+    ));
+    assert_eq!(
+        program.invoke_builtin_method(
+            &drawable_get_padding_method("Landroid/graphics/drawable/Drawable;"),
+            Some(&test_invocation(vec![unresolved, rect.clone()]))
+        ),
+        None
+    );
+    for class_descriptor in [
+        "Landroid/graphics/drawable/LayerDrawable;",
+        "Landroid/graphics/drawable/StateListDrawable;",
+    ] {
+        let drawable = program.allocate_object(class_descriptor.to_owned());
+        assert_eq!(
+            program.invoke_builtin_method(
+                &drawable_get_padding_method(class_descriptor),
+                Some(&test_invocation(vec![drawable, rect.clone()]))
+            ),
+            None
+        );
+    }
+    assert_eq!(
+        rect_edges(&program, &rect),
+        [7, 7, 7, 7].map(|v| Some(DexValue::Int(v)))
+    );
+}
+
+#[test]
+fn builtin_inset_drawable_get_padding_adds_insets_to_wrapped_padding() {
+    // cite: frameworks-base InsetDrawable.java#getPadding
+    // cite: frameworks-base DrawableWrapper.java#getPadding
+    let program = DexProgram::new(Vec::new());
+    let inner = program.allocate_object("Landroid/graphics/drawable/ColorDrawable;".to_owned());
+    let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
+    assert_eq!(
+        program.invoke_builtin_method(
+            &graphics_method(
+                "Landroid/graphics/drawable/InsetDrawable;",
+                "<init>",
+                "V",
+                &["Landroid/graphics/drawable/Drawable;", "I", "I", "I", "I"],
+            ),
+            Some(&test_invocation(vec![
+                inset.clone(),
+                inner.clone(),
+                DexValue::Int(1),
+                DexValue::Int(2),
+                DexValue::Int(3),
+                DexValue::Int(4),
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    let rect = rect_with_marker(&program);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
+            Some(&test_invocation(vec![inset, rect.clone()]))
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        rect_edges(&program, &rect),
+        [1, 2, 3, 4].map(|v| Some(DexValue::Int(v)))
+    );
+
+    let zero_inset =
+        program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
+    program.invoke_builtin_method(
+        &graphics_method(
+            "Landroid/graphics/drawable/InsetDrawable;",
+            "<init>",
+            "V",
+            &["Landroid/graphics/drawable/Drawable;", "I"],
+        ),
+        Some(&test_invocation(vec![
+            zero_inset.clone(),
+            inner,
+            DexValue::Int(0),
+        ])),
+    );
+    let rect = rect_with_marker(&program);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
+            Some(&test_invocation(vec![zero_inset, rect.clone()]))
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        rect_edges(&program, &rect),
+        [0, 0, 0, 0].map(|v| Some(DexValue::Int(v)))
+    );
+}
+
+#[test]
+fn builtin_inset_drawable_get_padding_with_fractions_is_missing() {
+    // cite: frameworks-base InsetDrawable.java#getInsets, InsetValue
+    let program = DexProgram::new(Vec::new());
+    let inner = program.allocate_object("Landroid/graphics/drawable/ColorDrawable;".to_owned());
+    let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
+    program.invoke_builtin_method(
+        &graphics_method(
+            "Landroid/graphics/drawable/InsetDrawable;",
+            "<init>",
+            "V",
+            &["Landroid/graphics/drawable/Drawable;", "F"],
+        ),
+        Some(&test_invocation(vec![
+            inset.clone(),
+            inner,
+            DexValue::Float(0.25),
+        ])),
+    );
+    let rect = rect_with_marker(&program);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
+            Some(&test_invocation(vec![inset, rect]))
+        ),
+        None
+    );
+}
+
+#[test]
+fn builtin_bitmap_drawable_get_padding_is_missing_for_nine_patch_chunks() {
+    // cite: frameworks-base NinePatchDrawable.java#getPadding
+    // cite: frameworks-base BitmapDrawable.java#BitmapDrawable
+    let program = DexProgram::new(Vec::new());
+    for (encoded, expected) in [
+        (b"\x89PNG....npTc....".to_vec(), None),
+        (
+            b"\x89PNG....IDAT....".to_vec(),
+            Some(DexExecutionResult::Int(0)),
+        ),
+    ] {
+        let drawable =
+            program.allocate_object("Landroid/graphics/drawable/BitmapDrawable;".to_owned());
+        let bitmap = program.allocate_object("Landroid/graphics/Bitmap;".to_owned());
+        assert!(program.write_stored_instance_field(
+            &drawable,
+            &bitmap_drawable_bitmap_field(),
+            bitmap.clone()
+        ));
+        program
+            .runtime
+            .framework
+            .graphics
+            .borrow_mut()
+            .bitmap_encoded_images
+            .insert(map_identity_key(&bitmap), encoded);
+        let rect = rect_with_marker(&program);
+        assert_eq!(
+            program.invoke_builtin_method(
+                &drawable_get_padding_method("Landroid/graphics/drawable/BitmapDrawable;"),
+                Some(&test_invocation(vec![drawable, rect]))
+            ),
+            expected
+        );
+    }
+}

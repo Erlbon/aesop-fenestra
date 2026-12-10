@@ -165,6 +165,11 @@ const HASH_MAP_METHODS: &[MethodSpec] = &[
         handler: void_noop,
     },
     MethodSpec {
+        name: "containsValue",
+        proto: "(Ljava/lang/Object;)Z",
+        handler: map_contains_value,
+    },
+    MethodSpec {
         name: "<init>",
         proto: "(Ljava/util/Map;)V",
         handler: map_put_all,
@@ -695,6 +700,17 @@ fn map_contains_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .vm()
         .hash_map_contains_key(invocation)
         .map(DexExecutionResult::Int))
+}
+
+// cite: libcore HashMap.java#containsValue
+fn map_contains_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(
+        call.vm()
+            .java_hash_map_contains_value(invocation, call.depth() + 1)?,
+    )))
 }
 
 // cite: libcore HashMap.java#put, putVal

@@ -1606,6 +1606,67 @@ impl GuestIoFixture {
     }
 }
 
+#[test]
+fn builtin_data_input_stream_reads_big_endian_int_and_long_then_throws_eof() {
+    // cite: libcore DataInputStream.java#readInt, readLong, readFully
+    let program = DexProgram::new(Vec::new());
+    let bytes = [
+        0x00_i32, 0x00, 0x01, 0x02, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0xff, 0xfe,
+    ];
+    let buffer = program.allocate_filled_array(
+        "[B".to_owned(),
+        bytes
+            .iter()
+            .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+            .collect(),
+    );
+    let source = program.allocate_object("Ljava/io/ByteArrayInputStream;".to_owned());
+    let data_stream = program.allocate_object("Ljava/io/DataInputStream;".to_owned());
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method("Ljava/io/ByteArrayInputStream;", "<init>", "V", &["[B"]),
+            Some(&test_invocation(vec![source.clone(), buffer]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/io/DataInputStream;",
+                "<init>",
+                "V",
+                &["Ljava/io/InputStream;"]
+            ),
+            Some(&test_invocation(vec![data_stream.clone(), source]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method("Ljava/io/DataInputStream;", "readInt", "I", &[]),
+            Some(&test_invocation(vec![data_stream.clone()]))
+        ),
+        Some(DexExecutionResult::Int(0x0102))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method("Ljava/io/DataInputStream;", "readLong", "J", &[]),
+            Some(&test_invocation(vec![data_stream.clone()]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(i64::MIN | 5)))
+    );
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+        &test_method("Ljava/io/DataInputStream;", "readInt", "I", &[]),
+        Some(&test_invocation(vec![data_stream])),
+    ) else {
+        panic!("readInt on a two byte remainder should throw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/io/EOFException;")
+    );
+}
+
 impl Drop for GuestIoFixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.root).ok();

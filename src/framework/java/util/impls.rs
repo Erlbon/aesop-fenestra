@@ -213,6 +213,41 @@ impl dyn FrameworkVm + '_ {
         Ok(i32::from(contains_key))
     }
 
+    // cite: libcore HashMap.java#containsValue
+    pub(crate) fn java_hash_map_contains_value(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<i32> {
+        if invocation.arguments.len() != 2 {
+            return Err(WinedroidError::new(format!(
+                "HashMap.containsValue(Object) expected 2 arguments, got {}",
+                invocation.arguments.len()
+            )));
+        }
+
+        let values = self
+            .framework()
+            .collections
+            .borrow()
+            .map_entries
+            .get_value(&invocation.arguments[0])
+            .map(|entries| {
+                entries
+                    .values()
+                    .map(|(_, value)| value.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for value in values {
+            if self.runtime_values_equal(&invocation.arguments[1], &value, depth + 1, true)? {
+                return Ok(1);
+            }
+        }
+
+        Ok(0)
+    }
+
     // cite: libcore HashMap.java#getNode, putVal
     fn java_hash_map_find_entry(
         &self,

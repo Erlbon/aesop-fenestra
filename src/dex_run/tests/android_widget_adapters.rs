@@ -972,6 +972,100 @@ fn popup_window_available_height_uses_custom_display_visible_frame_and_anchor_ge
     );
 }
 
+// cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
+// cite: frameworks-base Drawable.java#getPadding
+// cite: frameworks-base InsetDrawable.java#getPadding
+#[test]
+fn popup_window_available_height_subtracts_background_padding() {
+    let program = DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(360, 800));
+    let popup = DexValue::Reference(std::rc::Rc::from("Landroid/widget/PopupWindow;:padded"));
+    let parent = DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:padded"));
+    let anchor = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:padded"));
+    for (view, bounds) in [
+        (
+            &parent,
+            [("left", 0), ("top", 50), ("right", 360), ("bottom", 750)],
+        ),
+        (
+            &anchor,
+            [("left", 20), ("top", 100), ("right", 60), ("bottom", 140)],
+        ),
+    ] {
+        for (name, value) in bounds {
+            assert!(program.write_stored_instance_field(
+                view,
+                &view_bounds_int_field(name),
+                DexValue::Int(value),
+            ));
+        }
+    }
+    program
+        .runtime
+        .framework
+        .view
+        .borrow_mut()
+        .view_parents
+        .insert(map_identity_key(&anchor), parent.clone());
+    {
+        let mut runtime = program.runtime.framework.view.borrow_mut();
+        runtime.runtime_view_roots.push(DexRuntimeViewRoot {
+            view_key: map_identity_key(&parent),
+            class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
+        });
+        runtime.window_visible_frame = Some((360, 700));
+    }
+    let invocation = test_invocation(vec![
+        popup.clone(),
+        anchor,
+        DexValue::Int(10),
+        DexValue::Int(0),
+    ]);
+
+    let color = program.allocate_object("Landroid/graphics/drawable/ColorDrawable;".to_owned());
+    assert!(program.write_stored_instance_field(
+        &popup,
+        &popup_window_background_field(),
+        color.clone()
+    ));
+    assert_eq!(
+        program.fw().popup_window_max_available_height(&invocation),
+        Some(500)
+    );
+
+    let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/graphics/drawable/InsetDrawable;",
+                "<init>",
+                "V",
+                &["Landroid/graphics/drawable/Drawable;", "I", "I", "I", "I"],
+            ),
+            Some(&test_invocation(vec![
+                inset.clone(),
+                color,
+                DexValue::Int(4),
+                DexValue::Int(8),
+                DexValue::Int(4),
+                DexValue::Int(6),
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert!(program.write_stored_instance_field(&popup, &popup_window_background_field(), inset));
+    assert_eq!(
+        program.fw().popup_window_max_available_height(&invocation),
+        Some(486)
+    );
+
+    let layers = program.allocate_object("Landroid/graphics/drawable/LayerDrawable;".to_owned());
+    assert!(program.write_stored_instance_field(&popup, &popup_window_background_field(), layers));
+    assert_eq!(
+        program.fw().popup_window_max_available_height(&invocation),
+        None
+    );
+}
+
 #[test]
 fn popup_menu_constructor_records_anchor_and_get_menu_returns_a_menu_reference() {
     let program = DexProgram::new(Vec::new());

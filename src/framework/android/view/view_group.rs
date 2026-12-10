@@ -315,7 +315,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "setLayoutTransition",
                 proto: "(Landroid/animation/LayoutTransition;)V",
-                handler: noop_void,
+                handler: set_layout_transition,
+            },
+            // cite: frameworks-base ViewGroup.java#getLayoutTransition
+            MethodSpec {
+                name: "getLayoutTransition",
+                proto: "()Landroid/animation/LayoutTransition;",
+                handler: get_layout_transition,
             },
         ],
     },
@@ -1071,6 +1077,47 @@ fn get_clip_flag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .read_view_int_field(invocation, &clip_field(call.method().name.as_str()), 1)
         .map(DexExecutionResult::Int))
+}
+
+fn layout_transition_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
+        type_descriptor: "Landroid/animation/LayoutTransition;".to_owned(),
+        name: "mTransition".to_owned(),
+    }
+}
+
+// cite: frameworks-base ViewGroup.java#setLayoutTransition
+fn set_layout_transition(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, transition]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(receiver) {
+        return Ok(None);
+    }
+    let receiver = receiver.clone();
+    let transition = match transition {
+        DexValue::Int(0) => DexValue::Null,
+        other => other.clone(),
+    };
+    call.write_field(&receiver, &layout_transition_field(), transition);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ViewGroup.java#getLayoutTransition
+fn get_layout_transition(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(receiver) {
+        return Ok(None);
+    }
+    let receiver = receiver.clone();
+    let transition = match call.read_field(&receiver, &layout_transition_field()) {
+        Some(DexValue::Int(0)) | None => DexValue::Null,
+        Some(other) => other,
+    };
+    Ok(Some(DexExecutionResult::Value(transition)))
 }
 
 fn request_layout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

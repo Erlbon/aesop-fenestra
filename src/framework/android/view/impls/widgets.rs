@@ -409,9 +409,15 @@ impl dyn FrameworkVm + '_ {
         let background = self
             .read_stored_instance_field(&invocation.arguments[0], &popup_window_background_field())
             .unwrap_or(DexValue::Null);
-        if background != DexValue::Null && background != DexValue::Int(0) {
-            return None;
-        }
+        let background_vertical_padding =
+            if background == DexValue::Null || background == DexValue::Int(0) {
+                0
+            } else {
+                // cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
+                // cite: frameworks-base Drawable.java#getPadding
+                let padding = self.drawable_padding(&background)?;
+                padding.top.wrapping_add(padding.bottom)
+            };
 
         // cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
         let display_size = self.display_size();
@@ -447,7 +453,11 @@ impl dyn FrameworkVm + '_ {
         };
         let distance_to_top = anchor_y.wrapping_add(y_offset);
 
-        Some(distance_to_bottom.max(distance_to_top))
+        Some(
+            distance_to_bottom
+                .max(distance_to_top)
+                .wrapping_sub(background_vertical_padding),
+        )
     }
 
     pub(crate) fn read_popup_window_input_method_mode(

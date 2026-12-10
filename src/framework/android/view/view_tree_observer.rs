@@ -35,6 +35,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;)V",
                 handler: remove_on_global_layout_listener,
             },
+            // cite: frameworks-base ViewTreeObserver.java#removeGlobalOnLayoutListener
+            MethodSpec {
+                name: "removeGlobalOnLayoutListener",
+                proto: "(Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;)V",
+                handler: remove_on_global_layout_listener,
+            },
             // cite: frameworks-base ViewTreeObserver.java#addOnScrollChangedListener
             MethodSpec {
                 name: "addOnScrollChangedListener",

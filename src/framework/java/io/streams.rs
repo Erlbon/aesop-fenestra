@@ -214,6 +214,58 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: libcore EOFException.java#EOFException
+    FrameworkClassSpec {
+        descriptor: "Ljava/io/EOFException;",
+        superclass: Some("Ljava/io/IOException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    // cite: libcore FilterInputStream.java#FilterInputStream
+    FrameworkClassSpec {
+        descriptor: "Ljava/io/FilterInputStream;",
+        superclass: Some("Ljava/io/InputStream;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/io/DataInputStream;",
+        superclass: Some("Ljava/io/FilterInputStream;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: libcore DataInputStream.java#DataInputStream, readInt, readLong, readFully
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/InputStream;)V",
+                handler: data_input_stream_init,
+            },
+            MethodSpec {
+                name: "readInt",
+                proto: "()I",
+                handler: data_input_stream_read_int,
+            },
+            MethodSpec {
+                name: "readLong",
+                proto: "()J",
+                handler: data_input_stream_read_long,
+            },
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/io/FileDescriptor;",
         superclass: Some("Ljava/lang/Object;"),
@@ -757,6 +809,72 @@ fn input_stream_read_into(
         );
     }
     Ok(Some(DexExecutionResult::Int(chunk.len() as i32)))
+}
+
+// cite: libcore DataInputStream.java#DataInputStream
+fn data_input_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .write_reader_delegate(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+// cite: libcore DataInputStream.java#readFully
+fn data_input_stream_read_fully(
+    call: &mut FrameworkCall<'_>,
+    receiver: &crate::dex_interpreter::DexValue,
+    count: usize,
+) -> Option<std::result::Result<Vec<u8>, DexExecutionResult>> {
+    let key = call.vm().resolve_input_stream_key(receiver)?;
+    let bytes = {
+        let mut io_net = call.io_net_mut();
+        let stream = io_net.input_stream_values.get_mut(&key)?;
+        let available = stream.bytes.len().saturating_sub(stream.position);
+        let step = available.min(count);
+        let bytes = stream.bytes[stream.position..stream.position + step].to_vec();
+        stream.position += step;
+        bytes
+    };
+    if bytes.len() < count {
+        let exception = call.alloc_object("Ljava/io/EOFException;");
+        return Some(Err(DexExecutionResult::Throw(exception)));
+    }
+    Some(Ok(bytes))
+}
+
+// cite: libcore DataInputStream.java#readInt
+fn data_input_stream_read_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let receiver = receiver.clone();
+    Ok(match data_input_stream_read_fully(call, &receiver, 4) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Int(i32::from_be_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3],
+        ]))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readLong
+fn data_input_stream_read_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let receiver = receiver.clone();
+    Ok(match data_input_stream_read_fully(call, &receiver, 8) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Value(
+            crate::dex_interpreter::DexValue::Long(i64::from_be_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ])),
+        )),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
 }
 
 fn input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

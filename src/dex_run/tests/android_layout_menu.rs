@@ -63,7 +63,13 @@ fn builtin_view_group_remove_all_views_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_layout_transition, None),
+        program.invoke_builtin_method(
+            &set_layout_transition,
+            Some(&test_invocation(vec![
+                DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:transition")),
+                DexValue::Null,
+            ]))
+        ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(

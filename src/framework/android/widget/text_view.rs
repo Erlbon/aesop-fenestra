@@ -184,6 +184,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/content/res/ColorStateList;",
                 handler: get_text_colors,
             },
+            // cite: frameworks-base TextView.java#getCurrentTextColor
+            MethodSpec {
+                name: "getCurrentTextColor",
+                proto: "()I",
+                handler: get_current_text_color,
+            },
             // cite: frameworks-base TextView.java#setTextAppearance
             MethodSpec {
                 name: "setTextAppearance",
@@ -1012,6 +1018,56 @@ fn get_text_colors(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     };
     call.write_field(receiver, &text_view_text_color_list_field(), csl.clone());
     Ok(Some(DexExecutionResult::Value(csl)))
+}
+
+// cite: frameworks-base TextView.java#getCurrentTextColor, updateTextColors
+fn get_current_text_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(receiver) {
+        return Ok(None);
+    }
+    let receiver = receiver.clone();
+    if let Some(colors) = call.read_field(&receiver, &text_view_text_color_list_field()) {
+        if matches!(colors, DexValue::Null | DexValue::Int(0)) {
+            return Ok(None);
+        }
+        let state_specs = DexFieldId {
+            class_descriptor: "Landroid/content/res/ColorStateList;".to_owned(),
+            type_descriptor: "[[I".to_owned(),
+            name: "mStateSpecs".to_owned(),
+        };
+        if call
+            .read_field(&colors, &state_specs)
+            .is_some_and(|specs| !matches!(specs, DexValue::Null | DexValue::Int(0)))
+        {
+            return Ok(None);
+        }
+        let Some(invocation) = call.invocation() else {
+            return Ok(None);
+        };
+        let default_color_inv = DexInvocation {
+            arguments: smallvec::smallvec![colors],
+            ..invocation.clone()
+        };
+        return Ok(call
+            .vm()
+            .color_state_list_get_default_color(&default_color_inv)
+            .map(DexExecutionResult::Int));
+    }
+    let color = call.read_field(
+        &receiver,
+        &DexFieldId {
+            class_descriptor: "Landroid/widget/TextView;".to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "textColor".to_owned(),
+        },
+    );
+    Ok(match color {
+        Some(DexValue::Int(color)) => Some(DexExecutionResult::Int(color)),
+        _ => None,
+    })
 }
 
 fn set_text_appearance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

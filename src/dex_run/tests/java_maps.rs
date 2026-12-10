@@ -236,6 +236,56 @@ fn builtin_map_matches_class_backed_wrapper_keys_by_class_reference() {
 }
 
 #[test]
+fn builtin_hash_map_contains_value_uses_equals_and_null() {
+    // cite: libcore HashMap.java#containsValue
+    let program = DexProgram::new(Vec::new());
+    let map = DexValue::Reference(std::rc::Rc::from("Ljava/util/HashMap;:contains-value"));
+    let put = test_method(
+        "Ljava/util/Map;",
+        "put",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+    );
+    let contains_value = test_method(
+        "Ljava/util/HashMap;",
+        "containsValue",
+        "Z",
+        &["Ljava/lang/Object;"],
+    );
+    let string = |text: &str| DexValue::String(std::rc::Rc::from(text));
+    for (key, value) in [("a", string("alpha")), ("b", DexValue::Null)] {
+        program.invoke_builtin_method(
+            &put,
+            Some(&test_invocation(vec![map.clone(), string(key), value])),
+        );
+    }
+    for (needle, expected) in [
+        (string("alpha"), 1),
+        (string("beta"), 0),
+        (DexValue::Null, 1),
+    ] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &contains_value,
+                Some(&test_invocation(vec![map.clone(), needle.clone()]))
+            ),
+            Some(DexExecutionResult::Int(expected)),
+            "needle {needle:?}"
+        );
+    }
+    let empty = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/HashMap;:empty-contains-value",
+    ));
+    assert_eq!(
+        program.invoke_builtin_method(
+            &contains_value,
+            Some(&test_invocation(vec![empty, DexValue::Null]))
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+#[test]
 fn builtin_map_matches_class_and_value_wrapper_keys() {
     let program = DexProgram::new(Vec::new());
     let get = DexMethodId {
