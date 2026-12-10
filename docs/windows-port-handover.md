@@ -1,24 +1,26 @@
-# Windows port: handover (10 Dec 2026, 11:17)
+# Windows port: handover (10 Dec 2026, 12:25)
 
 Read `docs/windows-port.md` first for the build, the design and the gated tests.
 
 ## State
 
-- Branch `windows-port`, commit `7cebda3` plus this handover, pushed to
-  `origin` (Erlbon/winedroid, private, Actions off).
-- Draft pull request: Erlbon/winedroid#1 (https://github.com/Erlbon/winedroid/pull/1),
-  not merged, not in main.
+- The port is in `main` through Erlbon/winedroid#1
+  (https://github.com/Erlbon/winedroid/pull/1), merged 10 Dec at 12:14
+  (merge commit `f5092ab`).
+- Erlbon/winedroid is public since 10 Dec, 12:22 (Erlend's call, after apps
+  ran). GitHub Actions stay off.
 - `cargo test --no-default-features --features jit,gpu,audio` on Windows 11
-  x64: 1782 passed, 0 failed, 2 ignored (10 Dec, 11:07 to 11:09; again in the
-  pre-push hook at 11:16).
+  x64: 1782 passed, 0 failed, 2 ignored (last run in the pre-push hook,
+  10 Dec, 11:56 to 11:57).
 - Release build of `winedroid.exe` with JIT, GPU and audio, without FFmpeg:
-  builds (11:12 to 11:14, 31.7 MB) and `winedroid.exe list` runs against an
-  empty prefix. Two F-Droid apps run in a window (W1).
+  builds (31.7 MB). Two F-Droid apps run in a window (W1).
+- Memory: OpenCalc in WineDroid settles at about 66 MB working set, 44 MB
+  private, 10 threads (10 Dec, 12:14 to 12:15).
 - Hooks: `git config core.hooksPath .githooks` is set in the working clone.
 
-## Open items
+## Done
 
-- W1. Done (10 Dec, 11:46 to 11:56). Erlend said yes to both downloads. Both
+- W1 (10 Dec, 11:46 to 11:56). Erlend said yes to both downloads. Both
   F-Droid APKs ran in a real window on Windows 11 x64, driven by
   `WINEDROID_AUTOMATION_SCRIPT` with a scratch `WINEDROID_PREFIX`:
   - OpenCalc 3.2.0 (53): starts, 7+8 gives 15, 6x7 gives 42, the menu opens
@@ -33,18 +35,25 @@ Read `docs/windows-port.md` first for the build, the design and the gated tests.
   no background; text typed into a dialog's EditText goes to the activity's
   field behind it, so New folder cannot be named; 16 Java/Android methods
   are reported missing (for example `Long.parseLong`, `DataInputStream`).
-- W2. After W1: take PR #1 out of draft, then ask Erlend for approval to merge
-  (`gh pr merge 1 --merge --repo Erlbon/winedroid`), pull main.
+- W2. PR #1 out of draft and merged on Erlend's yes (12:14); main pulled.
+- W5. Upstream offers, each on Erlend's yes:
+  - the MediaCodec AAC tests without `media-ffmpeg`: issue
+    sohzm/winedroid#31 (https://github.com/sohzm/winedroid/issues/31),
+    10 Dec 12:18, with the `cfg_attr(..., ignore)` fix as a suggestion;
+  - the Windows port as a whole: comment on sohzm/winedroid#8
+    (https://github.com/sohzm/winedroid/issues/8), 10 Dec 12:22, linking the
+    fork and offering a pull request when upstream takes contributions;
+  - the `FileNotFoundException` wording: not offered separately (Erlend: B);
+    it is part of the port offered on #8.
+  Both posts say an AI assistant wrote them, posted with Erlend's approval.
+- W8. Scratch folder deleted (12:24).
+
+## Open items
+
 - W3. FFmpeg (`media-ffmpeg`) for MSVC: not built. Needs either building
-  FFmpeg 7.1.1 static for MSVC or a prebuilt download (his yes first). Decide
-  whether it is worth it after W1.
+  FFmpeg 7.1.1 static for MSVC or a prebuilt download (his yes first). Not
+  needed by the two apps tried.
 - W4. Host clipboard on Windows: none (upstream has macOS only).
-- W5. List of changes to offer upstream, for Erlend after W1; post nothing
-  without his yes for each one (upstream has paused outside contributions):
-  - the two MediaCodec AAC tests fail on any host without `media-ffmpeg`;
-    `cfg_attr(..., ignore)` fixes it;
-  - the Windows port as a whole, once apps run;
-  - possibly the bionic error wording for `FileNotFoundException`.
 - W6. Default prefix location on Windows: now `HOME`, else
   `%USERPROFILE%\.winedroid\default`. `%LOCALAPPDATA%` is the Windows habit,
   but a program started from a Claude thread writes `%LOCALAPPDATA%` into the
@@ -52,13 +61,17 @@ Read `docs/windows-port.md` first for the build, the design and the gated tests.
   `WINEDROID_PREFIX` anyway. His choice if he wants another.
 - W7. Three Windows tests that create real symlinks return early without
   Developer Mode (error 1314). The junction test always runs.
-- W8. Delete the scratch folder for this task when done.
+- W9. Watch sohzm/winedroid#31 and #8 for replies; open the pull request
+  upstream only when they take outside contributions and Erlend says yes.
+- W10. The shared engine gaps from W1 (dialog text input, Settings drawn
+  twice, Back from Settings, popup background) are upstream's; fixing them
+  here or reporting them upstream is Erlend's call.
 
 ## Decisions
 
 - 2598B: native Windows x64 port, run by Roda as an outside engine under
-  Spoke-Quadrum, never linked into Roda. 2599B: private repo first. 2600A:
-  repo name Erlbon/winedroid.
+  Spoke-Quadrum, never linked into Roda. 2599B: private repo first, made
+  public on 10 Dec once apps ran. 2600A: repo name Erlbon/winedroid.
 - Fork stays GPL-3.0-only; new dependencies must be GPL-3.0-compatible.
   Added: `windows-sys` 0.61 (MIT OR Apache-2.0).
 - Sandbox design on Windows: held directory handles without
@@ -72,5 +85,5 @@ Read `docs/windows-port.md` first for the build, the design and the gated tests.
 
 ## Next step
 
-W2: PR #1 out of draft; ask Erlend to merge it. Then put W5 (upstream offers)
-to him, one item at a time.
+Hook WineDroid into Roda as an outside engine (2598B), or pick one of W3,
+W4, W6, W10.
