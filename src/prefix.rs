@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use crate::error::{Result, WinedroidError};
 
 #[cfg(not(windows))]
-fn host_home_directory() -> Option<OsString> {
-    env::var_os("HOME")
-}
+const HOST_HOME_VARIABLE: &str = "HOME";
 
 #[cfg(windows)]
-fn host_home_directory() -> Option<OsString> {
-    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))
+const HOST_HOME_VARIABLE: &str = "USERPROFILE";
+
+fn host_home_directory(lookup: impl Fn(&str) -> Option<OsString>) -> Option<OsString> {
+    lookup(HOST_HOME_VARIABLE)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,10 @@ pub struct WinedroidPrefix {
 
 impl WinedroidPrefix {
     pub fn default() -> Result<Self> {
-        Self::resolve(env::var_os("WINEDROID_PREFIX"), host_home_directory())
+        Self::resolve(
+            env::var_os("WINEDROID_PREFIX"),
+            host_home_directory(|name| env::var_os(name)),
+        )
     }
 
     fn resolve(prefix_env: Option<OsString>, home_env: Option<OsString>) -> Result<Self> {
@@ -38,9 +41,9 @@ impl WinedroidPrefix {
         }
 
         let Some(home) = home_env else {
-            return Err(WinedroidError::new(
-                "neither WINEDROID_PREFIX nor HOME is set, so the winedroid prefix cannot be resolved",
-            ));
+            return Err(WinedroidError::new(format!(
+                "neither WINEDROID_PREFIX nor {HOST_HOME_VARIABLE} is set, so the winedroid prefix cannot be resolved"
+            )));
         };
 
         Ok(Self {
@@ -262,5 +265,43 @@ mod tests {
             error.to_string().contains("WINEDROID_PREFIX"),
             "unexpected error: {error}"
         );
+        assert!(
+            error.to_string().contains(HOST_HOME_VARIABLE),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_home_directory_comes_from_home() {
+        let home = host_home_directory(|name| match name {
+            "HOME" => Some(OsString::from("/home/someone")),
+            _ => None,
+        });
+
+        assert_eq!(home, Some(OsString::from("/home/someone")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_home_directory_comes_from_userprofile_and_ignores_home_decision_2605() {
+        let home = host_home_directory(|name| match name {
+            "HOME" => Some(OsString::from(r"H:\")),
+            "USERPROFILE" => Some(OsString::from(r"D:\profiles\someone")),
+            _ => None,
+        });
+
+        assert_eq!(home, Some(OsString::from(r"D:\profiles\someone")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_home_directory_is_missing_when_only_home_is_set_decision_2605() {
+        let home = host_home_directory(|name| match name {
+            "HOME" => Some(OsString::from(r"D:\profiles\someone")),
+            _ => None,
+        });
+
+        assert_eq!(home, None);
     }
 }

@@ -15,8 +15,13 @@ cargo test --no-default-features --features jit,gpu,audio
 .\target\release\winedroid.exe path\to\app.apk
 ```
 
-App data lives in `%USERPROFILE%\.winedroid\default` (`HOME` wins when it is
-set). Set `WINEDROID_PREFIX` to use another folder.
+App data lives in `%USERPROFILE%\.winedroid\default`. `HOME` is ignored on
+Windows, so the folder does not move with the shell that starts WineDroid
+(Git Bash, Cygwin, or a `HOME` set to a network drive). Set
+`WINEDROID_PREFIX` to use another folder. Not `%LOCALAPPDATA%`: a program
+started from inside the Claude desktop app writes `%LOCALAPPDATA%` into the
+app's private copy, so a test run there and a run of your own would see
+different data (decision 2605B).
 
 Git hooks: run `git config core.hooksPath .githooks` once per clone.
 `pre-commit` refuses control characters, private drive paths and unformatted
@@ -34,7 +39,7 @@ Both use `--no-default-features --features jit,gpu,audio` unless
 | CPU usage in automation profiles | `getrusage` | `GetProcessTimes`; cycles from `QueryProcessCycleTime` |
 | `UUID.randomUUID` | `/dev/urandom` | `BCryptGenRandom` (system RNG) |
 | Guest `FileNotFoundException` text | host `strerror` text | bionic wording mapped from the error kind |
-| Default prefix | `$HOME/.winedroid/default` | `HOME`, else `USERPROFILE` |
+| Default prefix | `$HOME/.winedroid/default` | `%USERPROFILE%\.winedroid\default`; `HOME` ignored |
 
 ### Why path-based access is safe on Windows
 
