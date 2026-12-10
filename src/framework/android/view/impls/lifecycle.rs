@@ -1389,6 +1389,7 @@ impl dyn FrameworkVm + '_ {
                 let Some(adapter_view_id) = self.view_id_from_value(&view) else {
                     continue;
                 };
+                let adapts_preference_group = self.recycler_view_adapts_preference_group(&view);
                 let (measure_w, measure_h) = self
                     .framework()
                     .view
@@ -1471,8 +1472,11 @@ impl dyn FrameworkVm + '_ {
                         captured_rows.push(row);
                     }
                 }
+                // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter
                 match item_layout_id {
-                    Some(item_layout_id) if !captured_rows.is_empty() => {
+                    Some(item_layout_id)
+                        if !captured_rows.is_empty() && !adapts_preference_group =>
+                    {
                         self.store_adapter_rows(DexAdapterRows {
                             adapter_view_id,
                             item_layout_id,

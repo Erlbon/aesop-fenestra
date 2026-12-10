@@ -566,6 +566,13 @@ impl dyn FrameworkVm + '_ {
 
         let dispatcher_key = map_identity_key(&invocation.arguments[0]);
         let callback = invocation.arguments[2].clone();
+        crate::trace::event(
+            "ui",
+            format!(
+                "back callback registered dispatcher={dispatcher_key} callback={}",
+                value_class_descriptor(&callback).unwrap_or("none")
+            ),
+        );
         let mut runtime = self.framework().view.borrow_mut();
         let callbacks = runtime
             .back_invoked_callbacks

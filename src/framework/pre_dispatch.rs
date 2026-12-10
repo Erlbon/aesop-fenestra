@@ -597,8 +597,7 @@ impl dyn FrameworkVm + '_ {
         );
 
         // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter
-        let is_preference_group_adapter = value_class_descriptor(adapter)
-            .is_some_and(|desc| desc == "Landroidx/preference/PreferenceGroupAdapter;");
+        let is_preference_group_adapter = self.adapter_adapts_preference_group(adapter);
 
         match (adapter_view_id, item_layout_id) {
             (Some(adapter_view_id), Some(item_layout_id))

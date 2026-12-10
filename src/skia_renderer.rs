@@ -2469,9 +2469,13 @@ fn draw_label(
     }
 
     // cite: frameworks-base VectorDrawable.java#draw, updateTintFilter
+    // cite: frameworks-base ImageView.java#applyImageTint
+    // cite: frameworks-base TextView.java#applyCompoundDrawableTint
     if let Some(image) = &element.image {
         let image_tint = match &image.content {
-            ActivityImageContent::Vector(_) | ActivityImageContent::Layered(_) => image.tint_color,
+            ActivityImageContent::Vector(_)
+            | ActivityImageContent::Layered(_)
+            | ActivityImageContent::Raster(_) => image.tint_color,
             _ => element.text_color.or(theme_colors.foreground),
         };
         if cleaned.is_empty() && element.cursor.is_none() {
@@ -2702,9 +2706,13 @@ fn draw_button(
     let font = ui_font(button_font_size(element), true);
     let text_paint = fill_paint(text_color);
     // cite: frameworks-base VectorDrawable.java#draw, updateTintFilter
+    // cite: frameworks-base ImageView.java#applyImageTint
+    // cite: frameworks-base TextView.java#applyCompoundDrawableTint
     if let Some(image) = &element.image {
         let image_tint = match &image.content {
-            ActivityImageContent::Vector(_) | ActivityImageContent::Layered(_) => image.tint_color,
+            ActivityImageContent::Vector(_)
+            | ActivityImageContent::Layered(_)
+            | ActivityImageContent::Raster(_) => image.tint_color,
             _ => element.text_color.or(theme_colors.foreground),
         };
         if text.is_empty() {

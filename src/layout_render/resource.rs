@@ -132,11 +132,12 @@ pub fn summarize_activity_layouts(
             MAX_RENDERED_TREE_LINES_PER_LAYOUT,
         ));
         let mut layout_text_elements = Vec::new();
+        let mut subtree_ends = BTreeMap::new();
         collect_view_visibilities(&tree, &mut visibility_by_id);
         collect_scrollable_view_ids(&tree, false, &mut scrollable_view_ids);
         {
             let _span = trace::stat_span("perf", "layout collect text elements");
-            collect_text_elements_cached(
+            collect_text_elements_recording_subtree_ends(
                 &tree,
                 0,
                 LayoutFrame {
@@ -149,6 +150,7 @@ pub fn summarize_activity_layouts(
                 Some(&theme),
                 &mut cache,
                 &mut layout_text_elements,
+                &mut subtree_ends,
             )?;
         }
         if !adapter_render.is_empty() {
@@ -204,10 +206,12 @@ pub fn summarize_activity_layouts(
                 &mut dynamic_frames,
                 &mut dynamic_clips,
             );
+            let mut insertions = Vec::new();
             for (view_id, list_frame) in dynamic_frames {
                 let Some(container) = dynamic_children_by_id.get(&view_id) else {
                     continue;
                 };
+                let mut child_elements = Vec::new();
                 collect_dynamic_children_elements_cached(
                     container,
                     list_frame,
@@ -216,8 +220,19 @@ pub fn summarize_activity_layouts(
                     Some(resources),
                     Some(&theme),
                     &mut cache,
-                    &mut layout_text_elements,
+                    &mut child_elements,
                 )?;
+                let at = subtree_ends
+                    .get(&view_id)
+                    .copied()
+                    .unwrap_or(layout_text_elements.len());
+                insertions.push((at, child_elements));
+            }
+            // cite: frameworks-base ViewGroup.java#dispatchDraw, buildOrderedChildList
+            insertions.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+            for (at, child_elements) in insertions {
+                let at = at.min(layout_text_elements.len());
+                layout_text_elements.splice(at..at, child_elements);
             }
         }
         {

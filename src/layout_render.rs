@@ -1598,6 +1598,112 @@ pub(crate) mod tests {
         assert_eq!(elements[0].background_color, Some(0xff12_3456));
     }
 
+    // cite: frameworks-base Button.java#getButtonDefaultStyleAttr
+    // cite: frameworks-base public-final.xml#buttonStyle, background
+    #[test]
+    fn unstyled_button_takes_background_from_theme_button_style_aosp_default_style_attr() {
+        let resources = style_resource_table(&[
+            TestStyleResource {
+                name: "AppTheme",
+                parent: None,
+                entries: vec![TestStyleEntry {
+                    name: 0x0101_0048,
+                    value_type: 0x01,
+                    data: 0x7f01_0001,
+                }],
+            },
+            TestStyleResource {
+                name: "ButtonStyle",
+                parent: None,
+                entries: vec![TestStyleEntry {
+                    name: 0x0101_00d4,
+                    value_type: 0x1c,
+                    data: 0xffd2_d2d2,
+                }],
+            },
+        ]);
+        let theme = LayoutTheme {
+            styles: vec![LayoutThemeStyle {
+                resource_id: 0x7f01_0000,
+                force: true,
+            }],
+            config: resource_table::ResourceResolutionConfig::default(),
+        };
+        let tree = ViewNode {
+            name: "Button".to_owned(),
+            attributes: vec![view_attribute("text", XmlValue::String("New".to_owned()))],
+            children: Vec::new(),
+        };
+        let mut elements = Vec::new();
+
+        collect_text_elements(
+            &tree,
+            0,
+            LayoutFrame {
+                x: 0,
+                y: 0,
+                width: 80,
+                height: 44,
+            },
+            Some(&resources),
+            Some(&theme),
+            &mut elements,
+        )
+        .expect("button should collect");
+
+        assert_eq!(elements.len(), 1);
+        assert_eq!(elements[0].background_color, Some(0xffd2_d2d2));
+    }
+
+    // cite: frameworks-base ViewGroup.java#dispatchDraw, buildOrderedChildList
+    #[test]
+    fn container_subtree_end_precedes_later_siblings_aosp_child_draw_order() {
+        let container = ViewNode {
+            name: "LinearLayout".to_owned(),
+            attributes: vec![view_attribute("id", XmlValue::Reference(0x7f09_0001))],
+            children: Vec::new(),
+        };
+        let later_sibling = ViewNode {
+            name: "Button".to_owned(),
+            attributes: vec![
+                view_attribute("id", XmlValue::Reference(0x7f09_0002)),
+                view_attribute("text", XmlValue::String("Menu".to_owned())),
+            ],
+            children: Vec::new(),
+        };
+        let tree = ViewNode {
+            name: "FrameLayout".to_owned(),
+            attributes: Vec::new(),
+            children: vec![container, later_sibling],
+        };
+        let mut elements = Vec::new();
+        let mut subtree_ends = BTreeMap::new();
+
+        collect_text_elements_recording_subtree_ends(
+            &tree,
+            0,
+            LayoutFrame {
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 200,
+            },
+            None,
+            None,
+            &mut LayoutResolutionCache::default(),
+            &mut elements,
+            &mut subtree_ends,
+        )
+        .expect("elements should collect");
+
+        let menu_index = elements
+            .iter()
+            .position(|element| element.view_id == Some(0x7f09_0002))
+            .expect("menu element");
+        assert_eq!(subtree_ends.get(&0x7f09_0001), Some(&menu_index));
+        assert_eq!(subtree_ends.get(&0x7f09_0002), Some(&elements.len()));
+    }
+
     #[test]
     fn image_button_style_background_tint_does_not_paint_drawable_background() {
         let resources = style_with_drawable_background_resource_table();

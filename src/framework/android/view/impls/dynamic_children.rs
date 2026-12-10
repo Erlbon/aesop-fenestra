@@ -58,6 +58,9 @@ impl dyn FrameworkVm + '_ {
             let Some(view_id) = view_id_from_layout_child_reference_key(&key) else {
                 continue;
             };
+            if self.container_key_adapts_preference_group(&key) {
+                continue;
+            }
             let materialized: Vec<DexDynamicView> = children
                 .iter()
                 .filter_map(|child| self.materialize_dynamic_view(child, 0))
@@ -205,6 +208,48 @@ impl dyn FrameworkVm + '_ {
             click_id,
             children,
         })
+    }
+
+    // cite: androidx RecyclerView.java#setAdapter, mAdapter
+    fn container_key_adapts_preference_group(&self, container_key: &str) -> bool {
+        container_key
+            .strip_prefix("reference:")
+            .map(|reference| DexValue::Reference(std::rc::Rc::from(reference)))
+            .is_some_and(|container| self.recycler_view_adapts_preference_group(&container))
+    }
+
+    // cite: androidx RecyclerView.java#setAdapter, mAdapter
+    pub(crate) fn recycler_view_adapts_preference_group(&self, view: &DexValue) -> bool {
+        let is_recycler_view = value_class_descriptor(view).is_some_and(|descriptor| {
+            self.descriptor_matches_type(descriptor, "Landroidx/recyclerview/widget/RecyclerView;")
+        });
+        if !is_recycler_view {
+            return false;
+        }
+        self.raw_fields_of_value(view)
+            .unwrap_or_default()
+            .iter()
+            .any(|(_, value)| self.adapter_adapts_preference_group(value))
+    }
+
+    // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter, mPreferenceGroup
+    // cite: androidx PreferenceFragmentCompat.java#onCreateAdapter
+    pub(crate) fn adapter_adapts_preference_group(&self, adapter: &DexValue) -> bool {
+        if !matches!(adapter, DexValue::Object(_)) {
+            return false;
+        }
+        self.raw_fields_of_value(adapter)
+            .unwrap_or_default()
+            .iter()
+            .any(|(_, value)| {
+                matches!(value, DexValue::Object(_))
+                    && value_class_descriptor(value).is_some_and(|descriptor| {
+                        self.descriptor_matches_type(
+                            descriptor,
+                            "Landroidx/preference/PreferenceGroup;",
+                        )
+                    })
+            })
     }
 
     // cite: frameworks-base ViewGroup.java#addView
