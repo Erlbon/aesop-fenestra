@@ -1,0 +1,4 @@
+#!/bin/sh
+features="${WINEDROID_HOOK_FEATURES:-jit,gpu,audio}"
+cargo test --no-default-features --features "$features" --quiet || { echo "pre-push: cargo test failed; not pushing" >&2; exit 1; }
+exit 0

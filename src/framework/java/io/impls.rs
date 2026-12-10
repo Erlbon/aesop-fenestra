@@ -222,7 +222,7 @@ impl dyn FrameworkVm + '_ {
         // cite: libcore FileOutputStream.java#FileOutputStream
         // cite: libcore IoBridge.java#open
         if let Err(error) = path.open_truncate() {
-            let exception = self.file_not_found_exception_for_path(&guest_path, &error.to_string());
+            let exception = self.file_not_found_exception_for_io_error(&guest_path, &error);
             return Some(DexExecutionResult::Throw(exception));
         }
 
@@ -256,18 +256,14 @@ impl dyn FrameworkVm + '_ {
                 Ok(metadata) if !metadata.is_dir() => {
                     let mut buf = Vec::new();
                     std::io::Read::read_to_end(&mut file, &mut buf).map_err(|error| {
-                        self.file_not_found_exception_for_path(guest_path, &error.to_string())
+                        self.file_not_found_exception_for_io_error(guest_path, &error)
                     })?;
                     Ok(buf)
                 }
                 Ok(_) => Err(self.file_not_found_exception_for_path(guest_path, "Is a directory")),
-                Err(error) => {
-                    Err(self.file_not_found_exception_for_path(guest_path, &error.to_string()))
-                }
+                Err(error) => Err(self.file_not_found_exception_for_io_error(guest_path, &error)),
             },
-            Err(error) => {
-                Err(self.file_not_found_exception_for_path(guest_path, &error.to_string()))
-            }
+            Err(error) => Err(self.file_not_found_exception_for_io_error(guest_path, &error)),
         }
     }
 
@@ -601,7 +597,7 @@ impl dyn FrameworkVm + '_ {
         };
         // cite: libcore FileWriter.java#FileWriter
         if let Err(error) = path.open_truncate() {
-            let exception = self.file_not_found_exception_for_path(&guest_path, &error.to_string());
+            let exception = self.file_not_found_exception_for_io_error(&guest_path, &error);
             return Some(DexExecutionResult::Throw(exception));
         }
 
@@ -803,6 +799,14 @@ impl dyn FrameworkVm + '_ {
         i32::try_from(units.len()).ok()
     }
 
+    fn file_not_found_exception_for_io_error(
+        &self,
+        path: &str,
+        error: &std::io::Error,
+    ) -> DexValue {
+        self.file_not_found_exception_for_path(path, &guest_io_error_detail(error))
+    }
+
     fn file_not_found_exception_for_path(&self, path: &str, detail: &str) -> DexValue {
         let exception = self.allocate_object("Ljava/io/FileNotFoundException;".to_owned());
         self.write_stored_instance_field(
@@ -948,6 +952,33 @@ impl dyn FrameworkVm + '_ {
             .resolve(guest_path, access, self.external_storage_policy())
             .map_err(|error| error.to_string())
     }
+}
+
+#[cfg(not(windows))]
+fn guest_io_error_detail(error: &std::io::Error) -> String {
+    error.to_string()
+}
+
+// cite: bionic bionic_errdefs.h#ENOENT, EACCES, EEXIST, EISDIR, ENOTDIR, ENOTEMPTY, EINVAL, ELOOP
+#[cfg(windows)]
+fn guest_io_error_detail(error: &std::io::Error) -> String {
+    const ERROR_CANT_RESOLVE_FILENAME: i32 = 1921;
+    if error.raw_os_error() == Some(ERROR_CANT_RESOLVE_FILENAME) {
+        return "Too many symbolic links encountered".to_owned();
+    }
+    let detail = match error.kind() {
+        std::io::ErrorKind::NotFound => "No such file or directory",
+        std::io::ErrorKind::PermissionDenied => "Permission denied",
+        std::io::ErrorKind::AlreadyExists => "File exists",
+        std::io::ErrorKind::IsADirectory => "Is a directory",
+        std::io::ErrorKind::NotADirectory => "Not a directory",
+        std::io::ErrorKind::DirectoryNotEmpty => "Directory not empty",
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidFilename => {
+            "Invalid argument"
+        }
+        _ => return error.to_string(),
+    };
+    detail.to_owned()
 }
 
 fn resolve_file_parent_and_child(parent: Option<&str>, child: &str) -> String {

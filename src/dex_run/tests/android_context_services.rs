@@ -362,6 +362,10 @@ fn java_time_duration_and_local_time_format_contract() {
 // cite: frameworks-base MediaFormat.java#createAudioFormat, setInteger, getInteger
 // cite: frameworks-base MediaCodec.java#createEncoderByType, configure, start, dequeueInputBuffer, queueInputBuffer, dequeueOutputBuffer
 #[test]
+#[cfg_attr(
+    not(feature = "media-ffmpeg"),
+    ignore = "needs the media-ffmpeg AAC encoder"
+)]
 fn audio_record_and_media_codec_contract() {
     let program = DexProgram::new(Vec::new());
     let min_buf = DexMethodId {

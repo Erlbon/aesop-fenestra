@@ -949,13 +949,8 @@ fn uuid_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
 
 // cite: libcore UUID.java#randomUUID
 fn random_uuid_halves() -> Option<(i64, i64)> {
-    use std::io::Read;
-
     let mut bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")
-        .ok()?
-        .read_exact(&mut bytes)
-        .ok()?;
+    fill_host_random(&mut bytes)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
@@ -966,4 +961,32 @@ fn random_uuid_halves() -> Option<(i64, i64)> {
         bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
     ]);
     Some((msb, lsb))
+}
+
+#[cfg(unix)]
+fn fill_host_random(bytes: &mut [u8]) -> Option<()> {
+    use std::io::Read;
+
+    std::fs::File::open("/dev/urandom")
+        .ok()?
+        .read_exact(bytes)
+        .ok()
+}
+
+#[cfg(windows)]
+fn fill_host_random(bytes: &mut [u8]) -> Option<()> {
+    use windows_sys::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
+
+    let length = u32::try_from(bytes.len()).ok()?;
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            length,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    (status >= 0).then_some(())
 }

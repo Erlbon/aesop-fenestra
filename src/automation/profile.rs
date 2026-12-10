@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::mem::MaybeUninit;
 #[cfg(target_os = "macos")]
 use std::sync::OnceLock;
@@ -60,6 +61,7 @@ pub(crate) fn format_opcode_step_entries(entries: &[OpcodeStepHistogramEntry]) -
         .join(";")
 }
 
+#[cfg(unix)]
 fn capture_getrusage_usage() -> Option<AutomationUsageSnapshot> {
     let mut usage = MaybeUninit::<libc::rusage>::zeroed();
     let result = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
@@ -75,15 +77,56 @@ fn capture_getrusage_usage() -> Option<AutomationUsageSnapshot> {
     })
 }
 
+#[cfg(unix)]
 fn timeval_to_micros(value: libc::timeval) -> u64 {
     let seconds = u64::try_from(value.tv_sec).unwrap_or(0);
     let micros = u64::try_from(value.tv_usec).unwrap_or(0);
     seconds.saturating_mul(1_000_000).saturating_add(micros)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn capture_automation_usage() -> Option<AutomationUsageSnapshot> {
     capture_getrusage_usage()
+}
+
+#[cfg(windows)]
+pub(crate) fn capture_automation_usage() -> Option<AutomationUsageSnapshot> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    use windows_sys::Win32::System::WindowsProgramming::QueryProcessCycleTime;
+
+    let empty = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut creation = empty;
+    let mut exit = empty;
+    let mut kernel = empty;
+    let mut user = empty;
+    let process = unsafe { GetCurrentProcess() };
+    let result =
+        unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+    if result == 0 {
+        return None;
+    }
+    let mut cycles = 0u64;
+    let cycles = if unsafe { QueryProcessCycleTime(process, &mut cycles) } != 0 {
+        Some(cycles)
+    } else {
+        None
+    };
+    Some(AutomationUsageSnapshot {
+        user_us: filetime_to_micros(user),
+        system_us: filetime_to_micros(kernel),
+        instructions: None,
+        cycles,
+    })
+}
+
+#[cfg(windows)]
+fn filetime_to_micros(value: windows_sys::Win32::Foundation::FILETIME) -> u64 {
+    let ticks = (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
+    ticks / 10
 }
 
 #[cfg(target_os = "macos")]

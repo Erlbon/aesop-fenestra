@@ -2616,10 +2616,112 @@ impl Drop for CodeSlab {
     fn drop(&mut self) {
         if !self.ptr.is_null() && self.len != 0 {
             unsafe {
-                libc::munmap(self.ptr as *mut libc::c_void, self.len);
+                release_code_pages(self.ptr, self.len);
             }
         }
     }
+}
+
+#[cfg(unix)]
+fn host_page_size() -> usize {
+    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    if size > 0 {
+        size as usize
+    } else {
+        4096
+    }
+}
+
+#[cfg(windows)]
+fn host_page_size() -> usize {
+    use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+    let mut info = unsafe { std::mem::zeroed::<SYSTEM_INFO>() };
+    unsafe { GetSystemInfo(&mut info) };
+    if info.dwPageSize > 0 {
+        info.dwPageSize as usize
+    } else {
+        4096
+    }
+}
+
+#[cfg(unix)]
+fn reserve_writable_code_pages(len: usize) -> Option<*mut u8> {
+    let ptr = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        )
+    };
+    if ptr == libc::MAP_FAILED || ptr.is_null() {
+        return None;
+    }
+    Some(ptr as *mut u8)
+}
+
+#[cfg(windows)]
+fn reserve_writable_code_pages(len: usize) -> Option<*mut u8> {
+    use windows_sys::Win32::System::Memory::{
+        VirtualAlloc, MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE,
+    };
+    let ptr = unsafe {
+        VirtualAlloc(
+            std::ptr::null(),
+            len,
+            MEM_COMMIT | MEM_RESERVE,
+            PAGE_READWRITE,
+        )
+    };
+    if ptr.is_null() {
+        return None;
+    }
+    Some(ptr as *mut u8)
+}
+
+#[cfg(unix)]
+fn seal_code_pages(ptr: *mut u8, len: usize) -> bool {
+    let rc = unsafe {
+        libc::mprotect(
+            ptr as *mut libc::c_void,
+            len,
+            libc::PROT_READ | libc::PROT_EXEC,
+        )
+    };
+    rc == 0
+}
+
+#[cfg(windows)]
+fn seal_code_pages(ptr: *mut u8, len: usize) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+    use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READ};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut previous = 0u32;
+    let protected = unsafe {
+        VirtualProtect(
+            ptr as *const std::ffi::c_void,
+            len,
+            PAGE_EXECUTE_READ,
+            &mut previous,
+        )
+    };
+    if protected == 0 {
+        return false;
+    }
+    unsafe { FlushInstructionCache(GetCurrentProcess(), ptr as *const std::ffi::c_void, len) != 0 }
+}
+
+#[cfg(unix)]
+unsafe fn release_code_pages(ptr: *mut u8, len: usize) {
+    libc::munmap(ptr as *mut libc::c_void, len);
+}
+
+#[cfg(windows)]
+unsafe fn release_code_pages(ptr: *mut u8, _len: usize) {
+    use windows_sys::Win32::System::Memory::{VirtualFree, MEM_RELEASE};
+    VirtualFree(ptr as *mut std::ffi::c_void, 0, MEM_RELEASE);
 }
 
 // cite: art jit_code_cache.cc#AddMethod
@@ -2631,12 +2733,7 @@ struct CodeSlabAllocator {
 
 impl CodeSlabAllocator {
     fn page_size() -> usize {
-        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        if size > 0 {
-            size as usize
-        } else {
-            4096
-        }
+        host_page_size()
     }
 
     fn ensure_direct_invoke_stub(&mut self, abi: ObjectMethodAbi) -> Option<*const u8> {
@@ -2683,20 +2780,7 @@ impl CodeSlabAllocator {
         }
         let page = Self::page_size();
         let alloc_len = total.checked_add(page - 1)? & !(page - 1);
-        let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                alloc_len,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
-        };
-        if ptr == libc::MAP_FAILED || ptr.is_null() {
-            return None;
-        }
-        let base = ptr as *mut u8;
+        let base = reserve_writable_code_pages(alloc_len)?;
         let slab = CodeSlab {
             ptr: base,
             len: alloc_len,
@@ -2799,14 +2883,7 @@ impl CodeSlabAllocator {
                 entry: fn_ptr as *const u8,
             });
         }
-        let rc = unsafe {
-            libc::mprotect(
-                slab.ptr as *mut libc::c_void,
-                slab.len,
-                libc::PROT_READ | libc::PROT_EXEC,
-            )
-        };
-        if rc != 0 {
+        if !seal_code_pages(slab.ptr, slab.len) {
             return None;
         }
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
