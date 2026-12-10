@@ -70,9 +70,15 @@ Ignored when the `media-ffmpeg` feature is off, on any host:
 `edit_text_live_editable_date_format_audio_record_and_media_codec_contracts`
 (they need the FFmpeg AAC encoder).
 
-Three Windows tests create real symlinks and return early when the host does
-not allow it (Developer Mode off and not elevated, error 1314). The junction
-test always runs, since junctions need no privilege.
+Ignored on Windows unless asked for (decision 2606A):
+`final_symlink_is_rejected` and
+`capability_connection_rejects_a_database_symlink`. They create real file
+symlinks, which needs Developer Mode or an elevated shell (otherwise error
+1314). Run them with `cargo test --no-default-features --features
+jit,gpu,audio -- --ignored` on a host that has the right; without it they
+fail instead of passing. They are the only tests of the refusal of a symlink
+as the final file. The junction test always runs, since junctions need no
+privilege, but it covers only the folders along the path.
 
 ## Apps tried
 

@@ -633,18 +633,17 @@ mod tests {
     }
 
     #[test]
-    fn final_symlink_is_rejected_when_the_host_allows_symlinks() {
+    #[ignore = "needs the symlink right (Developer Mode or an elevated shell): cargo test -- --ignored"]
+    fn final_symlink_is_rejected() {
         let fixture = Fixture::new("leaf_symlink");
         fs::create_dir(fixture.root.join("inside")).unwrap();
         fs::create_dir(fixture.root.join("outside")).unwrap();
         fs::write(fixture.root.join("outside/value"), b"outside").unwrap();
-        if let Err(error) = std::os::windows::fs::symlink_file(
+        std::os::windows::fs::symlink_file(
             fixture.root.join("outside/value"),
             fixture.root.join("inside/value"),
-        ) {
-            eprintln!("symlink creation unavailable on this host: {error}");
-            return;
-        }
+        )
+        .expect("symlink creation needs Developer Mode or an elevated shell");
         let root = Directory::open_ambient(&fixture.root).unwrap();
 
         assert!(root
