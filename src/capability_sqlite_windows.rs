@@ -135,17 +135,16 @@ mod tests {
     }
 
     #[test]
-    fn capability_connection_rejects_a_database_symlink_when_the_host_allows_symlinks() {
+    #[ignore = "needs the symlink right (Developer Mode or an elevated shell): cargo test -- --ignored"]
+    fn capability_connection_rejects_a_database_symlink() {
         let fixture = Fixture::new("symlink");
         fs::create_dir(fixture.root.join("outside")).unwrap();
         fs::write(fixture.root.join("outside/target.db"), b"").unwrap();
-        if let Err(error) = std::os::windows::fs::symlink_file(
+        std::os::windows::fs::symlink_file(
             fixture.root.join("outside/target.db"),
             fixture.root.join("app.db"),
-        ) {
-            eprintln!("symlink creation unavailable on this host: {error}");
-            return;
-        }
+        )
+        .expect("symlink creation needs Developer Mode or an elevated shell");
         let directory = Directory::open_ambient(&fixture.root).unwrap();
 
         assert!(CapabilityConnection::open(directory, CString::new("app.db").unwrap()).is_err());
