@@ -1407,8 +1407,8 @@ pub(crate) fn builtin_view_on_touch_event(
             return handle_seek_bar_touch(vm, view, &data, action_masked, depth);
         }
         if vm.descriptor_matches_type(class_descriptor, "Landroid/widget/EditText;") {
-            if action_masked == ACTION_DOWN || action_masked == ACTION_UP {
-                vm.write_stored_instance_field(view, &view_field("focused", "Z"), DexValue::Int(1));
+            if action_masked == ACTION_UP {
+                set_focused_view_with_callbacks(vm, Some(view.clone()), FOCUS_DOWN, depth)?;
             }
             return Ok(1);
         }
@@ -2845,32 +2845,47 @@ pub(crate) fn dispatch_back_action(
         .borrow()
         .top_focusable_window()
         .map(|w| w.kind);
-    let top_callback = vm
+    let window_callback = vm
         .framework()
         .window
         .borrow()
-        .top_back_callback_for_top_window()
-        .or_else(|| {
-            if matches!(
-                top_window_kind,
-                Some(WindowKind::Popup | WindowKind::Dialog)
-            ) {
-                return None;
+        .top_back_callback_for_top_window();
+    let callback_source = if window_callback.is_some() {
+        "window"
+    } else {
+        "bootstrap"
+    };
+    let top_callback = window_callback.or_else(|| {
+        if matches!(
+            top_window_kind,
+            Some(WindowKind::Popup | WindowKind::Dialog)
+        ) {
+            return None;
+        }
+        let view = vm.framework().view.borrow();
+        let list = view
+            .back_invoked_callbacks
+            .get("Landroid/window/OnBackInvokedDispatcher;.bootstrap")?;
+        let mut best_priority = i32::MIN;
+        let mut best = None;
+        for (prio, cb) in list {
+            if *prio >= best_priority {
+                best_priority = *prio;
+                best = Some(cb.clone());
             }
-            let view = vm.framework().view.borrow();
-            let list = view
-                .back_invoked_callbacks
-                .get("Landroid/window/OnBackInvokedDispatcher;.bootstrap")?;
-            let mut best_priority = i32::MIN;
-            let mut best = None;
-            for (prio, cb) in list {
-                if *prio >= best_priority {
-                    best_priority = *prio;
-                    best = Some(cb.clone());
-                }
-            }
-            best
-        });
+        }
+        best
+    });
+    crate::trace::event(
+        "ui",
+        format!(
+            "back dispatch top_window={top_window_kind:?} source={callback_source} back_invoked_callback={}",
+            top_callback
+                .as_ref()
+                .and_then(value_class_descriptor)
+                .unwrap_or("none")
+        ),
+    );
 
     if let Some(callback) = top_callback {
         if dex_value_is_object_like(&callback) {

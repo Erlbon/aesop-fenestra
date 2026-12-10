@@ -409,9 +409,15 @@ impl dyn FrameworkVm + '_ {
         let background = self
             .read_stored_instance_field(&invocation.arguments[0], &popup_window_background_field())
             .unwrap_or(DexValue::Null);
-        if background != DexValue::Null && background != DexValue::Int(0) {
-            return None;
-        }
+        let background_vertical_padding =
+            if background == DexValue::Null || background == DexValue::Int(0) {
+                0
+            } else {
+                // cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
+                // cite: frameworks-base Drawable.java#getPadding
+                let padding = self.drawable_padding(&background)?;
+                padding.top.wrapping_add(padding.bottom)
+            };
 
         // cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
         let display_size = self.display_size();
@@ -447,7 +453,11 @@ impl dyn FrameworkVm + '_ {
         };
         let distance_to_top = anchor_y.wrapping_add(y_offset);
 
-        Some(distance_to_bottom.max(distance_to_top))
+        Some(
+            distance_to_bottom
+                .max(distance_to_top)
+                .wrapping_sub(background_vertical_padding),
+        )
     }
 
     pub(crate) fn read_popup_window_input_method_mode(
@@ -800,6 +810,32 @@ impl dyn FrameworkVm + '_ {
         let signature = self.field_signature(&popup_window_showing_field());
         self.set_raw_field(&overlay.popup_key, &signature, DexValue::Int(0));
         true
+    }
+
+    pub(crate) fn menu_overlay_popup_key_containing_item(&self, item_id: i32) -> Option<String> {
+        self.framework()
+            .app
+            .borrow()
+            .active_menu_overlays
+            .iter()
+            .rev()
+            .find(|overlay| overlay.items.iter().any(|item| item.item_id == item_id))
+            .map(|overlay| overlay.popup_key.clone())
+    }
+
+    // cite: frameworks-base PopupWindow.java#dismiss
+    pub(crate) fn dismiss_menu_overlay_with_popup_key(&self, popup_key: &str) {
+        self.framework()
+            .app
+            .borrow_mut()
+            .active_menu_overlays
+            .retain(|overlay| overlay.popup_key != popup_key);
+        self.framework()
+            .window
+            .borrow_mut()
+            .remove_window(popup_key);
+        let signature = self.field_signature(&popup_window_showing_field());
+        self.set_raw_field(popup_key, &signature, DexValue::Int(0));
     }
 
     // cite: frameworks-base PopupWindow.java#dismiss

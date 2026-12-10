@@ -81,6 +81,29 @@ pub(crate) fn collect_text_elements_cached(
     cache: &mut LayoutResolutionCache,
     elements: &mut Vec<LayoutTextElement>,
 ) -> Result<()> {
+    collect_text_elements_recording_subtree_ends(
+        node,
+        depth,
+        frame,
+        resources,
+        theme,
+        cache,
+        elements,
+        &mut BTreeMap::new(),
+    )
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchDraw, buildOrderedChildList
+pub(crate) fn collect_text_elements_recording_subtree_ends(
+    node: &ViewNode,
+    depth: usize,
+    frame: LayoutFrame,
+    resources: Option<&[u8]>,
+    theme: Option<&LayoutTheme>,
+    cache: &mut LayoutResolutionCache,
+    elements: &mut Vec<LayoutTextElement>,
+    subtree_ends: &mut BTreeMap<u32, usize>,
+) -> Result<()> {
     if !is_node_visible(node) {
         return Ok(());
     }
@@ -123,8 +146,9 @@ pub(crate) fn collect_text_elements_cached(
             height: frame.height.max(4096),
         };
         let mut scroll_elements = Vec::new();
+        let mut scroll_subtree_ends = BTreeMap::new();
         for (child, child_frame) in measure_child_frames(node, content_frame) {
-            collect_text_elements_cached(
+            collect_text_elements_recording_subtree_ends(
                 child,
                 depth + 1,
                 child_frame,
@@ -132,6 +156,7 @@ pub(crate) fn collect_text_elements_cached(
                 theme,
                 cache,
                 &mut scroll_elements,
+                &mut scroll_subtree_ends,
             )?;
         }
         for element in &mut scroll_elements {
@@ -139,12 +164,17 @@ pub(crate) fn collect_text_elements_cached(
                 element.clip = Some(frame);
             }
         }
+        let scroll_start = elements.len();
+        for (view_id, end) in scroll_subtree_ends {
+            subtree_ends.insert(view_id, scroll_start + end);
+        }
         elements.extend(scroll_elements);
+        record_subtree_end(node, elements, subtree_ends);
         return Ok(());
     }
 
     for (child, child_frame) in measure_child_frames(node, frame) {
-        collect_text_elements_cached(
+        collect_text_elements_recording_subtree_ends(
             child,
             depth + 1,
             child_frame,
@@ -152,10 +182,22 @@ pub(crate) fn collect_text_elements_cached(
             theme,
             cache,
             elements,
+            subtree_ends,
         )?;
     }
+    record_subtree_end(node, elements, subtree_ends);
 
     Ok(())
+}
+
+fn record_subtree_end(
+    node: &ViewNode,
+    elements: &[LayoutTextElement],
+    subtree_ends: &mut BTreeMap<u32, usize>,
+) {
+    if let Some(view_id) = node_id(node) {
+        subtree_ends.insert(view_id, elements.len());
+    }
 }
 
 pub(crate) struct AdapterRowsRender {
@@ -699,18 +741,39 @@ pub(crate) fn node_style_resource_id(
     theme: Option<&LayoutTheme>,
     cache: &mut LayoutResolutionCache,
 ) -> Option<u32> {
-    let style_attr = attribute(node, "style")?;
+    let Some(style_attr) = attribute(node, "style") else {
+        let default_style_attribute = widget_default_style_attribute(&node.name)?;
+        return theme_style_reference(resources, theme?, cache, default_style_attribute);
+    };
     match style_attr.typed_value {
         XmlValue::Reference(id) if id != 0 => Some(id),
         XmlValue::AttributeReference(attribute_id) => {
-            let theme = theme?;
-            let primitive =
-                resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)?;
-            match primitive {
-                resource_table::ResourcePrimitive::Reference(id) if id != 0 => Some(id),
-                _ => None,
-            }
+            theme_style_reference(resources, theme?, cache, attribute_id)
         }
+        _ => None,
+    }
+}
+
+fn theme_style_reference(
+    resources: &[u8],
+    theme: &LayoutTheme,
+    cache: &mut LayoutResolutionCache,
+    attribute_id: u32,
+) -> Option<u32> {
+    let primitive = resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)?;
+    match primitive {
+        resource_table::ResourcePrimitive::Reference(id) if id != 0 => Some(id),
+        _ => None,
+    }
+}
+
+// cite: frameworks-base Button.java#getButtonDefaultStyleAttr
+// cite: frameworks-base EditText.java#EditText
+// cite: frameworks-base public-final.xml#buttonStyle, editTextStyle
+fn widget_default_style_attribute(node_name: &str) -> Option<u32> {
+    match node_name {
+        "Button" | "android.widget.Button" => Some(0x0101_0048),
+        "EditText" | "android.widget.EditText" => Some(0x0101_006e),
         _ => None,
     }
 }

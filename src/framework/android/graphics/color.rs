@@ -1,3 +1,4 @@
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
@@ -51,8 +52,75 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(I)I",
             handler: blue,
         },
+        // cite: frameworks-base Color.java#colorToHSV, RGBToHSV
+        MethodSpec {
+            name: "colorToHSV",
+            proto: "(I[F)V",
+            handler: color_to_hsv,
+        },
     ],
 }];
+
+// cite: frameworks-base Color.java#colorToHSV, RGBToHSV
+fn color_to_hsv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(color), hsv]) = call.args() else {
+        return Ok(None);
+    };
+    let color = *color;
+    let hsv = hsv.clone();
+    if matches!(hsv, DexValue::Null | DexValue::Int(0)) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    let Some(length) = call.vm().array_len(&hsv) else {
+        return Ok(None);
+    };
+    if length < 3 {
+        let exception = call.alloc_object("Ljava/lang/RuntimeException;");
+        call.vm().write_stored_instance_field(
+            &exception,
+            &DexFieldId {
+                class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+                type_descriptor: "Ljava/lang/String;".to_owned(),
+                name: "detailMessage".to_owned(),
+            },
+            DexValue::String(std::rc::Rc::from("3 components required for hsv")),
+        );
+        return Ok(Some(DexExecutionResult::Throw(exception)));
+    }
+    let components = rgb_to_hsv((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+    for (index, component) in components.into_iter().enumerate() {
+        if !call.vm().array_set(&hsv, index, DexValue::Float(component)) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: skia SkColor.cpp#SkRGBToHSV
+fn rgb_to_hsv(red: i32, green: i32, blue: i32) -> [f32; 3] {
+    let min = red.min(green).min(blue);
+    let max = red.max(green).max(blue);
+    let delta = max - min;
+    let value = max as f32 / 255.0;
+    if delta == 0 {
+        return [0.0, 0.0, value];
+    }
+    let saturation = delta as f32 / max as f32;
+    let mut hue = if red == max {
+        (green - blue) as f32 / delta as f32
+    } else if green == max {
+        2.0 + (blue - red) as f32 / delta as f32
+    } else {
+        4.0 + (red - green) as f32 / delta as f32
+    };
+    hue *= 60.0;
+    if hue < 0.0 {
+        hue += 360.0;
+    }
+    [hue, saturation, value]
+}
 
 fn argb(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(args) = call.args() else {

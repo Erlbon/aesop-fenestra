@@ -817,7 +817,7 @@ pub(in crate::host_window) fn rendered_click_target_at(
                 });
             }
 
-            if let Some(view_id) = dialog.text_elements.iter().rev().find_map(|element| {
+            if let Some(target) = dialog.text_elements.iter().rev().find_map(|element| {
                 let view_id = element.view_id?;
                 if !element.enabled {
                     return None;
@@ -828,9 +828,17 @@ pub(in crate::host_window) fn rendered_click_target_at(
                     width: element.width,
                     height: element.height,
                 };
-                frame.contains_host_point(x, y).then_some(view_id)
+                if !frame.contains_host_point(x, y) {
+                    return None;
+                }
+                // cite: frameworks-base View.java#onTouchEvent, requestFocus
+                if element.editable {
+                    Some(RenderedClickTarget::FocusView(view_id))
+                } else {
+                    Some(RenderedClickTarget::View(view_id))
+                }
             }) {
-                return Some(RenderedClickTarget::View(view_id));
+                return Some(target);
             }
 
             return Some(RenderedClickTarget::DialogSurface { dialog_index });

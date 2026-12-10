@@ -630,6 +630,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: get_padding,
             },
+            // cite: frameworks-base View.java#getPaddingStart, getPaddingEnd
+            MethodSpec {
+                name: "getPaddingStart",
+                proto: "()I",
+                handler: get_padding_relative,
+            },
+            MethodSpec {
+                name: "getPaddingEnd",
+                proto: "()I",
+                handler: get_padding_relative,
+            },
+            // cite: frameworks-base View.java#resolveSizeAndState
+            MethodSpec {
+                name: "resolveSizeAndState",
+                proto: "(III)I",
+                handler: resolve_size_and_state,
+            },
+            // cite: frameworks-base View.java#setClipToOutline
+            MethodSpec {
+                name: "setClipToOutline",
+                proto: "(Z)V",
+                handler: set_clip_to_outline,
+            },
             // cite: frameworks-base View.java#setOnApplyWindowInsetsListener, setWindowInsetsAnimationCallback, setViewTranslationCallback
             MethodSpec {
                 name: "setOnApplyWindowInsetsListener",
@@ -2543,6 +2566,79 @@ fn get_padding(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         })
         .unwrap_or(0);
     Ok(Some(DexExecutionResult::Int(value)))
+}
+
+// cite: frameworks-base View.java#getPaddingStart, getPaddingEnd, getLayoutDirection
+fn get_padding_relative(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const LAYOUT_DIRECTION_RTL: i32 = 1;
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let receiver = receiver.clone();
+    if let Some(DexValue::Int(LAYOUT_DIRECTION_RTL)) =
+        call.read_field(&receiver, &view_field("I", "layoutDirection"))
+    {
+        return Ok(None);
+    }
+    let padding_name = match call.method().name.as_str() {
+        "getPaddingStart" => "paddingLeft",
+        "getPaddingEnd" => "paddingRight",
+        _ => return Ok(None),
+    };
+    let value = match call.read_field(&receiver, &view_field("I", padding_name)) {
+        Some(DexValue::Int(value)) => value,
+        _ => 0,
+    };
+    Ok(Some(DexExecutionResult::Int(value)))
+}
+
+// cite: frameworks-base View.java#resolveSizeAndState, MEASURED_STATE_MASK, MEASURED_STATE_TOO_SMALL
+fn resolve_size_and_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const MODE_MASK: i32 = 0x3 << 30;
+    const EXACTLY: i32 = 1 << 30;
+    const AT_MOST: i32 = 2 << 30;
+    const MEASURED_STATE_MASK: i32 = 0xff00_0000_u32 as i32;
+    const MEASURED_STATE_TOO_SMALL: i32 = 0x0100_0000;
+    let Some(
+        [DexValue::Int(size), DexValue::Int(measure_spec), DexValue::Int(child_measured_state)],
+    ) = call.args()
+    else {
+        return Ok(None);
+    };
+    let (size, measure_spec, child_measured_state) = (*size, *measure_spec, *child_measured_state);
+    let spec_mode = measure_spec & MODE_MASK;
+    let spec_size = measure_spec & !MODE_MASK;
+    let result = match spec_mode {
+        AT_MOST if spec_size < size => spec_size | MEASURED_STATE_TOO_SMALL,
+        EXACTLY => spec_size,
+        _ => size,
+    };
+    Ok(Some(DexExecutionResult::Int(
+        result | (child_measured_state & MEASURED_STATE_MASK),
+    )))
+}
+
+// cite: frameworks-base View.java#setClipToOutline, damageInParent
+fn set_clip_to_outline(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(clip)]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(receiver) {
+        return Ok(None);
+    }
+    let receiver = receiver.clone();
+    let clip = i32::from(*clip != 0);
+    let field = view_field("Z", "clipToOutline");
+    let previous = match call.read_field(&receiver, &field) {
+        Some(DexValue::Int(value)) => value,
+        _ => 0,
+    };
+    call.write_field(&receiver, &field, DexValue::Int(clip));
+    if previous != clip {
+        call.vm().mark_view_render_node_dirty(&receiver);
+    }
+    call.view_mut().request_draw_traversal();
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn set_window_insets_animation_callback(

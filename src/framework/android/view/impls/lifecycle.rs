@@ -1389,6 +1389,7 @@ impl dyn FrameworkVm + '_ {
                 let Some(adapter_view_id) = self.view_id_from_value(&view) else {
                     continue;
                 };
+                let adapts_preference_group = self.recycler_view_adapts_preference_group(&view);
                 let (measure_w, measure_h) = self
                     .framework()
                     .view
@@ -1471,8 +1472,11 @@ impl dyn FrameworkVm + '_ {
                         captured_rows.push(row);
                     }
                 }
+                // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter
                 match item_layout_id {
-                    Some(item_layout_id) if !captured_rows.is_empty() => {
+                    Some(item_layout_id)
+                        if !captured_rows.is_empty() && !adapts_preference_group =>
+                    {
                         self.store_adapter_rows(DexAdapterRows {
                             adapter_view_id,
                             item_layout_id,
@@ -2015,6 +2019,24 @@ impl dyn FrameworkVm + '_ {
                 DexValue::Float(value),
             );
         }
+        // cite: frameworks-base View.java#setClipToOutline
+        // cite: frameworks-base RenderNode.java#setClipToOutline
+        let clip_to_outline = match self.read_stored_instance_field(
+            view,
+            &DexFieldId {
+                class_descriptor: "Landroid/view/View;".to_owned(),
+                type_descriptor: "Z".to_owned(),
+                name: "clipToOutline".to_owned(),
+            },
+        ) {
+            Some(DexValue::Int(value)) => value,
+            _ => 0,
+        };
+        self.write_stored_instance_field(
+            render_node,
+            &render_node_clip_to_outline_field(),
+            DexValue::Int(clip_to_outline),
+        );
     }
 
     // cite: frameworks-base ThreadedRenderer.java#updateRootDisplayList

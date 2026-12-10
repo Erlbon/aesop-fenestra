@@ -1,3 +1,5 @@
+mod padding;
+
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
@@ -100,6 +102,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(ZZ)Z",
                 handler: drawable_set_visible,
             },
+            // cite: frameworks-base Drawable.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::drawable_get_padding,
+            },
             // cite: frameworks-base Drawable.java#setCallback, getCallback
             MethodSpec {
                 name: "setCallback",
@@ -147,6 +155,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/graphics/Bitmap;",
                 handler: bitmap_drawable_get_bitmap,
             },
+            // cite: frameworks-base NinePatchDrawable.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::bitmap_drawable_get_padding,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -176,7 +190,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: frameworks-base LayerDrawable.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::unmodelled_get_padding,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/RippleDrawable;",
@@ -245,7 +266,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: frameworks-base GradientDrawable.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::gradient_drawable_get_padding,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/StateListDrawable;",
@@ -256,7 +284,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: frameworks-base DrawableContainer.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::unmodelled_get_padding,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/InsetDrawable;",
@@ -294,6 +329,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getDrawable",
                 proto: "()Landroid/graphics/drawable/Drawable;",
                 handler: inset_drawable_get_drawable,
+            },
+            // cite: frameworks-base InsetDrawable.java#getPadding
+            MethodSpec {
+                name: "getPadding",
+                proto: "(Landroid/graphics/Rect;)Z",
+                handler: padding::inset_drawable_get_padding,
             },
         ],
     },

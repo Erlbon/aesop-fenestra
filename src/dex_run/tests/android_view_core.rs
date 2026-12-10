@@ -12578,3 +12578,258 @@ fn aosp_observable_per_instance_isolation_and_view_group_has_focusable() {
         Some(DexExecutionResult::Throw(_))
     ));
 }
+
+#[test]
+fn builtin_view_padding_start_and_end_follow_left_and_right_in_ltr() {
+    // cite: frameworks-base View.java#getPaddingStart, getPaddingEnd
+    let program = DexProgram::new(Vec::new());
+    let view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:relative-padding"));
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/view/View;",
+                "setPadding",
+                "V",
+                &["I", "I", "I", "I"]
+            ),
+            Some(&test_invocation(vec![
+                view.clone(),
+                DexValue::Int(1),
+                DexValue::Int(2),
+                DexValue::Int(3),
+                DexValue::Int(4),
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    for (name, expected) in [("getPaddingStart", 1), ("getPaddingEnd", 3)] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &test_method("Landroid/view/View;", name, "I", &[]),
+                Some(&test_invocation(vec![view.clone()]))
+            ),
+            Some(DexExecutionResult::Int(expected))
+        );
+    }
+}
+
+#[test]
+fn builtin_view_padding_start_and_end_are_missing_for_rtl_layout_direction() {
+    // cite: frameworks-base View.java#getPaddingStart, getPaddingEnd, getLayoutDirection
+    let program = DexProgram::new(Vec::new());
+    let view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:rtl"));
+    assert!(program.write_stored_instance_field(
+        &view,
+        &view_layout_direction_field(),
+        DexValue::Int(1)
+    ));
+    for name in ["getPaddingStart", "getPaddingEnd"] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &test_method("Landroid/view/View;", name, "I", &[]),
+                Some(&test_invocation(vec![view.clone()]))
+            ),
+            None
+        );
+    }
+}
+
+#[test]
+fn builtin_view_resolve_size_and_state_matches_view_java() {
+    // cite: frameworks-base View.java#resolveSizeAndState
+    let program = DexProgram::new(Vec::new());
+    let resolve = test_method(
+        "Landroid/view/View;",
+        "resolveSizeAndState",
+        "I",
+        &["I", "I", "I"],
+    );
+    const AT_MOST: i32 = 2 << 30;
+    const EXACTLY: i32 = 1 << 30;
+    const UNSPECIFIED: i32 = 0;
+    const TOO_SMALL: i32 = 0x0100_0000;
+    for (size, spec, child_state, expected) in [
+        (150, AT_MOST | 100, 0, 100 | TOO_SMALL),
+        (50, AT_MOST | 100, 0, 50),
+        (150, EXACTLY | 80, 0, 80),
+        (150, UNSPECIFIED | 80, 0, 150),
+        (50, EXACTLY | 80, 0x0200_0000, 80 | 0x0200_0000),
+        (
+            150,
+            AT_MOST | 100,
+            0x0200_0000,
+            100 | TOO_SMALL | 0x0200_0000,
+        ),
+    ] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &resolve,
+                Some(&test_invocation(vec![
+                    DexValue::Int(size),
+                    DexValue::Int(spec),
+                    DexValue::Int(child_state),
+                ]))
+            ),
+            Some(DexExecutionResult::Int(expected)),
+            "size={size} spec={spec:#x} state={child_state:#x}"
+        );
+    }
+}
+
+#[test]
+fn builtin_view_set_clip_to_outline_stores_flag() {
+    // cite: frameworks-base View.java#setClipToOutline
+    let program = DexProgram::new(Vec::new());
+    let view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:clip"));
+    let set_clip = test_method("Landroid/view/View;", "setClipToOutline", "V", &["Z"]);
+    let clip_field = DexFieldId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "clipToOutline".to_owned(),
+    };
+    for (argument, expected) in [(1, 1), (1, 1), (0, 0)] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &set_clip,
+                Some(&test_invocation(vec![
+                    view.clone(),
+                    DexValue::Int(argument)
+                ]))
+            ),
+            Some(DexExecutionResult::Void)
+        );
+        assert_eq!(
+            program.read_stored_instance_field(&view, &clip_field),
+            Some(DexValue::Int(expected))
+        );
+    }
+}
+
+#[test]
+fn builtin_text_view_get_current_text_color_reads_set_color() {
+    // cite: frameworks-base TextView.java#getCurrentTextColor, setTextColor, updateTextColors
+    let program = DexProgram::new(Vec::new());
+    let text_view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/TextView;:color"));
+    let get_current = test_method("Landroid/widget/TextView;", "getCurrentTextColor", "I", &[]);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &get_current,
+            Some(&test_invocation(vec![text_view.clone()]))
+        ),
+        None
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method("Landroid/widget/TextView;", "setTextColor", "V", &["I"]),
+            Some(&test_invocation(vec![
+                text_view.clone(),
+                DexValue::Int(0xff11_2233_u32 as i32)
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_current, Some(&test_invocation(vec![text_view]))),
+        Some(DexExecutionResult::Int(0xff11_2233_u32 as i32))
+    );
+}
+
+#[test]
+fn builtin_view_group_layout_transition_defaults_to_null_and_round_trips() {
+    // cite: frameworks-base ViewGroup.java#getLayoutTransition, setLayoutTransition
+    let program = DexProgram::new(Vec::new());
+    let group = DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:transition"));
+    let get_transition = test_method(
+        "Landroid/view/ViewGroup;",
+        "getLayoutTransition",
+        "Landroid/animation/LayoutTransition;",
+        &[],
+    );
+    let set_transition = test_method(
+        "Landroid/view/ViewGroup;",
+        "setLayoutTransition",
+        "V",
+        &["Landroid/animation/LayoutTransition;"],
+    );
+    let transition = program.allocate_object("Landroid/animation/LayoutTransition;".to_owned());
+    assert_eq!(
+        program.invoke_builtin_method(&get_transition, Some(&test_invocation(vec![group.clone()]))),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &set_transition,
+            Some(&test_invocation(vec![group.clone(), transition.clone()]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_transition, Some(&test_invocation(vec![group.clone()]))),
+        Some(DexExecutionResult::Value(transition))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &set_transition,
+            Some(&test_invocation(vec![group.clone(), DexValue::Null]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_transition, Some(&test_invocation(vec![group]))),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+}
+
+#[test]
+fn builtin_view_tree_observer_remove_global_on_layout_listener_is_removeon_alias() {
+    // cite: frameworks-base ViewTreeObserver.java#removeGlobalOnLayoutListener, removeOnGlobalLayoutListener
+    let program = DexProgram::new(Vec::new());
+    let observer = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/view/ViewTreeObserver;:reference:Landroid/view/View;:alias",
+    ));
+    let listener = DexValue::Reference(std::rc::Rc::from("alias-layout-listener"));
+    let listener_type = "Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;";
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/view/ViewTreeObserver;",
+                "addOnGlobalLayoutListener",
+                "V",
+                &[listener_type]
+            ),
+            Some(&test_invocation(vec![observer.clone(), listener.clone()]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program
+            .runtime
+            .framework
+            .view
+            .borrow()
+            .view_tree_global_layout_listeners
+            .get(&map_identity_key(&observer))
+            .cloned(),
+        Some(vec![listener.clone()])
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/view/ViewTreeObserver;",
+                "removeGlobalOnLayoutListener",
+                "V",
+                &[listener_type]
+            ),
+            Some(&test_invocation(vec![observer.clone(), listener]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert!(program
+        .runtime
+        .framework
+        .view
+        .borrow()
+        .view_tree_global_layout_listeners
+        .get(&map_identity_key(&observer))
+        .is_none_or(Vec::is_empty));
+}

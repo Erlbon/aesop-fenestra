@@ -826,39 +826,40 @@ pub(super) fn activity_text_elements(
     let side_margin = 24u32;
 
     for source in &summary.text_elements {
-        if let Some(frame) = source.frame {
-            if frame.width != 0 && frame.height != 0 {
-                elements.push(host_window::ActivityTextElement {
-                    text: source.text.clone(),
-                    kind: activity_text_kind(source.kind),
-                    view_id: activity_view_id(source.view_id),
-                    preference_key: None,
-                    accessory: None,
-                    image: source
-                        .drawable
-                        .as_ref()
-                        .map(|drawable| activity_image(drawable, source.drawable_padding)),
-                    text_size: source.text_size,
-                    text_padding_left: source.text_padding_left,
-                    text_padding_right: source.text_padding_right,
-                    text_color: source.text_color,
-                    background_color: source.background_color,
-                    background_corner_radius: source.background_corner_radius,
-                    background_border_color: source.background_border_color,
-                    background_border_width: source.background_border_width,
-                    elevation_px: source.elevation_px,
-                    alignment: activity_text_alignment(source.alignment),
-                    editable: source.editable,
-                    enabled: source.enabled,
-                    cursor: None,
-                    x: frame.x,
-                    y: i32::try_from(frame.y).unwrap_or(i32::MAX),
-                    width: frame.width,
-                    height: frame.height,
-                    clip: source.clip.map(layout_frame_to_activity_rect),
-                });
-                continue;
-            }
+        if let Some(frame) = source
+            .frame
+            .filter(|frame| frame.width != 0 && frame.height != 0)
+        {
+            elements.push(host_window::ActivityTextElement {
+                text: source.text.clone(),
+                kind: activity_text_kind(source.kind),
+                view_id: activity_view_id(source.view_id),
+                preference_key: None,
+                accessory: None,
+                image: source
+                    .drawable
+                    .as_ref()
+                    .map(|drawable| activity_image(drawable, source.drawable_padding)),
+                text_size: source.text_size,
+                text_padding_left: source.text_padding_left,
+                text_padding_right: source.text_padding_right,
+                text_color: source.text_color,
+                background_color: source.background_color,
+                background_corner_radius: source.background_corner_radius,
+                background_border_color: source.background_border_color,
+                background_border_width: source.background_border_width,
+                elevation_px: source.elevation_px,
+                alignment: activity_text_alignment(source.alignment),
+                editable: source.editable,
+                enabled: source.enabled,
+                cursor: None,
+                x: frame.x,
+                y: i32::try_from(frame.y).unwrap_or(i32::MAX),
+                width: frame.width,
+                height: frame.height,
+                clip: source.clip.map(layout_frame_to_activity_rect),
+            });
+            continue;
         }
 
         let row = elements.len() as u32;
@@ -870,14 +871,14 @@ pub(super) fn activity_text_elements(
             .saturating_add(side_margin)
             > window_height
         {
-            break;
+            continue;
         }
 
         let x = side_margin + (source.depth as u32).saturating_mul(8).min(72);
         let width = window_width.saturating_sub(x + side_margin);
 
         if width == 0 {
-            break;
+            continue;
         }
 
         elements.push(host_window::ActivityTextElement {

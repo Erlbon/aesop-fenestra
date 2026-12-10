@@ -17,15 +17,12 @@ enum EnterBehavior {
 }
 
 impl dyn FrameworkVm + '_ {
+    // cite: frameworks-base ViewRootImpl.java#ViewPostImeInputStage, processKeyEvent
     pub(crate) fn focused_view(&self) -> Option<DexValue> {
-        if let Some(view) = self
-            .framework()
-            .window
-            .borrow()
-            .top_focusable_window()
-            .and_then(|w| w.focused_view.clone())
-        {
-            return Some(view);
+        if let Some(window) = self.framework().window.borrow().top_focusable_window() {
+            if window.focused_view.is_some() || window.kind != WindowKind::Activity {
+                return window.focused_view.clone();
+            }
         }
         self.framework().view.borrow().focused_view.clone()
     }
@@ -67,15 +64,21 @@ impl dyn FrameworkVm + '_ {
             }
         }
 
-        if let Some(window) = self
+        let focus_is_in_activity_window = match self
             .framework()
             .window
             .borrow_mut()
             .top_focusable_window_mut()
         {
-            window.focused_view = view.clone();
+            Some(window) => {
+                window.focused_view = view.clone();
+                window.kind == WindowKind::Activity
+            }
+            None => true,
+        };
+        if focus_is_in_activity_window {
+            self.framework().view.borrow_mut().focused_view = view;
         }
-        self.framework().view.borrow_mut().focused_view = view;
         true
     }
 
@@ -130,8 +133,11 @@ impl dyn FrameworkVm + '_ {
             return Ok(0);
         }
 
+        // cite: frameworks-base ViewRootImpl.java#processPointerEvent
+        // cite: frameworks-base View.java#onTouchEvent, requestFocus
         let view = self
-            .active_registered_view_by_id(view_id)
+            .active_dialog_registered_view_by_id(view_id)
+            .or_else(|| self.active_registered_view_by_id(view_id))
             .unwrap_or_else(|| view_reference(view_id));
 
         Ok(i32::from(self.set_focused_view(Some(view))))

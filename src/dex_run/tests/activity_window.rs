@@ -885,6 +885,35 @@ fn frameworks_phone_window_decor_view_has_decor_view_runtime_type() {
     );
 }
 
+// cite: frameworks-base ActivityThread.java#handleResumeActivity
+#[test]
+fn activity_window_attributes_have_base_application_type_aosp_activity_thread() {
+    let program = DexProgram::new(Vec::new());
+    let window = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/view/Window;:activity:object:15",
+    ));
+    let get_attributes = DexMethodId {
+        class_descriptor: "Landroid/view/Window;".to_owned(),
+        name: "getAttributes".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Landroid/view/WindowManager$LayoutParams;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+
+    let Some(DexExecutionResult::Value(attributes)) =
+        program.invoke_builtin_method(&get_attributes, Some(&test_invocation(vec![window])))
+    else {
+        panic!("getAttributes should return the window's layout params");
+    };
+
+    assert_eq!(
+        crate::window_manager::read_layout_params_from_vm(program.fw(), &attributes).window_type,
+        crate::window_manager::TYPE_BASE_APPLICATION
+    );
+}
+
 #[test]
 fn builtin_window_attributes_are_window_scoped_and_replaceable() {
     let program = DexProgram::new(Vec::new());

@@ -10,6 +10,26 @@ pub(super) fn test_invocation(arguments: Vec<DexValue>) -> DexInvocation {
     }
 }
 
+pub(super) fn test_method(
+    class_descriptor: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+) -> DexMethodId {
+    DexMethodId {
+        class_descriptor: class_descriptor.to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: String::new(),
+            return_type: return_type.to_owned(),
+            parameters: parameters
+                .iter()
+                .map(|parameter| (*parameter).to_owned())
+                .collect(),
+        },
+    }
+}
+
 pub(super) fn minimal_field_class_dex() -> Vec<u8> {
     const DEX_HEADER_SIZE: usize = 0x70;
     const DEX_HEADER_SIZE_U32: u32 = 0x70;

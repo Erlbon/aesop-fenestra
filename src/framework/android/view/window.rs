@@ -562,6 +562,11 @@ fn ensure_window_attributes_obj(call: &mut FrameworkCall<'_>, window: &DexValue)
         call.value_identity_key(window)
     )));
     let mut defaults = WindowLayoutParams::default();
+    // cite: frameworks-base ActivityThread.java#handleResumeActivity
+    if matches!(window, DexValue::Reference(r) if r.starts_with("Landroid/view/Window;:activity:"))
+    {
+        defaults.window_type = window_manager::TYPE_BASE_APPLICATION;
+    }
     if matches!(window, DexValue::Reference(r) if r.starts_with("Landroid/view/Window;:dialog:")) {
         defaults.window_type = window_manager::TYPE_APPLICATION_ATTACHED_DIALOG;
         defaults.flags = window_manager::FLAG_DIM_BEHIND;

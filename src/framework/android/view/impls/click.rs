@@ -1139,9 +1139,11 @@ impl dyn FrameworkVm + '_ {
         if !item.enabled {
             return Ok(0);
         }
+        let popup_key = self.menu_overlay_popup_key_containing_item(item_id);
 
         // cite: androidx SupportMenuInflater.java#setItem, InflatedOnMenuItemClickListener
         // cite: androidx MenuItemImpl.java#invoke
+        // cite: androidx MenuBuilder.java#performItemAction, close
         if let Some(method_name) = item.on_click.as_deref() {
             let menu_item = DexValue::Reference(std::rc::Rc::from(format!(
                 "Landroid/view/MenuItem;:option/{item_id}"
@@ -1152,19 +1154,18 @@ impl dyn FrameworkVm + '_ {
                 depth,
             )?;
             if handled != 0 {
-                self.dismiss_menu_overlay_containing_item(item_id);
+                if let Some(popup_key) = &popup_key {
+                    self.dismiss_menu_overlay_with_popup_key(popup_key);
+                }
                 return Ok(handled);
             }
         }
 
         if let Some(listener) = self.active_menu_overlay_item_listener(item_id) {
             let handled = self.dispatch_popup_menu_item_click(&listener, item_id, depth)?;
-            let popup_key = map_identity_key(&list_view);
-            self.framework()
-                .app
-                .borrow_mut()
-                .active_menu_overlays
-                .retain(|overlay| overlay.popup_key != popup_key);
+            if let Some(popup_key) = &popup_key {
+                self.dismiss_menu_overlay_with_popup_key(popup_key);
+            }
             return Ok(handled);
         }
 
