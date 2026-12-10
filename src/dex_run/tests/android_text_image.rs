@@ -4018,6 +4018,10 @@ fn builtin_edge_effect_pull_distance_clamps_and_finishes() {
 // cite: frameworks-base MediaCodec.java#queueInputBuffer, dequeueOutputBuffer, release
 // cite: frameworks-base MediaFormat.java#getInteger
 #[test]
+#[cfg_attr(
+    not(feature = "media-ffmpeg"),
+    ignore = "needs the media-ffmpeg AAC encoder"
+)]
 fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() {
     let program = DexProgram::new(Vec::new());
 

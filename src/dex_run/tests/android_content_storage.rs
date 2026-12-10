@@ -954,6 +954,7 @@ fn cts_sqlite_transactions_persist_through_guest_vfs_reopen() {
     fs::remove_dir_all(app_dir).ok();
 }
 
+#[cfg(unix)]
 fn guest_vfs_transaction_method(name: &str) -> DexMethodId {
     DexMethodId {
         class_descriptor: "Landroid/database/sqlite/SQLiteDatabase;".to_owned(),
@@ -966,6 +967,7 @@ fn guest_vfs_transaction_method(name: &str) -> DexMethodId {
     }
 }
 
+#[cfg(unix)]
 fn assert_guest_vfs_transaction_void(
     program: &DexProgram,
     method: &DexMethodId,

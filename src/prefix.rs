@@ -6,6 +6,16 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{Result, WinedroidError};
 
+#[cfg(not(windows))]
+fn host_home_directory() -> Option<OsString> {
+    env::var_os("HOME")
+}
+
+#[cfg(windows)]
+fn host_home_directory() -> Option<OsString> {
+    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WinedroidPrefix {
     root: PathBuf,
@@ -13,7 +23,7 @@ pub struct WinedroidPrefix {
 
 impl WinedroidPrefix {
     pub fn default() -> Result<Self> {
-        Self::resolve(env::var_os("WINEDROID_PREFIX"), env::var_os("HOME"))
+        Self::resolve(env::var_os("WINEDROID_PREFIX"), host_home_directory())
     }
 
     fn resolve(prefix_env: Option<OsString>, home_env: Option<OsString>) -> Result<Self> {
