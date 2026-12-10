@@ -203,6 +203,9 @@ Environment variables the runtime honors:
                                        screenshot, dumps, autoclose) works
                                        unchanged
 - WINEDROID_AUTOMATION_SCRIPT=<file>   timed input driver (see below)
+- WINEDROID_HOST_CLIPBOARD=1|0         1 shares the host clipboard even in
+                                       headless/automated runs (where it is
+                                       off by default); 0 turns it off
 - WINEDROID_AUTOMATION_INTERACTIVE=1   allow real mouse/keyboard input on the
                                        window while automation (script or
                                        autoclick targets) is active; without

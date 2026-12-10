@@ -35,6 +35,32 @@ Both use `--no-default-features --features jit,gpu,audio` unless
 | `UUID.randomUUID` | `/dev/urandom` | `BCryptGenRandom` (system RNG) |
 | Guest `FileNotFoundException` text | host `strerror` text | bionic wording mapped from the error kind |
 | Default prefix | `$HOME/.winedroid/default` | `HOME`, else `USERPROFILE` |
+| Host clipboard (`src/host_clipboard.rs`) | macOS: `pbcopy` / `pbpaste`; Linux: none | `CF_UNICODETEXT` through `OpenClipboard` / `SetClipboardData` / `GetClipboardData`; `\n` written as `\r\n`, `\r\n` read as `\n` |
+
+### Host clipboard
+
+Plain text goes both ways. Copy or Cut in an Android text field (Ctrl+C,
+Ctrl+X, or the app's own menu), `ClipboardManager.setPrimaryClip` and
+`setText` put the first item's text on the Windows clipboard.
+`getPrimaryClip`, `getText`, `hasPrimaryClip` and Paste (Ctrl+V) read it
+back, so text copied in any Windows program pastes into the app. As on
+Android, there is one clipboard: a later copy in Windows replaces the app's
+own clip, and Windows content with no text (a picture, a file) means no clip.
+`clearPrimaryClip` empties the Windows clipboard.
+
+The host clipboard is off in headless and automated runs
+(`WINEDROID_HEADLESS`, `WINEDROID_AUTOMATION_SCRIPT`), so a test run cannot
+overwrite what the user copied. `WINEDROID_HOST_CLIPBOARD=1` turns it on
+anyway, `0` turns it off everywhere; any other value is reported and ignored.
+Unit tests never touch it. The one test that uses the real Windows clipboard
+is ignored by default:
+
+```powershell
+cargo test --no-default-features --features jit,gpu,audio real_windows_clipboard_round_trip -- --ignored
+```
+
+Not done: images and other formats, and `OnPrimaryClipChangedListener` for
+copies made outside the app (listeners hear only the app's own copies).
 
 ### Why path-based access is safe on Windows
 
@@ -79,7 +105,10 @@ test always runs, since junctions need no privilege.
 On 10 Dec 2026, Windows 11 x64, release build with `jit,gpu,audio`:
 
 - OpenCalc 3.2.0 (F-Droid build 53): runs in a window; sums, the menu and
-  Settings work, and preferences are saved in the sandbox.
+  Settings work, and preferences are saved in the sandbox. Clipboard, run
+  headless with `WINEDROID_HOST_CLIPBOARD=1`: `12×3+6` put on the Windows
+  clipboard pastes into the input with Ctrl+V and shows 42; after `=`,
+  Ctrl+A and Ctrl+C leave `42` on the Windows clipboard.
 - Little File Explorer 4.18 (F-Droid build 20): runs; browses shared storage,
   including non-ASCII file names, and opens its menu and dialogs.
 
@@ -91,7 +120,7 @@ in the Windows layer.
 
 - FFmpeg (`media-ffmpeg`): not built for MSVC yet; MediaCodec AAC, MediaMuxer
   and the FFmpeg extractor report the backend as disabled.
-- Host clipboard: macOS only upstream; nothing on Windows (or Linux).
+- Host clipboard: plain text only (see above); none on Linux.
 - File names are case-insensitive on NTFS, while Android's are not.
 - Directory `fsync` has no Windows counterpart and is not attempted.
 - An app cannot rename or delete a folder while WineDroid holds a capability
