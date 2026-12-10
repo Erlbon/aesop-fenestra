@@ -6,14 +6,33 @@ and WebAssembly only.
 ## Build and test
 
 Needs Rust stable for `x86_64-pc-windows-msvc` and the Visual Studio Build
-Tools with the C++ workload. FFmpeg is not built on Windows yet, so turn the
-default features off and name the rest:
+Tools with the C++ workload.
+
+The default features include `media-ffmpeg`, which links a static FFmpeg
+7.1.1. Build it once with MSVC; this needs MSYS2 (`C:\msys64`, or set
+`WINEDROID_MSYS2_ROOT`) with `make` and `diffutils`:
 
 ```powershell
-cargo build --release --no-default-features --features jit,gpu,audio --bin winedroid
-cargo test --no-default-features --features jit,gpu,audio
+.\scripts\build_ffmpeg_static.ps1
+```
+
+The wrapper loads `vcvars64.bat` and runs `scripts/build_ffmpeg_static.sh`
+in MSYS2's bash, which configures FFmpeg with `--toolchain=msvc`. It
+downloads `ffmpeg-7.1.1.tar.xz` (11 MB, SHA-256 checked) into
+`%USERPROFILE%\.cache\winedroid-ffmpeg\tarballs` and installs the build next
+to it (about 8 minutes; the archives are about 7.5 MB). The build is LGPL 2.1
+or later, with no external libraries. Without `nasm` on the PATH the x86
+assembly is left out. `WINEDROID_FFMPEG_DIR` points `build.rs` at another
+prefix.
+
+```powershell
+cargo build --release --bin winedroid
+cargo test --no-default-features --features jit,gpu,audio,media-ffmpeg
 .\target\release\winedroid.exe path\to\app.apk
 ```
+
+Without FFmpeg, turn the default features off and name the rest:
+`--no-default-features --features jit,gpu,audio`.
 
 App data lives in `%USERPROFILE%\.winedroid\default`. `HOME` is ignored on
 Windows, so the folder does not move with the shell that starts WineDroid
@@ -40,6 +59,7 @@ Both use `--no-default-features --features jit,gpu,audio` unless
 | `UUID.randomUUID` | `/dev/urandom` | `BCryptGenRandom` (system RNG) |
 | Guest `FileNotFoundException` text | host `strerror` text | bionic wording mapped from the error kind |
 | Default prefix | `$HOME/.winedroid/default` | `%USERPROFILE%\.winedroid\default`; `HOME` ignored |
+| FFmpeg (`media-ffmpeg`) | `scripts/build_ffmpeg_static.sh`; `-l static=avcodec` and so on | same script in MSYS2 with `--toolchain=msvc`, started by `build_ffmpeg_static.ps1`; the `libav*.a` archives linked by file name (`+verbatim`), plus `bcrypt` |
 | Host clipboard (`src/host_clipboard.rs`) | macOS: `pbcopy` / `pbpaste`; Linux: none | `CF_UNICODETEXT` through `OpenClipboard` / `SetClipboardData` / `GetClipboardData`; `\n` written as `\r\n`, `\r\n` read as `\n` |
 
 ### Host clipboard
@@ -129,8 +149,8 @@ in the Windows layer.
 
 ## Known gaps
 
-- FFmpeg (`media-ffmpeg`): not built for MSVC yet; MediaCodec AAC, MediaMuxer
-  and the FFmpeg extractor report the backend as disabled.
+- FFmpeg on Windows is built without its x86 assembly unless `nasm` is on
+  the PATH.
 - Host clipboard: plain text only (see above); none on Linux.
 - File names are case-insensitive on NTFS, while Android's are not.
 - Directory `fsync` has no Windows counterpart and is not attempted.
