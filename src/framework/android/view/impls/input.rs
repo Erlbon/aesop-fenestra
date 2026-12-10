@@ -133,8 +133,11 @@ impl dyn FrameworkVm + '_ {
             return Ok(0);
         }
 
+        // cite: frameworks-base ViewRootImpl.java#processPointerEvent
+        // cite: frameworks-base View.java#onTouchEvent, requestFocus
         let view = self
-            .active_registered_view_by_id(view_id)
+            .active_dialog_registered_view_by_id(view_id)
+            .or_else(|| self.active_registered_view_by_id(view_id))
             .unwrap_or_else(|| view_reference(view_id));
 
         Ok(i32::from(self.set_focused_view(Some(view))))

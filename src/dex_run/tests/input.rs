@@ -207,6 +207,43 @@ fn chosen_menu_item_removes_its_popup_window_even_after_a_new_activity_aosp_menu
     assert_eq!(top.kind, WindowKind::Activity);
 }
 
+// cite: frameworks-base ViewRootImpl.java#processPointerEvent
+// cite: frameworks-base View.java#onTouchEvent, requestFocus
+#[test]
+fn tapped_dialog_field_takes_focus_as_the_dialogs_own_view_aosp_view_root_impl() {
+    let program = DexProgram::new(Vec::new());
+    let layout_id = 2130968577;
+    let view_id = 2130903055;
+    let root = layout_reference(layout_id);
+    let field = layout_child_reference(layout_id, view_id, "Landroid/widget/EditText;");
+    program
+        .fw()
+        .framework()
+        .app
+        .borrow_mut()
+        .active_dialog_overlays
+        .push(crate::framework::state::RuntimeDialogOverlay {
+            dialog_key: "dialog".to_owned(),
+            title: None,
+            content_layouts: vec![layout_id],
+            items: Vec::new(),
+            buttons: Vec::new(),
+            input_value: None,
+        });
+    program
+        .fw()
+        .framework()
+        .view
+        .borrow_mut()
+        .inflated_view_children
+        .insert((map_identity_key(&root), view_id), field.clone());
+
+    assert_eq!(program.fw().focus_view_by_id(view_id).unwrap(), 1);
+
+    let focused = program.fw().focused_view().expect("focused view");
+    assert_eq!(map_identity_key(&focused), map_identity_key(&field));
+}
+
 // cite: frameworks-base ViewRootImpl.java#ViewPostImeInputStage, processKeyEvent
 #[test]
 fn typed_text_goes_to_the_dialog_window_not_the_activity_behind_it_aosp_view_root_impl() {

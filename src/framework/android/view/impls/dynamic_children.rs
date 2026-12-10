@@ -211,7 +211,7 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: androidx RecyclerView.java#setAdapter, mAdapter
-    fn container_key_adapts_preference_group(&self, container_key: &str) -> bool {
+    pub(crate) fn container_key_adapts_preference_group(&self, container_key: &str) -> bool {
         container_key
             .strip_prefix("reference:")
             .map(|reference| DexValue::Reference(std::rc::Rc::from(reference)))

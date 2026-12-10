@@ -2403,6 +2403,7 @@ impl dyn FrameworkVm + '_ {
                     .chain(rows.rows.iter().filter_map(|row| row.layout_id))
             })
             .collect::<std::collections::BTreeSet<i32>>();
+        let preference_row_layout_ids = self.preference_row_layout_ids();
 
         let content_set: std::collections::BTreeSet<i32> =
             content_layouts.iter().copied().collect();
@@ -2417,12 +2418,32 @@ impl dyn FrameworkVm + '_ {
             // cite: frameworks-base ViewGroup.java#getChildAt
             // cite: frameworks-base ListView.java#obtainView
             .filter(|layout_id| !adapter_item_layout_ids.contains(layout_id))
+            .filter(|layout_id| !preference_row_layout_ids.contains(layout_id))
             .filter(|layout_id| {
                 content_set.contains(layout_id)
                     || reachable_layout_ids.contains(layout_id)
                     || reachable
                         .contains(&map_identity_key(&self.layout_reference_for_id(*layout_id)))
             })
+            .collect()
+    }
+
+    // cite: androidx PreferenceGroupAdapter.java#onCreateViewHolder
+    fn preference_row_layout_ids(&self) -> std::collections::BTreeSet<i32> {
+        let containers: Vec<(String, Vec<DexValue>)> = self
+            .framework()
+            .view
+            .borrow()
+            .view_group_children
+            .iter_other()
+            .filter(|(_, children)| !children.is_empty())
+            .map(|(key, children)| (key.to_owned(), children.clone()))
+            .collect();
+        containers
+            .into_iter()
+            .filter(|(key, _)| self.container_key_adapts_preference_group(key))
+            .flat_map(|(_, children)| children)
+            .filter_map(|child| layout_id_from_view_value(&child))
             .collect()
     }
 

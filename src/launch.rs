@@ -819,6 +819,59 @@ mod tests {
         );
     }
 
+    // cite: frameworks-base ViewGroup.java#dispatchDraw
+    #[test]
+    fn framed_element_after_many_unframed_elements_is_still_drawn_aosp_dispatch_draw() {
+        let element = |text: &str, frame: Option<layout_render::LayoutFrame>| {
+            layout_render::LayoutTextElement {
+                text: text.to_owned(),
+                kind: layout_render::LayoutTextKind::Button,
+                view_id: None,
+                on_click: None,
+                drawable_resource_id: None,
+                drawable_padding: 0,
+                drawable_tint: None,
+                drawable_center_inside: false,
+                drawable: None,
+                text_size: None,
+                text_padding_left: 0,
+                text_padding_right: 0,
+                text_color: None,
+                background_color: None,
+                alignment: layout_render::LayoutTextAlignment::Start,
+                editable: false,
+                enabled: true,
+                depth: 1,
+                frame,
+                clip: None,
+                background_corner_radius: 0,
+                background_border_color: None,
+                background_border_width: 0,
+                elevation_px: 0,
+            }
+        };
+        let mut text_elements: Vec<_> = (0..40).map(|_| element("row", None)).collect();
+        text_elements.push(element(
+            "Menu",
+            Some(layout_render::LayoutFrame {
+                x: 2,
+                y: 78,
+                width: 416,
+                height: 28,
+            }),
+        ));
+        let summary = layout_render::LayoutRenderSummary {
+            lines: Vec::new(),
+            view_visibilities: Vec::new(),
+            scrollable_view_ids: std::collections::BTreeSet::new(),
+            text_elements,
+        };
+
+        let elements = activity_text_elements(&summary, 420, 760);
+
+        assert!(elements.iter().any(|element| element.text == "Menu"));
+    }
+
     #[test]
     fn expands_overflowing_scrollable_text_to_full_height_with_clip() {
         let long_text = "Wrap me. ".repeat(400);

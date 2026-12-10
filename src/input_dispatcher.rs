@@ -2845,22 +2845,6 @@ pub(crate) fn dispatch_back_action(
         .borrow()
         .top_focusable_window()
         .map(|w| w.kind);
-    if crate::trace::enabled("ui") {
-        for window in &vm.framework().window.borrow().windows {
-            crate::trace::event(
-                "ui",
-                format!(
-                    "back dispatch window key={} kind={:?} type={} flags={:#x} visible={} callbacks={}",
-                    window.key,
-                    window.kind,
-                    window.layout_params.window_type,
-                    window.layout_params.flags,
-                    window.visible,
-                    window.back_dispatcher.entries.len()
-                ),
-            );
-        }
-    }
     let window_callback = vm
         .framework()
         .window
