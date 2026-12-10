@@ -36,6 +36,10 @@ detect_target_triple() {
         printf '%s\n' "${WINEDROID_FFMPEG_TARGET}"
         return
     fi
+    detect_host_triple
+}
+
+detect_host_triple() {
     if command -v rustc >/dev/null 2>&1; then
         rustc -vV | awk '/^host: / { print $2 }'
         return
@@ -82,14 +86,34 @@ TARGET_TRIPLE="$(detect_target_triple)"
 FLAGS_CANONICAL="$(printf '%s\n' "${FFMPEG_FLAGS[@]}")"
 FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:${FLAGS_CANONICAL}" | cut -c1-12)"
 
-CACHE_ROOT="${WINEDROID_FFMPEG_CACHE_DIR:-${HOME}/.cache/winedroid-ffmpeg}"
+is_msvc_target() {
+    [[ "${TARGET_TRIPLE}" == *-windows-msvc ]]
+}
+
+host_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+default_cache_root() {
+    if is_msvc_target; then
+        printf '%s/.cache/winedroid-ffmpeg\n' "$(cygpath -u "${USERPROFILE}")"
+    else
+        printf '%s/.cache/winedroid-ffmpeg\n' "${HOME}"
+    fi
+}
+
+CACHE_ROOT="${WINEDROID_FFMPEG_CACHE_DIR:-$(default_cache_root)}"
 TARBALL_DIR="${CACHE_ROOT}/tarballs"
 TARBALL_PATH="${TARBALL_DIR}/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 PREFIX_DIR="${CACHE_ROOT}/ffmpeg-${FFMPEG_VERSION}-${TARGET_TRIPLE}-${FLAGS_HASH}"
 POINTER_FILE="${CACHE_ROOT}/current-${TARGET_TRIPLE}"
 
 if [[ "${1:-}" == "--print-prefix" ]]; then
-    printf '%s\n' "${PREFIX_DIR}"
+    host_path "${PREFIX_DIR}"
     exit 0
 fi
 
@@ -108,7 +132,7 @@ is_prefix_complete() {
 mkdir -p "${CACHE_ROOT}" "${TARBALL_DIR}"
 
 if is_prefix_complete "${PREFIX_DIR}"; then
-    printf '%s\n' "${PREFIX_DIR}" > "${POINTER_FILE}"
+    host_path "${PREFIX_DIR}" > "${POINTER_FILE}"
     echo "winedroid-ffmpeg: cached static prefix ready at ${PREFIX_DIR}"
     exit 0
 fi
@@ -159,6 +183,14 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     EXTRA_CONFIGURE_FLAGS+=(--cc=clang)
 fi
 
+if is_msvc_target; then
+    if ! command -v cl >/dev/null 2>&1; then
+        echo "winedroid-ffmpeg: cl.exe not on PATH; run scripts/build_ffmpeg_static.ps1 or load vcvars64 first" >&2
+        exit 1
+    fi
+    EXTRA_CONFIGURE_FLAGS+=(--toolchain=msvc)
+fi
+
 mkdir -p "${STAGE_DIR}"
 (
     cd "${SRC_DIR}"
@@ -177,6 +209,6 @@ fi
 
 rm -rf "${PREFIX_DIR}"
 mv "${STAGE_DIR}" "${PREFIX_DIR}"
-printf '%s\n' "${PREFIX_DIR}" > "${POINTER_FILE}"
+host_path "${PREFIX_DIR}" > "${POINTER_FILE}"
 echo "winedroid-ffmpeg: installed static FFmpeg ${FFMPEG_VERSION} to ${PREFIX_DIR}"
 ls -lh "${PREFIX_DIR}/lib"/lib*.a

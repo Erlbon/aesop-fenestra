@@ -104,12 +104,22 @@ fn main() {
         .compile("winedroid_ffmpeg_shim");
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
-    println!("cargo:rustc-link-lib=static=avformat");
-    println!("cargo:rustc-link-lib=static=avcodec");
-    println!("cargo:rustc-link-lib=static=swresample");
-    println!("cargo:rustc-link-lib=static=avutil");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-link-lib=m");
-        println!("cargo:rustc-link-lib=pthread");
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    for name in ["avformat", "avcodec", "swresample", "avutil"] {
+        if msvc {
+            println!("cargo:rustc-link-lib=static:+verbatim=lib{name}.a");
+        } else {
+            println!("cargo:rustc-link-lib=static={name}");
+        }
+    }
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("linux") => {
+            println!("cargo:rustc-link-lib=m");
+            println!("cargo:rustc-link-lib=pthread");
+        }
+        Ok("windows") => {
+            println!("cargo:rustc-link-lib=bcrypt");
+        }
+        _ => {}
     }
 }
