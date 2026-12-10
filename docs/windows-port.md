@@ -15,8 +15,13 @@ cargo test --no-default-features --features jit,gpu,audio
 .\target\release\winedroid.exe path\to\app.apk
 ```
 
-App data lives in `%USERPROFILE%\.winedroid\default` (`HOME` wins when it is
-set). Set `WINEDROID_PREFIX` to use another folder.
+App data lives in `%USERPROFILE%\.winedroid\default`. `HOME` is ignored on
+Windows, so the folder does not move with the shell that starts WineDroid
+(Git Bash, Cygwin, or a `HOME` set to a network drive). Set
+`WINEDROID_PREFIX` to use another folder. Not `%LOCALAPPDATA%`: a program
+started from inside the Claude desktop app writes `%LOCALAPPDATA%` into the
+app's private copy, so a test run there and a run of your own would see
+different data (decision 2605B).
 
 Git hooks: run `git config core.hooksPath .githooks` once per clone.
 `pre-commit` refuses control characters, private drive paths and unformatted
@@ -34,7 +39,7 @@ Both use `--no-default-features --features jit,gpu,audio` unless
 | CPU usage in automation profiles | `getrusage` | `GetProcessTimes`; cycles from `QueryProcessCycleTime` |
 | `UUID.randomUUID` | `/dev/urandom` | `BCryptGenRandom` (system RNG) |
 | Guest `FileNotFoundException` text | host `strerror` text | bionic wording mapped from the error kind |
-| Default prefix | `$HOME/.winedroid/default` | `HOME`, else `USERPROFILE` |
+| Default prefix | `$HOME/.winedroid/default` | `%USERPROFILE%\.winedroid\default`; `HOME` ignored |
 | Host clipboard (`src/host_clipboard.rs`) | macOS: `pbcopy` / `pbpaste`; Linux: none | `CF_UNICODETEXT` through `OpenClipboard` / `SetClipboardData` / `GetClipboardData`; `\n` written as `\r\n`, `\r\n` read as `\n` |
 
 ### Host clipboard
@@ -96,9 +101,15 @@ Ignored when the `media-ffmpeg` feature is off, on any host:
 `edit_text_live_editable_date_format_audio_record_and_media_codec_contracts`
 (they need the FFmpeg AAC encoder).
 
-Three Windows tests create real symlinks and return early when the host does
-not allow it (Developer Mode off and not elevated, error 1314). The junction
-test always runs, since junctions need no privilege.
+Ignored on Windows unless asked for (decision 2606A):
+`final_symlink_is_rejected` and
+`capability_connection_rejects_a_database_symlink`. They create real file
+symlinks, which needs Developer Mode or an elevated shell (otherwise error
+1314). Run them with `cargo test --no-default-features --features
+jit,gpu,audio -- --ignored` on a host that has the right; without it they
+fail instead of passing. They are the only tests of the refusal of a symlink
+as the final file. The junction test always runs, since junctions need no
+privilege, but it covers only the folders along the path.
 
 ## Apps tried
 
