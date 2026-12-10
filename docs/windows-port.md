@@ -74,6 +74,19 @@ Three Windows tests create real symlinks and return early when the host does
 not allow it (Developer Mode off and not elevated, error 1314). The junction
 test always runs, since junctions need no privilege.
 
+## Apps tried
+
+On 10 Dec 2026, Windows 11 x64, release build with `jit,gpu,audio`:
+
+- OpenCalc 3.2.0 (F-Droid build 53): runs in a window; sums, the menu and
+  Settings work, and preferences are saved in the sandbox.
+- Little File Explorer 4.18 (F-Droid build 20): runs; browses shared storage,
+  including non-ASCII file names, and opens its menu and dialogs.
+
+The gaps seen there (Settings drawn twice, Back from Settings, popup menu
+background, typing into a dialog's text field) are in shared engine code, not
+in the Windows layer.
+
 ## Known gaps
 
 - FFmpeg (`media-ffmpeg`): not built for MSVC yet; MediaCodec AAC, MediaMuxer

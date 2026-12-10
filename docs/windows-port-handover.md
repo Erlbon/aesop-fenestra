@@ -13,22 +13,26 @@ Read `docs/windows-port.md` first for the build, the design and the gated tests.
   pre-push hook at 11:16).
 - Release build of `winedroid.exe` with JIT, GPU and audio, without FFmpeg:
   builds (11:12 to 11:14, 31.7 MB) and `winedroid.exe list` runs against an
-  empty prefix. No APK has run yet: there is no APK and no Android SDK on the
-  laptop.
+  empty prefix. Two F-Droid apps run in a window (W1).
 - Hooks: `git config core.hooksPath .githooks` is set in the working clone.
 
 ## Open items
 
-- W1. Run an APK in a window. Needs Erlend's yes before downloading. Asked for:
-  - OpenCalc 3.2.0 (53), `com.darkempire78.opencalculator_53.apk`, 2.2 MiB,
-    https://f-droid.org/repo/com.darkempire78.opencalculator_53.apk (built and
-    signed by F-Droid; the browser demo runs it).
-  - Little File Explorer 4.18 (20),
-    `com.martinmimigames.simplefileexplorer_20.apk`, 37 KiB,
-    https://f-droid.org/repo/com.martinmimigames.simplefileexplorer_20.apk.
-  Put each download in its own new empty scratch folder. Run with a scratch
-  `WINEDROID_PREFIX`. Report what runs and what breaks; fix Windows-only
-  breakage on this branch.
+- W1. Done (10 Dec, 11:46 to 11:56). Erlend said yes to both downloads. Both
+  F-Droid APKs ran in a real window on Windows 11 x64, driven by
+  `WINEDROID_AUTOMATION_SCRIPT` with a scratch `WINEDROID_PREFIX`:
+  - OpenCalc 3.2.0 (53): starts, 7+8 gives 15, 6x7 gives 42, the menu opens
+    Settings; shared preferences and `files/` are written in the sandbox.
+  - Little File Explorer 4.18 (20): lists shared storage, opens folders and
+    goes back, shows Norwegian file names (`blåbær.txt`), reads host disk
+    sizes, opens its menu and its New folder dialog.
+  No Windows-only breakage found, so nothing was changed. Engine gaps seen,
+  all in shared code with no Windows branch (same on every host as far as
+  the code shows): OpenCalc's Settings list is drawn twice; Back from
+  Settings does not return to the calculator; File Explorer's popup menu has
+  no background; text typed into a dialog's EditText goes to the activity's
+  field behind it, so New folder cannot be named; 16 Java/Android methods
+  are reported missing (for example `Long.parseLong`, `DataInputStream`).
 - W2. After W1: take PR #1 out of draft, then ask Erlend for approval to merge
   (`gh pr merge 1 --merge --repo Erlbon/winedroid`), pull main.
 - W3. FFmpeg (`media-ffmpeg`) for MSVC: not built. Needs either building
@@ -68,4 +72,5 @@ Read `docs/windows-port.md` first for the build, the design and the gated tests.
 
 ## Next step
 
-Ask Erlend for W1 (download yes or no), then run the APKs.
+W2: PR #1 out of draft; ask Erlend to merge it. Then put W5 (upstream offers)
+to him, one item at a time.
