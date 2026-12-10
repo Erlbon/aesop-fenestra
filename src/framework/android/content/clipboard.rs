@@ -12,6 +12,7 @@ use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC, ACC_STATIC,
 };
+use crate::host_clipboard;
 
 // cite: frameworks-base ClipboardManager.java#ClipboardManager, OnPrimaryClipChangedListener
 // cite: frameworks-base ClipData.java#ClipData, Item
@@ -244,51 +245,38 @@ fn value_as_string(vm: &dyn FrameworkVm, value: &DexValue) -> String {
     }
 }
 
-fn host_clipboard_enabled() -> bool {
-    !cfg!(test)
-        && std::env::var_os("WINEDROID_HEADLESS").is_none()
-        && std::env::var_os("WINEDROID_AUTOMATION_SCRIPT").is_none()
+fn host_text_record(text: String) -> ClipDataRecord {
+    ClipDataRecord {
+        label: "host".to_owned(),
+        mime_types: vec!["text/plain".to_owned()],
+        items: vec![text],
+    }
 }
 
-fn write_host_clipboard(text: &str) {
-    if !host_clipboard_enabled() {
-        return;
+fn reconcile_with_host(
+    app_clip: Option<ClipDataRecord>,
+    host_text: Option<String>,
+) -> Option<ClipDataRecord> {
+    let Some(host_text) = host_text else {
+        return app_clip;
+    };
+    let app_matches_host = app_clip
+        .as_ref()
+        .and_then(|clip| clip.items.first())
+        .is_some_and(|first| *first == host_text);
+    if app_matches_host {
+        return app_clip;
     }
-    #[cfg(target_os = "macos")]
-    {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        if let Ok(mut child) = Command::new("/usr/bin/pbcopy")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = text;
-}
-
-fn read_host_clipboard() -> Option<String> {
-    if !host_clipboard_enabled() {
+    if host_text.is_empty() {
         return None;
     }
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-        let output = Command::new("/usr/bin/pbpaste").output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        String::from_utf8(output.stdout).ok()
-    }
-    #[cfg(not(target_os = "macos"))]
-    None
+    Some(host_text_record(host_text))
+}
+
+// cite: frameworks-base ClipboardManager.java#getPrimaryClip, hasPrimaryClip, getPrimaryClipDescription
+fn current_primary_clip(vm: &dyn FrameworkVm) -> Option<ClipDataRecord> {
+    let app_clip = vm.framework().input.borrow().clipboard.primary_clip.clone();
+    reconcile_with_host(app_clip, host_clipboard::read_text())
 }
 
 fn notify_clip_listeners(vm: &dyn FrameworkVm, depth: usize) -> Result<()> {
@@ -322,7 +310,7 @@ pub(crate) fn set_primary_plain_text(
     text: String,
     depth: usize,
 ) -> Result<()> {
-    write_host_clipboard(&text);
+    host_clipboard::write_text(&text);
     vm.framework().input.borrow_mut().clipboard.primary_clip = Some(ClipDataRecord {
         label: label.to_owned(),
         mime_types: vec!["text/plain".to_owned()],
@@ -332,18 +320,7 @@ pub(crate) fn set_primary_plain_text(
 }
 
 pub(crate) fn get_primary_plain_text(vm: &dyn FrameworkVm) -> Option<String> {
-    if let Some(host_text) = read_host_clipboard() {
-        if !host_text.is_empty() {
-            return Some(host_text);
-        }
-    }
-    vm.framework()
-        .input
-        .borrow()
-        .clipboard
-        .primary_clip
-        .as_ref()
-        .and_then(|c| c.items.first().cloned())
+    current_primary_clip(vm).and_then(|clip| clip.items.into_iter().next())
 }
 
 fn allocate_clip_data(vm: &dyn FrameworkVm, record: ClipDataRecord) -> DexValue {
@@ -393,7 +370,7 @@ fn clipboard_set_primary_clip(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         .cloned();
     if let Some(rec) = record {
         if let Some(first) = rec.items.first() {
-            write_host_clipboard(first);
+            host_clipboard::write_text(first);
         }
         call.vm()
             .framework()
@@ -407,28 +384,7 @@ fn clipboard_set_primary_clip(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
 }
 
 fn clipboard_get_primary_clip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let record = {
-        let existing = call
-            .vm()
-            .framework()
-            .input
-            .borrow()
-            .clipboard
-            .primary_clip
-            .clone();
-        if existing.is_some() {
-            existing
-        } else {
-            read_host_clipboard()
-                .filter(|t| !t.is_empty())
-                .map(|t| ClipDataRecord {
-                    label: "host".to_owned(),
-                    mime_types: vec!["text/plain".to_owned()],
-                    items: vec![t],
-                })
-        }
-    };
-    let val = match record {
+    let val = match current_primary_clip(call.vm()) {
         Some(rec) => allocate_clip_data(call.vm(), rec),
         None => DexValue::Null,
     };
@@ -436,21 +392,14 @@ fn clipboard_get_primary_clip(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
 }
 
 fn clipboard_has_primary_clip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let has = call
-        .vm()
-        .framework()
-        .input
-        .borrow()
-        .clipboard
-        .primary_clip
-        .is_some()
-        || read_host_clipboard().is_some_and(|t| !t.is_empty());
+    let has = current_primary_clip(call.vm()).is_some();
     Ok(Some(DexExecutionResult::Int(i32::from(has))))
 }
 
 fn clipboard_clear_primary_clip(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
+    host_clipboard::clear();
     call.vm()
         .framework()
         .input
@@ -464,15 +413,7 @@ fn clipboard_clear_primary_clip(
 fn clipboard_get_primary_clip_description(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    let desc = call
-        .vm()
-        .framework()
-        .input
-        .borrow()
-        .clipboard
-        .primary_clip
-        .as_ref()
-        .map(|c| (c.label.clone(), c.mime_types.clone()));
+    let desc = current_primary_clip(call.vm()).map(|c| (c.label, c.mime_types));
     let val = match desc {
         Some((label, mimes)) => allocate_clip_description(call.vm(), label, mimes),
         None => DexValue::Null,
@@ -787,4 +728,67 @@ fn clip_desc_get_mime_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         None => DexValue::Null,
     };
     Ok(Some(DexExecutionResult::Value(val)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_clip(label: &str, items: &[&str]) -> ClipDataRecord {
+        ClipDataRecord {
+            label: label.to_owned(),
+            mime_types: vec!["text/plain".to_owned()],
+            items: items.iter().map(|item| (*item).to_owned()).collect(),
+        }
+    }
+
+    // cite: frameworks-base ClipboardManager.java#getPrimaryClip
+    #[test]
+    fn primary_clip_is_app_clip_when_host_clipboard_is_off() {
+        let clip = app_clip("label", &["copied"]);
+        assert_eq!(reconcile_with_host(Some(clip.clone()), None), Some(clip));
+        assert_eq!(reconcile_with_host(None, None), None);
+    }
+
+    // cite: frameworks-base ClipboardManager.java#getPrimaryClip
+    #[test]
+    fn primary_clip_keeps_app_label_and_items_when_host_holds_the_same_text() {
+        let clip = app_clip("label", &["copied", "second"]);
+        assert_eq!(
+            reconcile_with_host(Some(clip.clone()), Some("copied".to_owned())),
+            Some(clip)
+        );
+    }
+
+    // cite: frameworks-base ClipboardManager.java#getPrimaryClip
+    #[test]
+    fn primary_clip_follows_a_later_host_copy() {
+        let clip = app_clip("label", &["old"]);
+        assert_eq!(
+            reconcile_with_host(Some(clip), Some("from host".to_owned())),
+            Some(host_text_record("from host".to_owned()))
+        );
+        assert_eq!(
+            reconcile_with_host(None, Some("from host".to_owned())),
+            Some(host_text_record("from host".to_owned()))
+        );
+    }
+
+    // cite: frameworks-base ClipboardManager.java#hasPrimaryClip
+    #[test]
+    fn primary_clip_is_gone_when_host_holds_no_text() {
+        let clip = app_clip("label", &["old"]);
+        assert_eq!(reconcile_with_host(Some(clip), Some(String::new())), None);
+        assert_eq!(reconcile_with_host(None, Some(String::new())), None);
+    }
+
+    // cite: frameworks-base ClipboardManager.java#getPrimaryClip
+    #[test]
+    fn empty_app_clip_survives_an_empty_host_clipboard() {
+        let clip = app_clip("label", &[""]);
+        assert_eq!(
+            reconcile_with_host(Some(clip.clone()), Some(String::new())),
+            Some(clip)
+        );
+    }
 }
