@@ -1,0 +1,71 @@
+# Windows port: handover (10 Dec 2026, 11:17)
+
+Read `docs/windows-port.md` first for the build, the design and the gated tests.
+
+## State
+
+- Branch `windows-port`, commit `7cebda3` plus this handover, pushed to
+  `origin` (Erlbon/winedroid, private, Actions off).
+- Draft pull request: Erlbon/winedroid#1 (https://github.com/Erlbon/winedroid/pull/1),
+  not merged, not in main.
+- `cargo test --no-default-features --features jit,gpu,audio` on Windows 11
+  x64: 1782 passed, 0 failed, 2 ignored (10 Dec, 11:07 to 11:09; again in the
+  pre-push hook at 11:16).
+- Release build of `winedroid.exe` with JIT, GPU and audio, without FFmpeg:
+  builds (11:12 to 11:14, 31.7 MB) and `winedroid.exe list` runs against an
+  empty prefix. No APK has run yet: there is no APK and no Android SDK on the
+  laptop.
+- Hooks: `git config core.hooksPath .githooks` is set in the working clone.
+
+## Open items
+
+- W1. Run an APK in a window. Needs Erlend's yes before downloading. Asked for:
+  - OpenCalc 3.2.0 (53), `com.darkempire78.opencalculator_53.apk`, 2.2 MiB,
+    https://f-droid.org/repo/com.darkempire78.opencalculator_53.apk (built and
+    signed by F-Droid; the browser demo runs it).
+  - Little File Explorer 4.18 (20),
+    `com.martinmimigames.simplefileexplorer_20.apk`, 37 KiB,
+    https://f-droid.org/repo/com.martinmimigames.simplefileexplorer_20.apk.
+  Put each download in its own new empty scratch folder. Run with a scratch
+  `WINEDROID_PREFIX`. Report what runs and what breaks; fix Windows-only
+  breakage on this branch.
+- W2. After W1: take PR #1 out of draft, then ask Erlend for approval to merge
+  (`gh pr merge 1 --merge --repo Erlbon/winedroid`), pull main.
+- W3. FFmpeg (`media-ffmpeg`) for MSVC: not built. Needs either building
+  FFmpeg 7.1.1 static for MSVC or a prebuilt download (his yes first). Decide
+  whether it is worth it after W1.
+- W4. Host clipboard on Windows: none (upstream has macOS only).
+- W5. List of changes to offer upstream, for Erlend after W1; post nothing
+  without his yes for each one (upstream has paused outside contributions):
+  - the two MediaCodec AAC tests fail on any host without `media-ffmpeg`;
+    `cfg_attr(..., ignore)` fixes it;
+  - the Windows port as a whole, once apps run;
+  - possibly the bionic error wording for `FileNotFoundException`.
+- W6. Default prefix location on Windows: now `HOME`, else
+  `%USERPROFILE%\.winedroid\default`. `%LOCALAPPDATA%` is the Windows habit,
+  but a program started from a Claude thread writes `%LOCALAPPDATA%` into the
+  app's private copy, so `USERPROFILE` was kept. Roda can set
+  `WINEDROID_PREFIX` anyway. His choice if he wants another.
+- W7. Three Windows tests that create real symlinks return early without
+  Developer Mode (error 1314). The junction test always runs.
+- W8. Delete the scratch folder for this task when done.
+
+## Decisions
+
+- 2598B: native Windows x64 port, run by Roda as an outside engine under
+  Spoke-Quadrum, never linked into Roda. 2599B: private repo first. 2600A:
+  repo name Erlbon/winedroid.
+- Fork stays GPL-3.0-only; new dependencies must be GPL-3.0-compatible.
+  Added: `windows-sys` 0.61 (MIT OR Apache-2.0).
+- Sandbox design on Windows: held directory handles without
+  `FILE_SHARE_DELETE` pin the path (tested: any open handle inside a folder
+  blocks renaming it and its parents), links refused at every step. Not
+  cap-std: it has no no-replace rename and would mean a second API.
+- SQLite on Windows: SQLite's own Windows VFS on the pinned path, not a port of
+  the Unix OFD-lock VFS.
+- Decision card numbers 2601 to 2609 are claimed for this port; none used yet,
+  next is 2601.
+
+## Next step
+
+Ask Erlend for W1 (download yes or no), then run the APKs.
