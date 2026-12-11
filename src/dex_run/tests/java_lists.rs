@@ -2169,6 +2169,81 @@ fn java_array_list_collection_constructor_accepts_collections_empty_list() {
     );
 }
 
+// cite: libcore Collections.java#EMPTY_LIST, EMPTY_SET, EMPTY_MAP, emptyList
+// R8 inlines Collections.emptyList() to `sget Collections.EMPTY_LIST`; a null there makes
+// `new ArrayList<>(emptyList())` and `addAll(emptyList())` fail (androidx FragmentStore.getFragments).
+#[test]
+fn collections_empty_static_fields_are_empty_collections() {
+    let program = DexProgram::new(Vec::new());
+    let field = |name: &str, type_descriptor: &str| DexFieldId {
+        class_descriptor: "Ljava/util/Collections;".to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    };
+    let Some(list) = bootstrap_static_field(&field("EMPTY_LIST", "Ljava/util/List;")) else {
+        panic!("Collections.EMPTY_LIST is not a static field");
+    };
+    let Some(set) = bootstrap_static_field(&field("EMPTY_SET", "Ljava/util/Set;")) else {
+        panic!("Collections.EMPTY_SET is not a static field");
+    };
+    let Some(map) = bootstrap_static_field(&field("EMPTY_MAP", "Ljava/util/Map;")) else {
+        panic!("Collections.EMPTY_MAP is not a static field");
+    };
+    assert_ne!(list, DexValue::Null);
+    assert_ne!(map, DexValue::Null);
+
+    // EMPTY_LIST is the same canonical list that emptyList() returns, and it is empty.
+    let empty_list = DexMethodId {
+        class_descriptor: "Ljava/util/Collections;".to_owned(),
+        name: "emptyList".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/util/List;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&empty_list, None),
+        Some(DexExecutionResult::Value(list.clone()))
+    );
+    for (collection, owner) in [(&list, "Ljava/util/List;"), (&set, "Ljava/util/Set;")] {
+        let size = DexMethodId {
+            class_descriptor: owner.to_owned(),
+            name: "size".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "I".to_owned(),
+                return_type: "I".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        assert_eq!(
+            program.invoke_builtin_method(&size, Some(&test_invocation(vec![collection.clone()]))),
+            Some(DexExecutionResult::Int(0)),
+            "{owner} size"
+        );
+    }
+
+    // ArrayList(Collection) and addAll accept EMPTY_LIST like any other empty collection.
+    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    program
+        .fw()
+        .initialize_array_list_from_collection_iterating(
+            &test_invocation(vec![target.clone(), list]),
+            0,
+        )
+        .expect("ArrayList(Collection) should accept Collections.EMPTY_LIST");
+    assert_eq!(
+        program
+            .runtime
+            .framework
+            .collections
+            .borrow()
+            .list_entries
+            .get(&map_identity_key(&target)),
+        Some(&Vec::<DexValue>::new())
+    );
+}
+
 #[test]
 fn builtin_list_size_declines_object_receivers_without_managed_entries() {
     let program = DexProgram::new(Vec::new());

@@ -1,6 +1,22 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
+use crate::framework::state::{EMPTY_LIST_REFERENCE, EMPTY_MAP_REFERENCE, EMPTY_SET_REFERENCE};
+use crate::framework::{
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
+    StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
+};
+
+fn collections_empty_list_field(_: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(std::rc::Rc::from(EMPTY_LIST_REFERENCE)))
+}
+
+fn collections_empty_set_field(_: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(std::rc::Rc::from(EMPTY_SET_REFERENCE)))
+}
+
+fn collections_empty_map_field(_: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(std::rc::Rc::from(EMPTY_MAP_REFERENCE)))
+}
 
 const ARRAYS_METHODS: &[MethodSpec] = &[
     MethodSpec {
@@ -283,7 +299,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC,
         new_instance: None,
         enum_constants: &[],
-        static_fields: &[],
+        // cite: libcore Collections.java#EMPTY_LIST, EMPTY_SET, EMPTY_MAP
+        static_fields: &[
+            StaticFieldSpec {
+                name: "EMPTY_LIST",
+                type_descriptor: "Ljava/util/List;",
+                value: StaticFieldValue::Dynamic(collections_empty_list_field),
+            },
+            StaticFieldSpec {
+                name: "EMPTY_SET",
+                type_descriptor: "Ljava/util/Set;",
+                value: StaticFieldValue::Dynamic(collections_empty_set_field),
+            },
+            StaticFieldSpec {
+                name: "EMPTY_MAP",
+                type_descriptor: "Ljava/util/Map;",
+                value: StaticFieldValue::Dynamic(collections_empty_map_field),
+            },
+        ],
         instance_fields: &[],
         methods: COLLECTIONS_METHODS,
     },

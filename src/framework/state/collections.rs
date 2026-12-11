@@ -64,8 +64,24 @@ pub(crate) struct CollectionState {
     pub(crate) stream_entries: ObjectMap<StreamStageState>,
 }
 
+pub(crate) const EMPTY_LIST_REFERENCE: &str = "Ljava/util/List;:collections:emptyList";
+pub(crate) const EMPTY_SET_REFERENCE: &str = "Ljava/util/Set;:collections:emptySet";
+pub(crate) const EMPTY_MAP_REFERENCE: &str = "Ljava/util/Map;:collections:emptyMap";
+
 impl CollectionState {
     pub(crate) fn new() -> Self {
+        let mut state = Self::empty();
+        // cite: libcore Collections.java#EMPTY_LIST, EMPTY_SET, emptyList, emptySet
+        // The canonical immutable empty List/Set that `Collections.EMPTY_LIST` and
+        // `EMPTY_SET` (inlined by R8 from emptyList()/emptySet()) read as static fields.
+        for reference in [EMPTY_LIST_REFERENCE, EMPTY_SET_REFERENCE] {
+            let value = DexValue::Reference(std::rc::Rc::from(reference));
+            state.list_entries.insert_value(&value, Vec::new());
+        }
+        state
+    }
+
+    fn empty() -> Self {
         Self {
             map_entries: ObjectMap::default(),
             map_entry_objects: HashMap::new(),

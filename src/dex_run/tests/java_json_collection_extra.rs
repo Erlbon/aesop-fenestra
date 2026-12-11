@@ -1,6 +1,49 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: libcore ThreadLocal.java#initialValue, get, setInitialValue
+// A plain ThreadLocal's initialValue() is null, and get() stores that result, so a later get()
+// returns the same value. (A DEX subclass overriding initialValue() is covered by running
+// Aerial Views, whose j$ ThreadLocalRandom relies on it; no javac here to build a fixture.)
+#[test]
+fn builtin_thread_local_initial_value_is_null_and_get_keeps_it() {
+    let program = DexProgram::new(Vec::new());
+    let initial_value = DexMethodId {
+        class_descriptor: "Ljava/lang/ThreadLocal;".to_owned(),
+        name: "initialValue".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let get = DexMethodId {
+        class_descriptor: "Ljava/lang/ThreadLocal;".to_owned(),
+        name: "get".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let thread_local = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ThreadLocal;:lazy"));
+    let invocation = test_invocation(vec![thread_local.clone()]);
+
+    assert_eq!(
+        program.invoke_builtin_method(&initial_value, Some(&invocation)),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&invocation)),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.fw().read_stored_thread_local_value(&invocation),
+        Some(DexValue::Null),
+        "get() stores the initial value"
+    );
+}
+
 #[test]
 fn builtin_thread_local_stores_value_per_instance() {
     let program = DexProgram::new(Vec::new());
