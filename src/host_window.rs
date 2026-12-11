@@ -36,6 +36,7 @@ pub struct ActivityWindowRequest {
     pub resource_id_names: std::sync::Arc<std::collections::BTreeMap<i32, String>>,
     pub gui_back_button: bool,
     pub back_shortcut: crate::config::BackShortcut,
+    pub fullscreen: bool,
 }
 
 pub struct FrameDriveOutcome {
@@ -171,7 +172,13 @@ impl ActivityWindowRequest {
             resource_id_names: std::sync::Arc::new(std::collections::BTreeMap::new()),
             gui_back_button: true,
             back_shortcut: crate::config::BackShortcut::default(),
+            fullscreen: false,
         }
+    }
+
+    pub fn with_fullscreen(mut self, fullscreen: bool) -> Self {
+        self.fullscreen = fullscreen;
+        self
     }
 
     pub fn with_title(mut self, title: String) -> Self {

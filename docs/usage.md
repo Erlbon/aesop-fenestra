@@ -53,7 +53,8 @@ winedroid version --json
 winedroid list --json
 winedroid inspect --json /path/to/app.apk
 winedroid icon org.example.app out.png --size 192
-winedroid launch --size phone|large|tablet org.example.app
+winedroid launch --size phone|large|tablet|fullscreen org.example.app
+winedroid launch --fullscreen org.example.app
 winedroid uninstall --keep-data org.example.app
 winedroid clear-data org.example.app
 winedroid clear-cache org.example.app
@@ -61,7 +62,7 @@ winedroid clear-cache org.example.app
 
 - `version --json` prints `{"version", "features"}`; the feature words are
   `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
-  `app-identity`, `signer-check`, `clear-data` and `clear-cache`.
+  `app-identity`, `signer-check`, `clear-data`, `clear-cache` and `fullscreen`.
 - `list --json` and `inspect --json` give `package`, `label` (the app's own
   name as text, else the package), `version_name`, `version_code`,
   `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
@@ -74,6 +75,13 @@ winedroid clear-cache org.example.app
   gradient paths and framework icon resources are not drawn.
 - `launch --size` sets the logical display of this run: `phone` is 420x760,
   `large` 480x900, `tablet` 800x1280.
+- `launch --size fullscreen` (or `--fullscreen` alone) uses the landscape TV
+  display, 960x540, and opens the window full screen. `--fullscreen` next to a
+  named size keeps that size. The app window, nav bar included, is scaled
+  evenly to fit the monitor and centred on black. `F11` or the button at the
+  right of the nav bar switches between windowed and full screen at any time;
+  the app's own display size does not change, only how it is shown. Full screen
+  does not use the direct-GPU present path, and the screenshot flash is skipped.
 - The window title is the app's label and its icon is the app's icon. The
   process gets the Windows app identity `Roda.Android.<package>`.
 - Installing an APK over a package signed by a different certificate is
