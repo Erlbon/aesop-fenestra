@@ -1,3 +1,6 @@
+pub(crate) mod cert;
+pub(crate) mod key_store;
+
 use std::rc::Rc;
 
 use crate::dex::DexFieldId;
@@ -5,6 +8,8 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
+
+pub(crate) const NO_SUCH_ALGORITHM_EXCEPTION: &str = "Ljava/security/NoSuchAlgorithmException;";
 
 // cite: libcore MessageDigest.java#MessageDigest, getInstance, update, digest, reset, getDigestLength, getAlgorithm
 // cite: libcore NoSuchAlgorithmException.java#NoSuchAlgorithmException

@@ -52,3 +52,25 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
+
+## TLS stack (rustls)
+
+`javax.net.ssl` is implemented on [rustls](https://github.com/rustls/rustls) 0.23 with
+the `ring` crypto backend and the Mozilla CA roots from `webpki-roots`. These crates
+are Cargo dependencies and retain their own licenses; native binary distributions must
+include the license texts that ship with each crate:
+
+| Crate | License |
+| --- | --- |
+| `rustls` 0.23 | Apache-2.0 OR ISC OR MIT |
+| `rustls-webpki` 0.103 | ISC |
+| `rustls-pki-types` 1 | MIT OR Apache-2.0 |
+| `ring` 0.17 | Apache-2.0 AND ISC (also carries BoringSSL/OpenSSL-derived code under its own terms) |
+| `untrusted` 0.9 | ISC |
+| `subtle` 2 | BSD-3-Clause |
+| `zeroize` 1 | Apache-2.0 OR MIT |
+| `getrandom` 0.2 | MIT OR Apache-2.0 |
+| `webpki-roots` 1 | CDLA-Permissive-2.0 (the data is the Mozilla CA certificate list) |
+
+The test-only certificate and key under `src/dex_run/tests/fixtures/tls/` were generated
+for the TLS contract tests and are not used by the runtime.

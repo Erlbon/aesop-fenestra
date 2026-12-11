@@ -1,0 +1,163 @@
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
+use crate::framework::java::net::errors;
+use crate::framework::java::security::cert::{certificate_chain_der, CERTIFICATE_EXCEPTION};
+use crate::framework::java::security::NO_SUCH_ALGORITHM_EXCEPTION;
+use crate::framework::state::verify_chain_native;
+use crate::framework::{
+    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
+};
+
+use super::values::{string_value, text_of};
+
+pub(crate) const X509_TRUST_MANAGER: &str = "Ljavax/net/ssl/X509TrustManager;";
+pub(crate) const TRUST_MANAGER_IMPL: &str = "Ljavax/net/ssl/DefaultX509TrustManager;";
+const TRUST_MANAGER: &str = "Ljavax/net/ssl/TrustManager;";
+const TRUST_MANAGER_FACTORY: &str = "Ljavax/net/ssl/TrustManagerFactory;";
+const DEFAULT_ALGORITHM: &str = "PKIX";
+
+const fn interface(
+    descriptor: &'static str,
+    interfaces: &'static [&'static str],
+) -> FrameworkClassSpec {
+    FrameworkClassSpec {
+        descriptor,
+        superclass: None,
+        interfaces,
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    }
+}
+
+// cite: libcore TrustManager.java#TrustManager
+// cite: libcore X509TrustManager.java#checkServerTrusted, getAcceptedIssuers
+// cite: libcore KeyManager.java#KeyManager
+// cite: libcore HostnameVerifier.java#verify
+// cite: libcore TrustManagerFactory.java#getInstance, getDefaultAlgorithm, init, getTrustManagers, getAlgorithm
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    interface(TRUST_MANAGER, &[]),
+    interface(X509_TRUST_MANAGER, &[TRUST_MANAGER]),
+    interface("Ljavax/net/ssl/KeyManager;", &[]),
+    interface("Ljavax/net/ssl/HostnameVerifier;", &[]),
+    FrameworkClassSpec {
+        descriptor: TRUST_MANAGER_IMPL,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[X509_TRUST_MANAGER],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "checkServerTrusted",
+            proto: "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V",
+            handler: trust_manager_check_server_trusted,
+        }],
+    },
+    FrameworkClassSpec {
+        descriptor: TRUST_MANAGER_FACTORY,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "getDefaultAlgorithm",
+                proto: "()Ljava/lang/String;",
+                handler: factory_get_default_algorithm,
+            },
+            MethodSpec {
+                name: "getInstance",
+                proto: "(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;",
+                handler: factory_get_instance,
+            },
+            MethodSpec {
+                name: "init",
+                proto: "(Ljava/security/KeyStore;)V",
+                handler: factory_init_key_store,
+            },
+            MethodSpec {
+                name: "getTrustManagers",
+                proto: "()[Ljavax/net/ssl/TrustManager;",
+                handler: factory_get_trust_managers,
+            },
+            MethodSpec {
+                name: "getAlgorithm",
+                proto: "()Ljava/lang/String;",
+                handler: factory_get_algorithm,
+            },
+        ],
+    },
+];
+
+fn factory_get_default_algorithm(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(string_value(
+        DEFAULT_ALGORITHM,
+    ))))
+}
+
+fn factory_get_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(algorithm) = call.arg(0).and_then(|value| text_of(call, value)) else {
+        return Ok(None);
+    };
+    if !algorithm.eq_ignore_ascii_case(DEFAULT_ALGORITHM) && !algorithm.eq_ignore_ascii_case("X509")
+    {
+        return Ok(Some(errors::throw(
+            call,
+            NO_SUCH_ALGORITHM_EXCEPTION,
+            &format!("{algorithm} TrustManagerFactory not available"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_object(TRUST_MANAGER_FACTORY),
+    )))
+}
+
+fn factory_init_key_store(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match call.arg(1) {
+        Some(DexValue::Null) => Ok(Some(DexExecutionResult::Void)),
+        _ => Ok(None),
+    }
+}
+
+fn factory_get_trust_managers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let manager = call.alloc_object(TRUST_MANAGER_IMPL);
+    Ok(Some(DexExecutionResult::Value(
+        call.vm()
+            .allocate_filled_array("[Ljavax/net/ssl/TrustManager;".to_owned(), vec![manager]),
+    )))
+}
+
+fn factory_get_algorithm(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(string_value(
+        DEFAULT_ALGORITHM,
+    ))))
+}
+
+fn trust_manager_check_server_trusted(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(chain) = call.arg(1) else {
+        return Ok(None);
+    };
+    let Some(chain) = certificate_chain_der(call, chain) else {
+        return Ok(None);
+    };
+    Ok(Some(match verify_chain_native(&chain, None) {
+        Ok(()) => DexExecutionResult::Void,
+        Err(detail) => errors::throw(call, CERTIFICATE_EXCEPTION, &detail),
+    }))
+}
+
+pub(crate) fn is_default_trust_manager(call: &FrameworkCall<'_>, manager: &DexValue) -> bool {
+    call.value_class_descriptor(manager) == Some(TRUST_MANAGER_IMPL)
+}
