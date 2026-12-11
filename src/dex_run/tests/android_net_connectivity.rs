@@ -8,7 +8,7 @@ use crate::framework::android::net::network_callback::pump_network_callbacks;
 use crate::framework::vm::FrameworkVm;
 use crate::host_network::{ConnectivityLevel, CostHint, HostNetwork, HostNetworkSource, LinkKind};
 
-type HostReading = std::result::Result<Option<HostNetwork>, String>;
+pub(super) type HostReading = std::result::Result<Option<HostNetwork>, String>;
 
 const MANAGER: &str = "Landroid/net/ConnectivityManager;";
 const NETWORK: &str = "Landroid/net/Network;";
@@ -26,13 +26,13 @@ const NET_CAPABILITY_VALIDATED: i32 = 16;
 const TRANSPORT_WIFI: i32 = 1;
 const TRANSPORT_ETHERNET: i32 = 3;
 
-struct HostHandle {
-    network: Rc<RefCell<HostReading>>,
-    generation: Rc<Cell<u64>>,
+pub(super) struct HostHandle {
+    pub(super) network: Rc<RefCell<HostReading>>,
+    pub(super) generation: Rc<Cell<u64>>,
 }
 
 impl HostHandle {
-    fn set(&self, network: Option<HostNetwork>) {
+    pub(super) fn set(&self, network: Option<HostNetwork>) {
         *self.network.borrow_mut() = Ok(network);
         self.generation.set(self.generation.get() + 1);
     }
@@ -43,9 +43,9 @@ impl HostHandle {
     }
 }
 
-struct FakeSource {
-    network: Rc<RefCell<HostReading>>,
-    generation: Rc<Cell<u64>>,
+pub(super) struct FakeSource {
+    pub(super) network: Rc<RefCell<HostReading>>,
+    pub(super) generation: Rc<Cell<u64>>,
 }
 
 impl HostNetworkSource for FakeSource {
@@ -58,7 +58,7 @@ impl HostNetworkSource for FakeSource {
     }
 }
 
-fn host(
+pub(super) fn host(
     interface_index: u32,
     link: LinkKind,
     level: ConnectivityLevel,
@@ -73,7 +73,7 @@ fn host(
     }
 }
 
-fn wifi_with_internet() -> HostNetwork {
+pub(super) fn wifi_with_internet() -> HostNetwork {
     host(
         20,
         LinkKind::Wifi,

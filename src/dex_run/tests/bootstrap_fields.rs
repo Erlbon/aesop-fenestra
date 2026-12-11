@@ -259,22 +259,6 @@ fn bootstraps_context_aware_helper_listeners() {
     );
 }
 
-#[test]
-fn bootstraps_work_data_values_as_empty_map_reference() {
-    let field = DexFieldId {
-        class_descriptor: "Landroidx/work/Data;".to_owned(),
-        type_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "values".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
-}
-
 // cite: frameworks-base Observable.java#mObservers
 #[test]
 fn observable_default_field_is_null_not_shared_singleton() {

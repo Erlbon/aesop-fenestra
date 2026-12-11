@@ -73,15 +73,6 @@ pub(in crate::dex_run) fn bootstrap_instance_field_with_display_size(
         return Some(DexValue::Null);
     }
 
-    if field.class_descriptor == "Landroidx/work/Data;"
-        && field.name == "values"
-        && field.type_descriptor == "Ljava/util/Map;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "Landroidx/fragment/app/FragmentActivity;"
         && field.name == "mFragmentLifecycleRegistry"
         && field.type_descriptor == "Landroidx/lifecycle/LifecycleRegistry;"

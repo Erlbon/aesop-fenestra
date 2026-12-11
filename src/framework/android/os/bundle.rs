@@ -188,6 +188,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: frameworks-base PersistableBundle.java#PersistableBundle
+    FrameworkClassSpec {
+        descriptor: "Landroid/os/PersistableBundle;",
+        superclass: Some("Landroid/os/BaseBundle;"),
+        interfaces: &["Ljava/lang/Cloneable;", "Landroid/os/Parcelable;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "()V",
+                handler: init_empty,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(I)V",
+                handler: init_empty,
+            },
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Landroid/os/Bundle;",
         superclass: Some("Landroid/os/BaseBundle;"),

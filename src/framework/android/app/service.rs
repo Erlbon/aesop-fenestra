@@ -240,14 +240,14 @@ fn service_class_exists(vm: &dyn FrameworkVm, service_descriptor: &str) -> Resul
         .is_some())
 }
 
-enum ServiceCreateResult {
+pub(crate) enum ServiceCreateResult {
     Ready(DexValue),
     NotFound,
     Thrown(DexValue),
 }
 
 // cite: frameworks-base ActivityThread.java#handleCreateService
-fn ensure_service_instance(
+pub(crate) fn ensure_service_instance(
     vm: &dyn FrameworkVm,
     context: &DexValue,
     service_descriptor: &str,

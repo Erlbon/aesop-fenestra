@@ -189,6 +189,15 @@ impl dyn FrameworkVm + '_ {
         })
     }
 
+    pub(crate) fn sqlite_database_wal_enabled(&self, database: &DexValue) -> Option<bool> {
+        self.with_sqlite_connection_read(database, |connection| {
+            connection
+                .query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+                .ok()
+                .map(|mode| mode.eq_ignore_ascii_case("wal"))
+        })
+    }
+
     pub(crate) fn sqlite_set_database_user_version(
         &self,
         database: &DexValue,
@@ -478,7 +487,7 @@ impl dyn FrameworkVm + '_ {
                 for index in 0..column_count {
                     let value = row
                         .get_ref(index)
-                        .map(sqlite_value_ref_to_dex_value)
+                        .map(|cell| self.sqlite_cell_to_dex_value(cell))
                         .map_err(|error| self.trace_sqlite_error("read query value", &error))
                         .ok()?;
                     row_values.push(value);
@@ -516,7 +525,10 @@ impl dyn FrameworkVm + '_ {
             DexValue::Object(_) | DexValue::Reference(_) => {
                 let values = self.array_to_vec(value)?;
 
-                values.iter().map(dex_value_to_sqlite_value).collect()
+                values
+                    .iter()
+                    .map(|value| self.sqlite_bound_value(value))
+                    .collect()
             }
             DexValue::Uninitialized
             | DexValue::Int(_)
@@ -1045,12 +1057,6 @@ impl dyn FrameworkVm + '_ {
         if database_name.is_empty() {
             return Err(WinedroidError::new("SQLite database name is empty"));
         }
-        if database_name.contains('/') {
-            return Err(WinedroidError::new(format!(
-                "SQLite database name `{database_name}` contains a path separator"
-            )));
-        }
-
         if let Some(filesystem) = self.guest_filesystem() {
             // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
             // cite: frameworks-base ContextImpl.java#getDatabasePath, getDatabasesDir, getDataDir
@@ -1079,6 +1085,12 @@ impl dyn FrameworkVm + '_ {
                 display_path,
                 resolved,
             });
+        }
+
+        if database_name.contains('/') {
+            return Err(WinedroidError::new(format!(
+                "SQLite database name `{database_name}` contains a path separator"
+            )));
         }
 
         #[cfg(test)]
@@ -1185,10 +1197,41 @@ impl dyn FrameworkVm + '_ {
                 continue;
             }
 
-            values[*index - 1] = dex_value_to_sqlite_value(value)?;
+            values[*index - 1] = self.sqlite_bound_value(value)?;
         }
 
         Some(values)
+    }
+
+    // cite: frameworks-base SQLiteProgram.java#bindBlob
+    fn sqlite_bound_value(&self, value: &DexValue) -> Option<Value> {
+        if matches!(value, DexValue::Object(_) | DexValue::Reference(_)) {
+            if let Some(elements) = self.array_to_vec(value) {
+                let mut bytes = Vec::with_capacity(elements.len());
+                for element in elements {
+                    let DexValue::Int(byte) = element else {
+                        return None;
+                    };
+                    bytes.push(byte as u8);
+                }
+                return Some(Value::Blob(bytes));
+            }
+        }
+        dex_value_to_sqlite_value(value)
+    }
+
+    // cite: frameworks-base Cursor.java#getBlob
+    fn sqlite_cell_to_dex_value(&self, value: ValueRef<'_>) -> DexValue {
+        match value {
+            ValueRef::Blob(bytes) => self.allocate_filled_array(
+                "[B".to_owned(),
+                bytes
+                    .iter()
+                    .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+                    .collect(),
+            ),
+            other => sqlite_value_ref_to_dex_value(other),
+        }
     }
 
     fn trace_sqlite_error(&self, operation: &str, error: &rusqlite::Error) {

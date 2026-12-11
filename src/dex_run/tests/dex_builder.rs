@@ -13,6 +13,8 @@ pub(super) enum Op {
     MulLit8(u8, u8, i8),
     AddLit8(u8, u8, i8),
     InvokeDirectSuperInit(u8),
+    Const4(u8, i8),
+    Return(u8),
     ReturnVoid,
 }
 
@@ -128,6 +130,10 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, out: &mut Vec<u16>) 
             out.push(super_init);
             out.push(u16::from(*register));
         }
+        Op::Const4(register, literal) => {
+            out.push((u16::from(*literal as u8 & 0x0f) << 12) | (u16::from(*register) << 8) | 0x12);
+        }
+        Op::Return(register) => out.push((u16::from(*register) << 8) | 0x0f),
         Op::ReturnVoid => out.push(0x000e),
     }
 }

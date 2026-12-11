@@ -265,6 +265,37 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()J",
                 handler: data_input_stream_read_long,
             },
+            // cite: libcore DataInputStream.java#readShort, readByte, readBoolean, readFloat, readDouble, readUTF
+            MethodSpec {
+                name: "readShort",
+                proto: "()S",
+                handler: data_input_stream_read_short,
+            },
+            MethodSpec {
+                name: "readByte",
+                proto: "()B",
+                handler: data_input_stream_read_byte,
+            },
+            MethodSpec {
+                name: "readBoolean",
+                proto: "()Z",
+                handler: data_input_stream_read_boolean,
+            },
+            MethodSpec {
+                name: "readFloat",
+                proto: "()F",
+                handler: data_input_stream_read_float,
+            },
+            MethodSpec {
+                name: "readDouble",
+                proto: "()D",
+                handler: data_input_stream_read_double,
+            },
+            MethodSpec {
+                name: "readUTF",
+                proto: "()Ljava/lang/String;",
+                handler: data_input_stream_read_utf,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -887,6 +918,117 @@ fn data_input_stream_read_long(call: &mut FrameworkCall<'_>) -> Result<Option<De
         Some(Err(throw)) => Some(throw),
         None => None,
     })
+}
+
+fn data_input_stream_read_bytes(
+    call: &mut FrameworkCall<'_>,
+    count: usize,
+) -> Option<std::result::Result<Vec<u8>, DexExecutionResult>> {
+    let receiver = call.arg(0)?.clone();
+    data_input_stream_read_fully(call, &receiver, count)
+}
+
+// cite: libcore DataInputStream.java#readShort
+fn data_input_stream_read_short(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(match data_input_stream_read_bytes(call, 2) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Int(i32::from(i16::from_be_bytes([
+            bytes[0], bytes[1],
+        ])))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readByte
+fn data_input_stream_read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(match data_input_stream_read_bytes(call, 1) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Int(i32::from(bytes[0] as i8))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readBoolean
+fn data_input_stream_read_boolean(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(match data_input_stream_read_bytes(call, 1) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Int(i32::from(bytes[0] != 0))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readFloat
+fn data_input_stream_read_float(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(match data_input_stream_read_bytes(call, 4) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Value(DexValue::Float(f32::from_bits(
+            u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+        )))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readDouble
+fn data_input_stream_read_double(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(match data_input_stream_read_bytes(call, 8) {
+        Some(Ok(bytes)) => Some(DexExecutionResult::Value(DexValue::Long(
+            i64::from_be_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]),
+        ))),
+        Some(Err(throw)) => Some(throw),
+        None => None,
+    })
+}
+
+// cite: libcore DataInputStream.java#readUTF
+fn data_input_stream_read_utf(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let length = match data_input_stream_read_bytes(call, 2) {
+        Some(Ok(bytes)) => usize::from(u16::from_be_bytes([bytes[0], bytes[1]])),
+        Some(Err(throw)) => return Ok(Some(throw)),
+        None => return Ok(None),
+    };
+    let encoded = match data_input_stream_read_bytes(call, length) {
+        Some(Ok(bytes)) => bytes,
+        Some(Err(throw)) => return Ok(Some(throw)),
+        None => return Ok(None),
+    };
+    let mut units: Vec<u16> = Vec::with_capacity(length);
+    let mut index = 0;
+    while index < encoded.len() {
+        let first = encoded[index];
+        let (unit, consumed) = match first >> 4 {
+            0..=7 => (u16::from(first), 1),
+            12 | 13 if index + 1 < encoded.len() => (
+                (u16::from(first & 0x1F) << 6) | u16::from(encoded[index + 1] & 0x3F),
+                2,
+            ),
+            14 if index + 2 < encoded.len() => (
+                (u16::from(first & 0x0F) << 12)
+                    | (u16::from(encoded[index + 1] & 0x3F) << 6)
+                    | u16::from(encoded[index + 2] & 0x3F),
+                3,
+            ),
+            _ => {
+                let exception = call.alloc_object("Ljava/io/UTFDataFormatException;");
+                return Ok(Some(DexExecutionResult::Throw(exception)));
+            }
+        };
+        units.push(unit);
+        index += consumed;
+    }
+    let text = String::from_utf16_lossy(&units);
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        std::rc::Rc::from(text.as_str()),
+    ))))
 }
 
 fn input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
