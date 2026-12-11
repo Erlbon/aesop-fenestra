@@ -1,6 +1,7 @@
 mod app;
 mod audio;
 mod collections;
+mod connectivity;
 mod gles;
 mod graphics;
 mod input;
@@ -19,6 +20,7 @@ use std::cell::RefCell;
 pub(crate) use app::*;
 pub(crate) use audio::*;
 pub(crate) use collections::*;
+pub(crate) use connectivity::*;
 pub(crate) use gles::*;
 pub(crate) use graphics::*;
 pub(crate) use input::*;
@@ -44,6 +46,7 @@ pub(crate) struct FrameworkState {
     pub(crate) storage: RefCell<StorageState>,
     pub(crate) sqlite_sessions: SqliteSessionPool,
     pub(crate) io_net: RefCell<IoNetState>,
+    pub(crate) connectivity: RefCell<ConnectivityState>,
     pub(crate) nio: RefCell<NioBufferState>,
     pub(crate) gles: RefCell<GlesState>,
     pub(crate) audio: RefCell<AudioState>,
@@ -63,6 +66,7 @@ impl FrameworkState {
             storage: RefCell::new(StorageState::new()),
             sqlite_sessions: SqliteSessionPool::new(),
             io_net: RefCell::new(IoNetState::new()),
+            connectivity: RefCell::new(ConnectivityState::new()),
             nio: RefCell::new(NioBufferState::new()),
             gles: RefCell::new(GlesState::new()),
             audio: RefCell::new(AudioState::new()),
