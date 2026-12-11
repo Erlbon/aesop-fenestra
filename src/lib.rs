@@ -44,6 +44,7 @@ mod gles2;
 mod guest_filesystem;
 mod host_bridge;
 mod host_clipboard;
+mod host_network;
 mod host_window;
 mod input;
 mod input_dispatcher;

@@ -1,0 +1,303 @@
+use super::helpers::{write_test_u32, write_test_uleb128};
+
+const DEX_HEADER_SIZE: usize = 0x70;
+const ACC_PUBLIC: u32 = 0x1;
+const ACC_STATIC: u32 = 0x8;
+const ACC_CONSTRUCTOR: u32 = 0x10000;
+const NO_INDEX: u32 = u32::MAX;
+
+pub(super) enum Op {
+    Sget(u8, &'static str),
+    Sput(u8, &'static str),
+    SputObject(u8, &'static str),
+    MulLit8(u8, u8, i8),
+    AddLit8(u8, u8, i8),
+    InvokeDirectSuperInit(u8),
+    ReturnVoid,
+}
+
+pub(super) struct TestMethod {
+    pub(super) name: &'static str,
+    pub(super) return_type: &'static str,
+    pub(super) parameters: &'static [&'static str],
+    pub(super) constructor: bool,
+    pub(super) registers: u16,
+    pub(super) code: Vec<Op>,
+}
+
+pub(super) struct TestClass {
+    pub(super) descriptor: &'static str,
+    pub(super) superclass: &'static str,
+    pub(super) static_fields: &'static [(&'static str, &'static str)],
+    pub(super) methods: Vec<TestMethod>,
+}
+
+#[derive(Default)]
+struct Tables {
+    strings: Vec<String>,
+    types: Vec<u32>,
+    protos: Vec<(u32, u32, Vec<u16>)>,
+    fields: Vec<(u16, u16, u32)>,
+    methods: Vec<(u16, u16, u32)>,
+}
+
+impl Tables {
+    fn string(&mut self, text: &str) -> u32 {
+        if let Some(index) = self.strings.iter().position(|known| known == text) {
+            return index as u32;
+        }
+        self.strings.push(text.to_owned());
+        (self.strings.len() - 1) as u32
+    }
+
+    fn type_id(&mut self, descriptor: &str) -> u16 {
+        let string = self.string(descriptor);
+        if let Some(index) = self.types.iter().position(|known| *known == string) {
+            return index as u16;
+        }
+        self.types.push(string);
+        (self.types.len() - 1) as u16
+    }
+
+    fn proto(&mut self, return_type: &str, parameters: &[&str]) -> u16 {
+        let mut shorty = String::new();
+        shorty.push(shorty_char(return_type));
+        for parameter in parameters {
+            shorty.push(shorty_char(parameter));
+        }
+        let shorty = self.string(&shorty);
+        let return_type = u32::from(self.type_id(return_type));
+        let parameters: Vec<u16> = parameters.iter().map(|p| self.type_id(p)).collect();
+        self.protos.push((shorty, return_type, parameters));
+        (self.protos.len() - 1) as u16
+    }
+
+    fn field(&mut self, class: u16, type_descriptor: &str, name: &str) -> u16 {
+        let type_id = self.type_id(type_descriptor);
+        let name = self.string(name);
+        self.fields.push((class, type_id, name));
+        (self.fields.len() - 1) as u16
+    }
+
+    fn method(&mut self, class: u16, return_type: &str, parameters: &[&str], name: &str) -> u16 {
+        let proto = self.proto(return_type, parameters);
+        let name = self.string(name);
+        self.methods.push((class, proto, name));
+        (self.methods.len() - 1) as u16
+    }
+}
+
+fn shorty_char(descriptor: &str) -> char {
+    match descriptor.as_bytes()[0] {
+        b'L' | b'[' => 'L',
+        other => other as char,
+    }
+}
+
+fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, out: &mut Vec<u16>) {
+    let field_index = |name: &str| {
+        fields
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, index)| *index)
+            .expect("field is declared by the test class")
+    };
+    match op {
+        Op::Sget(register, name) => {
+            out.push((u16::from(*register) << 8) | 0x60);
+            out.push(field_index(name));
+        }
+        Op::Sput(register, name) => {
+            out.push((u16::from(*register) << 8) | 0x67);
+            out.push(field_index(name));
+        }
+        Op::SputObject(register, name) => {
+            out.push((u16::from(*register) << 8) | 0x69);
+            out.push(field_index(name));
+        }
+        Op::MulLit8(destination, source, literal) => {
+            out.push((u16::from(*destination) << 8) | 0xda);
+            out.push((u16::from(*literal as u8) << 8) | u16::from(*source));
+        }
+        Op::AddLit8(destination, source, literal) => {
+            out.push((u16::from(*destination) << 8) | 0xd8);
+            out.push((u16::from(*literal as u8) << 8) | u16::from(*source));
+        }
+        Op::InvokeDirectSuperInit(register) => {
+            out.push((1 << 12) | 0x70);
+            out.push(super_init);
+            out.push(u16::from(*register));
+        }
+        Op::ReturnVoid => out.push(0x000e),
+    }
+}
+
+pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
+    let mut tables = Tables::default();
+    let class_type = tables.type_id(class.descriptor);
+    let super_type = tables.type_id(class.superclass);
+
+    let static_field_ids: Vec<(&str, u16)> = class
+        .static_fields
+        .iter()
+        .map(|(name, type_descriptor)| (*name, tables.field(class_type, type_descriptor, name)))
+        .collect();
+    let mut method_ids = Vec::new();
+    for method in &class.methods {
+        method_ids.push(tables.method(
+            class_type,
+            method.return_type,
+            method.parameters,
+            method.name,
+        ));
+    }
+    let super_init = tables.method(super_type, "V", &[], "<init>");
+
+    let mut data = vec![0u8; DEX_HEADER_SIZE];
+    let mut type_list_offsets = Vec::new();
+    let protos = std::mem::take(&mut tables.protos);
+    for (_, _, parameters) in &protos {
+        if parameters.is_empty() {
+            type_list_offsets.push(0u32);
+            continue;
+        }
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        type_list_offsets.push(data.len() as u32);
+        data.extend_from_slice(&(parameters.len() as u32).to_le_bytes());
+        for parameter in parameters {
+            data.extend_from_slice(&parameter.to_le_bytes());
+        }
+    }
+    while data.len() % 4 != 0 {
+        data.push(0);
+    }
+
+    let mut string_offsets = Vec::new();
+    for text in &tables.strings {
+        string_offsets.push(data.len() as u32);
+        write_test_uleb128(&mut data, text.len() as u32);
+        data.extend_from_slice(text.as_bytes());
+        data.push(0);
+    }
+
+    let mut code_offsets = Vec::new();
+    for method in &class.methods {
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        code_offsets.push(data.len() as u32);
+        let mut code = Vec::new();
+        for op in &method.code {
+            encode(op, &static_field_ids, super_init, &mut code);
+        }
+        let ins = method.parameters.len() as u16 + 1;
+        data.extend_from_slice(&method.registers.to_le_bytes());
+        data.extend_from_slice(&ins.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&(code.len() as u32).to_le_bytes());
+        for word in code {
+            data.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+
+    let direct: Vec<usize> = (0..class.methods.len())
+        .filter(|index| class.methods[*index].constructor)
+        .collect();
+    let virtual_methods: Vec<usize> = (0..class.methods.len())
+        .filter(|index| !class.methods[*index].constructor)
+        .collect();
+    let class_data_off = data.len() as u32;
+    write_test_uleb128(&mut data, class.static_fields.len() as u32);
+    write_test_uleb128(&mut data, 0);
+    write_test_uleb128(&mut data, direct.len() as u32);
+    write_test_uleb128(&mut data, virtual_methods.len() as u32);
+    let mut previous = 0u32;
+    for (_, index) in &static_field_ids {
+        write_test_uleb128(&mut data, u32::from(*index) - previous);
+        write_test_uleb128(&mut data, ACC_PUBLIC | ACC_STATIC);
+        previous = u32::from(*index);
+    }
+    for list in [&direct, &virtual_methods] {
+        let mut previous = 0u32;
+        for position in list {
+            let index = u32::from(method_ids[*position]);
+            write_test_uleb128(&mut data, index - previous);
+            let flags = if class.methods[*position].constructor {
+                ACC_PUBLIC | ACC_CONSTRUCTOR
+            } else {
+                ACC_PUBLIC
+            };
+            write_test_uleb128(&mut data, flags);
+            write_test_uleb128(&mut data, code_offsets[*position]);
+            previous = index;
+        }
+    }
+    while data.len() % 4 != 0 {
+        data.push(0);
+    }
+
+    let string_ids_off = data.len();
+    for offset in &string_offsets {
+        data.extend_from_slice(&offset.to_le_bytes());
+    }
+    let type_ids_off = data.len();
+    for string in &tables.types {
+        data.extend_from_slice(&string.to_le_bytes());
+    }
+    let proto_ids_off = data.len();
+    for (index, (shorty, return_type, _)) in protos.iter().enumerate() {
+        data.extend_from_slice(&shorty.to_le_bytes());
+        data.extend_from_slice(&return_type.to_le_bytes());
+        data.extend_from_slice(&type_list_offsets[index].to_le_bytes());
+    }
+    let field_ids_off = data.len();
+    for (class_index, type_index, name) in &tables.fields {
+        data.extend_from_slice(&class_index.to_le_bytes());
+        data.extend_from_slice(&type_index.to_le_bytes());
+        data.extend_from_slice(&name.to_le_bytes());
+    }
+    let method_ids_off = data.len();
+    for (class_index, proto_index, name) in &tables.methods {
+        data.extend_from_slice(&class_index.to_le_bytes());
+        data.extend_from_slice(&proto_index.to_le_bytes());
+        data.extend_from_slice(&name.to_le_bytes());
+    }
+    let class_defs_off = data.len();
+    for value in [
+        u32::from(class_type),
+        ACC_PUBLIC,
+        u32::from(super_type),
+        0,
+        NO_INDEX,
+        0,
+        class_data_off,
+        0,
+    ] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+
+    let file_size = data.len() as u32;
+    data[0..8].copy_from_slice(b"dex\n035\0");
+    write_test_u32(&mut data, 32, file_size);
+    write_test_u32(&mut data, 36, DEX_HEADER_SIZE as u32);
+    write_test_u32(&mut data, 40, 0x1234_5678);
+    write_test_u32(&mut data, 56, tables.strings.len() as u32);
+    write_test_u32(&mut data, 60, string_ids_off as u32);
+    write_test_u32(&mut data, 64, tables.types.len() as u32);
+    write_test_u32(&mut data, 68, type_ids_off as u32);
+    write_test_u32(&mut data, 72, protos.len() as u32);
+    write_test_u32(&mut data, 76, proto_ids_off as u32);
+    write_test_u32(&mut data, 80, tables.fields.len() as u32);
+    write_test_u32(&mut data, 84, field_ids_off as u32);
+    write_test_u32(&mut data, 88, tables.methods.len() as u32);
+    write_test_u32(&mut data, 92, method_ids_off as u32);
+    write_test_u32(&mut data, 96, 1);
+    write_test_u32(&mut data, 100, class_defs_off as u32);
+    write_test_u32(&mut data, 104, file_size - DEX_HEADER_SIZE as u32);
+    write_test_u32(&mut data, 108, DEX_HEADER_SIZE as u32);
+    data
+}

@@ -3232,6 +3232,8 @@ impl DexProgram {
                 crate::framework::android::media::media_player::pump_media_player_completions(
                     self, 0,
                 )?;
+            dispatched +=
+                crate::framework::android::net::network_callback::pump_network_callbacks(self, 0)?;
             if self
                 .fw()
                 .exec_all_pending_fragment_transactions(depth + 1)?
