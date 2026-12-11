@@ -1,4 +1,4 @@
-pub(crate) const MAX_INVOCATION_DEPTH: usize = 512;
+pub(crate) const MAX_INVOCATION_DEPTH: usize = 4096;
 pub(crate) const DEX_ACC_STATIC: u32 = 0x0008;
 // cite: art modifiers.h#kAccFinal
 pub(crate) const DEX_ACC_FINAL: u32 = 0x0010;

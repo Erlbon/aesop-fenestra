@@ -332,9 +332,9 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() < 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
             return None;
         }
-        let DexValue::String(sql) = &invocation.arguments[1] else {
-            return None;
-        };
+        let sql_text: std::rc::Rc<str> =
+            std::rc::Rc::from(self.string_text(&invocation.arguments[1])?);
+        let sql = &sql_text;
         let bind_args = match invocation.arguments.get(2) {
             Some(value) => self.sqlite_value_args_from_array(value)?,
             None => Vec::new(),
@@ -380,9 +380,9 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
             return None;
         }
-        let DexValue::String(sql) = &invocation.arguments[1] else {
-            return None;
-        };
+        let sql_text: std::rc::Rc<str> =
+            std::rc::Rc::from(self.string_text(&invocation.arguments[1])?);
+        let sql = &sql_text;
 
         let statement = DexValue::Reference(std::rc::Rc::from(format!(
             "Landroid/database/sqlite/SQLiteStatement;:{}:{}",
@@ -551,9 +551,9 @@ impl dyn FrameworkVm + '_ {
         if !dex_value_is_nullable_object_like(&invocation.arguments[1]) {
             return None;
         }
-        let DexValue::String(query) = &invocation.arguments[2] else {
-            return None;
-        };
+        let query_text: std::rc::Rc<str> =
+            std::rc::Rc::from(self.string_text(&invocation.arguments[2])?);
+        let query = &query_text;
         if !dex_value_is_nullable_object_like(&invocation.arguments[3]) {
             return None;
         }
@@ -746,9 +746,9 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
             return None;
         }
-        let DexValue::String(column_name) = &invocation.arguments[1] else {
-            return None;
-        };
+        let column_name_text: std::rc::Rc<str> =
+            std::rc::Rc::from(self.string_text(&invocation.arguments[1])?);
+        let column_name = &column_name_text;
         let cursor_key = map_identity_key(&invocation.arguments[0]);
         let columns = self.sqlite_cursor_columns(&cursor_key);
 
@@ -980,20 +980,6 @@ fn sqlite_statement_reference(invocation: &DexInvocation) -> Option<()> {
         .then_some(())
 }
 
-fn sqlite_statement_bind_string(invocation: &DexInvocation) -> Option<(i32, DexValue)> {
-    if invocation.arguments.len() != 3 {
-        return None;
-    }
-    let DexValue::Int(index) = invocation.arguments[1] else {
-        return None;
-    };
-    let DexValue::String(value) = &invocation.arguments[2] else {
-        return None;
-    };
-
-    Some((index, DexValue::String(value.clone())))
-}
-
 fn sqlite_statement_bind_long(invocation: &DexInvocation) -> Option<(i32, DexValue)> {
     if invocation.arguments.len() != 4 {
         return None;
@@ -1201,8 +1187,22 @@ impl dyn FrameworkVm + '_ {
         )
     }
 
+    // cite: frameworks-base SQLiteProgram.java#bindString (a String argument may be a heap
+    // String object as well as an interned string value)
     pub(crate) fn fw_sqlite_program_bind_string(&self, invocation: &DexInvocation) -> Option<()> {
-        self.sqlite_statement_bind_value(invocation, sqlite_statement_bind_string)
+        if invocation.arguments.len() != 3 || !dex_value_is_object_like(&invocation.arguments[0]) {
+            return None;
+        }
+        let DexValue::Int(index) = invocation.arguments[1] else {
+            return None;
+        };
+        let text = self.string_text(&invocation.arguments[2])?;
+        self.write_sqlite_bind(
+            &invocation.arguments[0],
+            index,
+            DexValue::String(std::rc::Rc::from(text)),
+        )
+        .then_some(())
     }
 
     pub(crate) fn fw_sqlite_program_bind_long(&self, invocation: &DexInvocation) -> Option<()> {

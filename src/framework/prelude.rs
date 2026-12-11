@@ -13,8 +13,8 @@ pub(crate) use crate::binary_xml::{self, XmlEvent};
 pub(crate) use crate::config::WinedroidConfig;
 #[allow(unused_imports)]
 pub(crate) use crate::dex::{
-    DexAnnotation, DexAnnotationValue, DexClassDef, DexCodeItem, DexEncodedMethod, DexFieldId,
-    DexFile, DexMethodId, DEX_VISIBILITY_RUNTIME,
+    DexAnnotation, DexAnnotationElement, DexAnnotationValue, DexClassDef, DexCodeItem,
+    DexEncodedMethod, DexFieldId, DexFile, DexMethodId, DEX_VISIBILITY_RUNTIME,
 };
 #[allow(unused_imports)]
 pub(crate) use crate::dex_interpreter::{

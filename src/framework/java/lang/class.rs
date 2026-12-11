@@ -120,6 +120,21 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()[Ljava/lang/reflect/Method;",
                 handler: get_declared_methods,
             },
+            MethodSpec {
+                name: "getMethods",
+                proto: "()[Ljava/lang/reflect/Method;",
+                handler: get_methods,
+            },
+            MethodSpec {
+                name: "isEnum",
+                proto: "()Z",
+                handler: is_enum,
+            },
+            MethodSpec {
+                name: "getDeclaredClasses",
+                proto: "()[Ljava/lang/Class;",
+                handler: get_declared_classes,
+            },
             // cite: libcore Class.java#getInterfaces, getGenericInterfaces, getSuperclass, getGenericSuperclass, getComponentType
             MethodSpec {
                 name: "getInterfaces",
@@ -363,10 +378,45 @@ fn get_declared_fields(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 }
 
 fn get_declared_methods(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(call.alloc_filled_array(
-        "[Ljava/lang/reflect/Method;",
-        Vec::new(),
-    ))))
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_methods(invocation, true)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_methods(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_methods(invocation, false)
+        .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Class.java#isEnum; art mirror/class.h#IsEnum (ACC_ENUM on a direct subclass of Enum)
+fn is_enum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_is_enum(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+// cite: libcore Class.java#getDeclaredClasses; art dex_file_annotations.cc#GetDeclaredClasses
+fn get_declared_classes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_declared_classes(invocation)
+        .map(DexExecutionResult::Value))
 }
 
 fn get_interfaces(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -793,8 +793,47 @@ impl dyn FrameworkVm + '_ {
             let value = self.annotation_element_dex_value(&element.value)?;
             self.insert_annotation_element(object_key.clone(), element.name.clone(), value);
         }
+        // cite: art dex_file_annotations.cc#GetAnnotationValue, ProcessAnnotationValue (an element
+        // that the annotation item does not carry takes the AnnotationDefault of its annotation class)
+        for default in self.annotation_defaults(&annotation.type_descriptor) {
+            if annotation
+                .elements
+                .iter()
+                .any(|element| element.name == default.name)
+            {
+                continue;
+            }
+            if let Some(value) = self.annotation_element_dex_value(&default.value) {
+                self.insert_annotation_element(object_key.clone(), default.name, value);
+            }
+        }
 
         Some(object)
+    }
+
+    // cite: art dex_file_annotations.cc#GetAnnotationDefaultValue; dalvik.annotation.AnnotationDefault
+    fn annotation_defaults(&self, annotation_descriptor: &str) -> Vec<DexAnnotationElement> {
+        let Some(loaded_class) = self.load_class(annotation_descriptor) else {
+            return Vec::new();
+        };
+        let Ok(annotations) = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+        else {
+            return Vec::new();
+        };
+        for annotation in annotations {
+            if annotation.type_descriptor != "Ldalvik/annotation/AnnotationDefault;" {
+                continue;
+            }
+            for element in annotation.elements {
+                if let (true, DexAnnotationValue::Annotation(defaults)) =
+                    (element.name == "value", element.value)
+                {
+                    return defaults.elements;
+                }
+            }
+        }
+        Vec::new()
     }
 
     fn annotation_element_dex_value(&self, value: &DexAnnotationValue) -> Option<DexValue> {
@@ -819,9 +858,11 @@ impl dyn FrameworkVm + '_ {
 
                 Some(self.allocate_filled_array("[Ljava/lang/Object;".to_owned(), values))
             }
-            DexAnnotationValue::Enum(_)
-            | DexAnnotationValue::Annotation(_)
-            | DexAnnotationValue::Unsupported { .. } => None,
+            // cite: art dex_file_annotations.cc#ProcessAnnotationValue (kEnum reads the static field)
+            DexAnnotationValue::Enum(field) => {
+                self.enum_value_by_name(&field.class_descriptor, &field.name)
+            }
+            DexAnnotationValue::Annotation(_) | DexAnnotationValue::Unsupported { .. } => None,
         }
     }
 
@@ -847,6 +888,61 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or_else(|| is_bootstrap_interface_descriptor(descriptor));
 
         Some(i32::from(is_interface))
+    }
+
+    // cite: libcore Class.java#isEnum (getSuperclass() == Enum.class)
+    pub(crate) fn class_is_enum(&self, invocation: &DexInvocation) -> Option<i32> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        if descriptor == "Ljava/lang/Enum;" {
+            return Some(0);
+        }
+        let is_enum = match self.load_class(descriptor) {
+            Some(loaded_class) => {
+                loaded_class.class_def.access_flags & JAVA_ACC_ENUM != 0
+                    && loaded_class.class_def.superclass_descriptor.as_deref()
+                        == Some("Ljava/lang/Enum;")
+            }
+            None => {
+                self.class_get_superclass(invocation)
+                    == Some(DexValue::Reference(std::rc::Rc::from(
+                        "Ljava/lang/Class;:Ljava/lang/Enum;",
+                    )))
+            }
+        };
+
+        Some(i32::from(is_enum))
+    }
+
+    // cite: art dex_file_annotations.cc#GetDeclaredClasses (dalvik.annotation.MemberClasses)
+    pub(crate) fn class_get_declared_classes(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let mut members = Vec::new();
+        if let Some(loaded_class) = self.load_class(descriptor) {
+            let annotations = self.dex_files()[loaded_class.dex_file_index]
+                .class_annotations(&loaded_class.class_def)
+                .ok()?;
+            for annotation in annotations {
+                if annotation.type_descriptor != "Ldalvik/annotation/MemberClasses;" {
+                    continue;
+                }
+                for element in annotation.elements {
+                    if let (true, DexAnnotationValue::Array(values)) =
+                        (element.name == "value", element.value)
+                    {
+                        for value in values {
+                            if let DexAnnotationValue::Type(member) = value {
+                                members.push(member);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        self.allocate_class_array(&members)
     }
 
     pub(crate) fn class_to_string(&self, invocation: &DexInvocation) -> Option<String> {
@@ -956,8 +1052,12 @@ impl dyn FrameworkVm + '_ {
         }
 
         let (class_descriptor, method_name) = reflect_method_reference(&invocation.arguments[0])?;
-        let return_descriptor =
-            self.reflect_method_return_descriptor(class_descriptor, method_name)?;
+        let return_descriptor = match reflect_method_parts(&invocation.arguments[0])
+            .and_then(|(_, _, key)| parse_reflect_proto_key(key))
+        {
+            Some((_, return_type)) => return_type,
+            None => self.reflect_method_return_descriptor(class_descriptor, method_name)?,
+        };
 
         Some(DexValue::Reference(std::rc::Rc::from(format!(
             "Ljava/lang/Class;:{return_descriptor}"
@@ -988,6 +1088,243 @@ impl dyn FrameworkVm + '_ {
         }
 
         bootstrap_method_return_descriptor(class_descriptor, method_name).map(str::to_owned)
+    }
+
+    // cite: libcore Class.java#getMethods, getDeclaredMethods; art java_lang_Class.cc#Class_getDeclaredMethodsUnchecked
+    // A Method reference of a DEX class carries the method prototype as its third component,
+    // for example `Ljava/lang/reflect/Method;:Lcom/example/A;:name:(I)V`.
+    pub(crate) fn class_get_methods(
+        &self,
+        invocation: &DexInvocation,
+        declared_only: bool,
+    ) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let mut references = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut current = Some(descriptor.to_owned());
+        while let Some(class_descriptor) = current {
+            let Some(loaded_class) = self.load_class(&class_descriptor) else {
+                break;
+            };
+            for encoded_method in loaded_class
+                .class_def
+                .direct_methods
+                .iter()
+                .chain(loaded_class.class_def.virtual_methods.iter())
+            {
+                let Ok(method) =
+                    self.method_id(loaded_class.dex_file_index, encoded_method.method_index)
+                else {
+                    continue;
+                };
+                if method.name.starts_with('<') {
+                    continue;
+                }
+                if !declared_only && encoded_method.access_flags & REFLECT_ACC_PUBLIC == 0 {
+                    continue;
+                }
+                let key = reflect_proto_key(&method.proto);
+                if !seen.insert(format!("{}{key}", method.name)) {
+                    continue;
+                }
+                references.push(DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/lang/reflect/Method;:{class_descriptor}:{}:{key}",
+                    method.name
+                ))));
+            }
+            if declared_only {
+                break;
+            }
+            current = loaded_class.class_def.superclass_descriptor.clone();
+        }
+
+        Some(self.allocate_filled_array("[Ljava/lang/reflect/Method;".to_owned(), references))
+    }
+
+    // cite: libcore Method.java#getParameterTypes
+    pub(crate) fn reflect_method_get_parameter_types(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+        let (_, _, key) = reflect_method_parts(&invocation.arguments[0])?;
+        let (parameters, _) = parse_reflect_proto_key(key)?;
+
+        self.allocate_class_array(&parameters)
+    }
+
+    // cite: libcore Method.java#getModifiers
+    pub(crate) fn reflect_method_get_modifiers(&self, invocation: &DexInvocation) -> Option<i32> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+        let (class_descriptor, name, key) = reflect_method_parts(&invocation.arguments[0])?;
+        let loaded_class = self.load_class(class_descriptor)?;
+        for encoded_method in loaded_class
+            .class_def
+            .direct_methods
+            .iter()
+            .chain(loaded_class.class_def.virtual_methods.iter())
+        {
+            let method = self
+                .method_id(loaded_class.dex_file_index, encoded_method.method_index)
+                .ok()?;
+            if method.name == name && reflect_proto_key(&method.proto) == key {
+                return Some((encoded_method.access_flags & 0xFFFF) as i32);
+            }
+        }
+
+        None
+    }
+
+    // cite: libcore Method.java#invoke; art reflection.cc#InvokeMethod (boxes the result, wraps a
+    // thrown exception in InvocationTargetException)
+    pub(crate) fn reflect_method_invoke_dex(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<Option<DexExecutionResult>> {
+        if invocation.arguments.len() != 3 {
+            return Ok(None);
+        }
+        let Some((class_descriptor, name, key)) = reflect_method_parts(&invocation.arguments[0])
+        else {
+            return Ok(None);
+        };
+        let Some((parameters, return_type)) = parse_reflect_proto_key(key) else {
+            return Ok(None);
+        };
+        if self.load_class(class_descriptor).is_none() {
+            return Ok(None);
+        }
+        let Some(shorty) = proto_shorty(&return_type, &parameters) else {
+            return Ok(None);
+        };
+        let method = DexMethodId {
+            class_descriptor: class_descriptor.to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty,
+                return_type: return_type.clone(),
+                parameters: parameters.clone(),
+            },
+        };
+        let receiver = &invocation.arguments[1];
+        let dispatch_class = match value_class_descriptor(receiver) {
+            Some(descriptor) if self.load_class(descriptor).is_some() => descriptor,
+            _ => class_descriptor,
+        };
+        let resolved =
+            match self.resolve_exact_method_in_class_hierarchy(dispatch_class, &method)? {
+                Some(resolved) => resolved,
+                None => match self.resolve_exact_method(&method)? {
+                    Some(resolved) => resolved,
+                    None => return Ok(None),
+                },
+            };
+        let is_static = resolved.encoded_method.access_flags & REFLECT_ACC_STATIC != 0;
+
+        let Some(arguments) = self.reflect_method_argument_values(&invocation.arguments[2]) else {
+            return Ok(None);
+        };
+        if arguments.len() != parameters.len() {
+            return Ok(Some(DexExecutionResult::Throw(
+                self.allocate_generated_exception(DexGeneratedException {
+                    class_descriptor: "Ljava/lang/IllegalArgumentException;".to_owned(),
+                    detail_message: Some(format!(
+                        "wrong number of arguments; expected {}, got {}",
+                        parameters.len(),
+                        arguments.len()
+                    )),
+                }),
+            )));
+        }
+        let mut initial_arguments = Vec::with_capacity(arguments.len() + 1);
+        if !is_static {
+            if *receiver == DexValue::Null {
+                return Ok(Some(DexExecutionResult::Throw(
+                    self.allocate_generated_exception(DexGeneratedException {
+                        class_descriptor: "Ljava/lang/NullPointerException;".to_owned(),
+                        detail_message: None,
+                    }),
+                )));
+            }
+            initial_arguments.push(receiver.clone());
+        }
+        for (parameter, argument) in parameters.iter().zip(arguments) {
+            if parameter.len() == 1 {
+                let parameter_field = DexFieldId {
+                    class_descriptor: String::new(),
+                    name: String::new(),
+                    type_descriptor: parameter.clone(),
+                };
+                let Some(unboxed) = self.unbox_reflected_field_value(&parameter_field, &argument)
+                else {
+                    return Ok(None);
+                };
+                initial_arguments.push(unboxed);
+            } else {
+                initial_arguments.push(argument);
+            }
+        }
+
+        match self.ensure_class_initialized(class_descriptor, depth + 1)? {
+            ClassInitializationResult::Complete => {}
+            ClassInitializationResult::Throw(exception) => {
+                return Ok(Some(DexExecutionResult::Throw(exception)));
+            }
+            ClassInitializationResult::Parked(execution) => {
+                self.discard_parked_execution(&execution);
+                return Err(WinedroidError::new(format!(
+                    "Method.invoke could not finish initializing the declaring class\nmethod: {}",
+                    invocation.arguments[0]
+                )));
+            }
+        }
+
+        let result = self.execute_method(None, &resolved, Some(&initial_arguments), depth + 1)?;
+        let box_result = |value: DexValue| {
+            if return_type.len() == 1 {
+                let return_field = DexFieldId {
+                    class_descriptor: String::new(),
+                    name: String::new(),
+                    type_descriptor: return_type.clone(),
+                };
+                box_reflected_field_value(&return_field, value)
+            } else {
+                Some(value)
+            }
+        };
+        match result {
+            DexExecutionResult::Void => Ok(Some(DexExecutionResult::Value(DexValue::Null))),
+            DexExecutionResult::Int(value) => {
+                Ok(box_result(DexValue::Int(value)).map(DexExecutionResult::Value))
+            }
+            DexExecutionResult::Value(value) => {
+                Ok(box_result(value).map(DexExecutionResult::Value))
+            }
+            DexExecutionResult::Throw(cause) => {
+                let wrapper = self.allocate_generated_exception(DexGeneratedException {
+                    class_descriptor: "Ljava/lang/reflect/InvocationTargetException;".to_owned(),
+                    detail_message: None,
+                });
+                self.write_stored_instance_field(
+                    &wrapper,
+                    &super::core_impl::throwable_cause_field(),
+                    cause,
+                );
+                Ok(Some(DexExecutionResult::Throw(wrapper)))
+            }
+            DexExecutionResult::Parked(execution) => {
+                self.discard_parked_execution(&execution);
+                Err(WinedroidError::new(format!(
+                    "Method.invoke target method did not complete normally\nmethod: {}",
+                    invocation.arguments[0]
+                )))
+            }
+        }
     }
 
     pub(crate) fn reflect_method_argument_values(&self, value: &DexValue) -> Option<Vec<DexValue>> {
@@ -1506,6 +1843,72 @@ pub(crate) fn reflect_method_reference(value: &DexValue) -> Option<(&str, &str)>
     let (method_name, _parameter_key) = rest.split_once(':')?;
 
     Some((class_descriptor, method_name))
+}
+
+const JAVA_ACC_ENUM: u32 = 0x4000;
+const REFLECT_ACC_PUBLIC: u32 = 0x0001;
+const REFLECT_ACC_STATIC: u32 = 0x0008;
+
+/// Splits a Method reference into declaring class, name and parameter key.
+pub(crate) fn reflect_method_parts(value: &DexValue) -> Option<(&str, &str, &str)> {
+    let DexValue::Reference(reference) = value else {
+        return None;
+    };
+    let method_reference = reference.strip_prefix("Ljava/lang/reflect/Method;:")?;
+    let (class_descriptor, rest) = method_reference.split_once(':')?;
+    let (method_name, key) = rest.split_once(':')?;
+
+    Some((class_descriptor, method_name, key))
+}
+
+// cite: art dex_file.h#Signature (the `(params)return` descriptor form)
+fn reflect_proto_key(proto: &crate::dex::DexProto) -> String {
+    format!("({}){}", proto.parameters.concat(), proto.return_type)
+}
+
+pub(crate) fn parse_reflect_proto_key(key: &str) -> Option<(Vec<String>, String)> {
+    let rest = key.strip_prefix('(')?;
+    let (parameters_text, return_type) = rest.split_once(')')?;
+    let mut parameters = Vec::new();
+    let mut start = 0;
+    let bytes = parameters_text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        while bytes[index] == b'[' {
+            index += 1;
+            if index >= bytes.len() {
+                return None;
+            }
+        }
+        if bytes[index] == b'L' {
+            index += parameters_text[index..].find(';')?;
+        }
+        index += 1;
+        parameters.push(parameters_text[start..index].to_owned());
+        start = index;
+    }
+
+    Some((parameters, return_type.to_owned()))
+}
+
+pub(crate) fn reflect_method_get_name(invocation: &DexInvocation) -> Option<String> {
+    if invocation.arguments.len() != 1 {
+        return None;
+    }
+    let (_, name, _) = reflect_method_parts(&invocation.arguments[0])?;
+
+    Some(name.to_owned())
+}
+
+pub(crate) fn reflect_method_get_declaring_class(invocation: &DexInvocation) -> Option<DexValue> {
+    if invocation.arguments.len() != 1 {
+        return None;
+    }
+    let (class_descriptor, _, _) = reflect_method_parts(&invocation.arguments[0])?;
+
+    Some(DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/Class;:{class_descriptor}"
+    ))))
 }
 
 pub(crate) fn reflect_constructor_reference(value: &DexValue) -> Option<(&str, &str)> {

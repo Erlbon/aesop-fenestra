@@ -118,7 +118,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore Appendable.java#append; AbstractStringBuilder.java#append
+        methods: &[
+            MethodSpec {
+                name: "append",
+                proto: "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;",
+                handler: super::string::sb_append_char_sequence,
+            },
+            MethodSpec {
+                name: "append",
+                proto: "(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;",
+                handler: super::string::sb_append_char_sequence_range,
+            },
+            MethodSpec {
+                name: "append",
+                proto: "(C)Ljava/lang/Appendable;",
+                handler: super::string::sb_append_char,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/Comparable;",
