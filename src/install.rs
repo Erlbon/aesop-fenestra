@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::abi::GuestAbi;
 use crate::apk::ApkArchive;
+use crate::apk_signature;
 use crate::capability_fs::{Directory, MetadataKind};
 use crate::dex;
 use crate::error::{Result, WinedroidError};
@@ -69,6 +70,7 @@ pub fn install_apk(
         .package_name()
         .ok_or_else(|| WinedroidError::new("manifest does not declare a package name"))?;
     let layout = AppLayout::new(prefix, package_name)?;
+    require_same_signer(&layout, apk_path, package_name)?;
     {
         let _span = trace::span("install", "create app layout dirs");
         create_layout_dirs(&layout)?;
@@ -213,6 +215,147 @@ pub fn uninstall(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
             error,
         )
     })
+}
+
+fn require_same_signer(layout: &AppLayout, apk_path: &Path, package_name: &str) -> Result<()> {
+    if !layout.package_artifact.exists() || !layout.source_apk.exists() {
+        return Ok(());
+    }
+
+    let installed = apk_signature::read_signer(&layout.source_apk)?;
+    let incoming = apk_signature::read_signer(apk_path)?;
+    let installed_digest = installed
+        .as_ref()
+        .map(|signer| signer.certificate_sha256.as_str());
+    let incoming_digest = incoming
+        .as_ref()
+        .map(|signer| signer.certificate_sha256.as_str());
+    if installed_digest == incoming_digest {
+        return Ok(());
+    }
+
+    Err(WinedroidError::new(format!(
+        "refusing to update `{package_name}`: it is installed with signer {} but the new APK has signer {}",
+        installed_digest.unwrap_or("none (unsigned)"),
+        incoming_digest.unwrap_or("none (unsigned)")
+    )))
+}
+
+pub fn uninstall_keeping_data(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+    let layout = AppLayout::new(prefix, package_name)?;
+    require_installed_regular_file(&layout.package_artifact, package_name)?;
+
+    let entries = fs::read_dir(&layout.app_dir).map_err(|error| {
+        WinedroidError::with_source(
+            format!("failed to read `{}`", layout.app_dir.display()),
+            error,
+        )
+    })?;
+    for entry in entries {
+        let path = entry
+            .map_err(|error| {
+                WinedroidError::with_source(
+                    format!("failed to read `{}`", layout.app_dir.display()),
+                    error,
+                )
+            })?
+            .path();
+        if path == layout.data_dir || path == layout.device_data_dir {
+            continue;
+        }
+        remove_path(&path)?;
+    }
+
+    Ok(())
+}
+
+pub fn data_size(prefix: &WinedroidPrefix, package_name: &str) -> Result<u64> {
+    let layout = AppLayout::new(prefix, package_name)?;
+
+    Ok(directory_size(&layout.data_dir)? + directory_size(&layout.device_data_dir)?)
+}
+
+pub fn clear_data(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+    let layout = AppLayout::new(prefix, package_name)?;
+    require_installed_regular_file(&layout.package_artifact, package_name)?;
+    remove_directory_if_present(&layout.data_dir)?;
+    remove_directory_if_present(&layout.device_data_dir)
+}
+
+pub fn clear_cache(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+    let layout = AppLayout::new(prefix, package_name)?;
+    require_installed_regular_file(&layout.package_artifact, package_name)?;
+    remove_directory_if_present(&layout.cache_dir)
+}
+
+fn remove_path(path: &Path) -> Result<()> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
+        WinedroidError::with_source(format!("failed to read `{}`", path.display()), error)
+    })?;
+    let result = if metadata.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+
+    result.map_err(|error| {
+        WinedroidError::with_source(format!("failed to remove `{}`", path.display()), error)
+    })
+}
+
+fn remove_directory_if_present(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => remove_path(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(WinedroidError::with_source(
+            format!("failed to read `{}`", path.display()),
+            error,
+        )),
+    }
+}
+
+fn directory_size(path: &Path) -> Result<u64> {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => {
+            return Err(WinedroidError::with_source(
+                format!("failed to read `{}`", path.display()),
+                error,
+            ))
+        }
+    };
+
+    let mut total = 0u64;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            WinedroidError::with_source(format!("failed to read `{}`", path.display()), error)
+        })?;
+        let file_type = entry.file_type().map_err(|error| {
+            WinedroidError::with_source(
+                format!("failed to read `{}`", entry.path().display()),
+                error,
+            )
+        })?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            total += directory_size(&entry.path())?;
+        } else {
+            total += entry
+                .metadata()
+                .map_err(|error| {
+                    WinedroidError::with_source(
+                        format!("failed to read `{}`", entry.path().display()),
+                        error,
+                    )
+                })?
+                .len();
+        }
+    }
+
+    Ok(total)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1403,6 +1546,162 @@ mod tests {
         assert!(error
             .to_string()
             .contains("installed DEX file `assets/classes.dex` is not a root APK entry"));
+    }
+
+    fn installed_fixture(name: &str) -> (PathBuf, WinedroidPrefix, AppLayout) {
+        let root = test_install_root(name);
+        let prefix = WinedroidPrefix::from_root(root.clone());
+        let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
+        fs::create_dir_all(layout.cache_dir.join("nested")).expect("cache should exist");
+        fs::create_dir_all(&layout.files_dir).expect("files should exist");
+        fs::create_dir_all(&layout.device_data_dir).expect("device data should exist");
+        fs::create_dir_all(layout.runtime_dir.join("dex")).expect("runtime should exist");
+        fs::create_dir_all(&layout.native_dir).expect("native should exist");
+        fs::write(&layout.package_artifact, b"artifact").expect("artifact should exist");
+        fs::write(&layout.source_apk, b"apk").expect("apk should exist");
+        fs::write(layout.cache_dir.join("nested/c.bin"), b"12345").expect("cache file");
+        fs::write(layout.files_dir.join("state.bin"), b"1234567").expect("state file");
+        fs::write(layout.device_data_dir.join("de.bin"), b"123").expect("device file");
+        fs::write(layout.native_dir.join("lib.so"), b"elf").expect("native file");
+
+        (root, prefix, layout)
+    }
+
+    #[test]
+    fn data_size_counts_both_data_directories_including_the_cache() {
+        let (root, prefix, _) = installed_fixture("data-size");
+
+        assert_eq!(data_size(&prefix, "com.example").unwrap(), 5 + 7 + 3);
+        assert_eq!(data_size(&prefix, "com.missing").unwrap(), 0);
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn uninstall_keeping_data_leaves_only_the_data_directories() {
+        let (root, prefix, layout) = installed_fixture("keep-data");
+
+        uninstall_keeping_data(&prefix, "com.example").unwrap();
+
+        assert!(!layout.package_artifact.exists());
+        assert!(!layout.source_apk.exists());
+        assert!(!layout.runtime_dir.exists());
+        assert!(!layout.native_dir.exists());
+        assert_eq!(
+            fs::read(layout.files_dir.join("state.bin")).unwrap(),
+            b"1234567"
+        );
+        assert_eq!(
+            fs::read(layout.device_data_dir.join("de.bin")).unwrap(),
+            b"123"
+        );
+        assert!(list_installed(&prefix).unwrap().is_empty());
+
+        uninstall(&prefix, "com.example").unwrap();
+        assert!(!layout.app_dir.exists());
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn clear_data_removes_data_but_keeps_the_app() {
+        let (root, prefix, layout) = installed_fixture("clear-data");
+
+        clear_data(&prefix, "com.example").unwrap();
+
+        assert!(!layout.data_dir.exists());
+        assert!(!layout.device_data_dir.exists());
+        assert!(layout.package_artifact.exists());
+        assert!(layout.source_apk.exists());
+        assert_eq!(data_size(&prefix, "com.example").unwrap(), 0);
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn clear_cache_removes_only_the_cache() {
+        let (root, prefix, layout) = installed_fixture("clear-cache");
+
+        clear_cache(&prefix, "com.example").unwrap();
+
+        assert!(!layout.cache_dir.exists());
+        assert_eq!(
+            fs::read(layout.files_dir.join("state.bin")).unwrap(),
+            b"1234567"
+        );
+        assert_eq!(data_size(&prefix, "com.example").unwrap(), 7 + 3);
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn data_commands_refuse_a_package_that_is_not_installed() {
+        let root = test_install_root("not-installed");
+        let prefix = WinedroidPrefix::from_root(root.clone());
+
+        assert!(clear_data(&prefix, "com.example").is_err());
+        assert!(clear_cache(&prefix, "com.example").is_err());
+        assert!(uninstall_keeping_data(&prefix, "com.example").is_err());
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn update_from_another_signer_is_refused_and_names_both_signatures() {
+        let (root, _prefix, layout) = installed_fixture("signer");
+        fs::write(
+            &layout.source_apk,
+            crate::apk_signature::signed_apk_bytes(b"installed signer"),
+        )
+        .unwrap();
+        let same = root.join("same.apk");
+        let other = root.join("other.apk");
+        let unsigned = root.join("unsigned.apk");
+        fs::write(
+            &same,
+            crate::apk_signature::signed_apk_bytes(b"installed signer"),
+        )
+        .unwrap();
+        fs::write(
+            &other,
+            crate::apk_signature::signed_apk_bytes(b"another signer"),
+        )
+        .unwrap();
+        let empty_zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner();
+        fs::write(&unsigned, empty_zip).unwrap();
+
+        assert!(require_same_signer(&layout, &same, "com.example").is_ok());
+
+        let refused = require_same_signer(&layout, &other, "com.example")
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains(&crate::apk_signature::sha256_hex(b"installed signer")));
+        assert!(refused.contains(&crate::apk_signature::sha256_hex(b"another signer")));
+        assert!(refused.contains("com.example"));
+
+        assert!(require_same_signer(&layout, &unsigned, "com.example")
+            .unwrap_err()
+            .to_string()
+            .contains("none (unsigned)"));
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn first_install_has_nothing_to_compare() {
+        let root = test_install_root("first-signer");
+        let prefix = WinedroidPrefix::from_root(root.clone());
+        let layout = AppLayout::new(&prefix, "com.example").unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let apk = root.join("new.apk");
+        fs::write(&apk, crate::apk_signature::signed_apk_bytes(b"anyone")).unwrap();
+
+        assert!(require_same_signer(&layout, &apk, "com.example").is_ok());
+
+        fs::remove_dir_all(root).ok();
     }
 
     fn test_layout() -> AppLayout {

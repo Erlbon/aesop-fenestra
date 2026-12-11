@@ -25,6 +25,8 @@ pub struct AndroidManifest {
     pub services: Vec<Service>,
     pub application_meta_data: Vec<MetaDataEntry>,
     pub application_label: Option<u32>,
+    pub application_label_text: Option<String>,
+    pub application_icon: Option<u32>,
     pub request_legacy_external_storage: Option<bool>,
     pub default_to_device_protected_storage: Option<bool>,
     pub direct_boot_aware: Option<bool>,
@@ -118,6 +120,51 @@ impl AndroidManifest {
             .iter()
             .find(|activity| activity.name == name)
     }
+
+    pub fn single_launch_activity(&self) -> Result<String> {
+        let activities = self.launchable_activities();
+
+        if activities.is_empty() {
+            return Err(WinedroidError::new(
+                "manifest does not declare a launchable activity",
+            ));
+        }
+
+        if activities.len() > 1 {
+            return Err(WinedroidError::new(format!(
+                "manifest declares multiple launchable activities: {}",
+                activities.join(", ")
+            )));
+        }
+
+        self.resolve_launch_component(&activities[0])
+    }
+
+    pub(crate) fn resolve_launch_component(&self, component: &str) -> Result<String> {
+        let Some(activity) = self.activity(component) else {
+            return Ok(component.to_owned());
+        };
+
+        if !activity.is_alias {
+            return Ok(component.to_owned());
+        }
+
+        // cite: frameworks-base PackageParser.java#parseActivityAlias
+        let Some(target) = activity.target_activity.as_deref() else {
+            return Err(WinedroidError::new(format!(
+                "<activity-alias> {component} does not specify android:targetActivity"
+            )));
+        };
+
+        if self.activity(target).is_none() {
+            return Err(WinedroidError::new(format!(
+                "<activity-alias> target activity {target} not found in manifest"
+            )));
+        }
+
+        // cite: frameworks-base ActivityThread.java#performLaunchActivity
+        Ok(target.to_owned())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -158,6 +205,7 @@ pub struct Activity {
     pub has_main_action: bool,
     pub has_launcher_category: bool,
     pub label: Option<u32>,
+    pub icon: Option<u32>,
     pub theme: Option<u32>,
     pub screen_orientation: Option<i32>,
     pub parent_activity_name: Option<String>,
@@ -229,6 +277,7 @@ struct ActivityBuilder {
     has_main_action: bool,
     has_launcher_category: bool,
     label: Option<u32>,
+    icon: Option<u32>,
     theme: Option<u32>,
     screen_orientation: Option<i32>,
     parent_activity_name: Option<String>,
@@ -245,6 +294,7 @@ impl ActivityBuilder {
             has_main_action: self.has_main_action,
             has_launcher_category: self.has_launcher_category,
             label: self.label,
+            icon: self.icon,
             theme: self.theme,
             screen_orientation: self.screen_orientation,
             parent_activity_name: self.parent_activity_name,
@@ -439,6 +489,8 @@ fn read_manifest_attributes(manifest: &mut AndroidManifest, element: &XmlStartEl
 
 fn read_application(manifest: &mut AndroidManifest, element: &XmlStartElement) -> Result<()> {
     manifest.application_label = reference_attribute(element, "label");
+    manifest.application_label_text = non_resource_string_attribute(element, "label");
+    manifest.application_icon = reference_attribute(element, "icon");
     manifest.application_theme = reference_attribute(element, "theme");
     // cite: frameworks-base PackageParser.java#parseBaseApplication, AndroidManifestApplication_requestLegacyExternalStorage
     manifest.request_legacy_external_storage =
@@ -548,6 +600,7 @@ fn read_activity(manifest: &AndroidManifest, element: &XmlStartElement) -> Optio
         has_main_action: false,
         has_launcher_category: false,
         label: reference_attribute(element, "label"),
+        icon: reference_attribute(element, "icon"),
         theme: reference_attribute(element, "theme"),
         screen_orientation,
         parent_activity_name,

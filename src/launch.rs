@@ -98,7 +98,7 @@ pub fn install(apk_path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn launch_installed(package_name: &str) -> Result<()> {
+pub fn launch_installed(package_name: &str, display_size: Option<DisplaySize>) -> Result<()> {
     let _span = trace::span("launch", "launch installed package");
     let prefix = {
         let _span = trace::span("launch", "resolve prefix");
@@ -112,10 +112,13 @@ pub fn launch_installed(package_name: &str) -> Result<()> {
         let _span = trace::span("install", "load package artifact");
         installed_app.artifact()?
     };
-    let config = {
+    let mut config = {
         let _span = trace::span("launch", "load Winedroid config");
         WinedroidConfig::load_or_create(&prefix)?
     };
+    if let Some(display_size) = display_size {
+        config = config.override_display_size(display_size);
+    }
 
     run_installed(
         &prefix,
@@ -123,6 +126,40 @@ pub fn launch_installed(package_name: &str) -> Result<()> {
         LaunchMetadata::from_artifact(&artifact),
         config,
     )
+}
+
+const WINDOW_ICON_PIXELS: u32 = 128;
+
+fn apply_window_identity(
+    request: host_window::ActivityWindowRequest,
+    installed_app: &InstalledApp,
+) -> host_window::ActivityWindowRequest {
+    if let Err(error) = crate::app_identity::apply_app_user_model_id(&installed_app.package_name) {
+        eprintln!("warning: {error}");
+    }
+
+    let label = match crate::package_info::read_apk_metadata(&installed_app.source_apk) {
+        Ok(metadata) => metadata.label(&installed_app.package_name),
+        Err(error) => {
+            eprintln!("warning: could not read the app label: {error}");
+            return request;
+        }
+    };
+    let request = request.with_title(label);
+
+    let icon = crate::app_icon::render_launcher_icon(&installed_app.source_apk, WINDOW_ICON_PIXELS)
+        .and_then(|icon| icon.rgba());
+    match icon {
+        Ok(rgba) => request.with_window_icon(Some(host_window::WindowIcon {
+            rgba,
+            width: WINDOW_ICON_PIXELS,
+            height: WINDOW_ICON_PIXELS,
+        })),
+        Err(error) => {
+            eprintln!("warning: the window has no app icon: {error}");
+            request
+        }
+    }
 }
 
 struct LaunchMetadata {
@@ -249,6 +286,7 @@ fn run_installed(
     .with_screenshots_dir(Some(crate::external_storage::screenshots_dir(prefix)?))
     .with_gui_back_button(gui_back_button)
     .with_back_shortcut(back_shortcut);
+    window_request = apply_window_identity(window_request, &installed_app);
     {
         let _span = trace::span("ui", "settle runtime view frames");
         settle_runtime_view_frames(
@@ -1285,6 +1323,7 @@ mod tests {
             has_main_action: true,
             has_launcher_category: true,
             label: None,
+            icon: None,
             theme: None,
             screen_orientation: None,
             parent_activity_name: None,

@@ -37,6 +37,17 @@ impl DisplaySize {
         Ok(Self { width, height })
     }
 
+    pub(crate) fn preset(name: &str) -> Result<Self> {
+        match name {
+            "phone" => Self::new(DEFAULT_DISPLAY_WIDTH, DEFAULT_DISPLAY_HEIGHT),
+            "large" => Self::new(480, 900),
+            "tablet" => Self::new(800, 1280),
+            other => Err(WinedroidError::new(format!(
+                "unknown window size `{other}`; expected phone, large or tablet"
+            ))),
+        }
+    }
+
     fn parse(value: &Value) -> Result<Self> {
         let Some(object) = value.as_object() else {
             return Err(WinedroidError::new("display must be an object"));
