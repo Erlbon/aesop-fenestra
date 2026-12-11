@@ -414,6 +414,16 @@ impl dyn FrameworkVm + '_ {
         ))))
     }
 
+    pub(crate) fn map_entry_snapshot(&self, map: &DexValue) -> Vec<(DexValue, DexValue)> {
+        self.framework()
+            .collections
+            .borrow()
+            .map_entries
+            .get_value(map)
+            .map(|entries| entries.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn map_values(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;

@@ -1,4 +1,4 @@
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -73,6 +73,46 @@ const MAP_METHODS: &[MethodSpec] = &[
         proto: "()Ljava/util/Set;",
         handler: map_key_set,
     },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
+    },
 ];
 
 const ABSTRACT_MAP_METHODS: &[MethodSpec] = &[
@@ -135,6 +175,46 @@ const ABSTRACT_MAP_METHODS: &[MethodSpec] = &[
         name: "keySet",
         proto: "()Ljava/util/Set;",
         handler: map_key_set,
+    },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
     },
 ];
 
@@ -229,6 +309,46 @@ const HASH_MAP_METHODS: &[MethodSpec] = &[
         proto: "()Ljava/util/Set;",
         handler: map_key_set,
     },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
+    },
 ];
 
 const SIMPLE_MAP_IMPL_METHODS: &[MethodSpec] = &[
@@ -307,6 +427,46 @@ const SIMPLE_MAP_IMPL_METHODS: &[MethodSpec] = &[
         proto: "()Ljava/util/Set;",
         handler: map_key_set,
     },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
+    },
 ];
 
 const TREE_MAP_METHODS: &[MethodSpec] = &[
@@ -369,6 +529,46 @@ const TREE_MAP_METHODS: &[MethodSpec] = &[
         name: "keySet",
         proto: "()Ljava/util/Set;",
         handler: map_key_set,
+    },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
     },
     // cite: libcore TreeMap.java#ceilingEntry, floorEntry, higherEntry, lowerEntry, firstEntry, lastEntry, ceilingKey, floorKey, higherKey, lowerKey
     MethodSpec {
@@ -620,7 +820,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: MAP_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/util/concurrent/ConcurrentHashMap;",
@@ -1044,4 +1244,274 @@ fn tree_map_higher_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 fn tree_map_lower_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     tree_map_lookup(call, TreeLookupKind::Lower, false)
+}
+
+fn map_value_is_null(value: &DexValue) -> bool {
+    matches!(value, DexValue::Null | DexValue::Int(0))
+}
+
+fn map_call_with(call: &FrameworkCall<'_>, arguments: Vec<DexValue>) -> Option<DexInvocation> {
+    let template = call.invocation()?;
+    Some(DexInvocation {
+        arguments: smallvec::SmallVec::from_vec(arguments),
+        ..template.clone()
+    })
+}
+
+fn map_lookup(
+    call: &FrameworkCall<'_>,
+    map: &DexValue,
+    key: &DexValue,
+) -> Result<Option<DexValue>> {
+    let Some(get) = map_call_with(call, vec![map.clone(), key.clone()]) else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    if call
+        .vm()
+        .map_invocation_uses_java_key_equality(call.method(), &get)
+    {
+        if call.vm().java_hash_map_contains_key(&get, depth)? == 0 {
+            return Ok(None);
+        }
+        return Ok(Some(call.vm().java_read_hash_map_value(&get, depth)?));
+    }
+    if call.vm().hash_map_contains_key(&get).unwrap_or(0) == 0 {
+        return Ok(None);
+    }
+    Ok(Some(
+        call.vm()
+            .read_hash_map_value(&get)
+            .unwrap_or(DexValue::Null),
+    ))
+}
+
+fn map_store(
+    call: &FrameworkCall<'_>,
+    map: &DexValue,
+    key: &DexValue,
+    value: DexValue,
+) -> Result<DexValue> {
+    let Some(put) = map_call_with(call, vec![map.clone(), key.clone(), value]) else {
+        return Ok(DexValue::Null);
+    };
+    if call
+        .vm()
+        .map_invocation_uses_java_key_equality(call.method(), &put)
+    {
+        return call.vm().java_write_hash_map_value(&put, call.depth() + 1);
+    }
+    Ok(call
+        .vm()
+        .write_hash_map_value(&put)
+        .unwrap_or(DexValue::Null))
+}
+
+fn map_delete(call: &FrameworkCall<'_>, map: &DexValue, key: &DexValue) -> Result<DexValue> {
+    let Some(remove) = map_call_with(call, vec![map.clone(), key.clone()]) else {
+        return Ok(DexValue::Null);
+    };
+    if call
+        .vm()
+        .map_invocation_uses_java_key_equality(call.method(), &remove)
+    {
+        return call
+            .vm()
+            .java_remove_hash_map_value(&remove, call.depth() + 1);
+    }
+    Ok(call
+        .vm()
+        .remove_hash_map_value(&remove)
+        .unwrap_or(DexValue::Null))
+}
+
+fn map_functional_proto(arguments: usize, return_type: &str) -> crate::dex::DexProto {
+    crate::dex::DexProto {
+        shorty: String::new(),
+        return_type: return_type.to_owned(),
+        parameters: vec!["Ljava/lang/Object;".to_owned(); arguments],
+    }
+}
+
+fn map_apply(
+    call: &FrameworkCall<'_>,
+    function: &DexValue,
+    method_name: &str,
+    arguments: Vec<DexValue>,
+    return_type: &str,
+) -> Result<DexValue> {
+    call.vm().dispatch_object_value_method(
+        function,
+        method_name,
+        map_functional_proto(arguments.len(), return_type),
+        arguments,
+        "Map default method callback",
+        call.depth() + 1,
+    )
+}
+
+// cite: libcore HashMap.java#putIfAbsent, putVal
+fn map_put_if_absent(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, value] = arguments else {
+        return Ok(None);
+    };
+    let current = map_lookup(call, map, key)?.unwrap_or(DexValue::Null);
+    if !map_value_is_null(&current) {
+        return Ok(Some(DexExecutionResult::Value(current)));
+    }
+    map_store(call, map, key, value.clone())?;
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
+
+// cite: libcore HashMap.java#getOrDefault
+fn map_get_or_default(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, default] = arguments else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(
+        map_lookup(call, map, key)?.unwrap_or_else(|| default.clone()),
+    )))
+}
+
+// cite: libcore HashMap.java#computeIfAbsent
+fn map_compute_if_absent(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, function] = arguments else {
+        return Ok(None);
+    };
+    let current = map_lookup(call, map, key)?.unwrap_or(DexValue::Null);
+    if !map_value_is_null(&current) {
+        return Ok(Some(DexExecutionResult::Value(current)));
+    }
+    let created = map_apply(
+        call,
+        function,
+        "apply",
+        vec![key.clone()],
+        "Ljava/lang/Object;",
+    )?;
+    if map_value_is_null(&created) {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    map_store(call, map, key, created.clone())?;
+    Ok(Some(DexExecutionResult::Value(created)))
+}
+
+// cite: libcore HashMap.java#computeIfPresent
+fn map_compute_if_present(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, function] = arguments else {
+        return Ok(None);
+    };
+    let current = map_lookup(call, map, key)?.unwrap_or(DexValue::Null);
+    if map_value_is_null(&current) {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    let updated = map_apply(
+        call,
+        function,
+        "apply",
+        vec![key.clone(), current],
+        "Ljava/lang/Object;",
+    )?;
+    if map_value_is_null(&updated) {
+        map_delete(call, map, key)?;
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    map_store(call, map, key, updated.clone())?;
+    Ok(Some(DexExecutionResult::Value(updated)))
+}
+
+// cite: libcore HashMap.java#compute
+fn map_compute(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, function] = arguments else {
+        return Ok(None);
+    };
+    let present = map_lookup(call, map, key)?;
+    let current = present.clone().unwrap_or(DexValue::Null);
+    let updated = map_apply(
+        call,
+        function,
+        "apply",
+        vec![key.clone(), current],
+        "Ljava/lang/Object;",
+    )?;
+    if map_value_is_null(&updated) {
+        if present.is_some() {
+            map_delete(call, map, key)?;
+        }
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    map_store(call, map, key, updated.clone())?;
+    Ok(Some(DexExecutionResult::Value(updated)))
+}
+
+// cite: libcore HashMap.java#merge
+fn map_merge(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, value, function] = arguments else {
+        return Ok(None);
+    };
+    let current = map_lookup(call, map, key)?.unwrap_or(DexValue::Null);
+    let merged = if map_value_is_null(&current) {
+        value.clone()
+    } else {
+        map_apply(
+            call,
+            function,
+            "apply",
+            vec![current, value.clone()],
+            "Ljava/lang/Object;",
+        )?
+    };
+    if map_value_is_null(&merged) {
+        map_delete(call, map, key)?;
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    map_store(call, map, key, merged.clone())?;
+    Ok(Some(DexExecutionResult::Value(merged)))
+}
+
+// cite: libcore HashMap.java#replace
+fn map_replace(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, key, value] = arguments else {
+        return Ok(None);
+    };
+    let Some(previous) = map_lookup(call, map, key)? else {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    };
+    map_store(call, map, key, value.clone())?;
+    Ok(Some(DexExecutionResult::Value(previous)))
+}
+
+// cite: libcore HashMap.java#forEach
+fn map_for_each(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let [map, action] = arguments else {
+        return Ok(None);
+    };
+    for (key, value) in call.vm().map_entry_snapshot(map) {
+        map_apply(call, action, "accept", vec![key, value], "V")?;
+    }
+    Ok(Some(DexExecutionResult::Void))
 }

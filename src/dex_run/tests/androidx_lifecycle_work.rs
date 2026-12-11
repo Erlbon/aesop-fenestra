@@ -293,7 +293,18 @@ fn builtin_work_request_builder_build_internal_returns_built_request() {
     assert_eq!(
         program.invoke_builtin_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Landroidx/work/WorkRequest;:built:object:7")
+            std::rc::Rc::from("Landroidx/work/OneTimeWorkRequest;:built:object:7")
+        )))
+    );
+
+    let periodic = DexValue::Object(DexObjectRef {
+        class_descriptor: std::rc::Rc::from("Landroidx/work/PeriodicWorkRequest$Builder;"),
+        id: 8,
+    });
+    assert_eq!(
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![periodic]))),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Landroidx/work/PeriodicWorkRequest;:built:object:8")
         )))
     );
 }
