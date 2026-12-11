@@ -2,10 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::ObjectMap;
+use crate::dex_interpreter::DexValue;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NioBufferKind {
     Byte,
+    Char,
     Float,
     Int,
     Short,
@@ -15,10 +17,31 @@ impl NioBufferKind {
     pub(crate) const fn element_size(self) -> usize {
         match self {
             Self::Byte => 1,
-            Self::Short => 2,
+            Self::Short | Self::Char => 2,
             Self::Int | Self::Float => 4,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CodingAction {
+    Ignore,
+    Replace,
+    Report,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CharsetDecoderState {
+    pub(crate) charset: String,
+    pub(crate) malformed: CodingAction,
+    pub(crate) unmappable: CodingAction,
+    pub(crate) utf16_big_endian: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct NioArrayBacking {
+    pub(crate) array: DexValue,
+    pub(crate) offset: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +55,7 @@ pub(crate) struct NioBuffer {
     pub(crate) little_endian: bool,
     pub(crate) direct: bool,
     pub(crate) kind: NioBufferKind,
+    pub(crate) array_backing: Option<NioArrayBacking>,
 }
 
 impl NioBuffer {
@@ -47,6 +71,7 @@ impl NioBuffer {
             little_endian: false,
             direct,
             kind,
+            array_backing: None,
         }
     }
 
@@ -62,6 +87,7 @@ impl NioBuffer {
             little_endian,
             direct: false,
             kind,
+            array_backing: None,
         }
     }
 
@@ -153,12 +179,14 @@ impl NioBuffer {
 
 pub(crate) struct NioBufferState {
     pub(crate) buffers: ObjectMap<NioBuffer>,
+    pub(crate) decoders: ObjectMap<CharsetDecoderState>,
 }
 
 impl NioBufferState {
     pub(crate) fn new() -> Self {
         Self {
             buffers: ObjectMap::default(),
+            decoders: ObjectMap::default(),
         }
     }
 }

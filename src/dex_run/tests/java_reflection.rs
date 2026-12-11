@@ -2090,6 +2090,79 @@ fn libcore_class_cast_throws_catchable_class_cast_exception_with_message() {
     }
 }
 
+// cite: libcore Class.java#getName
+// Primitive classes are named by their keyword ("int"), not by a descriptor.
+#[test]
+fn builtin_class_get_name_returns_keyword_for_primitive_classes() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/Class;".to_owned(),
+        name: "getName".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    for (descriptor, expected) in [
+        ("I", "int"),
+        ("Z", "boolean"),
+        ("J", "long"),
+        ("C", "char"),
+        ("V", "void"),
+    ] {
+        let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(format!(
+            "Ljava/lang/Class;:{descriptor}"
+        )))]);
+        assert_eq!(
+            program.invoke_builtin_method(&method, Some(&invocation)),
+            Some(DexExecutionResult::Value(DexValue::String(
+                std::rc::Rc::from(expected)
+            ))),
+            "Class.getName for {descriptor}"
+        );
+    }
+}
+
+// cite: libcore Class.java#getDeclaredField
+// A name that is not a declared field throws NoSuchFieldException carrying the name.
+#[test]
+fn builtin_get_declared_field_missing_on_dex_class_throws_no_such_field() {
+    let dex_file = crate::dex::parse_dex_file("classes.dex", minimal_field_class_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let get_declared_field = DexMethodId {
+        class_descriptor: "Ljava/lang/Class;".to_owned(),
+        name: "getDeclaredField".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/lang/reflect/Field;".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+    let result = program.invoke_builtin_method(
+        &get_declared_field,
+        Some(&test_invocation(vec![
+            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Test;")),
+            DexValue::String(std::rc::Rc::from("noSuchField")),
+        ])),
+    );
+    let Some(DexExecutionResult::Throw(exception)) = result else {
+        panic!("a missing field should throw: {result:?}");
+    };
+    assert!(program.value_matches_type(&exception, "Ljava/lang/NoSuchFieldException;"));
+    assert!(program.value_matches_type(&exception, "Ljava/lang/ReflectiveOperationException;"));
+    let detail_message = DexFieldId {
+        class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "detailMessage".to_owned(),
+    };
+    assert_eq!(
+        program.read_stored_instance_field(&exception, &detail_message),
+        Some(DexValue::String(std::rc::Rc::from("noSuchField")))
+    );
+}
+
 struct ClassCastBuiltinThrowHandler<'a> {
     program: &'a DexProgram,
 }

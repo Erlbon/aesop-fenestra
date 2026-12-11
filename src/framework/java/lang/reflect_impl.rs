@@ -645,13 +645,16 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/reflect/Field;".to_owned(), Vec::new()))
     }
 
-    pub(crate) fn class_get_declared_field(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn class_get_declared_field(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexExecutionResult> {
         if invocation.arguments.len() != 2 {
             return None;
         }
 
         if invocation.arguments[0] == DexValue::Null {
-            return Some(DexValue::Null);
+            return Some(DexExecutionResult::Value(DexValue::Null));
         }
 
         let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
@@ -670,17 +673,29 @@ impl dyn FrameworkVm + '_ {
                     .field_id(loaded_class.dex_file_index, encoded_field.field_index)
                     .ok()?;
                 if field.name == **field_name {
-                    return Some(reflect_dex_field_value(&field, encoded_field.access_flags));
+                    return Some(DexExecutionResult::Value(reflect_dex_field_value(
+                        &field,
+                        encoded_field.access_flags,
+                    )));
                 }
             }
+            // cite: libcore Class.java#getDeclaredField
+            return Some(DexExecutionResult::Throw(
+                self.allocate_generated_exception(DexGeneratedException {
+                    class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
+                    detail_message: Some(field_name.to_string()),
+                }),
+            ));
         }
 
         let field = reflect_bootstrap_field(descriptor, field_name)?;
 
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/lang/reflect/Field;:{}:{}",
-            field.class_descriptor, field.name
-        ))))
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from(format!(
+                "Ljava/lang/reflect/Field;:{}:{}",
+                field.class_descriptor, field.name
+            )),
+        )))
     }
 
     pub(crate) fn class_is_assignable_from(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -1297,7 +1312,10 @@ pub(crate) fn class_get_name(invocation: &DexInvocation) -> Option<String> {
 
     let descriptor = class_reference_descriptor(invocation)?;
 
-    descriptor_to_java_name(descriptor)
+    // cite: libcore Class.java#getName
+    primitive_descriptor_to_java_name(descriptor)
+        .map(str::to_owned)
+        .or_else(|| descriptor_to_java_name(descriptor))
 }
 
 fn class_display_name(descriptor: &str) -> Option<String> {

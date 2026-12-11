@@ -1,0 +1,310 @@
+use std::rc::Rc;
+
+use super::super::*;
+use super::helpers::*;
+
+fn method(
+    class_descriptor: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+) -> DexMethodId {
+    DexMethodId {
+        class_descriptor: class_descriptor.to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: String::new(),
+            return_type: return_type.to_owned(),
+            parameters: parameters.iter().map(|p| (*p).to_owned()).collect(),
+        },
+    }
+}
+
+fn call(
+    program: &DexProgram,
+    id: &DexMethodId,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    program.invoke_builtin_method(id, Some(&test_invocation(arguments)))
+}
+
+fn value(result: Option<DexExecutionResult>) -> DexValue {
+    match result {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("expected a value, got {other:?}"),
+    }
+}
+
+fn int_array(program: &DexProgram, descriptor: &str, items: &[i32]) -> DexValue {
+    program.allocate_filled_array(
+        descriptor.to_owned(),
+        items.iter().map(|item| DexValue::Int(*item)).collect(),
+    )
+}
+
+fn array_ints(program: &DexProgram, array: &DexValue) -> Vec<i32> {
+    program
+        .array_to_vec(array)
+        .expect("array contents")
+        .into_iter()
+        .map(|item| match item {
+            DexValue::Int(item) => item,
+            other => panic!("array element is not an int: {other:?}"),
+        })
+        .collect()
+}
+
+// cite: libcore CharBuffer.java#wrap(char[]), put(char), get(int), array
+// A wrapped array is the buffer's backing store: writes through the buffer
+// are visible in the array and writes to the array are visible to the buffer.
+#[test]
+fn char_buffer_wrap_aliases_the_guest_array_in_both_directions() {
+    let program = DexProgram::new(Vec::new());
+    let array = int_array(&program, "[C", &[b'a' as i32, b'b' as i32, b'c' as i32]);
+    let buffer = value(call(
+        &program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "wrap",
+            "Ljava/nio/CharBuffer;",
+            &["[C"],
+        ),
+        vec![array.clone()],
+    ));
+
+    // buffer.put('x') writes element 0 of the guest array.
+    call(
+        &program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "put",
+            "Ljava/nio/CharBuffer;",
+            &["C"],
+        ),
+        vec![buffer.clone(), DexValue::Int(i32::from(b'x'))],
+    );
+    assert_eq!(
+        array_ints(&program, &array),
+        vec![i32::from(b'x'), i32::from(b'b'), i32::from(b'c')]
+    );
+
+    // array[2] = 'z' is seen through buffer.get(2).
+    assert!(program.array_set(&array, 2, DexValue::Int(i32::from(b'z'))));
+    assert_eq!(
+        call(
+            &program,
+            &method("Ljava/nio/CharBuffer;", "get", "C", &["I"]),
+            vec![buffer.clone(), DexValue::Int(2)],
+        ),
+        Some(DexExecutionResult::Int(i32::from(b'z')))
+    );
+
+    // buffer.array() hands back the same guest array.
+    assert_eq!(
+        value(call(
+            &program,
+            &method("Ljava/nio/CharBuffer;", "array", "[C", &[]),
+            vec![buffer],
+        )),
+        array
+    );
+}
+
+// cite: libcore CharBuffer.java#allocate, put(String), flip, toString
+#[test]
+fn char_buffer_allocate_put_string_flip_to_string() {
+    let program = DexProgram::new(Vec::new());
+    let buffer = value(call(
+        &program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "allocate",
+            "Ljava/nio/CharBuffer;",
+            &["I"],
+        ),
+        vec![DexValue::Int(8)],
+    ));
+    call(
+        &program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "put",
+            "Ljava/nio/CharBuffer;",
+            &["Ljava/lang/String;"],
+        ),
+        vec![buffer.clone(), DexValue::String(Rc::from("hello"))],
+    );
+    // flip() is declared by Buffer; the interpreter resolves it up the superclass chain.
+    assert!(call(
+        &program,
+        &method("Ljava/nio/Buffer;", "flip", "Ljava/nio/Buffer;", &[]),
+        vec![buffer.clone()],
+    )
+    .is_some());
+    assert_eq!(
+        value(call(
+            &program,
+            &method(
+                "Ljava/nio/CharBuffer;",
+                "toString",
+                "Ljava/lang/String;",
+                &[]
+            ),
+            vec![buffer],
+        )),
+        DexValue::String(Rc::from("hello"))
+    );
+}
+
+// cite: libcore ByteBuffer.java#wrap(byte[]), put(byte), array
+#[test]
+fn byte_buffer_wrap_aliases_the_guest_array() {
+    let program = DexProgram::new(Vec::new());
+    let array = int_array(&program, "[B", &[1, 2, 3, 4]);
+    let buffer = value(call(
+        &program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "wrap",
+            "Ljava/nio/ByteBuffer;",
+            &["[B"],
+        ),
+        vec![array.clone()],
+    ));
+    call(
+        &program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "put",
+            "Ljava/nio/ByteBuffer;",
+            &["B"],
+        ),
+        vec![buffer.clone(), DexValue::Int(9)],
+    );
+    assert_eq!(array_ints(&program, &array), vec![9, 2, 3, 4]);
+
+    assert!(program.array_set(&array, 3, DexValue::Int(7)));
+    assert_eq!(
+        call(
+            &program,
+            &method("Ljava/nio/ByteBuffer;", "get", "B", &["I"]),
+            vec![buffer.clone(), DexValue::Int(3)],
+        ),
+        Some(DexExecutionResult::Int(7))
+    );
+    assert_eq!(
+        value(call(
+            &program,
+            &method("Ljava/nio/ByteBuffer;", "array", "[B", &[]),
+            vec![buffer],
+        )),
+        array
+    );
+}
+
+// cite: libcore ByteBuffer.java#compact
+// compact() copies the remaining bytes to the start; on a wrapped array the
+// array itself changes.
+#[test]
+fn byte_buffer_compact_moves_remaining_bytes_in_the_wrapped_array() {
+    let program = DexProgram::new(Vec::new());
+    let array = int_array(&program, "[B", &[1, 2, 3, 4]);
+    let buffer = value(call(
+        &program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "wrap",
+            "Ljava/nio/ByteBuffer;",
+            &["[B"],
+        ),
+        vec![array.clone()],
+    ));
+    // Read two bytes, so position is 2 and two bytes remain.
+    for _ in 0..2 {
+        call(
+            &program,
+            &method("Ljava/nio/ByteBuffer;", "get", "B", &[]),
+            vec![buffer.clone()],
+        );
+    }
+    call(
+        &program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "compact",
+            "Ljava/nio/ByteBuffer;",
+            &[],
+        ),
+        vec![buffer],
+    );
+    assert_eq!(array_ints(&program, &array), vec![3, 4, 3, 4]);
+}
+
+// cite: libcore CharsetDecoder.java#decode(ByteBuffer, CharBuffer, boolean)
+// cite: libcore Charset.java#forName, newDecoder
+// "A" + U+00E9 (two UTF-8 bytes C3 A9) decodes to two chars and ends in UNDERFLOW.
+#[test]
+fn charset_decoder_decodes_utf8_into_a_wrapped_char_array() {
+    let program = DexProgram::new(Vec::new());
+    let charset = value(call(
+        &program,
+        &method(
+            "Ljava/nio/charset/Charset;",
+            "forName",
+            "Ljava/nio/charset/Charset;",
+            &["Ljava/lang/String;"],
+        ),
+        vec![DexValue::String(Rc::from("UTF-8"))],
+    ));
+    let decoder = value(call(
+        &program,
+        &method(
+            "Ljava/nio/charset/Charset;",
+            "newDecoder",
+            "Ljava/nio/charset/CharsetDecoder;",
+            &[],
+        ),
+        vec![charset],
+    ));
+    let bytes = int_array(&program, "[B", &[0x41, 0xC3 - 256, 0xA9 - 256]);
+    let input = value(call(
+        &program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "wrap",
+            "Ljava/nio/ByteBuffer;",
+            &["[B"],
+        ),
+        vec![bytes],
+    ));
+    let chars = int_array(&program, "[C", &[0, 0, 0, 0]);
+    let output = value(call(
+        &program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "wrap",
+            "Ljava/nio/CharBuffer;",
+            &["[C"],
+        ),
+        vec![chars.clone()],
+    ));
+    let result = value(call(
+        &program,
+        &method(
+            "Ljava/nio/charset/CharsetDecoder;",
+            "decode",
+            "Ljava/nio/charset/CoderResult;",
+            &["Ljava/nio/ByteBuffer;", "Ljava/nio/CharBuffer;", "Z"],
+        ),
+        vec![decoder, input, output, DexValue::Int(1)],
+    ));
+    assert_eq!(array_ints(&program, &chars), vec![0x41, 0xE9, 0, 0]);
+    assert_eq!(
+        call(
+            &program,
+            &method("Ljava/nio/charset/CoderResult;", "isUnderflow", "Z", &[]),
+            vec![result],
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+}

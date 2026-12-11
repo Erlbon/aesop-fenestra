@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::state::{NioBuffer, NioBufferKind};
+use crate::framework::state::{NioArrayBacking, NioBuffer, NioBufferKind};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -200,108 +201,108 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "get",
                 proto: "()B",
-                handler: byte_buffer_get,
+                handler: byte_buffer_get_synced,
             },
             MethodSpec {
                 name: "get",
                 proto: "(I)B",
-                handler: byte_buffer_get_at,
+                handler: byte_buffer_get_at_synced,
             },
             MethodSpec {
                 name: "get",
                 proto: "([B)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_get_array,
+                handler: byte_buffer_get_array_synced,
             },
             MethodSpec {
                 name: "get",
                 proto: "([BII)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_get_array_range,
+                handler: byte_buffer_get_array_range_synced,
             },
             MethodSpec {
                 name: "put",
                 proto: "(B)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put,
+                handler: byte_buffer_put_synced,
             },
             MethodSpec {
                 name: "put",
                 proto: "(IB)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_at,
+                handler: byte_buffer_put_at_synced,
             },
             MethodSpec {
                 name: "put",
                 proto: "([B)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_array,
+                handler: byte_buffer_put_array_synced,
             },
             MethodSpec {
                 name: "put",
                 proto: "([BII)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_array_range,
+                handler: byte_buffer_put_array_range_synced,
             },
             // cite: libcore ByteBuffer.java#put
             MethodSpec {
                 name: "put",
                 proto: "(Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_buffer,
+                handler: byte_buffer_put_buffer_synced,
             },
             MethodSpec {
                 name: "getShort",
                 proto: "()S",
-                handler: byte_buffer_get_short,
+                handler: byte_buffer_get_short_synced,
             },
             MethodSpec {
                 name: "getShort",
                 proto: "(I)S",
-                handler: byte_buffer_get_short_at,
+                handler: byte_buffer_get_short_at_synced,
             },
             MethodSpec {
                 name: "putShort",
                 proto: "(S)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_short,
+                handler: byte_buffer_put_short_synced,
             },
             MethodSpec {
                 name: "putShort",
                 proto: "(IS)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_short_at,
+                handler: byte_buffer_put_short_at_synced,
             },
             MethodSpec {
                 name: "getInt",
                 proto: "()I",
-                handler: byte_buffer_get_int,
+                handler: byte_buffer_get_int_synced,
             },
             MethodSpec {
                 name: "getInt",
                 proto: "(I)I",
-                handler: byte_buffer_get_int_at,
+                handler: byte_buffer_get_int_at_synced,
             },
             MethodSpec {
                 name: "putInt",
                 proto: "(I)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_int,
+                handler: byte_buffer_put_int_synced,
             },
             MethodSpec {
                 name: "putInt",
                 proto: "(II)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_int_at,
+                handler: byte_buffer_put_int_at_synced,
             },
             MethodSpec {
                 name: "getFloat",
                 proto: "()F",
-                handler: byte_buffer_get_float,
+                handler: byte_buffer_get_float_synced,
             },
             MethodSpec {
                 name: "getFloat",
                 proto: "(I)F",
-                handler: byte_buffer_get_float_at,
+                handler: byte_buffer_get_float_at_synced,
             },
             MethodSpec {
                 name: "putFloat",
                 proto: "(F)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_float,
+                handler: byte_buffer_put_float_synced,
             },
             MethodSpec {
                 name: "putFloat",
                 proto: "(IF)Ljava/nio/ByteBuffer;",
-                handler: byte_buffer_put_float_at,
+                handler: byte_buffer_put_float_at_synced,
             },
             MethodSpec {
                 name: "asFloatBuffer",
@@ -327,6 +328,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "slice",
                 proto: "()Ljava/nio/ByteBuffer;",
                 handler: byte_buffer_slice,
+            },
+            MethodSpec {
+                name: "compact",
+                proto: "()Ljava/nio/ByteBuffer;",
+                handler: byte_buffer_compact_synced,
             },
             MethodSpec {
                 name: "array",
@@ -702,6 +708,148 @@ fn alloc_buffer(call: &FrameworkCall<'_>, descriptor: &str, buffer: NioBuffer) -
     obj
 }
 
+fn byte_backing(
+    call: &FrameworkCall<'_>,
+    key: &str,
+) -> Option<(DexValue, usize, Rc<RefCell<Vec<u8>>>)> {
+    let nio = call.nio();
+    let buf = nio.buffers.get(key)?;
+    if buf.kind != NioBufferKind::Byte {
+        return None;
+    }
+    let backing = buf.array_backing.as_ref()?;
+    Some((
+        backing.array.clone(),
+        backing.offset,
+        Rc::clone(&buf.storage),
+    ))
+}
+
+// cite: libcore ByteBuffer.java#wrap, array, arrayOffset
+pub(super) fn sync_backing_in(call: &FrameworkCall<'_>, key: &str) {
+    let Some((array, offset, storage)) = byte_backing(call, key) else {
+        return;
+    };
+    let length = storage.borrow().len();
+    let bytes: Vec<u8> = (0..length)
+        .map(|index| match call.vm().array_get(&array, offset + index) {
+            Some(DexValue::Int(value)) => value as u8,
+            _ => 0,
+        })
+        .collect();
+    *storage.borrow_mut() = bytes;
+}
+
+// cite: libcore ByteBuffer.java#wrap, array, arrayOffset
+fn sync_backing_out(call: &FrameworkCall<'_>, key: &str) {
+    let Some((array, offset, storage)) = byte_backing(call, key) else {
+        return;
+    };
+    let bytes = storage.borrow().clone();
+    for (index, byte) in bytes.into_iter().enumerate() {
+        call.vm()
+            .array_set(&array, offset + index, DexValue::Int(i32::from(byte as i8)));
+    }
+}
+
+type BufferHandler = fn(&mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>;
+
+fn receiver_key(call: &FrameworkCall<'_>) -> Option<String> {
+    call.arg(0)
+        .map(|receiver| call.value_identity_key(receiver))
+}
+
+fn with_backing_read(
+    call: &mut FrameworkCall<'_>,
+    handler: BufferHandler,
+) -> Result<Option<DexExecutionResult>> {
+    if let Some(key) = receiver_key(call) {
+        sync_backing_in(call, &key);
+    }
+    handler(call)
+}
+
+fn with_backing_write(
+    call: &mut FrameworkCall<'_>,
+    handler: BufferHandler,
+) -> Result<Option<DexExecutionResult>> {
+    let key = receiver_key(call);
+    if let Some(key) = &key {
+        sync_backing_in(call, key);
+    }
+    let result = handler(call);
+    if let Some(key) = &key {
+        sync_backing_out(call, key);
+    }
+    result
+}
+
+macro_rules! backing_read {
+    ($name:ident, $inner:ident) => {
+        fn $name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+            with_backing_read(call, $inner)
+        }
+    };
+}
+
+macro_rules! backing_write {
+    ($name:ident, $inner:ident) => {
+        fn $name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+            with_backing_write(call, $inner)
+        }
+    };
+}
+
+backing_read!(byte_buffer_get_synced, byte_buffer_get);
+backing_read!(byte_buffer_get_at_synced, byte_buffer_get_at);
+backing_read!(byte_buffer_get_array_synced, byte_buffer_get_array);
+backing_read!(
+    byte_buffer_get_array_range_synced,
+    byte_buffer_get_array_range
+);
+backing_read!(byte_buffer_get_short_synced, byte_buffer_get_short);
+backing_read!(byte_buffer_get_short_at_synced, byte_buffer_get_short_at);
+backing_read!(byte_buffer_get_int_synced, byte_buffer_get_int);
+backing_read!(byte_buffer_get_int_at_synced, byte_buffer_get_int_at);
+backing_read!(byte_buffer_get_float_synced, byte_buffer_get_float);
+backing_read!(byte_buffer_get_float_at_synced, byte_buffer_get_float_at);
+backing_write!(byte_buffer_put_synced, byte_buffer_put);
+backing_write!(byte_buffer_put_at_synced, byte_buffer_put_at);
+backing_write!(byte_buffer_put_array_synced, byte_buffer_put_array);
+backing_write!(
+    byte_buffer_put_array_range_synced,
+    byte_buffer_put_array_range
+);
+backing_write!(byte_buffer_put_buffer_synced, byte_buffer_put_buffer);
+backing_write!(byte_buffer_put_short_synced, byte_buffer_put_short);
+backing_write!(byte_buffer_put_short_at_synced, byte_buffer_put_short_at);
+backing_write!(byte_buffer_put_int_synced, byte_buffer_put_int);
+backing_write!(byte_buffer_put_int_at_synced, byte_buffer_put_int_at);
+backing_write!(byte_buffer_put_float_synced, byte_buffer_put_float);
+backing_write!(byte_buffer_put_float_at_synced, byte_buffer_put_float_at);
+backing_write!(byte_buffer_compact_synced, byte_buffer_compact);
+
+// cite: libcore ByteBuffer.java#compact
+fn byte_buffer_compact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(buf) = nio.buffers.get_mut(&key) else {
+        return Ok(None);
+    };
+    let remaining = buf.remaining();
+    let start = buf.byte_offset + buf.position;
+    buf.storage
+        .borrow_mut()
+        .copy_within(start..start + remaining, buf.byte_offset);
+    buf.position = remaining;
+    buf.limit = buf.capacity;
+    buf.mark = None;
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
 fn buffer_capacity(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
         return Ok(None);
@@ -972,11 +1120,12 @@ fn byte_buffer_wrap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         };
         bytes.push(v);
     }
-    let obj = alloc_buffer(
-        call,
-        "Ljava/nio/ByteBuffer;",
-        NioBuffer::from_bytes(bytes, NioBufferKind::Byte, false),
-    );
+    let mut buf = NioBuffer::from_bytes(bytes, NioBufferKind::Byte, false);
+    buf.array_backing = Some(NioArrayBacking {
+        array: array.clone(),
+        offset: 0,
+    });
+    let obj = alloc_buffer(call, "Ljava/nio/ByteBuffer;", buf);
     Ok(Some(DexExecutionResult::Value(obj)))
 }
 
@@ -1002,6 +1151,10 @@ fn byte_buffer_wrap_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
         bytes.push(v);
     }
     let mut buf = NioBuffer::from_bytes(bytes, NioBufferKind::Byte, false);
+    buf.array_backing = Some(NioArrayBacking {
+        array: array.clone(),
+        offset: 0,
+    });
     buf.position = off;
     buf.limit = off + count;
     let obj = alloc_buffer(call, "Ljava/nio/ByteBuffer;", buf);
@@ -1505,6 +1658,7 @@ fn create_typed_view(
             little_endian: parent.little_endian,
             direct: parent.direct,
             kind,
+            array_backing: None,
         }
     };
     Some(alloc_buffer(call, descriptor, view))
@@ -1579,6 +1733,7 @@ fn byte_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
             little_endian: false,
             direct: parent.direct,
             kind: NioBufferKind::Byte,
+            array_backing: None,
         }
     };
     let obj = alloc_buffer(call, "Ljava/nio/ByteBuffer;", slice);
@@ -1590,6 +1745,9 @@ fn byte_buffer_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         return Ok(None);
     };
     let key = call.value_identity_key(receiver);
+    if let Some((array, _, _)) = byte_backing(call, &key) {
+        return Ok(Some(DexExecutionResult::Value(array)));
+    }
     let bytes = {
         let nio = call.nio();
         let Some(buf) = nio.buffers.get(&key) else {

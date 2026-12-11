@@ -349,10 +349,7 @@ fn get_declared_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .class_get_declared_field(invocation)
-        .map(DexExecutionResult::Value))
+    Ok(call.vm().class_get_declared_field(invocation))
 }
 
 fn get_declared_fields(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
