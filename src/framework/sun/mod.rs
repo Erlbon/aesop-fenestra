@@ -65,6 +65,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Ljava/lang/Object;JLjava/lang/Object;)Ljava/lang/Object;",
             handler: get_and_set_object,
         },
+        // cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
+        MethodSpec {
+            name: "arrayBaseOffset",
+            proto: "(Ljava/lang/Class;)I",
+            handler: array_base_offset,
+        },
+        MethodSpec {
+            name: "arrayIndexScale",
+            proto: "(Ljava/lang/Class;)I",
+            handler: array_index_scale,
+        },
         // cite: libcore Unsafe.java#getIntVolatile, getInt, putIntVolatile, putInt, putOrderedInt, compareAndSwapInt, getAndSetInt, getAndAddInt
         MethodSpec {
             name: "getIntVolatile",
@@ -162,6 +173,26 @@ fn object_field_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         .vm()
         .unsafe_object_field_offset(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
+}
+
+fn array_base_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .unsafe_array_base_offset(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn array_index_scale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .unsafe_array_index_scale(invocation)
+        .map(DexExecutionResult::Int))
 }
 
 fn compare_and_swap_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
