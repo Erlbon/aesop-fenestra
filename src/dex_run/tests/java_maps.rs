@@ -1135,3 +1135,76 @@ fn tree_map_navigable_entries_and_keys_match_libcore() {
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
+
+// cite: libcore HashMap.java#putIfAbsent, getOrDefault, replace
+#[test]
+fn builtin_hash_map_put_if_absent_get_or_default_and_replace_follow_map_contract() {
+    let program = DexProgram::new(Vec::new());
+    let object = "Ljava/lang/Object;";
+    for class in [
+        "Ljava/util/HashMap;",
+        "Ljava/util/Map;",
+        "Ljava/util/concurrent/ConcurrentHashMap;",
+    ] {
+        let put_if_absent = test_method(class, "putIfAbsent", object, &[object, object]);
+        let get_or_default = test_method(class, "getOrDefault", object, &[object, object]);
+        let replace = test_method(class, "replace", object, &[object, object]);
+        let get = test_method(class, "get", object, &[object]);
+        let map = DexValue::Reference(std::rc::Rc::from(format!("map-for-{class}")));
+        let key = DexValue::String(std::rc::Rc::from("plugin"));
+        let first = DexValue::String(std::rc::Rc::from("first"));
+        let second = DexValue::String(std::rc::Rc::from("second"));
+        let fallback = DexValue::String(std::rc::Rc::from("fallback"));
+        let call = |method: &DexMethodId, rest: Vec<DexValue>| {
+            let mut arguments = vec![map.clone()];
+            arguments.extend(rest);
+            program.invoke_builtin_method(method, Some(&test_invocation(arguments)))
+        };
+
+        assert_eq!(
+            call(&get_or_default, vec![key.clone(), fallback.clone()]),
+            Some(DexExecutionResult::Value(fallback.clone())),
+            "{class}: absent key gives the default"
+        );
+        assert_eq!(
+            call(&replace, vec![key.clone(), first.clone()]),
+            Some(DexExecutionResult::Value(DexValue::Null)),
+            "{class}: replace on an absent key does nothing"
+        );
+        assert_eq!(
+            call(&get, vec![key.clone()]),
+            Some(DexExecutionResult::Value(DexValue::Null)),
+            "{class}: replace did not store"
+        );
+        assert_eq!(
+            call(&put_if_absent, vec![key.clone(), first.clone()]),
+            Some(DexExecutionResult::Value(DexValue::Null)),
+            "{class}: first putIfAbsent returns null"
+        );
+        assert_eq!(
+            call(&put_if_absent, vec![key.clone(), second.clone()]),
+            Some(DexExecutionResult::Value(first.clone())),
+            "{class}: second putIfAbsent returns the existing value"
+        );
+        assert_eq!(
+            call(&get, vec![key.clone()]),
+            Some(DexExecutionResult::Value(first.clone())),
+            "{class}: the existing value was kept"
+        );
+        assert_eq!(
+            call(&get_or_default, vec![key.clone(), fallback]),
+            Some(DexExecutionResult::Value(first.clone())),
+            "{class}: present key ignores the default"
+        );
+        assert_eq!(
+            call(&replace, vec![key.clone(), second.clone()]),
+            Some(DexExecutionResult::Value(first)),
+            "{class}: replace returns the previous value"
+        );
+        assert_eq!(
+            call(&get, vec![key]),
+            Some(DexExecutionResult::Value(second)),
+            "{class}: replace stored the new value"
+        );
+    }
+}

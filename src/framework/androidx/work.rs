@@ -194,7 +194,13 @@ fn build_internal(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         return Ok(None);
     }
     let key = call.value_identity_key(&args[0]);
+    // cite: androidx PeriodicWorkRequest.kt#Builder, buildInternal
+    let request_class = call
+        .value_class_descriptor(&args[0])
+        .and_then(|builder| builder.strip_suffix("$Builder;"))
+        .map(|request| format!("{request};"))
+        .unwrap_or_else(|| "Landroidx/work/WorkRequest;".to_owned());
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!("Landroidx/work/WorkRequest;:built:{key}")),
+        Rc::from(format!("{request_class}:built:{key}")),
     ))))
 }
