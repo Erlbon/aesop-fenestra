@@ -81,6 +81,8 @@ use vm::*;
 
 type MethodCacheKey = u64;
 
+const MAX_PARKED_THREAD_WAIT_PASSES: usize = 100_000;
+
 fn method_cache_key(dex_file_index: usize, method_index: u32) -> MethodCacheKey {
     ((dex_file_index as u64) << 32) | u64::from(method_index)
 }
@@ -3957,6 +3959,51 @@ impl DexProgram {
             "Choreographer.FrameCallback",
             depth,
         )
+    }
+
+    // cite: libcore LockSupport.java#park, unpark
+    // cite: libcore Thread.java#start
+    pub(super) fn complete_parked_current_thread(
+        &self,
+        execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<()> {
+        let waiting_thread = self.runtime.vm.borrow().current_guest_thread.clone();
+        let cleanup_execution = execution.clone();
+        if self
+            .runtime
+            .store_parked_thread(&waiting_thread, execution)
+            .is_none()
+        {
+            self.discard_parked_execution(&cleanup_execution);
+            return Err(WinedroidError::new(format!(
+                "parked Java thread could not be stored\nthread: {waiting_thread}"
+            )));
+        }
+        for _ in 0..MAX_PARKED_THREAD_WAIT_PASSES {
+            let started = self.pump_pending_started_threads(depth + 1)?;
+            let resumes = self.runtime.take_thread_resumes();
+            let resumed = !resumes.is_empty();
+            for resume in resumes {
+                self.resume_parked_thread(resume.thread, resume.execution, depth + 1)?;
+            }
+            if !self.runtime.thread_is_waiting(&waiting_thread) {
+                return Ok(());
+            }
+            if started || resumed {
+                continue;
+            }
+            let advanced = self
+                .runtime
+                .advance_main_thread_uptime_to_next_timed_event(i64::MAX);
+            if !advanced {
+                break;
+            }
+            self.runtime.resume_expired_parked_threads();
+        }
+        Err(WinedroidError::new(format!(
+            "parked Java thread was never unparked\nthread: {waiting_thread}"
+        )))
     }
 
     fn resume_parked_thread(

@@ -258,6 +258,11 @@ pub(crate) trait FrameworkVm {
         depth: usize,
     ) -> Result<ClassInitializationResult>;
     fn discard_parked_execution(&self, execution: &DexParkedExecution);
+    fn complete_parked_current_thread(
+        &self,
+        execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<()>;
     fn append_parked_invoke_exact_void(
         &self,
         execution: &mut DexParkedExecution,

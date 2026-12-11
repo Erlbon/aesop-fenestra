@@ -218,7 +218,10 @@ fn registry_handle_lifecycle_event(
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn get_coroutine_scope(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn get_coroutine_scope(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if call.vm().has_dex_method_code(call.method()) {
+        return Ok(None);
+    }
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Landroidx/lifecycle/LifecycleCoroutineScope;.bootstrap"),
     ))))
