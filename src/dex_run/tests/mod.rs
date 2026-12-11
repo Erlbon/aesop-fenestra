@@ -30,6 +30,7 @@ mod java_lists;
 mod java_maps;
 mod java_math_util;
 mod java_net_sockets;
+mod java_net_tls;
 mod java_nio_char_buffer;
 mod java_reflection;
 mod java_reflection_methods;

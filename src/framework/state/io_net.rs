@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use crate::dex_interpreter::DexValue;
 
+use super::{TlsSession, TlsStep};
+
 pub(crate) type SharedTcpStream = Arc<Mutex<TcpStream>>;
 
 pub(crate) struct IoNetState {
@@ -20,6 +22,15 @@ pub(crate) struct IoNetState {
     pub(crate) socket_output_streams: HashMap<String, String>,
     pub(crate) pending_ops: HashMap<String, PendingOp>,
     pub(crate) pending_values: HashMap<String, DexValue>,
+    pub(crate) tls_sessions: HashMap<String, TlsSession>,
+    pub(crate) ssl_contexts: HashMap<String, SslContextState>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SslContextState {
+    pub(crate) protocol: String,
+    pub(crate) initialized: bool,
+    pub(crate) trust_manager: Option<DexValue>,
 }
 
 impl IoNetState {
@@ -35,6 +46,8 @@ impl IoNetState {
             socket_output_streams: HashMap::new(),
             pending_ops: HashMap::new(),
             pending_values: HashMap::new(),
+            tls_sessions: HashMap::new(),
+            ssl_contexts: HashMap::new(),
         }
     }
 
@@ -47,6 +60,9 @@ impl IoNetState {
     pub(crate) fn close_socket(&mut self, socket_key: &str) {
         if let Some(options) = self.socket_options.get_mut(socket_key) {
             options.closed = true;
+        }
+        if let Some(mut session) = self.tls_sessions.remove(socket_key) {
+            session.shutdown();
         }
         if let Some(stream) = self.sockets.remove(socket_key) {
             if let Ok(guard) = stream.lock() {
@@ -74,9 +90,21 @@ impl IoNetState {
             return FillStep::Closed;
         };
         let mut chunk = [0u8; 16 * 1024];
-        let read = match stream.lock() {
-            Ok(mut guard) => guard.read(&mut chunk),
-            Err(_) => return FillStep::Error("socket stream lock poisoned".to_owned()),
+        let read = if let Some(session) = self.tls_sessions.get_mut(&socket_key) {
+            if !session.is_established() {
+                return FillStep::Error("TLS handshake is not complete".to_owned());
+            }
+            match session.fill_step(&mut chunk) {
+                (TlsStep::Done, count) => Ok(count),
+                (TlsStep::Eof, _) => Ok(0),
+                (TlsStep::WouldBlock, _) => Err(ErrorKind::WouldBlock.into()),
+                (TlsStep::Error(detail), _) => return FillStep::Error(detail),
+            }
+        } else {
+            match stream.lock() {
+                Ok(mut guard) => guard.read(&mut chunk),
+                Err(_) => return FillStep::Error("socket stream lock poisoned".to_owned()),
+            }
         };
         match read {
             Ok(0) => FillStep::Eof,

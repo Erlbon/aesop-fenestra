@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
-use crate::framework::state::{FillStep, InputStreamState, PendingOp};
+use crate::framework::javax::net::ssl::handshake::ensure_established;
+use crate::framework::state::{FillStep, InputStreamState, PendingOp, TlsStep};
 use crate::framework::vm::FrameworkVm;
 use crate::framework::FrameworkCall;
 
@@ -28,6 +29,9 @@ pub(crate) fn ensure_buffered(
     let Some(socket_key) = call.io_net().socket_input_streams.get(stream_key).cloned() else {
         return Ok(None);
     };
+    if let Some(exit) = ensure_established(call, &socket_key)? {
+        return Ok(Some(exit));
+    }
     let pending_key = format!("read:{socket_key}:{}", current_thread_key(call));
     let needed = wanted.max(1);
     let driven = drive(call, || {
@@ -160,6 +164,9 @@ pub(crate) fn write_all(
     else {
         return Ok(None);
     };
+    if let Some(exit) = ensure_established(call, &socket_key)? {
+        return Ok(Some(exit));
+    }
     let pending_key = format!("write:{socket_key}:{}", current_thread_key(call));
     let driven = drive(call, || {
         let mut io_net = call.io_net_mut();
@@ -193,6 +200,34 @@ pub(crate) fn write_all(
             Some(PendingOp::WriteProgress { written }) => *written,
             _ => 0,
         };
+        if let Some(session) = io_net.tls_sessions.get_mut(&socket_key) {
+            if !session.is_established() {
+                return Ok(Attempt::Ready(Err((
+                    SOCKET_EXCEPTION,
+                    "TLS handshake is not complete".to_owned(),
+                ))));
+            }
+            return Ok(match session.write_step(bytes, &mut written) {
+                TlsStep::Done => {
+                    io_net.pending_ops.remove(&pending_key);
+                    Attempt::Ready(Ok(()))
+                }
+                TlsStep::WouldBlock => {
+                    io_net
+                        .pending_ops
+                        .insert(pending_key.clone(), PendingOp::WriteProgress { written });
+                    Attempt::WouldBlock
+                }
+                TlsStep::Eof => {
+                    io_net.pending_ops.remove(&pending_key);
+                    Attempt::Ready(Err((SOCKET_EXCEPTION, "Broken pipe".to_owned())))
+                }
+                TlsStep::Error(detail) => {
+                    io_net.pending_ops.remove(&pending_key);
+                    Attempt::Ready(Err((SOCKET_EXCEPTION, detail)))
+                }
+            });
+        }
         let Ok(mut guard) = stream.lock() else {
             return Ok(Attempt::Ready(Err((
                 IO_EXCEPTION,
@@ -232,21 +267,56 @@ pub(crate) fn write_all(
     }))
 }
 
+fn write_tls_blocking(
+    vm: &dyn FrameworkVm,
+    socket_key: &str,
+    bytes: &[u8],
+) -> std::result::Result<(), String> {
+    let mut written = 0;
+    loop {
+        let step = {
+            let mut io_net = vm.framework().io_net.borrow_mut();
+            let Some(session) = io_net.tls_sessions.get_mut(socket_key) else {
+                return Err("Socket closed".to_owned());
+            };
+            if !session.is_established() {
+                return Err("TLS handshake is not complete".to_owned());
+            }
+            session.write_step(bytes, &mut written)
+        };
+        match step {
+            TlsStep::Done => return Ok(()),
+            TlsStep::WouldBlock => std::thread::sleep(BLOCKING_POLL),
+            TlsStep::Eof => return Err("Broken pipe".to_owned()),
+            TlsStep::Error(detail) => return Err(detail),
+        }
+    }
+}
+
 // cite: libcore PlainSocketImpl.java#write
 pub(crate) fn write_all_blocking(
     vm: &dyn FrameworkVm,
     output_stream_key: &str,
     bytes: &[u8],
 ) -> Option<std::result::Result<(), String>> {
-    let stream = {
+    let (stream, socket_key) = {
         let io_net = vm.framework().io_net.borrow();
         let socket_key = io_net.socket_output_streams.get(output_stream_key)?;
         if io_net.socket_is_closed(socket_key) {
             return Some(Err("Socket closed".to_owned()));
         }
-        io_net.sockets.get(socket_key).cloned()?
+        (io_net.sockets.get(socket_key).cloned()?, socket_key.clone())
     };
     let mut written = 0;
+    if vm
+        .framework()
+        .io_net
+        .borrow()
+        .tls_sessions
+        .contains_key(&socket_key)
+    {
+        return Some(write_tls_blocking(vm, &socket_key, bytes));
+    }
     while written < bytes.len() {
         let step = match stream.lock() {
             Ok(mut guard) => guard.write(&bytes[written..]),

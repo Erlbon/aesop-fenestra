@@ -1,3 +1,5 @@
+pub(crate) mod ssl;
+
 use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
@@ -78,7 +80,7 @@ fn socket_factory_create_unconnected(
     Ok(Some(DexExecutionResult::Value(new_socket(call))))
 }
 
-fn pending_socket(call: &FrameworkCall<'_>, label: &str) -> (String, DexValue) {
+pub(crate) fn pending_socket(call: &FrameworkCall<'_>, label: &str) -> (String, DexValue) {
     let key = format!(
         "factory-socket:{label}:{}",
         host_wait::current_thread_key(call)
@@ -96,7 +98,7 @@ fn pending_socket(call: &FrameworkCall<'_>, label: &str) -> (String, DexValue) {
     }
 }
 
-fn finish_pending_socket(
+pub(crate) fn finish_pending_socket(
     call: &FrameworkCall<'_>,
     key: &str,
     socket: DexValue,
