@@ -155,6 +155,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Class;",
                 handler: method_get_return_type,
             },
+            // cite: libcore Method.java#getName, getParameterTypes, getModifiers, getDeclaringClass
+            MethodSpec {
+                name: "getName",
+                proto: "()Ljava/lang/String;",
+                handler: method_get_name,
+            },
+            MethodSpec {
+                name: "getParameterTypes",
+                proto: "()[Ljava/lang/Class;",
+                handler: method_get_parameter_types,
+            },
+            MethodSpec {
+                name: "getModifiers",
+                proto: "()I",
+                handler: method_get_modifiers,
+            },
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: method_get_declaring_class,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -353,10 +374,51 @@ fn method_invoke(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    if let Some(result) = call
+        .vm()
+        .reflect_method_invoke_dex(invocation, call.depth())?
+    {
+        return Ok(Some(result));
+    }
     Ok(call
         .vm()
         .reflect_method_invoke(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn method_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(reflection::reflect_method_get_name(invocation)
+        .map(|name| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(name)))))
+}
+
+fn method_get_parameter_types(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .reflect_method_get_parameter_types(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn method_get_modifiers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .reflect_method_get_modifiers(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn method_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(reflection::reflect_method_get_declaring_class(invocation).map(DexExecutionResult::Value))
 }
 
 fn method_get_return_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

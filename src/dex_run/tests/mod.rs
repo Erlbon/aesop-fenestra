@@ -31,6 +31,7 @@ mod java_maps;
 mod java_math_util;
 mod java_nio_char_buffer;
 mod java_reflection;
+mod java_reflection_methods;
 mod java_regex_util;
 mod java_sets_collections;
 mod java_string_text;

@@ -2163,6 +2163,33 @@ fn builtin_get_declared_field_missing_on_dex_class_throws_no_such_field() {
     );
 }
 
+// cite: art dex_file.h#Signature (a prototype is `(` parameter descriptors `)` return descriptor;
+// descriptors are primitive letters, `L...;` classes and `[` array prefixes)
+#[test]
+fn reflect_proto_key_parses_primitive_class_and_array_parameters() {
+    use crate::framework::java::lang::reflect_impl::parse_reflect_proto_key;
+
+    assert_eq!(
+        parse_reflect_proto_key("()V"),
+        Some((Vec::new(), "V".to_owned()))
+    );
+    assert_eq!(
+        parse_reflect_proto_key("(I[JLjava/lang/String;[[Ljava/util/List;Z)[B"),
+        Some((
+            vec![
+                "I".to_owned(),
+                "[J".to_owned(),
+                "Ljava/lang/String;".to_owned(),
+                "[[Ljava/util/List;".to_owned(),
+                "Z".to_owned(),
+            ],
+            "[B".to_owned()
+        ))
+    );
+    assert_eq!(parse_reflect_proto_key("not a proto"), None);
+    assert_eq!(parse_reflect_proto_key("(Ljava/lang/String"), None);
+}
+
 struct ClassCastBuiltinThrowHandler<'a> {
     program: &'a DexProgram,
 }

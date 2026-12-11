@@ -1361,7 +1361,7 @@ fn throwable_detail_message_field() -> DexFieldId {
     }
 }
 
-fn throwable_cause_field() -> DexFieldId {
+pub(crate) fn throwable_cause_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
         type_descriptor: "Ljava/lang/Throwable;".to_owned(),

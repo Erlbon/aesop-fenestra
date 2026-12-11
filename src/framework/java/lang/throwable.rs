@@ -291,6 +291,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: libcore InvocationTargetException.java#InvocationTargetException, getTargetException, getCause
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/reflect/InvocationTargetException;",
+        superclass: Some("Ljava/lang/ReflectiveOperationException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/InstantiationException;",
         superclass: Some("Ljava/lang/ReflectiveOperationException;"),
