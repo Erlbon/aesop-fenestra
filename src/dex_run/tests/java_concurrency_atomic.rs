@@ -2820,3 +2820,342 @@ fn thread_pool_executor_schedules_worker_thread_and_guest_executor_is_not_hijack
         Some(DexExecutionResult::Void)
     );
 }
+
+fn unsafe_method(name: &str, ret: &str, params: &[&str]) -> DexMethodId {
+    test_method("Lsun/misc/Unsafe;", name, ret, params)
+}
+
+fn unsafe_receiver() -> DexValue {
+    DexValue::Reference(std::rc::Rc::from("Lsun/misc/Unsafe;:theUnsafe"))
+}
+
+fn class_value(descriptor: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+}
+
+fn expect_int(result: Option<DexExecutionResult>) -> i32 {
+    match result {
+        Some(DexExecutionResult::Int(value)) => value,
+        other => panic!("expected an int result, got {other:?}"),
+    }
+}
+
+// cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
+#[test]
+fn builtin_unsafe_array_base_offset_and_index_scale_follow_component_size() {
+    let program = DexProgram::new(Vec::new());
+    let base = unsafe_method("arrayBaseOffset", "I", &["Ljava/lang/Class;"]);
+    let scale = unsafe_method("arrayIndexScale", "I", &["Ljava/lang/Class;"]);
+
+    for (array, expected_scale) in [
+        ("[Z", 1),
+        ("[B", 1),
+        ("[C", 2),
+        ("[S", 2),
+        ("[I", 4),
+        ("[F", 4),
+        ("[Ljava/lang/Object;", 4),
+        ("[[I", 4),
+        ("[J", 8),
+        ("[D", 8),
+    ] {
+        let arguments = vec![unsafe_receiver(), class_value(array)];
+        assert_eq!(
+            expect_int(
+                program.invoke_builtin_method(&scale, Some(&test_invocation(arguments.clone())))
+            ),
+            expected_scale,
+            "scale of {array}"
+        );
+        let offset =
+            expect_int(program.invoke_builtin_method(&base, Some(&test_invocation(arguments))));
+        assert!(
+            offset > 0 && offset % expected_scale == 0,
+            "base offset {offset} of {array}"
+        );
+    }
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &scale,
+            Some(&test_invocation(vec![
+                unsafe_receiver(),
+                class_value("Ljava/lang/String;")
+            ]))
+        ),
+        None
+    );
+}
+
+// cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale, getObjectVolatile, putObjectVolatile, compareAndSwapObject, getAndSetObject
+#[test]
+fn builtin_unsafe_object_array_slots_follow_base_offset_and_index_scale() {
+    let program = DexProgram::new(Vec::new());
+    let base = unsafe_method("arrayBaseOffset", "I", &["Ljava/lang/Class;"]);
+    let scale = unsafe_method("arrayIndexScale", "I", &["Ljava/lang/Class;"]);
+    let get = unsafe_method(
+        "getObjectVolatile",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "J"],
+    );
+    let put = unsafe_method(
+        "putOrderedObject",
+        "V",
+        &["Ljava/lang/Object;", "J", "Ljava/lang/Object;"],
+    );
+    let cas = unsafe_method(
+        "compareAndSwapObject",
+        "Z",
+        &[
+            "Ljava/lang/Object;",
+            "J",
+            "Ljava/lang/Object;",
+            "Ljava/lang/Object;",
+        ],
+    );
+    let get_and_set = unsafe_method(
+        "getAndSetObject",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "J", "Ljava/lang/Object;"],
+    );
+    let array_class = class_value("[Lexample/State;");
+    let base_offset = i64::from(expect_int(program.invoke_builtin_method(
+        &base,
+        Some(&test_invocation(vec![
+            unsafe_receiver(),
+            array_class.clone(),
+        ])),
+    )));
+    let index_scale = i64::from(expect_int(program.invoke_builtin_method(
+        &scale,
+        Some(&test_invocation(vec![unsafe_receiver(), array_class])),
+    )));
+    let array = program
+        .allocate_array("[Lexample/State;".to_owned(), 3)
+        .expect("allocate a three element array");
+    let slot = |index: i64| base_offset + index * index_scale;
+    let arguments = |offset: i64, rest: Vec<DexValue>| {
+        let mut values = vec![
+            unsafe_receiver(),
+            array.clone(),
+            DexValue::Long(offset),
+            DexValue::Long(offset),
+        ];
+        values.extend(rest);
+        test_invocation(values)
+    };
+    let ready = DexValue::Reference(std::rc::Rc::from("Lexample/State;.ready"));
+    let later = DexValue::Reference(std::rc::Rc::from("Lexample/State;.later"));
+    let last = DexValue::Reference(std::rc::Rc::from("Lexample/State;.last"));
+
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        expect_int(program.invoke_builtin_method(
+            &cas,
+            Some(&arguments(slot(1), vec![DexValue::Int(0), ready.clone()]))
+        )),
+        1
+    );
+    assert_eq!(
+        expect_int(program.invoke_builtin_method(
+            &cas,
+            Some(&arguments(slot(1), vec![DexValue::Int(0), later.clone()]))
+        )),
+        0
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        Some(DexExecutionResult::Value(ready.clone()))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_and_set, Some(&arguments(slot(1), vec![later.clone()]))),
+        Some(DexExecutionResult::Value(ready))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        Some(DexExecutionResult::Value(later))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&put, Some(&arguments(slot(2), vec![last.clone()]))),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(2), vec![]))),
+        Some(DexExecutionResult::Value(last))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(0), vec![]))),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(3), vec![]))),
+        None
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&arguments(slot(0) + 1, vec![]))),
+        None
+    );
+}
+
+// cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale, getIntVolatile, putIntVolatile, compareAndSwapInt, getAndAddInt, getLongVolatile, putLongVolatile, compareAndSwapLong, getAndAddLong
+#[test]
+fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() {
+    let program = DexProgram::new(Vec::new());
+    let base = unsafe_method("arrayBaseOffset", "I", &["Ljava/lang/Class;"]);
+    let scale = unsafe_method("arrayIndexScale", "I", &["Ljava/lang/Class;"]);
+    let get_int = unsafe_method("getIntVolatile", "I", &["Ljava/lang/Object;", "J"]);
+    let put_int = unsafe_method("putIntVolatile", "V", &["Ljava/lang/Object;", "J", "I"]);
+    let cas_int = unsafe_method(
+        "compareAndSwapInt",
+        "Z",
+        &["Ljava/lang/Object;", "J", "I", "I"],
+    );
+    let add_int = unsafe_method("getAndAddInt", "I", &["Ljava/lang/Object;", "J", "I"]);
+    let get_long = unsafe_method("getLongVolatile", "J", &["Ljava/lang/Object;", "J"]);
+    let put_long = unsafe_method("putLongVolatile", "V", &["Ljava/lang/Object;", "J", "J"]);
+    let cas_long = unsafe_method(
+        "compareAndSwapLong",
+        "Z",
+        &["Ljava/lang/Object;", "J", "J", "J"],
+    );
+    let add_long = unsafe_method("getAndAddLong", "J", &["Ljava/lang/Object;", "J", "J"]);
+    let offsets = |descriptor: &str| {
+        let class = class_value(descriptor);
+        (
+            i64::from(expect_int(program.invoke_builtin_method(
+                &base,
+                Some(&test_invocation(vec![unsafe_receiver(), class.clone()])),
+            ))),
+            i64::from(expect_int(program.invoke_builtin_method(
+                &scale,
+                Some(&test_invocation(vec![unsafe_receiver(), class])),
+            ))),
+        )
+    };
+
+    let ints = program
+        .allocate_array("[I".to_owned(), 3)
+        .expect("allocate an int array");
+    let (int_base, int_scale) = offsets("[I");
+    let int_slot = int_base + int_scale;
+    let int_args = |offset: i64, rest: Vec<DexValue>| {
+        let mut values = vec![
+            unsafe_receiver(),
+            ints.clone(),
+            DexValue::Long(offset),
+            DexValue::Long(offset),
+        ];
+        values.extend(rest);
+        test_invocation(values)
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&get_int, Some(&int_args(int_slot, vec![]))),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&put_int, Some(&int_args(int_slot, vec![DexValue::Int(7)]))),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        expect_int(program.invoke_builtin_method(
+            &cas_int,
+            Some(&int_args(
+                int_slot,
+                vec![DexValue::Int(7), DexValue::Int(9)]
+            ))
+        )),
+        1
+    );
+    assert_eq!(
+        expect_int(program.invoke_builtin_method(
+            &cas_int,
+            Some(&int_args(
+                int_slot,
+                vec![DexValue::Int(7), DexValue::Int(1)]
+            ))
+        )),
+        0
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&add_int, Some(&int_args(int_slot, vec![DexValue::Int(5)]))),
+        Some(DexExecutionResult::Int(9))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_int, Some(&int_args(int_slot, vec![]))),
+        Some(DexExecutionResult::Int(14))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_int, Some(&int_args(int_base, vec![]))),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_long, Some(&int_args(int_slot, vec![]))),
+        None
+    );
+
+    let longs = program
+        .allocate_array("[J".to_owned(), 2)
+        .expect("allocate a long array");
+    let (long_base, long_scale) = offsets("[J");
+    let long_slot = long_base + long_scale;
+    let long_args = |offset: i64, rest: Vec<DexValue>| {
+        let mut values = vec![
+            unsafe_receiver(),
+            longs.clone(),
+            DexValue::Long(offset),
+            DexValue::Long(offset),
+        ];
+        values.extend(rest);
+        test_invocation(values)
+    };
+    assert_eq!(
+        program.invoke_builtin_method(
+            &put_long,
+            Some(&long_args(
+                long_slot,
+                vec![DexValue::Long(5), DexValue::Long(5)]
+            ))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_long, Some(&long_args(long_slot, vec![]))),
+        Some(DexExecutionResult::Value(DexValue::Long(5)))
+    );
+    assert_eq!(
+        expect_int(program.invoke_builtin_method(
+            &cas_long,
+            Some(&long_args(
+                long_slot,
+                vec![
+                    DexValue::Long(5),
+                    DexValue::Long(5),
+                    DexValue::Long(8),
+                    DexValue::Long(8)
+                ]
+            ))
+        )),
+        1
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &add_long,
+            Some(&long_args(
+                long_slot,
+                vec![DexValue::Long(2), DexValue::Long(2)]
+            ))
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(8)))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_long, Some(&long_args(long_slot, vec![]))),
+        Some(DexExecutionResult::Value(DexValue::Long(10)))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get_int, Some(&long_args(long_slot, vec![]))),
+        None
+    );
+}

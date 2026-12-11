@@ -1741,176 +1741,84 @@ impl dyn FrameworkVm + '_ {
 
         Some(offset)
     }
+    // cite: libcore Unsafe.java#arrayBaseOffset
+    pub(crate) fn unsafe_array_base_offset(&self, invocation: &DexInvocation) -> Option<i32> {
+        let component = unsafe_array_class_component(invocation)?;
+        unsafe_array_layout(component).map(|(base, _)| base)
+    }
 
+    // cite: libcore Unsafe.java#arrayIndexScale
+    pub(crate) fn unsafe_array_index_scale(&self, invocation: &DexInvocation) -> Option<i32> {
+        let component = unsafe_array_class_component(invocation)?;
+        unsafe_array_layout(component).map(|(_, scale)| scale)
+    }
+
+    // cite: libcore Unsafe.java#compareAndSwapObject
     pub(crate) fn unsafe_compare_and_swap_object(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 6 {
+        let slot = self.unsafe_slot(invocation, 6)?;
+        if !slot.holds_reference() {
             return None;
         }
-
-        match &invocation.arguments[0] {
-            DexValue::Object(_) | DexValue::Reference(_) => {}
-            DexValue::Uninitialized
-            | DexValue::Null
-            | DexValue::Int(_)
-            | DexValue::Long(_)
-            | DexValue::Float(_)
-            | DexValue::String(_) => return None,
-        }
-
-        let target = &invocation.arguments[1];
-        let DexValue::Long(offset) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Long(high_slot_offset) = invocation.arguments[3] else {
-            return None;
-        };
-        if offset != high_slot_offset {
-            return None;
-        }
-
-        let field = self.get_unsafe_field_offset(offset)?;
-        if !field.type_descriptor.starts_with('L') && !field.type_descriptor.starts_with('[') {
-            return None;
-        }
-
         let expected = atomic_reference_value(&invocation.arguments[4])?;
         let next = atomic_reference_value(&invocation.arguments[5])?;
-        let current = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?;
-
+        let current = self.unsafe_slot_read(&slot)?;
         if current != expected {
             return Some(0);
         }
-
-        self.write_stored_instance_field(target, &field, next)
-            .then_some(1)
+        self.unsafe_slot_write(&slot, next).then_some(1)
     }
 
+    // cite: libcore Unsafe.java#putObjectVolatile, putOrderedObject, putObject
     pub(crate) fn unsafe_put_object_volatile(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 5 {
+        let slot = self.unsafe_slot(invocation, 5)?;
+        if !slot.holds_reference() {
             return None;
         }
-
-        match &invocation.arguments[0] {
-            DexValue::Object(_) | DexValue::Reference(_) => {}
-            DexValue::Uninitialized
-            | DexValue::Null
-            | DexValue::Int(_)
-            | DexValue::Long(_)
-            | DexValue::Float(_)
-            | DexValue::String(_) => return None,
-        }
-
-        let target = &invocation.arguments[1];
-        let DexValue::Long(offset) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Long(high_slot_offset) = invocation.arguments[3] else {
-            return None;
-        };
-        if offset != high_slot_offset {
-            return None;
-        }
-
-        let field = self.get_unsafe_field_offset(offset)?;
-        if !field.type_descriptor.starts_with('L') && !field.type_descriptor.starts_with('[') {
-            return None;
-        }
-
         let value = atomic_reference_value(&invocation.arguments[4])?;
-
-        self.write_stored_instance_field(target, &field, value)
-            .then_some(())
+        self.unsafe_slot_write(&slot, value).then_some(())
     }
 
+    // cite: libcore Unsafe.java#getObjectVolatile, getObject
     pub(crate) fn unsafe_get_object_volatile(
         &self,
         invocation: &DexInvocation,
     ) -> Option<DexValue> {
-        if invocation.arguments.len() != 4 {
+        let slot = self.unsafe_slot(invocation, 4)?;
+        if !slot.holds_reference() {
             return None;
         }
-
-        match &invocation.arguments[0] {
-            DexValue::Object(_) | DexValue::Reference(_) => {}
-            DexValue::Uninitialized
-            | DexValue::Null
-            | DexValue::Int(_)
-            | DexValue::Long(_)
-            | DexValue::Float(_)
-            | DexValue::String(_) => return None,
-        }
-
-        let target = &invocation.arguments[1];
-        let DexValue::Long(offset) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Long(high_slot_offset) = invocation.arguments[3] else {
-            return None;
-        };
-        if offset != high_slot_offset {
-            return None;
-        }
-
-        let field = self.get_unsafe_field_offset(offset)?;
-        if !field.type_descriptor.starts_with('L') && !field.type_descriptor.starts_with('[') {
-            return None;
-        }
-
-        self.read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))
+        self.unsafe_slot_read(&slot)
     }
 
+    // cite: libcore Unsafe.java#getAndSetObject, getObjectVolatile, compareAndSwapObject
     pub(crate) fn unsafe_get_and_set_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        // cite: libcore Unsafe.java#getAndSetObject, getObjectVolatile, compareAndSwapObject
-        if invocation.arguments.len() != 5 {
+        let slot = self.unsafe_slot(invocation, 5)?;
+        if !slot.holds_reference() {
             return None;
         }
-
-        match &invocation.arguments[0] {
-            DexValue::Object(_) | DexValue::Reference(_) => {}
-            DexValue::Uninitialized
-            | DexValue::Null
-            | DexValue::Int(_)
-            | DexValue::Long(_)
-            | DexValue::Float(_)
-            | DexValue::String(_) => return None,
-        }
-
-        let target = &invocation.arguments[1];
-        let DexValue::Long(offset) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Long(high_slot_offset) = invocation.arguments[3] else {
-            return None;
-        };
-        if offset != high_slot_offset {
-            return None;
-        }
-
-        let field = self.get_unsafe_field_offset(offset)?;
-        if !field.type_descriptor.starts_with('L') && !field.type_descriptor.starts_with('[') {
-            return None;
-        }
-
         let next = atomic_reference_value(&invocation.arguments[4])?;
-        let current = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?;
-        self.write_stored_instance_field(target, &field, next)
-            .then_some(current)
+        let current = self.unsafe_slot_read(&slot)?;
+        self.unsafe_slot_write(&slot, next).then_some(current)
+    }
+
+    // cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
+    fn unsafe_array_index<'a>(&self, target: &'a DexValue, offset: i64) -> Option<(i32, &'a str)> {
+        let component = value_class_descriptor(target)?.strip_prefix('[')?;
+        let (base, scale) = unsafe_array_layout(component)?;
+        let delta = offset.checked_sub(i64::from(base))?;
+        if delta < 0 || delta % i64::from(scale) != 0 {
+            return None;
+        }
+        let index = i32::try_from(delta / i64::from(scale)).ok()?;
+        (index < self.array_length(target)?).then_some((index, component))
     }
 
     // cite: libcore Unsafe.java#objectFieldOffset
-    fn unsafe_resolve_field<'a>(
+    fn unsafe_slot<'a>(
         &self,
         invocation: &'a DexInvocation,
         expected_len: usize,
-    ) -> Option<(&'a DexValue, DexFieldId)> {
+    ) -> Option<UnsafeSlot<'a>> {
         if invocation.arguments.len() != expected_len {
             return None;
         }
@@ -1933,21 +1841,56 @@ impl dyn FrameworkVm + '_ {
         if offset != high_slot_offset {
             return None;
         }
+        if let Some((index, component)) = self.unsafe_array_index(target, offset) {
+            return Some(UnsafeSlot::Array {
+                target,
+                index,
+                component,
+            });
+        }
         let field = self.get_unsafe_field_offset(offset)?;
-        Some((target, field))
+        Some(UnsafeSlot::Field { target, field })
+    }
+
+    fn unsafe_slot_read(&self, slot: &UnsafeSlot<'_>) -> Option<DexValue> {
+        match slot {
+            UnsafeSlot::Field { target, field } => self
+                .read_stored_instance_field(target, field)
+                .or_else(|| self.read_bootstrap_instance_field(target, field))
+                .or_else(|| self.default_field_value(field)),
+            UnsafeSlot::Array {
+                target,
+                index,
+                component,
+            } => {
+                let value = self.read_array_value(target, *index)?;
+                if component.starts_with('L') || component.starts_with('[') {
+                    Some(atomic_reference_value(&value).unwrap_or(value))
+                } else {
+                    Some(value)
+                }
+            }
+        }
+    }
+
+    fn unsafe_slot_write(&self, slot: &UnsafeSlot<'_>, value: DexValue) -> bool {
+        match slot {
+            UnsafeSlot::Field { target, field } => {
+                self.write_stored_instance_field(target, field, value)
+            }
+            UnsafeSlot::Array { target, index, .. } => {
+                self.write_array_value(target, *index, value).is_some()
+            }
+        }
     }
 
     // cite: libcore Unsafe.java#getIntVolatile, getInt
     pub(crate) fn unsafe_get_int_volatile(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 4)?;
-        if !matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S") {
+        let slot = self.unsafe_slot(invocation, 4)?;
+        if !slot.holds_int() {
             return None;
         }
-        match self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        {
+        match self.unsafe_slot_read(&slot)? {
             DexValue::Int(value) => Some(value),
             _ => None,
         }
@@ -1955,21 +1898,21 @@ impl dyn FrameworkVm + '_ {
 
     // cite: libcore Unsafe.java#putIntVolatile, putInt, putOrderedInt
     pub(crate) fn unsafe_put_int_volatile(&self, invocation: &DexInvocation) -> Option<()> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 5)?;
-        if !matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S") {
+        let slot = self.unsafe_slot(invocation, 5)?;
+        if !slot.holds_int() {
             return None;
         }
         let DexValue::Int(value) = invocation.arguments[4] else {
             return None;
         };
-        self.write_stored_instance_field(target, &field, DexValue::Int(value))
+        self.unsafe_slot_write(&slot, DexValue::Int(value))
             .then_some(())
     }
 
     // cite: libcore Unsafe.java#compareAndSwapInt
     pub(crate) fn unsafe_compare_and_swap_int(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 6)?;
-        if !matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S") {
+        let slot = self.unsafe_slot(invocation, 6)?;
+        if !slot.holds_int() {
             return None;
         }
         let DexValue::Int(expected) = invocation.arguments[4] else {
@@ -1978,71 +1921,55 @@ impl dyn FrameworkVm + '_ {
         let DexValue::Int(next) = invocation.arguments[5] else {
             return None;
         };
-        let DexValue::Int(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Int(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
         if current != expected {
             return Some(0);
         }
-        self.write_stored_instance_field(target, &field, DexValue::Int(next))
+        self.unsafe_slot_write(&slot, DexValue::Int(next))
             .then_some(1)
     }
 
     // cite: libcore Unsafe.java#getAndSetInt
     pub(crate) fn unsafe_get_and_set_int(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 5)?;
-        if !matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S") {
+        let slot = self.unsafe_slot(invocation, 5)?;
+        if !slot.holds_int() {
             return None;
         }
         let DexValue::Int(next) = invocation.arguments[4] else {
             return None;
         };
-        let DexValue::Int(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Int(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
-        self.write_stored_instance_field(target, &field, DexValue::Int(next))
+        self.unsafe_slot_write(&slot, DexValue::Int(next))
             .then_some(current)
     }
 
     // cite: libcore Unsafe.java#getAndAddInt
     pub(crate) fn unsafe_get_and_add_int(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 5)?;
-        if !matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S") {
+        let slot = self.unsafe_slot(invocation, 5)?;
+        if !slot.holds_int() {
             return None;
         }
         let DexValue::Int(delta) = invocation.arguments[4] else {
             return None;
         };
-        let DexValue::Int(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Int(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
-        self.write_stored_instance_field(target, &field, DexValue::Int(current.wrapping_add(delta)))
+        self.unsafe_slot_write(&slot, DexValue::Int(current.wrapping_add(delta)))
             .then_some(current)
     }
 
     // cite: libcore Unsafe.java#getLongVolatile, getLong
     pub(crate) fn unsafe_get_long_volatile(&self, invocation: &DexInvocation) -> Option<i64> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 4)?;
-        if field.type_descriptor != "J" {
+        let slot = self.unsafe_slot(invocation, 4)?;
+        if !slot.holds_long() {
             return None;
         }
-        match self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        {
+        match self.unsafe_slot_read(&slot)? {
             DexValue::Long(value) => Some(value),
             _ => None,
         }
@@ -2050,8 +1977,8 @@ impl dyn FrameworkVm + '_ {
 
     // cite: libcore Unsafe.java#putLongVolatile, putLong, putOrderedLong
     pub(crate) fn unsafe_put_long_volatile(&self, invocation: &DexInvocation) -> Option<()> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 6)?;
-        if field.type_descriptor != "J" {
+        let slot = self.unsafe_slot(invocation, 6)?;
+        if !slot.holds_long() {
             return None;
         }
         let DexValue::Long(value) = invocation.arguments[4] else {
@@ -2063,14 +1990,14 @@ impl dyn FrameworkVm + '_ {
         if value != high_value {
             return None;
         }
-        self.write_stored_instance_field(target, &field, DexValue::Long(value))
+        self.unsafe_slot_write(&slot, DexValue::Long(value))
             .then_some(())
     }
 
     // cite: libcore Unsafe.java#compareAndSwapLong
     pub(crate) fn unsafe_compare_and_swap_long(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 8)?;
-        if field.type_descriptor != "J" {
+        let slot = self.unsafe_slot(invocation, 8)?;
+        if !slot.holds_long() {
             return None;
         }
         let DexValue::Long(expected) = invocation.arguments[4] else {
@@ -2088,24 +2015,20 @@ impl dyn FrameworkVm + '_ {
         if expected != high_expected || next != high_next {
             return None;
         }
-        let DexValue::Long(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Long(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
         if current != expected {
             return Some(0);
         }
-        self.write_stored_instance_field(target, &field, DexValue::Long(next))
+        self.unsafe_slot_write(&slot, DexValue::Long(next))
             .then_some(1)
     }
 
     // cite: libcore Unsafe.java#getAndSetLong
     pub(crate) fn unsafe_get_and_set_long(&self, invocation: &DexInvocation) -> Option<i64> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 6)?;
-        if field.type_descriptor != "J" {
+        let slot = self.unsafe_slot(invocation, 6)?;
+        if !slot.holds_long() {
             return None;
         }
         let DexValue::Long(next) = invocation.arguments[4] else {
@@ -2117,21 +2040,17 @@ impl dyn FrameworkVm + '_ {
         if next != high_next {
             return None;
         }
-        let DexValue::Long(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Long(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
-        self.write_stored_instance_field(target, &field, DexValue::Long(next))
+        self.unsafe_slot_write(&slot, DexValue::Long(next))
             .then_some(current)
     }
 
     // cite: libcore Unsafe.java#getAndAddLong
     pub(crate) fn unsafe_get_and_add_long(&self, invocation: &DexInvocation) -> Option<i64> {
-        let (target, field) = self.unsafe_resolve_field(invocation, 6)?;
-        if field.type_descriptor != "J" {
+        let slot = self.unsafe_slot(invocation, 6)?;
+        if !slot.holds_long() {
             return None;
         }
         let DexValue::Long(delta) = invocation.arguments[4] else {
@@ -2143,20 +2062,71 @@ impl dyn FrameworkVm + '_ {
         if delta != high_delta {
             return None;
         }
-        let DexValue::Long(current) = self
-            .read_stored_instance_field(target, &field)
-            .or_else(|| self.read_bootstrap_instance_field(target, &field))
-            .or_else(|| self.default_field_value(&field))?
-        else {
+        let DexValue::Long(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
-        self.write_stored_instance_field(
-            target,
-            &field,
-            DexValue::Long(current.wrapping_add(delta)),
-        )
-        .then_some(current)
+        self.unsafe_slot_write(&slot, DexValue::Long(current.wrapping_add(delta)))
+            .then_some(current)
     }
+}
+
+enum UnsafeSlot<'a> {
+    Field {
+        target: &'a DexValue,
+        field: DexFieldId,
+    },
+    Array {
+        target: &'a DexValue,
+        index: i32,
+        component: &'a str,
+    },
+}
+
+impl UnsafeSlot<'_> {
+    fn holds_reference(&self) -> bool {
+        let descriptor = match self {
+            UnsafeSlot::Field { field, .. } => field.type_descriptor.as_str(),
+            UnsafeSlot::Array { component, .. } => component,
+        };
+        descriptor.starts_with('L') || descriptor.starts_with('[')
+    }
+
+    fn holds_int(&self) -> bool {
+        match self {
+            UnsafeSlot::Field { field, .. } => {
+                matches!(field.type_descriptor.as_str(), "I" | "Z" | "B" | "C" | "S")
+            }
+            UnsafeSlot::Array { component, .. } => *component == "I",
+        }
+    }
+
+    fn holds_long(&self) -> bool {
+        match self {
+            UnsafeSlot::Field { field, .. } => field.type_descriptor == "J",
+            UnsafeSlot::Array { component, .. } => *component == "J",
+        }
+    }
+}
+
+// cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
+fn unsafe_array_class_component(invocation: &DexInvocation) -> Option<&str> {
+    if invocation.arguments.len() != 2 {
+        return None;
+    }
+    class_reference_descriptor_from_value(&invocation.arguments[1])?.strip_prefix('[')
+}
+
+// cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
+fn unsafe_array_layout(component: &str) -> Option<(i32, i32)> {
+    let scale = match component.as_bytes().first()? {
+        b'Z' | b'B' => 1,
+        b'C' | b'S' => 2,
+        b'I' | b'F' | b'L' | b'[' => 4,
+        b'J' | b'D' => 8,
+        _ => return None,
+    };
+    let base = if scale == 8 { 16 } else { 12 };
+    Some((base, scale))
 }
 
 pub(crate) fn box_reflected_field_value(field: &DexFieldId, value: DexValue) -> Option<DexValue> {
