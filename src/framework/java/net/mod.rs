@@ -1,7 +1,12 @@
+pub(crate) mod errors;
+pub(crate) mod host_wait;
+pub(crate) mod inet;
+pub(crate) mod socket;
+pub(crate) mod socket_io;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::dex::DexFieldId;
@@ -64,32 +69,8 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
 // cite: libcore URI.java#URI
 // cite: libcore URL.java#URL
 // cite: libcore URLEncoder.java#URLEncoder
-// cite: libcore InetAddress.java#InetAddress, getByName, getHostAddress
 // cite: libcore ServerSocket.java#ServerSocket, setSoTimeout, getLocalPort, accept, close
-// cite: libcore Socket.java#Socket, setSoTimeout, getInputStream, getOutputStream, close
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/InetAddress;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/io/Serializable;"],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            MethodSpec {
-                name: "getByName",
-                proto: "(Ljava/lang/String;)Ljava/net/InetAddress;",
-                handler: inet_address_get_by_name,
-            },
-            MethodSpec {
-                name: "getHostAddress",
-                proto: "()Ljava/lang/String;",
-                handler: inet_address_get_host_address,
-            },
-        ],
-    },
     FrameworkClassSpec {
         descriptor: "Ljava/net/ServerSocket;",
         superclass: Some("Ljava/lang/Object;"),
@@ -129,38 +110,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "close",
                 proto: "()V",
                 handler: server_socket_close,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/Socket;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/io/Closeable;"],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            MethodSpec {
-                name: "setSoTimeout",
-                proto: "(I)V",
-                handler: socket_set_so_timeout,
-            },
-            MethodSpec {
-                name: "getInputStream",
-                proto: "()Ljava/io/InputStream;",
-                handler: socket_get_input_stream,
-            },
-            MethodSpec {
-                name: "getOutputStream",
-                proto: "()Ljava/io/OutputStream;",
-                handler: socket_get_output_stream,
-            },
-            MethodSpec {
-                name: "close",
-                proto: "()V",
-                handler: socket_close,
             },
         ],
     },
@@ -677,39 +626,6 @@ fn direct_http_request(
     Ok((status_code, body_bytes))
 }
 
-fn inet_address_get_by_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let host = match call.arg(0) {
-        Some(DexValue::String(s)) => s.to_string(),
-        Some(DexValue::Null) | None => "127.0.0.1".to_owned(),
-        _ => return Ok(None),
-    };
-    let resolved = if host.eq_ignore_ascii_case("localhost") {
-        "127.0.0.1".to_owned()
-    } else {
-        host
-    };
-    let addr = call.alloc_object("Ljava/net/InetAddress;");
-    call.write_field(
-        &addr,
-        &inet_address_host_field(),
-        DexValue::String(Rc::from(resolved)),
-    );
-    Ok(Some(DexExecutionResult::Value(addr)))
-}
-
-fn inet_address_get_host_address(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let host = match call.read_field(receiver, &inet_address_host_field()) {
-        Some(DexValue::String(s)) => s,
-        _ => Rc::from("127.0.0.1"),
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::String(host))))
-}
-
 fn server_socket_init_port(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
@@ -846,10 +762,7 @@ fn server_socket_accept(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     match accept_res {
         Ok((stream, _addr)) => {
             let socket = call.alloc_object("Ljava/net/Socket;");
-            let socket_key = call.value_identity_key(&socket);
-            call.io_net_mut()
-                .sockets
-                .insert(socket_key, Arc::new(Mutex::new(stream)));
+            socket::register_accepted(call, &socket, stream);
             Ok(Some(DexExecutionResult::Value(socket)))
         }
         Err(error) => {
@@ -870,88 +783,6 @@ fn server_socket_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     };
     let key = call.value_identity_key(receiver);
     call.io_net_mut().server_sockets.remove(&key);
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn socket_set_so_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::Int(timeout_ms)) = call.arg(1) else {
-        return Ok(None);
-    };
-    let key = call.value_identity_key(receiver);
-    if let Some(stream) = call.io_net().sockets.get(&key).cloned() {
-        if let Ok(guard) = stream.lock() {
-            let dur = (*timeout_ms > 0).then(|| Duration::from_millis(*timeout_ms as u64));
-            let _ = guard.set_read_timeout(dur);
-        }
-    }
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn socket_get_input_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let key = call.value_identity_key(receiver);
-    let Some(stream) = call.io_net().sockets.get(&key).cloned() else {
-        return Ok(None);
-    };
-    let mut bytes = Vec::new();
-    if let Ok(mut guard) = stream.lock() {
-        let _ = guard.set_read_timeout(Some(Duration::from_millis(500)));
-        let mut buf = [0u8; 1024];
-        loop {
-            match guard.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    bytes.extend_from_slice(&buf[..n]);
-                    if bytes.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    }
-    let id = call.vm().alloc_object_id();
-    let input_stream = DexValue::Reference(Rc::from(format!("Ljava/io/InputStream;:socket/{id}")));
-    let stream_key = call.value_identity_key(&input_stream);
-    call.io_net_mut()
-        .input_stream_values
-        .insert(stream_key, InputStreamState::from_bytes(bytes));
-    Ok(Some(DexExecutionResult::Value(input_stream)))
-}
-
-fn socket_get_output_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let key = call.value_identity_key(receiver);
-    let Some(stream) = call.io_net().sockets.get(&key).cloned() else {
-        return Ok(None);
-    };
-    let id = call.vm().alloc_object_id();
-    let output_stream =
-        DexValue::Reference(Rc::from(format!("Ljava/io/OutputStream;:socket/{id}")));
-    let stream_key = call.value_identity_key(&output_stream);
-    call.io_net_mut()
-        .socket_output_streams
-        .insert(stream_key, stream);
-    Ok(Some(DexExecutionResult::Value(output_stream)))
-}
-
-fn socket_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let key = call.value_identity_key(receiver);
-    if let Some(stream) = call.io_net_mut().sockets.remove(&key) {
-        if let Ok(guard) = stream.lock() {
-            let _ = guard.shutdown(std::net::Shutdown::Both);
-        }
-    }
     Ok(Some(DexExecutionResult::Void))
 }
 
