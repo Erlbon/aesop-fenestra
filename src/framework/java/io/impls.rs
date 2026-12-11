@@ -308,20 +308,9 @@ impl dyn FrameworkVm + '_ {
         bytes: &[u8],
     ) -> Option<DexExecutionResult> {
         let key = map_identity_key(receiver);
-        let socket_stream = self
-            .framework()
-            .io_net
-            .borrow()
-            .socket_output_streams
-            .get(&key)
-            .cloned();
-        if let Some(stream) = socket_stream {
-            let write_result = stream
-                .lock()
-                .map_err(|_| "socket stream lock poisoned".to_owned())
-                .and_then(|mut guard| {
-                    std::io::Write::write_all(&mut *guard, bytes).map_err(|error| error.to_string())
-                });
+        if let Some(write_result) =
+            crate::framework::java::net::socket_io::write_all_blocking(self, &key, bytes)
+        {
             return Some(match write_result {
                 Ok(()) => DexExecutionResult::Void,
                 Err(detail) => {
@@ -414,20 +403,26 @@ impl dyn FrameworkVm + '_ {
                 return self.output_stream_flush(&out);
             }
         }
+        Some(DexExecutionResult::Void)
+    }
+
+    // cite: libcore FilterOutputStream.java#out
+    pub(crate) fn output_stream_socket_key(&self, receiver: &DexValue) -> Option<String> {
         let key = map_identity_key(receiver);
-        let socket_stream = self
+        if self
             .framework()
             .io_net
             .borrow()
             .socket_output_streams
-            .get(&key)
-            .cloned();
-        if let Some(stream) = socket_stream {
-            if let Ok(mut guard) = stream.lock() {
-                let _ = std::io::Write::flush(&mut *guard);
-            }
+            .contains_key(&key)
+        {
+            return Some(key);
         }
-        Some(DexExecutionResult::Void)
+        let out = self.read_stored_instance_field(receiver, &filter_output_stream_out_field())?;
+        if dex_value_is_object_like(&out) {
+            return self.output_stream_socket_key(&out);
+        }
+        None
     }
 
     pub(crate) fn file_output_stream_channel(
@@ -717,6 +712,9 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn reader_read_line(&self, reader: &DexValue) -> Option<DexValue> {
         let key = self.resolve_input_stream_key(reader)?;
+        crate::framework::java::net::socket_io::fill_blocking(self, &key, |stream| {
+            stream.bytes[stream.position..].contains(&b'\n')
+        });
         let mut runtime = self.framework().io_net.borrow_mut();
         let stream = runtime.input_stream_values.get_mut(&key)?;
         if stream.position >= stream.bytes.len() {
@@ -760,6 +758,11 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
         let key = self.resolve_input_stream_key(reader)?;
+        if length > 0 {
+            crate::framework::java::net::socket_io::fill_blocking(self, &key, |stream| {
+                stream.buffered() > 0
+            });
+        }
         let (units, eof) = {
             let mut runtime = self.framework().io_net.borrow_mut();
             let stream = runtime.input_stream_values.get_mut(&key)?;

@@ -1,14 +1,25 @@
 use std::collections::HashMap;
-use std::net::{TcpListener, TcpStream};
+use std::io::{ErrorKind, Read};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::dex_interpreter::DexValue;
+
+pub(crate) type SharedTcpStream = Arc<Mutex<TcpStream>>;
 
 pub(crate) struct IoNetState {
     pub(crate) input_stream_values: HashMap<String, InputStreamState>,
     pub(crate) byte_array_output_streams: HashMap<String, Vec<u8>>,
     pub(crate) sax_attributes: HashMap<String, Vec<(String, String)>>,
     pub(crate) server_sockets: HashMap<String, TcpListener>,
-    pub(crate) sockets: HashMap<String, Arc<Mutex<TcpStream>>>,
-    pub(crate) socket_output_streams: HashMap<String, Arc<Mutex<TcpStream>>>,
+    pub(crate) sockets: HashMap<String, SharedTcpStream>,
+    pub(crate) socket_options: HashMap<String, SocketOptions>,
+    pub(crate) socket_input_streams: HashMap<String, String>,
+    pub(crate) socket_output_streams: HashMap<String, String>,
+    pub(crate) pending_ops: HashMap<String, PendingOp>,
+    pub(crate) pending_values: HashMap<String, DexValue>,
 }
 
 impl IoNetState {
@@ -19,9 +30,115 @@ impl IoNetState {
             sax_attributes: HashMap::new(),
             server_sockets: HashMap::new(),
             sockets: HashMap::new(),
+            socket_options: HashMap::new(),
+            socket_input_streams: HashMap::new(),
             socket_output_streams: HashMap::new(),
+            pending_ops: HashMap::new(),
+            pending_values: HashMap::new(),
         }
     }
+
+    pub(crate) fn socket_is_closed(&self, socket_key: &str) -> bool {
+        self.socket_options
+            .get(socket_key)
+            .map_or(true, |options| options.closed)
+    }
+
+    pub(crate) fn close_socket(&mut self, socket_key: &str) {
+        if let Some(options) = self.socket_options.get_mut(socket_key) {
+            options.closed = true;
+        }
+        if let Some(stream) = self.sockets.remove(socket_key) {
+            if let Ok(guard) = stream.lock() {
+                let _ = guard.shutdown(Shutdown::Both);
+            }
+        }
+        self.pending_ops
+            .retain(|key, _| !key.contains(&format!(":{socket_key}:")));
+    }
+
+    pub(crate) fn socket_fill_step(&mut self, stream_key: &str) -> FillStep {
+        let Some(socket_key) = self.socket_input_streams.get(stream_key).cloned() else {
+            return FillStep::Eof;
+        };
+        let Some(options) = self.socket_options.get(&socket_key) else {
+            return FillStep::Closed;
+        };
+        if options.closed {
+            return FillStep::Closed;
+        }
+        if options.input_shutdown {
+            return FillStep::Eof;
+        }
+        let Some(stream) = self.sockets.get(&socket_key).cloned() else {
+            return FillStep::Closed;
+        };
+        let mut chunk = [0u8; 16 * 1024];
+        let read = match stream.lock() {
+            Ok(mut guard) => guard.read(&mut chunk),
+            Err(_) => return FillStep::Error("socket stream lock poisoned".to_owned()),
+        };
+        match read {
+            Ok(0) => FillStep::Eof,
+            Ok(count) => {
+                let Some(buffer) = self.input_stream_values.get_mut(stream_key) else {
+                    return FillStep::Closed;
+                };
+                buffer.compact_consumed();
+                buffer.bytes.extend_from_slice(&chunk[..count]);
+                FillStep::Progress
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => FillStep::WouldBlock,
+            Err(error) if error.kind() == ErrorKind::Interrupted => FillStep::WouldBlock,
+            Err(error) => FillStep::Error(error.to_string()),
+        }
+    }
+
+    pub(crate) fn socket_read_timeout_millis(&self, stream_key: &str) -> i32 {
+        self.socket_input_streams
+            .get(stream_key)
+            .and_then(|socket_key| self.socket_options.get(socket_key))
+            .map_or(0, |options| options.so_timeout_millis)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FillStep {
+    Progress,
+    Eof,
+    WouldBlock,
+    Closed,
+    Error(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SocketOptions {
+    pub(crate) so_timeout_millis: i32,
+    pub(crate) tcp_no_delay: bool,
+    pub(crate) connected: bool,
+    pub(crate) closed: bool,
+    pub(crate) input_shutdown: bool,
+    pub(crate) output_shutdown: bool,
+    pub(crate) remote: Option<SocketAddr>,
+    pub(crate) local: Option<SocketAddr>,
+    pub(crate) input_stream_ref: Option<String>,
+    pub(crate) output_stream_ref: Option<String>,
+}
+
+pub(crate) enum PendingOp {
+    Connect {
+        outcome: Receiver<std::io::Result<TcpStream>>,
+        deadline: Instant,
+    },
+    Resolve {
+        outcome: Receiver<std::io::Result<Vec<IpAddr>>>,
+    },
+    ReadWait {
+        since: Instant,
+    },
+    WriteProgress {
+        written: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,5 +155,18 @@ impl InputStreamState {
             position: 0,
             mark: 0,
         }
+    }
+
+    pub(crate) fn buffered(&self) -> usize {
+        self.bytes.len().saturating_sub(self.position)
+    }
+
+    pub(crate) fn compact_consumed(&mut self) {
+        if self.position == 0 {
+            return;
+        }
+        self.bytes.drain(..self.position);
+        self.mark = self.mark.saturating_sub(self.position);
+        self.position = 0;
     }
 }

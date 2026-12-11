@@ -2,6 +2,7 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::io::impls::filter_output_stream_out_field;
+use crate::framework::java::net::socket_io;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkRegistry, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE,
@@ -729,6 +730,9 @@ fn input_stream_read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     let Some(key) = call.vm().resolve_input_stream_key(receiver) else {
         return Ok(Some(DexExecutionResult::Int(-1)));
     };
+    if let Some(exit) = socket_io::ensure_buffered(call, &key, 1)? {
+        return Ok(Some(exit));
+    }
     let mut io_net = call.io_net_mut();
     let Some(stream) = io_net.input_stream_values.get_mut(&key) else {
         return Ok(Some(DexExecutionResult::Int(-1)));
@@ -788,6 +792,9 @@ fn input_stream_read_into(
     let Some(key) = call.vm().resolve_input_stream_key(receiver) else {
         return Ok(Some(DexExecutionResult::Int(-1)));
     };
+    if let Some(exit) = socket_io::ensure_buffered(call, &key, 1)? {
+        return Ok(Some(exit));
+    }
     let chunk: Vec<u8> = {
         let mut io_net = call.io_net_mut();
         let Some(stream) = io_net.input_stream_values.get_mut(&key) else {
@@ -829,6 +836,11 @@ fn data_input_stream_read_fully(
     count: usize,
 ) -> Option<std::result::Result<Vec<u8>, DexExecutionResult>> {
     let key = call.vm().resolve_input_stream_key(receiver)?;
+    match socket_io::ensure_buffered(call, &key, count) {
+        Ok(Some(exit)) => return Some(Err(exit)),
+        Ok(None) => {}
+        Err(_) => return None,
+    }
     let bytes = {
         let mut io_net = call.io_net_mut();
         let stream = io_net.input_stream_values.get_mut(&key)?;
@@ -882,7 +894,11 @@ fn input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     if let Some(key) = call.vm().resolve_input_stream_key(receiver) {
-        call.io_net_mut().input_stream_values.remove(&key);
+        let mut io_net = call.io_net_mut();
+        if let Some(socket_key) = io_net.socket_input_streams.remove(&key) {
+            io_net.close_socket(&socket_key);
+        }
+        io_net.input_stream_values.remove(&key);
     }
     Ok(Some(DexExecutionResult::Void))
 }
@@ -896,6 +912,7 @@ fn input_stream_available(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     let Some(key) = call.vm().resolve_input_stream_key(receiver) else {
         return Ok(Some(DexExecutionResult::Int(0)));
     };
+    socket_io::fill_available_now(call.vm(), &key);
     let remaining = call
         .io_net()
         .input_stream_values
@@ -1058,7 +1075,18 @@ fn output_stream_write_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     let crate::dex_interpreter::DexValue::Int(byte) = args[1] else {
         return Ok(None);
     };
-    Ok(call.vm().output_stream_write_slice(&args[0], &[byte as u8]))
+    write_stream(call, &args[0], &[byte as u8])
+}
+
+fn write_stream(
+    call: &mut FrameworkCall<'_>,
+    receiver: &crate::dex_interpreter::DexValue,
+    bytes: &[u8],
+) -> Result<Option<DexExecutionResult>> {
+    if let Some(socket_stream_key) = call.vm().output_stream_socket_key(receiver) {
+        return socket_io::write_all(call, &socket_stream_key, bytes);
+    }
+    Ok(call.vm().output_stream_write_slice(receiver, bytes))
 }
 
 fn output_stream_write_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1071,7 +1099,7 @@ fn output_stream_write_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     let Some(bytes) = read_guest_byte_array(call.vm(), &args[1], 0, None) else {
         return Ok(None);
     };
-    Ok(call.vm().output_stream_write_slice(&args[0], &bytes))
+    write_stream(call, &args[0], &bytes)
 }
 
 fn output_stream_write_bytes_range(
@@ -1095,7 +1123,7 @@ fn output_stream_write_bytes_range(
     let Some(bytes) = read_guest_byte_array(call.vm(), &args[1], offset, Some(length)) else {
         return Ok(None);
     };
-    Ok(call.vm().output_stream_write_slice(&args[0], &bytes))
+    write_stream(call, &args[0], &bytes)
 }
 
 fn read_guest_byte_array(
@@ -1131,10 +1159,9 @@ fn output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     let key = call.value_identity_key(receiver);
-    if let Some(stream) = call.io_net_mut().socket_output_streams.remove(&key) {
-        if let Ok(guard) = stream.lock() {
-            let _ = guard.shutdown(std::net::Shutdown::Write);
-        }
+    let mut io_net = call.io_net_mut();
+    if let Some(socket_key) = io_net.socket_output_streams.remove(&key) {
+        io_net.close_socket(&socket_key);
     }
     Ok(Some(DexExecutionResult::Void))
 }
