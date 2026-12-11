@@ -29,6 +29,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: thread_local_get,
             },
             MethodSpec {
+                name: "initialValue",
+                proto: "()Ljava/lang/Object;",
+                handler: thread_local_initial_value,
+            },
+            MethodSpec {
                 name: "set",
                 proto: "(Ljava/lang/Object;)V",
                 handler: thread_local_set,
@@ -61,15 +66,45 @@ fn void_noop(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn thread_local_initial_value(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    // cite: libcore ThreadLocal.java#initialValue
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
+
 fn thread_local_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    // cite: libcore ThreadLocal.java#get
+    // cite: libcore ThreadLocal.java#get, setInitialValue
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .read_thread_local_value(invocation)
-        .map(DexExecutionResult::Value))
+    if let Some(value) = call.vm().read_stored_thread_local_value(invocation) {
+        return Ok(Some(DexExecutionResult::Value(value)));
+    }
+    // Unset: run the (possibly overridden) initialValue() and remember its result.
+    let receiver = match invocation.arguments.as_slice() {
+        [receiver @ (DexValue::Object(_) | DexValue::Reference(_))] => receiver.clone(),
+        _ => return Ok(None),
+    };
+    let initial = call.vm().dispatch_object_value_method(
+        &receiver,
+        "initialValue",
+        crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: Vec::new(),
+        },
+        Vec::new(),
+        "ThreadLocal.initialValue",
+        call.depth() + 1,
+    )?;
+    let set_invocation = crate::dex_interpreter::DexInvocation {
+        kind: crate::dex_interpreter::DexInvokeKind::Virtual,
+        method_index: 0,
+        range: false,
+        argument_registers: smallvec::SmallVec::new(),
+        arguments: smallvec::SmallVec::from_vec(vec![receiver, initial.clone()]),
+    };
+    let _ = call.vm().write_thread_local_value(&set_invocation);
+    Ok(Some(DexExecutionResult::Value(initial)))
 }
 
 fn thread_local_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -2200,25 +2200,21 @@ impl dyn FrameworkVm + '_ {
         .then_some(())
     }
 
-    pub(crate) fn read_thread_local_value(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    /// The value stored by `set` (or by `get` after `initialValue`), or `None` when the
+    /// ThreadLocal has no value yet.
+    // cite: libcore ThreadLocal.java#get, setInitialValue
+    pub(crate) fn read_stored_thread_local_value(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;
         }
-
         match &invocation.arguments[0] {
             DexValue::Object(_) | DexValue::Reference(_) => {}
-            DexValue::Uninitialized
-            | DexValue::Null
-            | DexValue::Int(_)
-            | DexValue::Long(_)
-            | DexValue::Float(_)
-            | DexValue::String(_) => return None,
+            _ => return None,
         }
-
-        Some(
-            self.read_stored_instance_field(&invocation.arguments[0], &thread_local_value_field())
-                .unwrap_or(DexValue::Null),
-        )
+        self.read_stored_instance_field(&invocation.arguments[0], &thread_local_value_field())
     }
 
     pub(crate) fn write_thread_local_value(&self, invocation: &DexInvocation) -> Option<()> {
