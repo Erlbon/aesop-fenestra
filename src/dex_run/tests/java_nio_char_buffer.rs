@@ -156,6 +156,53 @@ fn char_buffer_allocate_put_string_flip_to_string() {
     );
 }
 
+// cite: libcore Appendable.java#append; AbstractStringBuilder.java#append
+// An invoke-interface on Appendable reaches the StringBuilder receiver (Kotlin joinToString does this).
+#[test]
+fn appendable_append_dispatches_to_a_string_builder_receiver() {
+    let program = DexProgram::new(Vec::new());
+    let builder = program.allocate_object("Ljava/lang/StringBuilder;".to_owned());
+    call(
+        &program,
+        &method("Ljava/lang/StringBuilder;", "<init>", "V", &[]),
+        vec![builder.clone()],
+    );
+    let appended = value(call(
+        &program,
+        &method(
+            "Ljava/lang/Appendable;",
+            "append",
+            "Ljava/lang/Appendable;",
+            &["Ljava/lang/CharSequence;"],
+        ),
+        vec![builder.clone(), DexValue::String(Rc::from("SELECT"))],
+    ));
+    assert_eq!(appended, builder);
+    call(
+        &program,
+        &method(
+            "Ljava/lang/Appendable;",
+            "append",
+            "Ljava/lang/Appendable;",
+            &["C"],
+        ),
+        vec![builder.clone(), DexValue::Int(i32::from(b'!'))],
+    );
+    assert_eq!(
+        value(call(
+            &program,
+            &method(
+                "Ljava/lang/StringBuilder;",
+                "toString",
+                "Ljava/lang/String;",
+                &[]
+            ),
+            vec![builder],
+        )),
+        DexValue::String(Rc::from("SELECT!"))
+    );
+}
+
 // cite: libcore ByteBuffer.java#wrap(byte[]), put(byte), array
 #[test]
 fn byte_buffer_wrap_aliases_the_guest_array() {

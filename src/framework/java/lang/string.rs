@@ -1143,7 +1143,9 @@ fn sb_append(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         .map(DexExecutionResult::Value))
 }
 
-fn sb_append_char_sequence(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(super) fn sb_append_char_sequence(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
@@ -1174,7 +1176,7 @@ fn sb_append_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .map(DexExecutionResult::Value))
 }
 
-fn sb_append_char_sequence_range(
+pub(super) fn sb_append_char_sequence_range(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
@@ -1186,7 +1188,7 @@ fn sb_append_char_sequence_range(
         .map(DexExecutionResult::Value))
 }
 
-fn sb_append_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(super) fn sb_append_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
