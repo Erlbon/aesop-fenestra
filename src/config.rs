@@ -13,6 +13,8 @@ const UI_MODE_NIGHT_NO: i32 = 0x10;
 const UI_MODE_NIGHT_YES: i32 = 0x20;
 const DEFAULT_DISPLAY_WIDTH: u32 = 420;
 const DEFAULT_DISPLAY_HEIGHT: u32 = 760;
+const TV_DISPLAY_WIDTH: u32 = 960;
+const TV_DISPLAY_HEIGHT: u32 = 540;
 const MAX_DISPLAY_DIMENSION: u32 = 4096;
 const MAX_DISPLAY_PIXELS: u64 = 2_097_152;
 
@@ -43,8 +45,17 @@ impl DisplaySize {
             "large" => Self::new(480, 900),
             "tablet" => Self::new(800, 1280),
             other => Err(WinedroidError::new(format!(
-                "unknown window size `{other}`; expected phone, large or tablet"
+                "unknown window size `{other}`; expected phone, large, tablet or fullscreen"
             ))),
+        }
+    }
+
+    /// Landscape TV display used by `launch --size fullscreen`: 960x540 at
+    /// density 1.0, which is a 1920x1080 TV panel at 2x.
+    pub(crate) fn landscape_tv() -> Self {
+        Self {
+            width: TV_DISPLAY_WIDTH,
+            height: TV_DISPLAY_HEIGHT,
         }
     }
 

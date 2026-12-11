@@ -68,6 +68,7 @@ pub(crate) fn launch_apk_with_display_size(
         installed_app,
         LaunchMetadata::from_report(&report)?,
         config,
+        false,
     )
 }
 
@@ -98,7 +99,11 @@ pub fn install(apk_path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn launch_installed(package_name: &str, display_size: Option<DisplaySize>) -> Result<()> {
+pub(crate) fn launch_installed_with_window(
+    package_name: &str,
+    display_size: Option<DisplaySize>,
+    fullscreen: bool,
+) -> Result<()> {
     let _span = trace::span("launch", "launch installed package");
     let prefix = {
         let _span = trace::span("launch", "resolve prefix");
@@ -125,6 +130,7 @@ pub fn launch_installed(package_name: &str, display_size: Option<DisplaySize>) -
         installed_app,
         LaunchMetadata::from_artifact(&artifact),
         config,
+        fullscreen,
     )
 }
 
@@ -210,6 +216,7 @@ fn run_installed(
     installed_app: InstalledApp,
     metadata: LaunchMetadata,
     config: WinedroidConfig,
+    fullscreen: bool,
 ) -> Result<()> {
     if installed_app.launch_activity != metadata.launch_activity {
         return Err(WinedroidError::new(format!(
@@ -285,7 +292,8 @@ fn run_installed(
     .with_frame_interval_nanos(frame_interval_nanos)
     .with_screenshots_dir(Some(crate::external_storage::screenshots_dir(prefix)?))
     .with_gui_back_button(gui_back_button)
-    .with_back_shortcut(back_shortcut);
+    .with_back_shortcut(back_shortcut)
+    .with_fullscreen(fullscreen);
     window_request = apply_window_identity(window_request, &installed_app);
     {
         let _span = trace::span("ui", "settle runtime view frames");

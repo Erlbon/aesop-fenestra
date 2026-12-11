@@ -813,6 +813,48 @@ fn draw_gui_nav_bar(
     icon_paint.set_anti_alias(true);
     icon_paint.set_stroke_join(paint::Join::Round);
     canvas.draw_path(&path.detach(), &icon_paint);
+
+    let fullscreen_rect = layout.fullscreen_button_rect;
+    if fullscreen_rect.width == 0 {
+        return;
+    }
+    let fullscreen_button = Rect::from_xywh(
+        fullscreen_rect.x as f32,
+        fullscreen_rect.y as f32,
+        fullscreen_rect.width as f32,
+        fullscreen_rect.height as f32,
+    );
+    if nav_bar_state.fullscreen_pressed {
+        let radius = fullscreen_button.height() * 0.5;
+        canvas.draw_round_rect(fullscreen_button, radius, radius, &fill_paint(press_fill));
+    } else if nav_bar_state.fullscreen_hovered {
+        let radius = fullscreen_button.height() * 0.5;
+        canvas.draw_round_rect(fullscreen_button, radius, radius, &fill_paint(hover_fill));
+    }
+    // Four corner brackets: pointing outwards to enter full screen, inwards to
+    // leave it.
+    let fx = fullscreen_button.center_x();
+    let fy = fullscreen_button.center_y();
+    // Enter: corners far from the centre, arms pointing at it. Leave: corners
+    // near the centre, arms pointing away.
+    let (corner_distance, arm_direction) = if nav_bar_state.fullscreen_active {
+        (3.0_f32, 1.0_f32)
+    } else {
+        (7.0_f32, -1.0_f32)
+    };
+    let arm = 4.0_f32;
+    let mut bracket_paint = fill_paint(icon_color);
+    bracket_paint.set_anti_alias(true);
+    bracket_paint.set_style(paint::Style::Stroke);
+    bracket_paint.set_stroke_width(1.6);
+    for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let corner = (fx + sx * corner_distance, fy + sy * corner_distance * 0.7);
+        let mut bracket = skia_safe::PathBuilder::new();
+        bracket.move_to((corner.0 + sx * arm * arm_direction, corner.1));
+        bracket.line_to(corner);
+        bracket.line_to((corner.0, corner.1 + sy * arm * 0.7 * arm_direction));
+        canvas.draw_path(&bracket.detach(), &bracket_paint);
+    }
 }
 
 fn draw_top_window_layers(

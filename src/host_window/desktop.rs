@@ -13,7 +13,7 @@ use winit::event::{
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
-use winit::window::{CursorIcon, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 use crate::error::{Result, WinedroidError};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
@@ -97,6 +97,10 @@ struct DesktopApp {
     title: String,
     window_icon: Option<crate::host_window::WindowIcon>,
     logical_size: (u32, u32),
+    fullscreen: bool,
+    fullscreen_content: Vec<u32>,
+    #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
+    fullscreen_surface: Vec<u32>,
     gui_back_button: bool,
     back_shortcut: crate::config::BackShortcut,
     nav_bar_state: crate::ui::GuiNavBarState,
@@ -129,9 +133,16 @@ impl DesktopApp {
             title: request.title.clone(),
             window_icon: request.window_icon.clone(),
             logical_size: (request.width, request.height),
+            fullscreen: request.fullscreen,
+            fullscreen_content: Vec::new(),
+            #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
+            fullscreen_surface: Vec::new(),
             gui_back_button: request.gui_back_button,
             back_shortcut: request.back_shortcut,
-            nav_bar_state: crate::ui::GuiNavBarState::default(),
+            nav_bar_state: crate::ui::GuiNavBarState {
+                fullscreen_active: request.fullscreen,
+                ..crate::ui::GuiNavBarState::default()
+            },
             cursor: (0.0, 0.0),
             gesture: None,
             modifiers: ModifiersState::empty(),
@@ -169,7 +180,33 @@ impl DesktopApp {
             .map(|window| DesktopWindowHost(Arc::clone(window)))
     }
 
+    /// Where the app window sits in the full-screen surface, or `None` when
+    /// not full screen.
+    fn fullscreen_fit(&self) -> Option<crate::ui::FullscreenFit> {
+        if !self.fullscreen {
+            return None;
+        }
+        let window = self.window.as_ref()?;
+        let surface = window.inner_size();
+        let (width, height) = self.window_logical_size();
+        crate::ui::fit_fullscreen(width, height, surface.width, surface.height)
+    }
+
+    fn set_fullscreen(&mut self, fullscreen: bool) {
+        let Some(window) = self.window.as_ref() else {
+            return;
+        };
+        window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+        self.fullscreen = fullscreen;
+        self.nav_bar_state.fullscreen_active = fullscreen;
+        self.last_surface_size = None;
+        window.request_redraw();
+    }
+
     fn logical_point(&self, position: PhysicalPosition<f64>) -> (f64, f64) {
+        if let Some(fit) = self.fullscreen_fit() {
+            return fit.logical_point(position.x, position.y);
+        }
         let scale = self
             .window
             .as_ref()
@@ -353,6 +390,99 @@ impl DesktopApp {
         Ok(true)
     }
 
+    /// Full-screen frame: the app window (nav bar included) is rendered at the
+    /// fit scale and centred on black. The direct-GPU path is not used here
+    /// because it positions the frame with the window scale factor.
+    fn present_fullscreen(&mut self, fit: crate::ui::FullscreenFit) -> Result<()> {
+        let Some(window) = self.window.as_ref() else {
+            return Ok(());
+        };
+        let surface_size = window.inner_size();
+        let (surface_width, surface_height) = (surface_size.width, surface_size.height);
+        let (app_width, app_height) = self.logical_size;
+        let (win_width, win_height) = self.window_logical_size();
+        let (content_width, content_height) =
+            skia_renderer::scaled_surface_size(win_width, win_height, fit.scale);
+        if content_width != fit.content_width || content_height != fit.content_height {
+            return Err(WinedroidError::new(format!(
+                "full-screen content size mismatch\nfit: {}x{}\nrendered: {content_width}x{content_height}",
+                fit.content_width, fit.content_height
+            )));
+        }
+        let nav_bar = self.nav_bar_render_state();
+        let mut content = std::mem::take(&mut self.fullscreen_content);
+        content.resize((content_width as usize) * (content_height as usize), 0);
+        let rendered = with_scrolled_active_render_surface(app_width, app_height, |render_state| {
+            skia_renderer::render_surface_state_pixels_with_nav_bar_into_scaled(
+                app_width,
+                app_height,
+                render_state,
+                fit.scale,
+                nav_bar,
+                &mut content,
+            )
+        });
+        let result = match rendered {
+            Some(Ok(_)) => {
+                self.present_fullscreen_pixels(&fit, &content, surface_width, surface_height)
+            }
+            Some(Err(error)) => Err(error),
+            None => Ok(()),
+        };
+        self.fullscreen_content = content;
+        result
+    }
+
+    fn present_fullscreen_pixels(
+        &mut self,
+        fit: &crate::ui::FullscreenFit,
+        content: &[u32],
+        surface_width: u32,
+        surface_height: u32,
+    ) -> Result<()> {
+        let total = (surface_width as usize) * (surface_height as usize);
+        #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
+        if self.wgpu_presenter.is_some() {
+            let mut composed = std::mem::take(&mut self.fullscreen_surface);
+            composed.resize(total, 0);
+            crate::ui::compose_centered(fit, content, &mut composed, surface_width);
+            let presented = self.wgpu_presenter.as_mut().map(|presenter| {
+                presenter.present_xrgb8888(surface_width, surface_height, &composed)
+            });
+            self.fullscreen_surface = composed;
+            return match presented {
+                Some(Err(error)) => Err(WinedroidError::new(error)),
+                _ => Ok(()),
+            };
+        }
+        if self
+            .ensure_surface_size(surface_width, surface_height)?
+            .is_none()
+        {
+            return Ok(());
+        }
+        let Some(surface) = self.surface.as_mut() else {
+            return Ok(());
+        };
+        let mut buffer = surface.buffer_mut().map_err(|error| {
+            WinedroidError::new(format!(
+                "failed to acquire desktop surface buffer\nerror: {error}"
+            ))
+        })?;
+        if buffer.len() != total {
+            return Err(WinedroidError::new(format!(
+                "desktop surface pixel count mismatch\nbuffer: {}\nexpected: {total}",
+                buffer.len()
+            )));
+        }
+        crate::ui::compose_centered(fit, content, &mut buffer, surface_width);
+        buffer.present().map_err(|error| {
+            WinedroidError::new(format!(
+                "failed to present desktop surface buffer\nerror: {error}"
+            ))
+        })
+    }
+
     fn present(&mut self) -> Result<()> {
         let include_png = std::env::var_os("WINEDROID_RENDER_DUMP_PNG").is_some();
         if self.screenshot_flash.is_none() {
@@ -362,6 +492,9 @@ impl DesktopApp {
                         crate::host_window::session::dump_renderer_png_if_requested(&image)?;
                     }
                 }
+            }
+            if let Some(fit) = self.fullscreen_fit() {
+                return self.present_fullscreen(fit);
             }
             let Some(window) = self.window.as_ref() else {
                 return Ok(());
@@ -495,6 +628,10 @@ impl DesktopApp {
 
         println!("Host screenshot saved");
         println!("  path: {}", path.display());
+        // The flash animation is drawn at window size, so it is skipped full screen.
+        if self.fullscreen {
+            return Ok(());
+        }
         self.screenshot_flash = Some(ScreenshotFlash {
             started_at: Instant::now(),
             snapshot_png: image.png,
@@ -520,6 +657,15 @@ impl DesktopApp {
                 self.logical_size.1,
             ) {
                 self.nav_bar_state.pressed = true;
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+            } else if crate::ui::hit_test_gui_nav_bar_fullscreen(
+                self.cursor,
+                self.logical_size.0,
+                self.logical_size.1,
+            ) {
+                self.nav_bar_state.fullscreen_pressed = true;
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
@@ -556,6 +702,19 @@ impl DesktopApp {
 
     fn pointer_released(&mut self) {
         if !self.interactive_input {
+            return;
+        }
+        if self.nav_bar_state.fullscreen_pressed {
+            self.nav_bar_state.fullscreen_pressed = false;
+            if crate::ui::hit_test_gui_nav_bar_fullscreen(
+                self.cursor,
+                self.logical_size.0,
+                self.logical_size.1,
+            ) {
+                self.set_fullscreen(!self.fullscreen);
+            } else if let Some(window) = self.window.as_ref() {
+                window.request_redraw();
+            }
             return;
         }
         if self.nav_bar_state.pressed {
@@ -649,6 +808,13 @@ impl DesktopApp {
 
     fn key_input(&mut self, event: &KeyEvent) {
         if !self.interactive_input {
+            return;
+        }
+        if event.state.is_pressed()
+            && !event.repeat
+            && is_fullscreen_shortcut_parts(event.physical_key, &event.logical_key)
+        {
+            self.set_fullscreen(!self.fullscreen);
             return;
         }
         if event.state.is_pressed() && is_screenshot_shortcut(self.modifiers, event) {
@@ -746,7 +912,8 @@ impl ApplicationHandler for DesktopApp {
         );
         let attributes = attributes
             .with_inner_size(LogicalSize::new(win_width, win_height))
-            .with_resizable(false);
+            .with_resizable(false)
+            .with_fullscreen(self.fullscreen.then_some(Fullscreen::Borderless(None)));
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
@@ -797,15 +964,23 @@ impl ApplicationHandler for DesktopApp {
                         self.logical_size.0,
                         self.logical_size.1,
                     );
-                    if hovered != self.nav_bar_state.hovered {
+                    let fullscreen_hovered = crate::ui::hit_test_gui_nav_bar_fullscreen(
+                        self.cursor,
+                        self.logical_size.0,
+                        self.logical_size.1,
+                    );
+                    if hovered != self.nav_bar_state.hovered
+                        || fullscreen_hovered != self.nav_bar_state.fullscreen_hovered
+                    {
                         self.nav_bar_state.hovered = hovered;
+                        self.nav_bar_state.fullscreen_hovered = fullscreen_hovered;
                         if let Some(window) = self.window.as_ref() {
                             window.request_redraw();
                         }
                     }
                     if self.gesture.is_none() && self.cursor.1 >= f64::from(self.logical_size.1) {
                         if let Some(window) = self.window.as_ref() {
-                            window.set_cursor(if hovered {
+                            window.set_cursor(if hovered || fullscreen_hovered {
                                 CursorIcon::Pointer
                             } else {
                                 CursorIcon::Default
@@ -860,8 +1035,15 @@ impl ApplicationHandler for DesktopApp {
                 }
             }
             WindowEvent::CursorLeft { .. } if self.interactive_input => {
-                if self.nav_bar_state.hovered || self.nav_bar_state.pressed {
-                    self.nav_bar_state = crate::ui::GuiNavBarState::default();
+                if self.nav_bar_state.hovered
+                    || self.nav_bar_state.pressed
+                    || self.nav_bar_state.fullscreen_hovered
+                    || self.nav_bar_state.fullscreen_pressed
+                {
+                    self.nav_bar_state = crate::ui::GuiNavBarState {
+                        fullscreen_active: self.fullscreen,
+                        ..crate::ui::GuiNavBarState::default()
+                    };
                     if let Some(window) = self.window.as_ref() {
                         window.request_redraw();
                     }
@@ -1200,6 +1382,11 @@ fn frame_interval_nanos_for_refresh_rate(refresh_rate_millihertz: Option<u32>) -
         return frame_interval_nanos_for_fps(FALLBACK_FRAMES_PER_SECOND);
     };
     (NANOS_PER_SECOND_MILLIHERTZ / u64::from(refresh_rate_millihertz)) as i64
+}
+
+/// F11 switches between windowed and full screen.
+fn is_fullscreen_shortcut_parts(physical_key: PhysicalKey, logical_key: &Key) -> bool {
+    physical_key == PhysicalKey::Code(KeyCode::F11) || *logical_key == Key::Named(NamedKey::F11)
 }
 
 fn is_screenshot_shortcut(modifiers: ModifiersState, event: &KeyEvent) -> bool {
@@ -1585,6 +1772,24 @@ mod tests {
     #[test]
     fn winit_dead_key_waits_for_ime_commit() {
         assert_eq!(desktop_input_key_parts(&Key::Dead(Some('`')), None), None);
+    }
+
+    // Truth origin: REPORT.md 7b asks for "a key to switch" but names none; F11
+    // is the common desktop key for it and is this change's choice, pinned here.
+    #[test]
+    fn winit_f11_toggles_full_screen_and_other_keys_do_not() {
+        assert!(is_fullscreen_shortcut_parts(
+            PhysicalKey::Code(KeyCode::F11),
+            &Key::Named(NamedKey::F11)
+        ));
+        assert!(is_fullscreen_shortcut_parts(
+            PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified),
+            &Key::Named(NamedKey::F11)
+        ));
+        assert!(!is_fullscreen_shortcut_parts(
+            PhysicalKey::Code(KeyCode::F10),
+            &Key::Named(NamedKey::F10)
+        ));
     }
 
     #[test]

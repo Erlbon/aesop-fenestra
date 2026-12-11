@@ -24,6 +24,7 @@ const FEATURES: &[&str] = &[
     "signer-check",
     "clear-data",
     "clear-cache",
+    "fullscreen",
 ];
 
 #[derive(Debug, Default)]
@@ -354,11 +355,26 @@ fn run_clear_cache(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 }
 
 fn run_launch_installed(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
-    let size = take_option(&mut args, "--size")?
-        .map(|word| DisplaySize::preset(&word))
-        .transpose()?;
+    let size_word = take_option(&mut args, "--size")?;
+    let fullscreen_flag = take_flag(&mut args, "--fullscreen");
+    let (size, fullscreen) = parse_launch_window(size_word.as_deref(), fullscreen_flag)?;
     let package_name = single_package_argument(program, "launch", &args)?;
-    launch::launch_installed(package_name, size)
+    launch::launch_installed_with_window(package_name, size, fullscreen)
+}
+
+/// Turns `--size <word>` and `--fullscreen` into a display size and a
+/// start-full-screen choice. `--size fullscreen` and a bare `--fullscreen`
+/// both mean the landscape TV display shown full screen; `--fullscreen` next
+/// to a named size keeps that size and only starts full screen.
+fn parse_launch_window(
+    size_word: Option<&str>,
+    fullscreen_flag: bool,
+) -> Result<(Option<DisplaySize>, bool)> {
+    match (size_word, fullscreen_flag) {
+        (Some("fullscreen"), _) | (None, true) => Ok((Some(DisplaySize::landscape_tv()), true)),
+        (Some(word), fullscreen) => Ok((Some(DisplaySize::preset(word)?), fullscreen)),
+        (None, false) => Ok((None, false)),
+    }
 }
 
 fn run_icon(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
@@ -430,7 +446,7 @@ fn usage(program: &OsStr) -> String {
         "dex-run <apk> <class> <method>",
         "install <apk>",
         "list [--json]",
-        "launch [--size phone|large|tablet] <package>",
+        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",
@@ -497,6 +513,44 @@ mod tests {
         assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix"])).is_err());
         assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix", ""])).is_err());
         assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix="])).is_err());
+    }
+
+    // Truth origin: Erlend's decision of 11 Dec 2026 (REPORT.md 7b): `launch
+    // --size fullscreen` or `--fullscreen` gives the landscape TV display
+    // (960x540 dp, a 1920x1080 panel at 2x) shown full screen; the named sizes
+    // keep their own display.
+    #[test]
+    fn fullscreen_words_give_the_landscape_tv_display_full_screen() {
+        let tv = DisplaySize::new(960, 540).unwrap();
+
+        assert_eq!(
+            parse_launch_window(Some("fullscreen"), false).unwrap(),
+            (Some(tv), true)
+        );
+        assert_eq!(parse_launch_window(None, true).unwrap(), (Some(tv), true));
+        assert_eq!(
+            parse_launch_window(Some("fullscreen"), true).unwrap(),
+            (Some(tv), true)
+        );
+    }
+
+    #[test]
+    fn fullscreen_flag_next_to_a_named_size_keeps_that_size() {
+        assert_eq!(
+            parse_launch_window(Some("tablet"), true).unwrap(),
+            (Some(DisplaySize::new(800, 1280).unwrap()), true)
+        );
+        assert_eq!(
+            parse_launch_window(Some("phone"), false).unwrap(),
+            (Some(DisplaySize::new(420, 760).unwrap()), false)
+        );
+        assert_eq!(parse_launch_window(None, false).unwrap(), (None, false));
+        assert!(parse_launch_window(Some("huge"), false).is_err());
+    }
+
+    #[test]
+    fn version_lists_the_fullscreen_feature() {
+        assert!(FEATURES.contains(&"fullscreen"));
     }
 
     #[test]
