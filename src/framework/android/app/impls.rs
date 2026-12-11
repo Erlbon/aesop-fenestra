@@ -663,12 +663,8 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Void => {}
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
-                    "Activity onCreate parked without a guest-thread scheduler\nclass: {}\nmethod: {}",
-                    resolved.class_descriptor, method_signature
-                )));
+            DexExecutionResult::Parked(ref execution) => {
+                self.complete_parked_current_thread(execution.clone(), depth)?;
             }
             result => {
                 return Err(WinedroidError::new(format!(
@@ -816,12 +812,7 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Void => return Ok(()),
             DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
-                    "Activity lifecycle callback parked without a guest-thread scheduler\nclass: {}\nmethod: {}",
-                    resolved.class_descriptor,
-                    resolved.method.display_signature()
-                )));
+                return self.complete_parked_current_thread(execution, depth);
             }
             DexExecutionResult::Throw(ref exception) => {
                 let detail = self
@@ -954,12 +945,7 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Void => return Ok(()),
             DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
-                    "Activity lifecycle callback parked without a guest-thread scheduler\nclass: {}\nmethod: {}",
-                    resolved.class_descriptor,
-                    resolved.method.display_signature()
-                )));
+                return self.complete_parked_current_thread(execution, depth);
             }
             DexExecutionResult::Throw(ref exception) => {
                 let detail = self

@@ -990,6 +990,14 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::discard_parked_execution(self, execution)
     }
 
+    fn complete_parked_current_thread(
+        &self,
+        execution: crate::dex_interpreter::DexParkedExecution,
+        depth: usize,
+    ) -> Result<()> {
+        DexProgram::complete_parked_current_thread(self, execution, depth)
+    }
+
     fn append_parked_invoke_exact_void(
         &self,
         execution: &mut crate::dex_interpreter::DexParkedExecution,

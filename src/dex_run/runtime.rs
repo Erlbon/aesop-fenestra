@@ -691,6 +691,30 @@ impl DexRuntimeState {
         self.framework.gles.borrow().has_active_continuous_surface()
     }
 
+    // cite: libcore LockSupport.java#park, unpark
+    pub(super) fn take_thread_resumes(&self) -> Vec<ThreadResume> {
+        std::mem::take(&mut self.vm.borrow_mut().thread_resumes)
+    }
+
+    // cite: libcore LockSupport.java#park, unpark
+    pub(super) fn thread_is_waiting(&self, thread: &DexValue) -> bool {
+        let Some(key) = thread_storage_key(thread) else {
+            return false;
+        };
+        let vm = self.vm.borrow();
+        let same_thread = |other: &DexValue| thread_storage_key(other).as_deref() == Some(&key);
+        vm.parked_threads.contains_key(&key)
+            || vm
+                .thread_resumes
+                .iter()
+                .any(|resume| same_thread(&resume.thread))
+            || vm
+                .class_initialization_waiters
+                .values()
+                .flatten()
+                .any(|waiter| same_thread(&waiter.thread))
+    }
+
     pub(super) fn is_thread_parked(&self, thread: &DexValue) -> bool {
         let Some(key) = thread_storage_key(thread) else {
             return false;

@@ -1036,8 +1036,10 @@ fn java_lang_object_equals_method(method: &DexMethodId) -> bool {
 }
 
 fn activity_set_content_view_runtime_view_method(method: &DexMethodId) -> bool {
-    method.class_descriptor == "Landroid/app/Activity;"
-        && method.name == "setContentView"
+    matches!(
+        method.class_descriptor.as_str(),
+        "Landroid/app/Activity;" | "Landroidx/appcompat/app/AppCompatDelegate;"
+    ) && method.name == "setContentView"
         && matches!(
             method.proto.descriptor().as_str(),
             "(Landroid/view/View;)V"
