@@ -395,10 +395,6 @@ impl InspectionReport {
         &self.manifest
     }
 
-    pub fn launchable_activities(&self) -> Vec<String> {
-        self.manifest.launchable_activities()
-    }
-
     pub fn single_launch_activity(&self) -> Result<String> {
         self.manifest.single_launch_activity()
     }

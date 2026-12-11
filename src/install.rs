@@ -1648,7 +1648,7 @@ mod tests {
 
     #[test]
     fn update_from_another_signer_is_refused_and_names_both_signatures() {
-        let (root, prefix, layout) = installed_fixture("signer");
+        let (root, _prefix, layout) = installed_fixture("signer");
         fs::write(
             &layout.source_apk,
             crate::apk_signature::signed_apk_bytes(b"installed signer"),
