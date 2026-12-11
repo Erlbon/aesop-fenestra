@@ -1,0 +1,475 @@
+use std::rc::Rc;
+
+use super::char_buffer;
+use super::decode::{decode, supported_charset_name, CoderOutcome};
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
+use crate::framework::state::{CharsetDecoderState, CodingAction};
+use crate::framework::{
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
+    StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+};
+
+const CHARSET_PREFIX: &str = "Ljava/nio/charset/Charset;:";
+const CODER_RESULT_PREFIX: &str = "Ljava/nio/charset/CoderResult;:";
+const CODING_ACTION_PREFIX: &str = "Ljava/nio/charset/CodingErrorAction;:";
+const DECODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetDecoder;";
+
+// cite: libcore CharsetDecoder.java#CharsetDecoder, onMalformedInput, onUnmappableCharacter, decode, flush, reset, charset
+// cite: libcore CoderResult.java#CoderResult, UNDERFLOW, OVERFLOW, isUnderflow, isOverflow, isError, isMalformed, isUnmappable, length, throwException
+// cite: libcore CodingErrorAction.java#CodingErrorAction, IGNORE, REPLACE, REPORT
+// cite: libcore CharacterCodingException.java#CharacterCodingException
+// cite: libcore MalformedInputException.java#MalformedInputException
+// cite: libcore UnmappableCharacterException.java#UnmappableCharacterException
+// cite: libcore BufferUnderflowException.java#BufferUnderflowException
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/CharsetDecoder;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "onMalformedInput",
+                proto: "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetDecoder;",
+                handler: decoder_on_malformed_input,
+            },
+            MethodSpec {
+                name: "onUnmappableCharacter",
+                proto: "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetDecoder;",
+                handler: decoder_on_unmappable_character,
+            },
+            MethodSpec {
+                name: "decode",
+                proto:
+                    "(Ljava/nio/ByteBuffer;Ljava/nio/CharBuffer;Z)Ljava/nio/charset/CoderResult;",
+                handler: decoder_decode,
+            },
+            MethodSpec {
+                name: "flush",
+                proto: "(Ljava/nio/CharBuffer;)Ljava/nio/charset/CoderResult;",
+                handler: decoder_flush,
+            },
+            MethodSpec {
+                name: "reset",
+                proto: "()Ljava/nio/charset/CharsetDecoder;",
+                handler: decoder_reset,
+            },
+            MethodSpec {
+                name: "charset",
+                proto: "()Ljava/nio/charset/Charset;",
+                handler: decoder_charset,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/CoderResult;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[
+            StaticFieldSpec {
+                name: "UNDERFLOW",
+                type_descriptor: "Ljava/nio/charset/CoderResult;",
+                value: StaticFieldValue::Dynamic(coder_result_underflow),
+            },
+            StaticFieldSpec {
+                name: "OVERFLOW",
+                type_descriptor: "Ljava/nio/charset/CoderResult;",
+                value: StaticFieldValue::Dynamic(coder_result_overflow),
+            },
+        ],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "isUnderflow",
+                proto: "()Z",
+                handler: coder_result_is_underflow,
+            },
+            MethodSpec {
+                name: "isOverflow",
+                proto: "()Z",
+                handler: coder_result_is_overflow,
+            },
+            MethodSpec {
+                name: "isError",
+                proto: "()Z",
+                handler: coder_result_is_error,
+            },
+            MethodSpec {
+                name: "isMalformed",
+                proto: "()Z",
+                handler: coder_result_is_malformed,
+            },
+            MethodSpec {
+                name: "isUnmappable",
+                proto: "()Z",
+                handler: coder_result_is_unmappable,
+            },
+            MethodSpec {
+                name: "length",
+                proto: "()I",
+                handler: coder_result_length,
+            },
+            MethodSpec {
+                name: "throwException",
+                proto: "()V",
+                handler: coder_result_throw_exception,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/CodingErrorAction;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[
+            StaticFieldSpec {
+                name: "IGNORE",
+                type_descriptor: "Ljava/nio/charset/CodingErrorAction;",
+                value: StaticFieldValue::Dynamic(action_ignore),
+            },
+            StaticFieldSpec {
+                name: "REPLACE",
+                type_descriptor: "Ljava/nio/charset/CodingErrorAction;",
+                value: StaticFieldValue::Dynamic(action_replace),
+            },
+            StaticFieldSpec {
+                name: "REPORT",
+                type_descriptor: "Ljava/nio/charset/CodingErrorAction;",
+                value: StaticFieldValue::Dynamic(action_report),
+            },
+        ],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/CharacterCodingException;",
+        superclass: Some("Ljava/io/IOException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/MalformedInputException;",
+        superclass: Some("Ljava/nio/charset/CharacterCodingException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/charset/UnmappableCharacterException;",
+        superclass: Some("Ljava/nio/charset/CharacterCodingException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/nio/BufferUnderflowException;",
+        superclass: Some("Ljava/lang/RuntimeException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+];
+
+fn reference(prefix: &str, suffix: &str) -> DexValue {
+    DexValue::Reference(Rc::from(format!("{prefix}{suffix}")))
+}
+
+fn coder_result_ref(outcome: CoderOutcome) -> DexValue {
+    match outcome {
+        CoderOutcome::Underflow => reference(CODER_RESULT_PREFIX, "UNDERFLOW"),
+        CoderOutcome::Overflow => reference(CODER_RESULT_PREFIX, "OVERFLOW"),
+        CoderOutcome::Malformed(length) => {
+            reference(CODER_RESULT_PREFIX, &format!("MALFORMED:{length}"))
+        }
+        CoderOutcome::Unmappable(length) => {
+            reference(CODER_RESULT_PREFIX, &format!("UNMAPPABLE:{length}"))
+        }
+    }
+}
+
+fn coder_outcome(value: &DexValue) -> Option<CoderOutcome> {
+    let DexValue::Reference(text) = value else {
+        return None;
+    };
+    let suffix = text.strip_prefix(CODER_RESULT_PREFIX)?;
+    match suffix {
+        "UNDERFLOW" => Some(CoderOutcome::Underflow),
+        "OVERFLOW" => Some(CoderOutcome::Overflow),
+        _ => {
+            let (kind, length) = suffix.split_once(':')?;
+            let length = length.parse().ok()?;
+            match kind {
+                "MALFORMED" => Some(CoderOutcome::Malformed(length)),
+                "UNMAPPABLE" => Some(CoderOutcome::Unmappable(length)),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn coder_result_underflow(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(coder_result_ref(CoderOutcome::Underflow))
+}
+
+fn coder_result_overflow(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(coder_result_ref(CoderOutcome::Overflow))
+}
+
+fn action_ignore(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(reference(CODING_ACTION_PREFIX, "IGNORE"))
+}
+
+fn action_replace(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(reference(CODING_ACTION_PREFIX, "REPLACE"))
+}
+
+fn action_report(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(reference(CODING_ACTION_PREFIX, "REPORT"))
+}
+
+fn coding_action(value: &DexValue) -> Option<CodingAction> {
+    let DexValue::Reference(text) = value else {
+        return None;
+    };
+    match text.strip_prefix(CODING_ACTION_PREFIX)? {
+        "IGNORE" => Some(CodingAction::Ignore),
+        "REPLACE" => Some(CodingAction::Replace),
+        "REPORT" => Some(CodingAction::Report),
+        _ => None,
+    }
+}
+
+pub(super) fn charset_new_decoder(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Reference(charset)) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Some(name) = charset.strip_prefix(CHARSET_PREFIX) else {
+        return Ok(None);
+    };
+    let Some(canonical) = supported_charset_name(name) else {
+        return Ok(None);
+    };
+    let decoder = call.alloc_object(DECODER_DESCRIPTOR);
+    let key = call.value_identity_key(&decoder);
+    call.nio_mut().decoders.insert(
+        key,
+        CharsetDecoderState {
+            charset: canonical.to_string(),
+            malformed: CodingAction::Report,
+            unmappable: CodingAction::Report,
+            utf16_big_endian: None,
+        },
+    );
+    Ok(Some(DexExecutionResult::Value(decoder)))
+}
+
+fn set_action(
+    call: &mut FrameworkCall<'_>,
+    apply: fn(&mut CharsetDecoderState, CodingAction),
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, action]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(action) = coding_action(action) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(state) = nio.decoders.get_mut(&key) else {
+        return Ok(None);
+    };
+    apply(state, action);
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+fn decoder_on_malformed_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_action(call, |state, action| state.malformed = action)
+}
+
+fn decoder_on_unmappable_character(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    set_action(call, |state, action| state.unmappable = action)
+}
+
+fn decoder_decode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([decoder, input, output, DexValue::Int(end_of_input)]) = call.args() else {
+        return Ok(None);
+    };
+    let decoder_key = call.value_identity_key(decoder);
+    let input_key = call.value_identity_key(input);
+    let output_key = call.value_identity_key(output);
+    super::buffer::sync_backing_in(call, &input_key);
+    let Some(mut state) = call.nio().decoders.get(&decoder_key).cloned() else {
+        return Ok(None);
+    };
+    let Some(input_bytes) = call
+        .nio()
+        .buffers
+        .get(&input_key)
+        .map(|buffer| buffer.remaining_bytes())
+    else {
+        return Ok(None);
+    };
+    let Some(output_room) = char_buffer::remaining_units(call, &output_key) else {
+        return Ok(None);
+    };
+    let Some(result) = decode(&mut state, &input_bytes, output_room, *end_of_input != 0) else {
+        return Ok(None);
+    };
+    if !char_buffer::append_units(call, &output_key, &result.units) {
+        return Ok(None);
+    }
+    {
+        let mut nio = call.nio_mut();
+        nio.decoders.insert(decoder_key, state);
+        if let Some(buffer) = nio.buffers.get_mut(&input_key) {
+            buffer.position += result.consumed;
+        }
+    }
+    Ok(Some(DexExecutionResult::Value(coder_result_ref(
+        result.outcome,
+    ))))
+}
+
+fn decoder_flush(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(coder_result_ref(
+        CoderOutcome::Underflow,
+    ))))
+}
+
+fn decoder_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(state) = nio.decoders.get_mut(&key) else {
+        return Ok(None);
+    };
+    state.utf16_big_endian = None;
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+fn decoder_charset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let Some(name) = call
+        .nio()
+        .decoders
+        .get(&key)
+        .map(|state| state.charset.clone())
+    else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(reference(
+        CHARSET_PREFIX,
+        &name,
+    ))))
+}
+
+fn outcome_of(call: &FrameworkCall<'_>) -> Option<CoderOutcome> {
+    coder_outcome(call.arg(0)?)
+}
+
+fn flag(value: bool) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(i32::from(value))))
+}
+
+fn coder_result_is_underflow(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(outcome) => flag(outcome == CoderOutcome::Underflow),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_is_overflow(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(outcome) => flag(outcome == CoderOutcome::Overflow),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_is_error(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(outcome) => flag(matches!(
+            outcome,
+            CoderOutcome::Malformed(_) | CoderOutcome::Unmappable(_)
+        )),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_is_malformed(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(outcome) => flag(matches!(outcome, CoderOutcome::Malformed(_))),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_is_unmappable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(outcome) => flag(matches!(outcome, CoderOutcome::Unmappable(_))),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match outcome_of(call) {
+        Some(CoderOutcome::Malformed(length) | CoderOutcome::Unmappable(length)) => {
+            Ok(Some(DexExecutionResult::Int(length as i32)))
+        }
+        Some(_) => Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/UnsupportedOperationException;"),
+        ))),
+        None => Ok(None),
+    }
+}
+
+fn coder_result_throw_exception(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(outcome) = outcome_of(call) else {
+        return Ok(None);
+    };
+    let exception = match outcome {
+        CoderOutcome::Underflow => "Ljava/nio/BufferUnderflowException;",
+        CoderOutcome::Overflow => "Ljava/nio/BufferOverflowException;",
+        CoderOutcome::Malformed(_) => "Ljava/nio/charset/MalformedInputException;",
+        CoderOutcome::Unmappable(_) => "Ljava/nio/charset/UnmappableCharacterException;",
+    };
+    Ok(Some(DexExecutionResult::Throw(
+        call.alloc_object(exception),
+    )))
+}

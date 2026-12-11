@@ -1,4 +1,7 @@
 pub(crate) mod buffer;
+pub(crate) mod char_buffer;
+pub(crate) mod charset_coding;
+mod decode;
 
 use std::rc::Rc;
 
@@ -113,6 +116,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "name",
                 proto: "()Ljava/lang/String;",
                 handler: charset_name,
+            },
+            MethodSpec {
+                name: "newDecoder",
+                proto: "()Ljava/nio/charset/CharsetDecoder;",
+                handler: charset_coding::charset_new_decoder,
             },
             MethodSpec {
                 name: "displayName",

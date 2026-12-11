@@ -100,6 +100,7 @@ const THROWABLE_METHODS: &[MethodSpec] = &[
 // cite: libcore SecurityException.java#SecurityException
 // cite: libcore ReflectiveOperationException.java#ReflectiveOperationException
 // cite: libcore InstantiationException.java#InstantiationException
+// cite: libcore NoSuchFieldException.java#NoSuchFieldException
 // cite: libcore IllegalAccessException.java#IllegalAccessException
 // cite: libcore ClassNotFoundException.java#ClassNotFoundException
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -271,6 +272,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ReflectiveOperationException;",
         superclass: Some("Ljava/lang/Exception;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/NoSuchFieldException;",
+        superclass: Some("Ljava/lang/ReflectiveOperationException;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
         new_instance: None,
