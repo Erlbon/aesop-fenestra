@@ -2,18 +2,35 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use crate::app_icon;
+use crate::config::DisplaySize;
 use crate::dex_run;
 use crate::error::{Result, WinedroidError};
 use crate::inspect;
 use crate::install;
 use crate::launch;
+use crate::package_info;
 use crate::prefix::WinedroidPrefix;
 use crate::trace;
+
+const FEATURES: &[&str] = &[
+    "prefix",
+    "list-json",
+    "inspect-json",
+    "icon",
+    "keep-data",
+    "size",
+    "app-identity",
+    "signer-check",
+    "clear-data",
+    "clear-cache",
+];
 
 #[derive(Debug, Default)]
 struct GlobalOptions {
     verbose: bool,
     trace_categories: Option<String>,
+    prefix: Option<OsString>,
 }
 
 impl GlobalOptions {
@@ -27,11 +44,18 @@ pub fn run() -> Result<()> {
     let program = args.next().unwrap_or_else(|| OsString::from("winedroid"));
     let (options, args) = parse_global_options(&program, args.collect())?;
     trace::configure(options.trace_config());
+    if let Some(prefix) = &options.prefix {
+        env::set_var("WINEDROID_PREFIX", prefix);
+    }
 
     let mut args = args.into_iter();
     let Some(command) = args.next() else {
         return Err(WinedroidError::new(usage(&program)));
     };
+
+    if command == OsStr::new("version") {
+        return run_version(&program, args.collect());
+    }
 
     if command == OsStr::new("inspect") {
         return run_inspect(&program, args.collect());
@@ -55,6 +79,18 @@ pub fn run() -> Result<()> {
 
     if command == OsStr::new("launch") {
         return run_launch_installed(&program, args.collect());
+    }
+
+    if command == OsStr::new("icon") {
+        return run_icon(&program, args.collect());
+    }
+
+    if command == OsStr::new("clear-data") {
+        return run_clear_data(&program, args.collect());
+    }
+
+    if command == OsStr::new("clear-cache") {
+        return run_clear_cache(&program, args.collect());
     }
 
     run_launch(&program, command, args.collect())
@@ -99,6 +135,25 @@ fn parse_global_options(
             continue;
         }
 
+        if arg == OsStr::new("--prefix") {
+            index += 1;
+            let Some(value) = args.get(index) else {
+                return Err(WinedroidError::new(format!(
+                    "--prefix expects a directory\n\n{}",
+                    usage(program)
+                )));
+            };
+            options.prefix = Some(prefix_value(value)?);
+            index += 1;
+            continue;
+        }
+
+        if let Some(value) = prefix_equals_value(arg) {
+            options.prefix = Some(prefix_value(&value)?);
+            index += 1;
+            continue;
+        }
+
         return Ok((options, args[index..].to_vec()));
     }
 
@@ -117,6 +172,42 @@ fn trace_equals_value(arg: &OsStr) -> Result<Option<String>> {
     Ok(Some(value.to_owned()))
 }
 
+fn prefix_equals_value(arg: &OsStr) -> Option<OsString> {
+    arg.to_str()
+        .and_then(|value| value.strip_prefix("--prefix="))
+        .map(OsString::from)
+}
+
+fn prefix_value(value: &OsStr) -> Result<OsString> {
+    if value.is_empty() {
+        return Err(WinedroidError::new("--prefix is empty"));
+    }
+
+    Ok(value.to_owned())
+}
+
+fn run_version(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+    let version = env!("CARGO_PKG_VERSION");
+
+    if args.is_empty() {
+        println!("winedroid {version}");
+        return Ok(());
+    }
+
+    if args.len() == 1 && args[0] == OsStr::new("--json") {
+        println!(
+            "{}",
+            serde_json::json!({ "version": version, "features": FEATURES })
+        );
+        return Ok(());
+    }
+
+    Err(WinedroidError::new(format!(
+        "version expects no arguments or --json\n\n{}",
+        usage(program)
+    )))
+}
+
 fn trace_argument_value(value: &OsStr) -> Result<String> {
     let Some(value) = value.to_str() else {
         return Err(WinedroidError::new("--trace value is not valid UTF-8"));
@@ -125,7 +216,31 @@ fn trace_argument_value(value: &OsStr) -> Result<String> {
     Ok(value.to_owned())
 }
 
-fn run_inspect(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
+    let before = args.len();
+    args.retain(|arg| arg != OsStr::new(flag));
+
+    args.len() != before
+}
+
+fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
+    let Some(position) = args.iter().position(|arg| arg == OsStr::new(name)) else {
+        return Ok(None);
+    };
+    if position + 1 >= args.len() {
+        return Err(WinedroidError::new(format!("{name} expects a value")));
+    }
+    let value = args.remove(position + 1);
+    args.remove(position);
+
+    value
+        .into_string()
+        .map(Some)
+        .map_err(|_| WinedroidError::new(format!("{name} value is not valid UTF-8")))
+}
+
+fn run_inspect(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let json = take_flag(&mut args, "--json");
     if args.len() != 1 {
         return Err(WinedroidError::new(format!(
             "inspect expects exactly one APK path\n\n{}",
@@ -134,6 +249,10 @@ fn run_inspect(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     }
 
     let apk_path = PathBuf::from(&args[0]);
+    if json {
+        println!("{}", package_info::inspect_json(&apk_path)?);
+        return Ok(());
+    }
     let report = inspect::inspect_apk(&apk_path)?;
     println!("{report}");
 
@@ -172,15 +291,20 @@ fn run_install(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     launch::install(&PathBuf::from(&args[0]))
 }
 
-fn run_list(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+fn run_list(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let json = take_flag(&mut args, "--json");
     if !args.is_empty() {
         return Err(WinedroidError::new(format!(
-            "list expects no arguments\n\n{}",
+            "list expects no arguments besides --json\n\n{}",
             usage(program)
         )));
     }
 
     let prefix = WinedroidPrefix::default()?;
+    if json {
+        println!("{}", package_info::installed_json(&prefix)?);
+        return Ok(());
+    }
     let installed = install::list_installed(&prefix)?;
 
     if installed.is_empty() {
@@ -198,18 +322,72 @@ fn run_list(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     Ok(())
 }
 
-fn run_uninstall(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+fn run_uninstall(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let keep_data = take_flag(&mut args, "--keep-data");
     let package_name = single_package_argument(program, "uninstall", &args)?;
     let prefix = WinedroidPrefix::default()?;
-    install::uninstall(&prefix, package_name)?;
-    println!("uninstalled {package_name}");
+    if keep_data {
+        install::uninstall_keeping_data(&prefix, package_name)?;
+        println!("uninstalled {package_name}, its data was kept");
+    } else {
+        install::uninstall(&prefix, package_name)?;
+        println!("uninstalled {package_name}");
+    }
 
     Ok(())
 }
 
-fn run_launch_installed(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+fn run_clear_data(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+    let package_name = single_package_argument(program, "clear-data", &args)?;
+    install::clear_data(&WinedroidPrefix::default()?, package_name)?;
+    println!("cleared the data of {package_name}");
+
+    Ok(())
+}
+
+fn run_clear_cache(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+    let package_name = single_package_argument(program, "clear-cache", &args)?;
+    install::clear_cache(&WinedroidPrefix::default()?, package_name)?;
+    println!("cleared the cache of {package_name}");
+
+    Ok(())
+}
+
+fn run_launch_installed(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let size = take_option(&mut args, "--size")?
+        .map(|word| DisplaySize::preset(&word))
+        .transpose()?;
     let package_name = single_package_argument(program, "launch", &args)?;
-    launch::launch_installed(package_name)
+    launch::launch_installed(package_name, size)
+}
+
+fn run_icon(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let pixels = match take_option(&mut args, "--size")? {
+        Some(value) => value
+            .parse::<u32>()
+            .map_err(|_| WinedroidError::new(format!("--size `{value}` is not a number")))?,
+        None => app_icon::DEFAULT_ICON_PIXELS,
+    };
+    if args.len() != 2 {
+        return Err(WinedroidError::new(format!(
+            "icon expects a package name and an output PNG path\n\n{}",
+            usage(program)
+        )));
+    }
+    let package_name = args[0]
+        .to_str()
+        .ok_or_else(|| WinedroidError::new("icon package name is not valid UTF-8"))?;
+    let prefix = WinedroidPrefix::default()?;
+    let installed = install::InstalledApp::load(&prefix, package_name)?;
+    let icon = app_icon::render_launcher_icon(&installed.source_apk, pixels)?;
+    std::fs::write(&args[1], icon.encode_png()?).map_err(|error| {
+        WinedroidError::with_source(
+            format!("failed to write `{}`", PathBuf::from(&args[1]).display()),
+            error,
+        )
+    })?;
+
+    Ok(())
 }
 
 fn single_package_argument<'a>(
@@ -246,7 +424,88 @@ fn usage(program: &OsStr) -> String {
         .and_then(OsStr::to_str)
         .unwrap_or("winedroid");
 
-    format!(
-        "usage: {program_name} [--verbose] [--trace categories] inspect <apk>\n       {program_name} [--verbose] [--trace categories] dex-run <apk> <class> <method>\n       {program_name} [--verbose] [--trace categories] install <apk>\n       {program_name} [--verbose] [--trace categories] list\n       {program_name} [--verbose] [--trace categories] launch <package>\n       {program_name} [--verbose] [--trace categories] uninstall <package>\n       {program_name} [--verbose] [--trace categories] <apk>"
-    )
+    let options = "[--prefix dir] [--verbose] [--trace categories]";
+    let commands = [
+        "inspect [--json] <apk>",
+        "dex-run <apk> <class> <method>",
+        "install <apk>",
+        "list [--json]",
+        "launch [--size phone|large|tablet] <package>",
+        "uninstall [--keep-data] <package>",
+        "icon <package> <out.png> [--size pixels]",
+        "clear-data <package>",
+        "clear-cache <package>",
+        "version [--json]",
+        "<apk>",
+    ];
+    let lines: Vec<String> = commands
+        .iter()
+        .map(|command| format!("{program_name} {options} {command}"))
+        .collect();
+
+    format!("usage: {}", lines.join("\n       "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn prefix_before_the_command_is_taken_and_removed() {
+        let (options, rest) = parse_global_options(
+            OsStr::new("winedroid"),
+            os(&["--prefix", "C:\\Roda\\Android", "launch", "org.example.app"]),
+        )
+        .unwrap();
+
+        assert_eq!(options.prefix, Some(OsString::from("C:\\Roda\\Android")));
+        assert_eq!(rest, os(&["launch", "org.example.app"]));
+    }
+
+    #[test]
+    fn prefix_equals_form_is_taken() {
+        let (options, rest) =
+            parse_global_options(OsStr::new("winedroid"), os(&["--prefix=D:\\apps", "list"]))
+                .unwrap();
+
+        assert_eq!(options.prefix, Some(OsString::from("D:\\apps")));
+        assert_eq!(rest, os(&["list"]));
+    }
+
+    #[test]
+    fn prefix_mixes_with_other_global_options() {
+        let (options, rest) = parse_global_options(
+            OsStr::new("winedroid"),
+            os(&[
+                "-v", "--prefix", "p", "--trace", "launch", "version", "--json",
+            ]),
+        )
+        .unwrap();
+
+        assert!(options.verbose);
+        assert_eq!(options.prefix, Some(OsString::from("p")));
+        assert_eq!(options.trace_categories.as_deref(), Some("launch"));
+        assert_eq!(rest, os(&["version", "--json"]));
+    }
+
+    #[test]
+    fn prefix_without_a_value_or_empty_is_refused() {
+        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix"])).is_err());
+        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix", ""])).is_err());
+        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix="])).is_err());
+    }
+
+    #[test]
+    fn version_accepts_nothing_or_json_only() {
+        let program = OsStr::new("winedroid");
+
+        assert!(run_version(program, Vec::new()).is_ok());
+        assert!(run_version(program, os(&["--json"])).is_ok());
+        assert!(run_version(program, os(&["--yaml"])).is_err());
+        assert!(run_version(program, os(&["--json", "x"])).is_err());
+    }
 }

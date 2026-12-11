@@ -38,6 +38,51 @@ Launch an already-installed package from the prefix store:
 winedroid launch com.example.app
 ```
 
+Commands for Roda (the Windows shell that runs WineDroid as an outside engine)
+-----------------------------------------------------------------------------
+
+A global `--prefix <dir>` goes before the command and wins over
+`WINEDROID_PREFIX`:
+
+```sh
+winedroid --prefix "C:\Roda\Android" launch org.example.app
+```
+
+```sh
+winedroid version --json
+winedroid list --json
+winedroid inspect --json /path/to/app.apk
+winedroid icon org.example.app out.png --size 192
+winedroid launch --size phone|large|tablet org.example.app
+winedroid uninstall --keep-data org.example.app
+winedroid clear-data org.example.app
+winedroid clear-cache org.example.app
+```
+
+- `version --json` prints `{"version", "features"}`; the feature words are
+  `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
+  `app-identity`, `signer-check`, `clear-data` and `clear-cache`.
+- `list --json` and `inspect --json` give `package`, `label` (the app's own
+  name as text, else the package), `version_name`, `version_code`,
+  `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
+  app's data folders, cache included). `inspect` adds `signer_sha256` (the
+  SHA-256 of the signing certificate, as read from the APK's v3.1, v3, v2 or
+  v1 signature) and `signer_scheme`. The signature is read, not verified.
+- `icon` writes the launcher icon as PNG. Adaptive icons are drawn as a circle
+  from their background and foreground layers; a legacy PNG or WebP icon is
+  scaled. Vector layers support solid fills, strokes, groups and clip paths;
+  gradient paths and framework icon resources are not drawn.
+- `launch --size` sets the logical display of this run: `phone` is 420x760,
+  `large` 480x900, `tablet` 800x1280.
+- The window title is the app's label and its icon is the app's icon. The
+  process gets the Windows app identity `Roda.Android.<package>`.
+- Installing an APK over a package signed by a different certificate is
+  refused, with both certificate digests in the message.
+- `uninstall --keep-data` removes the app but leaves its `data` and
+  `data_de` folders, which a later install of the same package picks up.
+- `winedroidw.exe` is the same program built for the Windows GUI subsystem
+  (no console window), for shortcuts.
+
 Display configuration
 ---------------------
 

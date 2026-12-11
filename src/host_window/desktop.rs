@@ -95,6 +95,7 @@ struct DesktopApp {
     cached_nav_strip: Option<(crate::ui::GuiNavBarState, Option<u32>, u32, u32, Vec<u32>)>,
     last_surface_size: Option<(NonZeroU32, NonZeroU32)>,
     title: String,
+    window_icon: Option<crate::host_window::WindowIcon>,
     logical_size: (u32, u32),
     gui_back_button: bool,
     back_shortcut: crate::config::BackShortcut,
@@ -126,6 +127,7 @@ impl DesktopApp {
             cached_nav_strip: None,
             last_surface_size: None,
             title: request.title.clone(),
+            window_icon: request.window_icon.clone(),
             logical_size: (request.width, request.height),
             gui_back_button: request.gui_back_button,
             back_shortcut: request.back_shortcut,
@@ -731,8 +733,18 @@ impl ApplicationHandler for DesktopApp {
             return;
         }
         let (win_width, win_height) = self.window_logical_size();
+        let window_icon = self.window_icon.as_ref().and_then(|icon| {
+            winit::window::Icon::from_rgba(icon.rgba.clone(), icon.width, icon.height).ok()
+        });
         let attributes = Window::default_attributes()
             .with_title(self.title.clone())
+            .with_window_icon(window_icon.clone());
+        #[cfg(windows)]
+        let attributes = winit::platform::windows::WindowAttributesExtWindows::with_taskbar_icon(
+            attributes,
+            window_icon,
+        );
+        let attributes = attributes
             .with_inner_size(LogicalSize::new(win_width, win_height))
             .with_resizable(false);
         let window = match event_loop.create_window(attributes) {

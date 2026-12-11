@@ -319,7 +319,8 @@ impl fmt::Display for InspectionReport {
         let launch_classes: Vec<String> = launchable_activities
             .iter()
             .map(|component| {
-                self.resolve_launch_component(component)
+                self.manifest
+                    .resolve_launch_component(component)
                     .unwrap_or_else(|_| component.clone())
             })
             .collect();
@@ -399,48 +400,7 @@ impl InspectionReport {
     }
 
     pub fn single_launch_activity(&self) -> Result<String> {
-        let activities = self.launchable_activities();
-
-        if activities.is_empty() {
-            return Err(WinedroidError::new(
-                "manifest does not declare a launchable activity",
-            ));
-        }
-
-        if activities.len() > 1 {
-            return Err(WinedroidError::new(format!(
-                "manifest declares multiple launchable activities: {}",
-                activities.join(", ")
-            )));
-        }
-
-        self.resolve_launch_component(&activities[0])
-    }
-
-    fn resolve_launch_component(&self, component: &str) -> Result<String> {
-        let Some(activity) = self.manifest.activity(component) else {
-            return Ok(component.to_owned());
-        };
-
-        if !activity.is_alias {
-            return Ok(component.to_owned());
-        }
-
-        // cite: frameworks-base PackageParser.java#parseActivityAlias
-        let Some(target) = activity.target_activity.as_deref() else {
-            return Err(WinedroidError::new(format!(
-                "<activity-alias> {component} does not specify android:targetActivity"
-            )));
-        };
-
-        if self.manifest.activity(target).is_none() {
-            return Err(WinedroidError::new(format!(
-                "<activity-alias> target activity {target} not found in manifest"
-            )));
-        }
-
-        // cite: frameworks-base ActivityThread.java#performLaunchActivity
-        Ok(target.to_owned())
+        self.manifest.single_launch_activity()
     }
 
     pub fn entry_count(&self) -> usize {

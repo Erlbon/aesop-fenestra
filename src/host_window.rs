@@ -8,11 +8,19 @@ mod session;
 
 pub use crate::ui::*;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowIcon {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityWindowRequest {
     pub package_name: String,
     pub activity_name: String,
     pub title: String,
+    pub window_icon: Option<WindowIcon>,
     pub width: u32,
     pub height: u32,
     pub detail_lines: Vec<String>,
@@ -147,6 +155,7 @@ impl ActivityWindowRequest {
             package_name: package_name.to_owned(),
             activity_name: activity_name.to_owned(),
             title: format!("{package_name} - {activity_name}"),
+            window_icon: None,
             width: display_size.width(),
             height: display_size.height(),
             detail_lines: Vec::new(),
@@ -163,6 +172,16 @@ impl ActivityWindowRequest {
             gui_back_button: true,
             back_shortcut: crate::config::BackShortcut::default(),
         }
+    }
+
+    pub fn with_title(mut self, title: String) -> Self {
+        self.title = title;
+        self
+    }
+
+    pub fn with_window_icon(mut self, window_icon: Option<WindowIcon>) -> Self {
+        self.window_icon = window_icon;
+        self
     }
 
     pub fn with_gui_back_button(mut self, gui_back_button: bool) -> Self {
