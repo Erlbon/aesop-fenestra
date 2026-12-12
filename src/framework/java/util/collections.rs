@@ -443,6 +443,11 @@ const SET_METHODS: &[MethodSpec] = &[
         handler: set_add_all,
     },
     MethodSpec {
+        name: "removeAll",
+        proto: "(Ljava/util/Collection;)Z",
+        handler: collection_remove_all,
+    },
+    MethodSpec {
         name: "retainAll",
         proto: "(Ljava/util/Collection;)Z",
         handler: collection_retain_all,

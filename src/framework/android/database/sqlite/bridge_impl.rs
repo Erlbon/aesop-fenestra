@@ -1209,6 +1209,45 @@ impl dyn FrameworkVm + '_ {
         self.sqlite_statement_bind_value(invocation, sqlite_statement_bind_long)
     }
 
+    // cite: frameworks-base SQLiteProgram.java#bindBlob
+    pub(crate) fn fw_sqlite_program_bind_blob(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 3 || !dex_value_is_object_like(&invocation.arguments[0]) {
+            return None;
+        }
+        let DexValue::Int(index) = invocation.arguments[1] else {
+            return None;
+        };
+        self.array_len(&invocation.arguments[2])?;
+        self.write_sqlite_bind(
+            &invocation.arguments[0],
+            index,
+            invocation.arguments[2].clone(),
+        )
+        .then_some(())
+    }
+
+    // cite: frameworks-base Cursor.java#getBlob
+    pub(crate) fn fw_sqlite_cursor_blob(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        match self.sqlite_cursor_value(invocation)? {
+            DexValue::Null => Some(DexValue::Null),
+            value @ (DexValue::Object(_) | DexValue::Reference(_)) => {
+                self.array_len(&value).map(|_| value)
+            }
+            _ => None,
+        }
+    }
+
+    // cite: frameworks-base SQLiteDatabase.java#isWriteAheadLoggingEnabled
+    pub(crate) fn fw_sqlite_database_wal_enabled(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<bool> {
+        if invocation.arguments.len() != 1 || !dex_value_is_object_like(&invocation.arguments[0]) {
+            return None;
+        }
+        self.sqlite_database_wal_enabled(&invocation.arguments[0])
+    }
+
     pub(crate) fn fw_sqlite_program_bind_null(&self, invocation: &DexInvocation) -> Option<()> {
         self.sqlite_statement_bind_value(invocation, sqlite_statement_bind_null)
     }

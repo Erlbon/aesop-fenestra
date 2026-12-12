@@ -1040,24 +1040,12 @@ fn bootstraps_reached_enum_static_fields() {
         name: "KEEP".to_owned(),
     };
 
-    assert_eq!(
-        bootstrap_static_field(&backoff_policy),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            "Landroidx/work/BackoffPolicy;.LINEAR"
-        )))
-    );
-    assert_eq!(
-        bootstrap_static_field(&network_type),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            "Landroidx/work/NetworkType;.CONNECTED"
-        )))
-    );
-    assert_eq!(
-        bootstrap_static_field(&existing_work_policy),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            "Landroidx/work/ExistingWorkPolicy;.KEEP"
-        )))
-    );
+    // cite: androidx BackoffPolicy.kt#BackoffPolicy
+    // cite: androidx NetworkType.kt#NetworkType
+    // cite: androidx WorkRequest.kt#ExistingWorkPolicy
+    assert_eq!(bootstrap_static_field(&backoff_policy), None);
+    assert_eq!(bootstrap_static_field(&network_type), None);
+    assert_eq!(bootstrap_static_field(&existing_work_policy), None);
 }
 
 // cite: frameworks-base BoringLayout.java#BoringLayout

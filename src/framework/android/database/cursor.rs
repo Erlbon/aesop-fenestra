@@ -68,6 +68,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: is_null,
             },
             MethodSpec {
+                name: "getBlob",
+                proto: "(I)[B",
+                handler: get_blob,
+            },
+            MethodSpec {
                 name: "getCount",
                 proto: "()I",
                 handler: get_count,
@@ -177,6 +182,17 @@ fn get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(call
         .vm()
         .fw_sqlite_cursor_string(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+// cite: frameworks-base Cursor.java#getBlob
+fn get_blob(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .fw_sqlite_cursor_blob(invocation)
         .map(DexExecutionResult::Value))
 }
 

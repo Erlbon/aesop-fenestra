@@ -42,6 +42,7 @@ pub(crate) struct AppState {
     pub(crate) busy_executor_workers: HashSet<String>,
     pub(crate) shutdown_executors: HashSet<String>,
     pub(crate) remote_callback_lists: HashMap<String, RemoteCallbackListEntry>,
+    pub(crate) component_enabled_settings: HashMap<String, i32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -132,6 +133,7 @@ impl AppState {
             busy_executor_workers: HashSet::new(),
             shutdown_executors: HashSet::new(),
             remote_callback_lists: HashMap::new(),
+            component_enabled_settings: HashMap::new(),
         }
     }
 }

@@ -6,7 +6,9 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::android::content::intent::component_name_class_field;
+use crate::framework::android::content::intent::{
+    component_name_class_field, component_name_package_field,
+};
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
@@ -40,6 +42,32 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "GET_META_DATA",
                 type_descriptor: "I",
                 value: StaticFieldValue::Int(128),
+            },
+            // cite: frameworks-base PackageManager.java#COMPONENT_ENABLED_STATE_DEFAULT, COMPONENT_ENABLED_STATE_ENABLED, COMPONENT_ENABLED_STATE_DISABLED, COMPONENT_ENABLED_STATE_DISABLED_USER, DONT_KILL_APP
+            StaticFieldSpec {
+                name: "COMPONENT_ENABLED_STATE_DEFAULT",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(0),
+            },
+            StaticFieldSpec {
+                name: "COMPONENT_ENABLED_STATE_ENABLED",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(1),
+            },
+            StaticFieldSpec {
+                name: "COMPONENT_ENABLED_STATE_DISABLED",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(2),
+            },
+            StaticFieldSpec {
+                name: "COMPONENT_ENABLED_STATE_DISABLED_USER",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(3),
+            },
+            StaticFieldSpec {
+                name: "DONT_KILL_APP",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(1),
             },
         ],
         instance_fields: &[],
@@ -127,6 +155,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",
                 handler: return_null,
             },
+            // cite: frameworks-base PackageManager.java#setComponentEnabledSetting
+            MethodSpec {
+                name: "setComponentEnabledSetting",
+                proto: "(Landroid/content/ComponentName;II)V",
+                handler: set_component_enabled_setting,
+            },
+            // cite: frameworks-base PackageManager.java#getComponentEnabledSetting
+            MethodSpec {
+                name: "getComponentEnabledSetting",
+                proto: "(Landroid/content/ComponentName;)I",
+                handler: get_component_enabled_setting,
+            },
             // cite: frameworks-base PackageManager.java#getApplicationLabel
             MethodSpec {
                 name: "getApplicationLabel",
@@ -163,6 +203,55 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         }],
     },
 ];
+
+fn component_key(call: &FrameworkCall<'_>, component: &DexValue) -> Option<String> {
+    let package = call
+        .read_field(component, &component_name_package_field())
+        .and_then(|value| call.vm().string_text(&value))?;
+    let class = call
+        .read_field(component, &component_name_class_field())
+        .and_then(|value| call.vm().string_text(&value))?;
+    Some(format!("{package}/{class}"))
+}
+
+// cite: frameworks-base ApplicationPackageManager.java#setComponentEnabledSetting
+fn set_component_enabled_setting(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_pm, component, DexValue::Int(state), DexValue::Int(_flags)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(key) = component_key(call, component) else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    };
+    call.app_mut()
+        .component_enabled_settings
+        .insert(key, *state);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ApplicationPackageManager.java#getComponentEnabledSetting
+fn get_component_enabled_setting(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_pm, component]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(key) = component_key(call, component) else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    };
+    let state = call
+        .app()
+        .component_enabled_settings
+        .get(&key)
+        .copied()
+        .unwrap_or(0);
+    Ok(Some(DexExecutionResult::Int(state)))
+}
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))

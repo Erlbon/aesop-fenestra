@@ -25,6 +25,11 @@ const PROGRAM_BIND_METHODS: &[MethodSpec] = &[
         handler: program_bind_null,
     },
     MethodSpec {
+        name: "bindBlob",
+        proto: "(I[B)V",
+        handler: program_bind_blob,
+    },
+    MethodSpec {
         name: "clearBindings",
         proto: "()V",
         handler: program_clear_bindings,
@@ -153,6 +158,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: db_is_open,
             },
             MethodSpec {
+                name: "isWriteAheadLoggingEnabled",
+                proto: "()Z",
+                handler: db_is_wal_enabled,
+            },
+            MethodSpec {
                 name: "getVersion",
                 proto: "()I",
                 handler: db_get_version,
@@ -277,6 +287,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "bindNull",
                 proto: "(I)V",
                 handler: program_bind_null,
+            },
+            MethodSpec {
+                name: "bindBlob",
+                proto: "(I[B)V",
+                handler: program_bind_blob,
             },
             MethodSpec {
                 name: "clearBindings",
@@ -438,6 +453,32 @@ fn db_is_open(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .map(|()| DexExecutionResult::Int(1)))
 }
 
+// cite: frameworks-base SQLiteDatabase.java#isWriteAheadLoggingEnabled
+fn db_is_wal_enabled(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .fw_sqlite_database_wal_enabled(invocation)
+        .map(|enabled| DexExecutionResult::Int(i32::from(enabled))))
+}
+
+// cite: frameworks-base SQLiteProgram.java#bindBlob
+fn program_bind_blob(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if matches!(invocation.arguments.get(2), Some(DexValue::Null)) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    }
+    Ok(call
+        .vm()
+        .fw_sqlite_program_bind_blob(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
 fn db_get_version(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);

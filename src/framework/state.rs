@@ -7,6 +7,7 @@ mod graphics;
 mod input;
 mod io_net;
 mod io_tls;
+mod jobs;
 mod nio;
 mod object_map;
 mod resources;
@@ -26,6 +27,7 @@ pub(crate) use graphics::*;
 pub(crate) use input::*;
 pub(crate) use io_net::*;
 pub(crate) use io_tls::*;
+pub(crate) use jobs::*;
 pub(crate) use nio::*;
 pub(crate) use object_map::*;
 pub(crate) use resources::*;
@@ -47,6 +49,7 @@ pub(crate) struct FrameworkState {
     pub(crate) sqlite_sessions: SqliteSessionPool,
     pub(crate) io_net: RefCell<IoNetState>,
     pub(crate) connectivity: RefCell<ConnectivityState>,
+    pub(crate) jobs: RefCell<JobsState>,
     pub(crate) nio: RefCell<NioBufferState>,
     pub(crate) gles: RefCell<GlesState>,
     pub(crate) audio: RefCell<AudioState>,
@@ -67,6 +70,7 @@ impl FrameworkState {
             sqlite_sessions: SqliteSessionPool::new(),
             io_net: RefCell::new(IoNetState::new()),
             connectivity: RefCell::new(ConnectivityState::new()),
+            jobs: RefCell::new(JobsState::new()),
             nio: RefCell::new(NioBufferState::new()),
             gles: RefCell::new(GlesState::new()),
             audio: RefCell::new(AudioState::new()),

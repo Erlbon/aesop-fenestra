@@ -31,8 +31,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()I",
             handler: large_memory_class,
         },
+        // cite: frameworks-base ActivityManager.java#getHistoricalProcessExitReasons
+        MethodSpec {
+            name: "getHistoricalProcessExitReasons",
+            proto: "(Ljava/lang/String;II)Ljava/util/List;",
+            handler: historical_process_exit_reasons,
+        },
     ],
 }];
+
+fn historical_process_exit_reasons(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let list = call.alloc_object("Ljava/util/ArrayList;");
+    call.collections_mut()
+        .list_entries
+        .insert_value(&list, Vec::new());
+    Ok(Some(DexExecutionResult::Value(list)))
+}
 
 fn return_false(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
