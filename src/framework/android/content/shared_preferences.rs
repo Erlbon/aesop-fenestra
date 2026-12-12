@@ -148,7 +148,7 @@ fn prefs_get_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .collect();
     let map = call.alloc_object("Ljava/util/HashMap;");
     let map_key = call.value_identity_key(&map);
-    let mut entries = crate::fxhash::FxHashMap::default();
+    let mut entries = crate::framework::state::OrderedEntries::default();
     for (k, v) in pairs {
         let key_val = DexValue::String(std::rc::Rc::from(k.as_str()));
         let entry_key = call.value_identity_key(&key_val);

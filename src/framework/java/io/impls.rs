@@ -984,6 +984,24 @@ fn guest_io_error_detail(error: &std::io::Error) -> String {
     detail.to_owned()
 }
 
+const TEMP_FILE_ATTEMPTS: usize = 64;
+
+fn temp_file_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(1);
+    nanos | 1
+}
+
+fn next_temp_file_state(state: u64) -> u64 {
+    let mut value = state;
+    value ^= value << 13;
+    value ^= value >> 7;
+    value ^= value << 17;
+    value
+}
+
 fn resolve_file_parent_and_child(parent: Option<&str>, child: &str) -> String {
     let child = crate::guest_filesystem::normalize_guest_file_path(child);
     let Some(parent) = parent else {
@@ -1172,6 +1190,60 @@ impl dyn FrameworkVm + '_ {
             return Some(0);
         };
         Some(i32::from(path.mkdir().is_ok()))
+    }
+
+    // cite: libcore File.java#createTempFile
+    pub(crate) fn file_create_temp_file(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<std::result::Result<DexValue, (&'static str, String)>> {
+        if invocation.arguments.len() != 3 {
+            return None;
+        }
+        let prefix = self.string_text(&invocation.arguments[0])?;
+        if prefix.encode_utf16().count() < 3 {
+            return Some(Err((
+                "Ljava/lang/IllegalArgumentException;",
+                "prefix must be at least 3 characters".to_owned(),
+            )));
+        }
+        let suffix = match &invocation.arguments[1] {
+            DexValue::Null | DexValue::Int(0) => ".tmp".to_owned(),
+            value => self.string_text(value)?,
+        };
+        let directory = file_path_from_value(self, &invocation.arguments[2])?;
+        let mut state = temp_file_seed();
+        for _ in 0..TEMP_FILE_ATTEMPTS {
+            state = next_temp_file_state(state);
+            let candidate = DexValue::Reference(std::rc::Rc::from(format!(
+                "Ljava/io/File;:{}",
+                resolve_file_parent_and_child(
+                    Some(&directory),
+                    &format!("{prefix}{}{suffix}", state as u32 as i32)
+                )
+            )));
+            let Some(path) = self.resolved_guest_file(&candidate, ExternalStorageAccess::Write)
+            else {
+                return Some(Err((
+                    "Ljava/io/IOException;",
+                    "Permission denied".to_owned(),
+                )));
+            };
+            match path.create_new() {
+                Ok(_) => return Some(Ok(candidate)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Some(Err((
+                        "Ljava/io/IOException;",
+                        guest_io_error_detail(&error),
+                    )))
+                }
+            }
+        }
+        Some(Err((
+            "Ljava/io/IOException;",
+            "Unable to create temporary file".to_owned(),
+        )))
     }
 
     // cite: libcore File.java#createNewFile

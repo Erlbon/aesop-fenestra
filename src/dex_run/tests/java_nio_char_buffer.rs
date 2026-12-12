@@ -355,3 +355,97 @@ fn charset_decoder_decodes_utf8_into_a_wrapped_char_array() {
         Some(DexExecutionResult::Int(1))
     );
 }
+
+fn utf8_encoder(program: &DexProgram) -> DexValue {
+    let charset = value(call(
+        program,
+        &method(
+            "Ljava/nio/charset/Charset;",
+            "forName",
+            "Ljava/nio/charset/Charset;",
+            &["Ljava/lang/String;"],
+        ),
+        vec![DexValue::String(Rc::from("UTF-8"))],
+    ));
+    value(call(
+        program,
+        &method(
+            "Ljava/nio/charset/Charset;",
+            "newEncoder",
+            "Ljava/nio/charset/CharsetEncoder;",
+            &[],
+        ),
+        vec![charset],
+    ))
+}
+
+fn encode_into(program: &DexProgram, units: &[i32], room: usize) -> (Vec<i32>, bool, bool) {
+    let encoder = utf8_encoder(program);
+    let chars = int_array(program, "[C", units);
+    let input = value(call(
+        program,
+        &method(
+            "Ljava/nio/CharBuffer;",
+            "wrap",
+            "Ljava/nio/CharBuffer;",
+            &["[C"],
+        ),
+        vec![chars],
+    ));
+    let bytes = int_array(program, "[B", &vec![0; room]);
+    let output = value(call(
+        program,
+        &method(
+            "Ljava/nio/ByteBuffer;",
+            "wrap",
+            "Ljava/nio/ByteBuffer;",
+            &["[B"],
+        ),
+        vec![bytes.clone()],
+    ));
+    let result = value(call(
+        program,
+        &method(
+            "Ljava/nio/charset/CharsetEncoder;",
+            "encode",
+            "Ljava/nio/charset/CoderResult;",
+            &["Ljava/nio/CharBuffer;", "Ljava/nio/ByteBuffer;", "Z"],
+        ),
+        vec![encoder, input, output, DexValue::Int(1)],
+    ));
+    let is = |name: &str| {
+        call(
+            program,
+            &method("Ljava/nio/charset/CoderResult;", name, "Z", &[]),
+            vec![result.clone()],
+        ) == Some(DexExecutionResult::Int(1))
+    };
+    (
+        array_ints(program, &bytes)
+            .into_iter()
+            .map(|byte| byte & 0xff)
+            .collect(),
+        is("isUnderflow"),
+        is("isOverflow"),
+    )
+}
+
+// cite: libcore CharsetEncoder.java#encode(CharBuffer, ByteBuffer, boolean)
+#[test]
+fn charset_encoder_encodes_utf8_from_a_wrapped_char_array() {
+    let program = DexProgram::new(Vec::new());
+    let (bytes, underflow, overflow) = encode_into(&program, &[0x41, 0x20AC], 6);
+    assert_eq!(bytes, vec![0x41, 0xE2, 0x82, 0xAC, 0, 0]);
+    assert!(underflow);
+    assert!(!overflow);
+}
+
+// cite: libcore CharsetEncoder.java#encode(CharBuffer, ByteBuffer, boolean)
+#[test]
+fn charset_encoder_reports_overflow_when_the_character_does_not_fit() {
+    let program = DexProgram::new(Vec::new());
+    let (bytes, underflow, overflow) = encode_into(&program, &[0x41, 0x20AC], 2);
+    assert_eq!(bytes, vec![0x41, 0]);
+    assert!(!underflow);
+    assert!(overflow);
+}

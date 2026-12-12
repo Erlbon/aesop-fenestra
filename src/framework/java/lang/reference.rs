@@ -71,11 +71,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "clear",
-            proto: "()V",
-            handler: reference_clear,
-        }],
+        methods: &[
+            // cite: libcore SoftReference.java#SoftReference
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/Object;)V",
+                handler: weak_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V",
+                handler: weak_init_with_queue,
+            },
+            MethodSpec {
+                name: "get",
+                proto: "()Ljava/lang/Object;",
+                handler: reference_get,
+            },
+            MethodSpec {
+                name: "clear",
+                proto: "()V",
+                handler: reference_clear,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ref/ReferenceQueue;",

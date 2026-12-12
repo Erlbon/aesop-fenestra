@@ -2475,3 +2475,32 @@ fn short_buffer_put_from_array(
     buf.position += length;
     Ok(Some(DexExecutionResult::Value(receiver.clone())))
 }
+
+pub(super) fn remaining_byte_room(call: &FrameworkCall<'_>, key: &str) -> Option<usize> {
+    let nio = call.nio();
+    let buffer = nio.buffers.get(key)?;
+    (buffer.kind == NioBufferKind::Byte).then(|| buffer.remaining())
+}
+
+// cite: libcore ByteBuffer.java#put
+pub(super) fn append_bytes(call: &FrameworkCall<'_>, key: &str, bytes: &[u8]) -> bool {
+    {
+        let mut nio = call.nio_mut();
+        let Some(buffer) = nio.buffers.get_mut(key) else {
+            return false;
+        };
+        if buffer.kind != NioBufferKind::Byte || bytes.len() > buffer.remaining() {
+            return false;
+        }
+        let start = buffer.byte_offset + buffer.position;
+        let mut storage = buffer.storage.borrow_mut();
+        let Some(target) = storage.get_mut(start..start + bytes.len()) else {
+            return false;
+        };
+        target.copy_from_slice(bytes);
+        drop(storage);
+        buffer.position += bytes.len();
+    }
+    sync_backing_out(call, key);
+    true
+}

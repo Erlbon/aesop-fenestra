@@ -95,6 +95,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     net::network_info::CLASSES,
     net::network_request::CLASSES,
     net::uri::CLASSES,
+    net::uri_builder::CLASSES,
     opengl::gl_surface_view::CLASSES,
     opengl::gl_utils::CLASSES,
     opengl::gles20::CLASSES,

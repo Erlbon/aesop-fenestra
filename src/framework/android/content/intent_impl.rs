@@ -231,26 +231,14 @@ impl dyn FrameworkVm + '_ {
         component: &str,
     ) -> Option<DexValue> {
         let text = self.uri_text(invocation.arguments.first()?)?;
-        let (without_fragment, fragment) = match text.split_once('#') {
-            Some((rest, fragment)) => (rest, Some(fragment)),
-            None => (text.as_str(), None),
-        };
-        let (without_query, query) = match without_fragment.split_once('?') {
-            Some((rest, query)) => (rest, Some(query)),
-            None => (without_fragment, None),
-        };
-        let (scheme, after_scheme) = match without_query.split_once(':') {
-            Some((scheme, rest)) => (Some(scheme), rest),
-            None => (None, without_query),
-        };
-        let (authority, path) = if let Some(rest) = after_scheme.strip_prefix("//") {
-            match rest.find('/') {
-                Some(index) => (Some(&rest[..index]), &rest[index..]),
-                None => (Some(rest), ""),
-            }
-        } else {
-            (None, after_scheme)
-        };
+        let crate::framework::android::net::uri_parts::UriParts {
+            scheme,
+            authority,
+            path,
+            query,
+            fragment,
+            ..
+        } = crate::framework::android::net::uri_parts::split_uri(&text);
 
         let value = match component {
             "scheme" => scheme.map(str::to_owned),

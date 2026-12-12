@@ -91,6 +91,16 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
         handler: arrays_copy_of_object,
     },
     MethodSpec {
+        name: "copyOf",
+        proto: "([Ljava/lang/Object;ILjava/lang/Class;)[Ljava/lang/Object;",
+        handler: arrays_copy_of_object,
+    },
+    MethodSpec {
+        name: "copyOf",
+        proto: "([CI)[C",
+        handler: arrays_copy_of_char,
+    },
+    MethodSpec {
         name: "copyOfRange",
         proto: "([Ljava/lang/Object;II)[Ljava/lang/Object;",
         handler: arrays_copy_of_range_object,
@@ -156,6 +166,11 @@ const COLLECTIONS_METHODS: &[MethodSpec] = &[
         name: "reverse",
         proto: "(Ljava/util/List;)V",
         handler: collections_reverse,
+    },
+    MethodSpec {
+        name: "shuffle",
+        proto: "(Ljava/util/List;)V",
+        handler: collections_shuffle,
     },
     MethodSpec {
         name: "sort",
@@ -491,6 +506,16 @@ fn arrays_copy_of_range_object(call: &mut FrameworkCall<'_>) -> Result<Option<De
         .map(DexExecutionResult::Value))
 }
 
+fn arrays_copy_of_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .arrays_copy_of_char(invocation)
+        .map(DexExecutionResult::Value))
+}
+
 fn arrays_copy_of_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -543,6 +568,16 @@ fn collections_reverse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     if call.vm().collections_reverse_list(invocation).is_none() {
+        return Ok(None);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn collections_shuffle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if call.vm().collections_shuffle_list(invocation).is_none() {
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))

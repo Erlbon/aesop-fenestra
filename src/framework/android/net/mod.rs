@@ -7,3 +7,5 @@ pub(crate) mod network_capabilities;
 pub(crate) mod network_info;
 pub(crate) mod network_request;
 pub(crate) mod uri;
+pub(crate) mod uri_builder;
+pub(crate) mod uri_parts;

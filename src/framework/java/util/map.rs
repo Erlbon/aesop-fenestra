@@ -469,6 +469,120 @@ const SIMPLE_MAP_IMPL_METHODS: &[MethodSpec] = &[
     },
 ];
 
+// cite: libcore EnumMap.java#EnumMap
+const ENUM_MAP_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/lang/Class;)V",
+        handler: void_noop,
+    },
+    MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/util/EnumMap;)V",
+        handler: map_put_all,
+    },
+    MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/util/Map;)V",
+        handler: map_put_all,
+    },
+    MethodSpec {
+        name: "get",
+        proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get,
+    },
+    MethodSpec {
+        name: "containsKey",
+        proto: "(Ljava/lang/Object;)Z",
+        handler: map_contains_key,
+    },
+    MethodSpec {
+        name: "put",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put,
+    },
+    MethodSpec {
+        name: "putAll",
+        proto: "(Ljava/util/Map;)V",
+        handler: map_put_all,
+    },
+    MethodSpec {
+        name: "remove",
+        proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_remove,
+    },
+    MethodSpec {
+        name: "clear",
+        proto: "()V",
+        handler: map_clear,
+    },
+    MethodSpec {
+        name: "size",
+        proto: "()I",
+        handler: map_size,
+    },
+    MethodSpec {
+        name: "isEmpty",
+        proto: "()Z",
+        handler: map_is_empty,
+    },
+    MethodSpec {
+        name: "entrySet",
+        proto: "()Ljava/util/Set;",
+        handler: map_entry_set,
+    },
+    MethodSpec {
+        name: "values",
+        proto: "()Ljava/util/Collection;",
+        handler: map_values,
+    },
+    MethodSpec {
+        name: "keySet",
+        proto: "()Ljava/util/Set;",
+        handler: map_key_set,
+    },
+    MethodSpec {
+        name: "putIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put_if_absent,
+    },
+    MethodSpec {
+        name: "getOrDefault",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_get_or_default,
+    },
+    MethodSpec {
+        name: "computeIfAbsent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;",
+        handler: map_compute_if_absent,
+    },
+    MethodSpec {
+        name: "computeIfPresent",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute_if_present,
+    },
+    MethodSpec {
+        name: "compute",
+        proto: "(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_compute,
+    },
+    MethodSpec {
+        name: "merge",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
+        handler: map_merge,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_replace,
+    },
+    MethodSpec {
+        name: "forEach",
+        proto: "(Ljava/util/function/BiConsumer;)V",
+        handler: map_for_each,
+    },
+];
+
 const TREE_MAP_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "<init>",
@@ -784,6 +898,21 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: SIMPLE_MAP_IMPL_METHODS,
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/EnumMap;",
+        superclass: Some("Ljava/util/AbstractMap;"),
+        interfaces: &[
+            "Ljava/util/Map;",
+            "Ljava/io/Serializable;",
+            "Ljava/lang/Cloneable;",
+        ],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: ENUM_MAP_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/util/WeakHashMap;",

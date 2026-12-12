@@ -409,6 +409,67 @@ fn libcore_file_mkdirs_creates_only_inside_the_guest_mount() {
 }
 
 #[test]
+fn libcore_file_create_temp_file_creates_unique_files_in_directory() {
+    // cite: libcore File.java#createTempFile
+    let fixture = GuestIoFixture::new("temp-file");
+    let program = fixture.program();
+    let create_temp_file = java_io_method(
+        "Ljava/io/File;",
+        "createTempFile",
+        "Ljava/io/File;",
+        &["Ljava/lang/String;", "Ljava/lang/String;", "Ljava/io/File;"],
+    );
+    let host_cache = fixture.private.join("cache");
+    fs::create_dir_all(&host_cache).expect("cache directory should exist");
+    let directory = file_value("/data/user/0/com.example/cache");
+
+    let mut created = Vec::new();
+    for suffix in [DexValue::Null, DexValue::String(std::rc::Rc::from(".jar"))] {
+        let Some(DexExecutionResult::Value(DexValue::Reference(reference))) = program
+            .invoke_builtin_method(
+                &create_temp_file,
+                Some(&test_invocation(vec![
+                    DexValue::String(std::rc::Rc::from("repo")),
+                    suffix.clone(),
+                    directory.clone(),
+                ])),
+            )
+        else {
+            panic!("createTempFile should return a File");
+        };
+        let path = reference
+            .strip_prefix("Ljava/io/File;:/data/user/0/com.example/cache/repo")
+            .expect("temp file lives in the requested directory with the prefix")
+            .to_owned();
+        let expected_suffix = if suffix == DexValue::Null {
+            ".tmp"
+        } else {
+            ".jar"
+        };
+        assert!(path.ends_with(expected_suffix));
+        let name = format!("repo{path}");
+        assert!(host_cache.join(&name).is_file());
+        created.push(name);
+    }
+    assert_ne!(created[0], created[1]);
+
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+        &create_temp_file,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("ab")),
+            DexValue::Null,
+            directory,
+        ])),
+    ) else {
+        panic!("a two character prefix should throw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/IllegalArgumentException;")
+    );
+}
+
+#[test]
 fn libcore_file_exists_reports_guest_filesystem_presence() {
     let fixture = GuestIoFixture::new("exists");
     let program = fixture.program();

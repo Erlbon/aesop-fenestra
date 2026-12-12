@@ -590,3 +590,17 @@ fn char_buffer_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         _ => Ok(Some(throw_ioobe(call))),
     }
 }
+
+pub(super) fn remaining_unit_values(call: &FrameworkCall<'_>, key: &str) -> Option<Vec<u16>> {
+    let store = CharStore::of(call, key)?;
+    let (position, limit, _) = view(call, key)?;
+    Some(
+        (position..limit)
+            .map(|index| store.load(call, index))
+            .collect(),
+    )
+}
+
+pub(super) fn consume_units(call: &FrameworkCall<'_>, key: &str, count: usize) {
+    advance(call, key, count);
+}
