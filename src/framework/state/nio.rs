@@ -31,6 +31,14 @@ pub(crate) enum CodingAction {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct CharsetEncoderState {
+    pub(crate) charset: String,
+    pub(crate) malformed: CodingAction,
+    pub(crate) unmappable: CodingAction,
+    pub(crate) byte_order_mark_written: bool,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct CharsetDecoderState {
     pub(crate) charset: String,
     pub(crate) malformed: CodingAction,
@@ -180,6 +188,7 @@ impl NioBuffer {
 pub(crate) struct NioBufferState {
     pub(crate) buffers: ObjectMap<NioBuffer>,
     pub(crate) decoders: ObjectMap<CharsetDecoderState>,
+    pub(crate) encoders: ObjectMap<CharsetEncoderState>,
 }
 
 impl NioBufferState {
@@ -187,6 +196,7 @@ impl NioBufferState {
         Self {
             buffers: ObjectMap::default(),
             decoders: ObjectMap::default(),
+            encoders: ObjectMap::default(),
         }
     }
 }

@@ -1,6 +1,8 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::lang::{core_impl as java_core, primitives_impl as java_primitives};
+use crate::framework::java::lang::{
+    character, core_impl as java_core, primitives_impl as java_primitives,
+};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
     StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -58,46 +60,16 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
     },
 ];
 
-const CHARACTER_METHODS: &[MethodSpec] = &[
-    MethodSpec {
-        name: "digit",
-        proto: "(II)I",
-        handler: character_digit,
-    },
+const BYTE_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "valueOf",
-        proto: "(C)Ljava/lang/Character;",
-        handler: character_value_of,
+        proto: "(B)Ljava/lang/Byte;",
+        handler: byte_value_of,
     },
     MethodSpec {
-        name: "charValue",
-        proto: "()C",
-        handler: character_char_value,
-    },
-    MethodSpec {
-        name: "codePointAt",
-        proto: "(Ljava/lang/CharSequence;I)I",
-        handler: character_code_point_at,
-    },
-    MethodSpec {
-        name: "charCount",
-        proto: "(I)I",
-        handler: character_char_count,
-    },
-    MethodSpec {
-        name: "isDigit",
-        proto: "(C)Z",
-        handler: character_is_digit,
-    },
-    MethodSpec {
-        name: "isWhitespace",
-        proto: "(C)Z",
-        handler: character_is_whitespace,
-    },
-    MethodSpec {
-        name: "isSpaceChar",
-        proto: "(C)Z",
-        handler: character_is_space_char,
+        name: "byteValue",
+        proto: "()B",
+        handler: byte_byte_value,
     },
 ];
 
@@ -444,7 +416,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             value: StaticFieldValue::Dynamic(primitive_class_b),
         }],
         instance_fields: &[],
-        methods: &[],
+        methods: BYTE_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/Short;",
@@ -474,7 +446,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             value: StaticFieldValue::Dynamic(primitive_class_c),
         }],
         instance_fields: &[],
-        methods: CHARACTER_METHODS,
+        methods: character::METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/Integer;",
@@ -664,63 +636,28 @@ fn boolean_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     })))
 }
 
-fn character_digit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+// cite: libcore Byte.java#valueOf
+fn byte_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
         return Ok(None);
     };
-    Ok(java_primitives::character_digit(invocation).map(DexExecutionResult::Int))
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from(format!("Ljava/lang/Byte;:{}", *value as i8)),
+    ))))
 }
 
-fn character_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+// cite: libcore Byte.java#byteValue
+fn byte_byte_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Reference(reference)) = call.arg(0) else {
         return Ok(None);
     };
-    Ok(java_primitives::character_value_of(invocation).map(DexExecutionResult::Value))
-}
-
-fn character_char_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let Some(value) = reference
+        .strip_prefix("Ljava/lang/Byte;:")
+        .and_then(|text| text.parse::<i8>().ok())
+    else {
         return Ok(None);
     };
-    Ok(java_primitives::character_char_value(invocation).map(DexExecutionResult::Int))
-}
-
-fn character_code_point_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .character_code_point_at_char_sequence(invocation)
-        .map(DexExecutionResult::Int))
-}
-
-fn character_char_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::character_char_count(invocation).map(DexExecutionResult::Int))
-}
-
-fn character_is_digit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::character_is_digit(invocation).map(DexExecutionResult::Int))
-}
-
-fn character_is_whitespace(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::character_is_whitespace(invocation).map(DexExecutionResult::Int))
-}
-
-fn character_is_space_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::character_is_space_char(invocation).map(DexExecutionResult::Int))
+    Ok(Some(DexExecutionResult::Int(i32::from(value))))
 }
 
 fn integer_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

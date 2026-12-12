@@ -1,3 +1,4 @@
+pub(crate) mod character;
 pub(crate) mod class;
 pub(crate) mod core_impl;
 pub(crate) mod invoke;

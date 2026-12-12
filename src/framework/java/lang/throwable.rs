@@ -52,6 +52,16 @@ const THROWABLE_METHODS: &[MethodSpec] = &[
         handler: throwable_get_message,
     },
     MethodSpec {
+        name: "getLocalizedMessage",
+        proto: "()Ljava/lang/String;",
+        handler: throwable_get_localized_message,
+    },
+    MethodSpec {
+        name: "getCause",
+        proto: "()Ljava/lang/Throwable;",
+        handler: throwable_get_cause,
+    },
+    MethodSpec {
         name: "printStackTrace",
         proto: "()V",
         handler: throwable_print_stack_trace,
@@ -387,6 +397,42 @@ fn throwable_get_message(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     };
     let value = call
         .read_field(receiver, &field)
+        .unwrap_or(crate::dex_interpreter::DexValue::Null);
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
+fn throwable_get_localized_message(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    // cite: libcore Throwable.java#getLocalizedMessage
+    let Some(receiver) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let message = call.vm().dispatch_object_value_method(
+        &receiver,
+        "getMessage",
+        crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: Vec::new(),
+        },
+        Vec::new(),
+        "Throwable.getLocalizedMessage",
+        call.depth() + 1,
+    )?;
+    Ok(Some(DexExecutionResult::Value(message)))
+}
+
+fn throwable_get_cause(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    // cite: libcore Throwable.java#getCause
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let value = call
+        .read_field(
+            receiver,
+            &crate::framework::java::lang::core_impl::throwable_cause_field(),
+        )
         .unwrap_or(crate::dex_interpreter::DexValue::Null);
     Ok(Some(DexExecutionResult::Value(value)))
 }

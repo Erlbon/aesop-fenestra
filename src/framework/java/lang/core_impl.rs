@@ -1353,7 +1353,7 @@ fn instant_nanos_field() -> DexFieldId {
     }
 }
 
-fn throwable_detail_message_field() -> DexFieldId {
+pub(crate) fn throwable_detail_message_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),

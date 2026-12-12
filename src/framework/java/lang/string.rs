@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::character;
 use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
@@ -138,6 +139,16 @@ const STRING_METHODS: &[MethodSpec] = &[
         handler: string_equals_ignore_case,
     },
     MethodSpec {
+        name: "regionMatches",
+        proto: "(ILjava/lang/String;II)Z",
+        handler: string_region_matches,
+    },
+    MethodSpec {
+        name: "regionMatches",
+        proto: "(ZILjava/lang/String;II)Z",
+        handler: string_region_matches,
+    },
+    MethodSpec {
         name: "contains",
         proto: "(Ljava/lang/CharSequence;)Z",
         handler: string_contains,
@@ -176,6 +187,11 @@ const STRING_METHODS: &[MethodSpec] = &[
         name: "charAt",
         proto: "(I)C",
         handler: string_char_at,
+    },
+    MethodSpec {
+        name: "codePointAt",
+        proto: "(I)I",
+        handler: string_code_point_at,
     },
     MethodSpec {
         name: "isEmpty",
@@ -859,6 +875,91 @@ fn string_content_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     Ok(Some(DexExecutionResult::Int(i32::from(this == other))))
 }
 
+fn string_region_matches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    // cite: libcore String.java#regionMatches
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let (ignore_case, arguments) = match invocation.arguments.as_slice() {
+        [receiver, rest @ ..] if rest.len() == 4 => (false, (receiver, rest)),
+        [receiver, DexValue::Int(flag), rest @ ..] if rest.len() == 4 => {
+            (*flag != 0, (receiver, rest))
+        }
+        _ => return Ok(None),
+    };
+    let (receiver, [offset, other, other_offset, length]) = arguments else {
+        return Ok(None);
+    };
+    let (DexValue::Int(this_offset), DexValue::Int(other_offset), DexValue::Int(length)) =
+        (offset, other_offset, length)
+    else {
+        return Ok(None);
+    };
+    let (Some(this), Some(other)) = (
+        call.vm().string_text(receiver),
+        call.vm().string_text(other),
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(region_matches(
+        &this,
+        ignore_case,
+        *this_offset,
+        &other,
+        *other_offset,
+        *length,
+    )))))
+}
+
+fn region_matches(
+    this: &str,
+    ignore_case: bool,
+    this_offset: i32,
+    other: &str,
+    other_offset: i32,
+    length: i32,
+) -> bool {
+    let this_units: Vec<u16> = this.encode_utf16().collect();
+    let other_units: Vec<u16> = other.encode_utf16().collect();
+    let this_offset = i64::from(this_offset);
+    let other_offset = i64::from(other_offset);
+    let length = i64::from(length);
+    if this_offset < 0
+        || other_offset < 0
+        || this_offset > this_units.len() as i64 - length
+        || other_offset > other_units.len() as i64 - length
+    {
+        return false;
+    }
+    if length <= 0 {
+        return true;
+    }
+    let this_start = this_offset as usize;
+    let other_start = other_offset as usize;
+    let length = length as usize;
+    let this_region = &this_units[this_start..this_start + length];
+    let other_region = &other_units[other_start..other_start + length];
+    if !ignore_case {
+        return this_region == other_region;
+    }
+    this_region
+        .iter()
+        .zip(other_region)
+        .all(|(&left, &right)| units_equal_ignoring_case(left, right))
+}
+
+// cite: libcore String.java#regionMatches
+// cite: libcore Character.java#toUpperCase, toLowerCase
+fn units_equal_ignoring_case(left: u16, right: u16) -> bool {
+    if left == right {
+        return true;
+    }
+    let upper_left = character::simple_upper_case(i32::from(left));
+    let upper_right = character::simple_upper_case(i32::from(right));
+    upper_left == upper_right
+        || character::simple_lower_case(upper_left) == character::simple_lower_case(upper_right)
+}
+
 fn string_equals_ignore_case(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -949,6 +1050,17 @@ fn string_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     Ok(call
         .vm()
         .string_char_at(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+// cite: libcore String.java#codePointAt
+fn string_code_point_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .character_code_point_at_char_sequence(invocation)
         .map(DexExecutionResult::Int))
 }
 

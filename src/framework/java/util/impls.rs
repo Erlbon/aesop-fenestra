@@ -4862,6 +4862,25 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
+    // cite: libcore Collections.java#shuffle
+    pub(crate) fn collections_shuffle_list(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 1 || !dex_value_is_object_like(&invocation.arguments[0]) {
+            return None;
+        }
+
+        let list_key = map_identity_key(&invocation.arguments[0]);
+        let mut runtime = self.framework().collections.borrow_mut();
+        let values = runtime.list_entries.get_mut(&list_key)?;
+        let mut state = shuffle_seed();
+        for upper in (2..=values.len()).rev() {
+            state = next_shuffle_state(state);
+            let chosen = usize::try_from(state % upper as u64).ok()?;
+            values.swap(upper - 1, chosen);
+        }
+
+        Some(())
+    }
+
     // cite: libcore Collections.java#sort
     pub(crate) fn collections_sort_list(
         &self,
@@ -5255,8 +5274,9 @@ impl dyn FrameworkVm + '_ {
             .then_some(())
     }
 
+    // cite: libcore Arrays.java#copyOf
     pub(crate) fn arrays_copy_of_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
+        if !matches!(invocation.arguments.len(), 2 | 3) {
             return None;
         }
 
@@ -5267,7 +5287,19 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let array_descriptor = value_class_descriptor(&invocation.arguments[0])?;
+        let source_descriptor = value_class_descriptor(&invocation.arguments[0])?;
+        if !source_descriptor.starts_with('[') {
+            return None;
+        }
+        let array_descriptor = match invocation.arguments.get(2) {
+            Some(new_type) => {
+                crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value(
+                    new_type,
+                )?
+                .to_owned()
+            }
+            None => source_descriptor.to_owned(),
+        };
         if !array_descriptor.starts_with('[') {
             return None;
         }
@@ -5278,7 +5310,29 @@ impl dyn FrameworkVm + '_ {
         let mut copied = self.array_slice_values(&invocation.arguments[0], 0, copy_len)?;
         copied.resize(new_len, DexValue::Null);
 
-        Some(self.allocate_filled_array(array_descriptor.to_owned(), copied))
+        Some(self.allocate_filled_array(array_descriptor, copied))
+    }
+
+    // cite: libcore Arrays.java#copyOf
+    pub(crate) fn arrays_copy_of_char(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let DexValue::Int(new_length) = invocation.arguments[1] else {
+            return None;
+        };
+        if new_length < 0 || value_class_descriptor(&invocation.arguments[0])? != "[C" {
+            return None;
+        }
+
+        let new_len = usize::try_from(new_length).ok()?;
+        let orig_len = self.array_len(&invocation.arguments[0])?;
+        let copy_len = new_len.min(orig_len);
+        let mut copied = self.array_slice_values(&invocation.arguments[0], 0, copy_len)?;
+        copied.resize(new_len, DexValue::Int(0));
+
+        Some(self.allocate_filled_array("[C".to_owned(), copied))
     }
 
     // cite: libcore Arrays.java#copyOfRange
@@ -6132,6 +6186,22 @@ impl dyn FrameworkVm + '_ {
     }
 }
 
+fn shuffle_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(1);
+    nanos | 1
+}
+
+fn next_shuffle_state(state: u64) -> u64 {
+    let mut value = state;
+    value ^= value << 13;
+    value ^= value >> 7;
+    value ^= value << 17;
+    value
+}
+
 pub(crate) fn empty_iterator() -> DexValue {
     DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;.empty"))
 }
@@ -6159,6 +6229,7 @@ pub(crate) fn is_supported_map_class(class_descriptor: &str) -> bool {
         class_descriptor,
         "Ljava/util/Map;"
             | "Ljava/util/AbstractMap;"
+            | "Ljava/util/EnumMap;"
             | "Ljava/util/HashMap;"
             | "Ljava/util/IdentityHashMap;"
             | "Ljava/util/LinkedHashMap;"

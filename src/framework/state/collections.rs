@@ -42,7 +42,7 @@ pub(crate) struct RuntimeSubList {
 }
 
 pub(crate) struct CollectionState {
-    pub(crate) map_entries: ObjectMap<crate::fxhash::FxHashMap<String, (DexValue, DexValue)>>,
+    pub(crate) map_entries: ObjectMap<super::OrderedEntries>,
     pub(crate) map_entry_objects: HashMap<String, (DexValue, DexValue)>,
     pub(crate) list_entries: ObjectMap<Vec<DexValue>>,
     pub(crate) list_sub_lists: ObjectMap<RuntimeSubList>,

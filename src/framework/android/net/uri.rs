@@ -21,6 +21,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: parse,
         },
         MethodSpec {
+            name: "buildUpon",
+            proto: "()Landroid/net/Uri$Builder;",
+            handler: crate::framework::android::net::uri_builder::build_upon,
+        },
+        MethodSpec {
             name: "getScheme",
             proto: "()Ljava/lang/String;",
             handler: get_component,

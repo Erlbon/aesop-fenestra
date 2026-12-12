@@ -2,9 +2,10 @@ use std::rc::Rc;
 
 use super::char_buffer;
 use super::decode::{decode, supported_charset_name, CoderOutcome};
+use super::encode::encode;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::state::{CharsetDecoderState, CodingAction};
+use crate::framework::state::{CharsetDecoderState, CharsetEncoderState, CodingAction};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -14,7 +15,9 @@ const CHARSET_PREFIX: &str = "Ljava/nio/charset/Charset;:";
 const CODER_RESULT_PREFIX: &str = "Ljava/nio/charset/CoderResult;:";
 const CODING_ACTION_PREFIX: &str = "Ljava/nio/charset/CodingErrorAction;:";
 const DECODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetDecoder;";
+const ENCODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetEncoder;";
 
+// cite: libcore CharsetEncoder.java#CharsetEncoder, onMalformedInput, onUnmappableCharacter, encode, flush, reset, charset
 // cite: libcore CharsetDecoder.java#CharsetDecoder, onMalformedInput, onUnmappableCharacter, decode, flush, reset, charset
 // cite: libcore CoderResult.java#CoderResult, UNDERFLOW, OVERFLOW, isUnderflow, isOverflow, isError, isMalformed, isUnmappable, length, throwException
 // cite: libcore CodingErrorAction.java#CodingErrorAction, IGNORE, REPLACE, REPORT
@@ -63,6 +66,49 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "charset",
                 proto: "()Ljava/nio/charset/Charset;",
                 handler: decoder_charset,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: ENCODER_DESCRIPTOR,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "onMalformedInput",
+                proto: "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetEncoder;",
+                handler: encoder_on_malformed_input,
+            },
+            MethodSpec {
+                name: "onUnmappableCharacter",
+                proto: "(Ljava/nio/charset/CodingErrorAction;)Ljava/nio/charset/CharsetEncoder;",
+                handler: encoder_on_unmappable_character,
+            },
+            MethodSpec {
+                name: "encode",
+                proto:
+                    "(Ljava/nio/CharBuffer;Ljava/nio/ByteBuffer;Z)Ljava/nio/charset/CoderResult;",
+                handler: encoder_encode,
+            },
+            MethodSpec {
+                name: "flush",
+                proto: "(Ljava/nio/ByteBuffer;)Ljava/nio/charset/CoderResult;",
+                handler: decoder_flush,
+            },
+            MethodSpec {
+                name: "reset",
+                proto: "()Ljava/nio/charset/CharsetEncoder;",
+                handler: encoder_reset,
+            },
+            MethodSpec {
+                name: "charset",
+                proto: "()Ljava/nio/charset/Charset;",
+                handler: encoder_charset,
             },
         ],
     },
@@ -290,6 +336,124 @@ pub(super) fn charset_new_decoder(
         },
     );
     Ok(Some(DexExecutionResult::Value(decoder)))
+}
+
+// cite: libcore Charset.java#newEncoder
+pub(super) fn charset_new_encoder(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Reference(charset)) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Some(name) = charset.strip_prefix(CHARSET_PREFIX) else {
+        return Ok(None);
+    };
+    let Some(canonical) = supported_charset_name(name) else {
+        return Ok(None);
+    };
+    let encoder = call.alloc_object(ENCODER_DESCRIPTOR);
+    let key = call.value_identity_key(&encoder);
+    call.nio_mut().encoders.insert(
+        key,
+        CharsetEncoderState {
+            charset: canonical.to_string(),
+            malformed: CodingAction::Report,
+            unmappable: CodingAction::Report,
+            byte_order_mark_written: false,
+        },
+    );
+    Ok(Some(DexExecutionResult::Value(encoder)))
+}
+
+fn set_encoder_action(
+    call: &mut FrameworkCall<'_>,
+    apply: fn(&mut CharsetEncoderState, CodingAction),
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, action]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(action) = coding_action(action) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(state) = nio.encoders.get_mut(&key) else {
+        return Ok(None);
+    };
+    apply(state, action);
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+fn encoder_on_malformed_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_encoder_action(call, |state, action| state.malformed = action)
+}
+
+fn encoder_on_unmappable_character(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    set_encoder_action(call, |state, action| state.unmappable = action)
+}
+
+fn encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([encoder, input, output, DexValue::Int(end_of_input)]) = call.args() else {
+        return Ok(None);
+    };
+    let encoder_key = call.value_identity_key(encoder);
+    let input_key = call.value_identity_key(input);
+    let output_key = call.value_identity_key(output);
+    super::buffer::sync_backing_in(call, &output_key);
+    let Some(mut state) = call.nio().encoders.get(&encoder_key).cloned() else {
+        return Ok(None);
+    };
+    let Some(input_units) = char_buffer::remaining_unit_values(call, &input_key) else {
+        return Ok(None);
+    };
+    let Some(output_room) = super::buffer::remaining_byte_room(call, &output_key) else {
+        return Ok(None);
+    };
+    let Some(result) = encode(&mut state, &input_units, output_room, *end_of_input != 0) else {
+        return Ok(None);
+    };
+    if !super::buffer::append_bytes(call, &output_key, &result.bytes) {
+        return Ok(None);
+    }
+    char_buffer::consume_units(call, &input_key, result.consumed);
+    call.nio_mut().encoders.insert(encoder_key, state);
+    Ok(Some(DexExecutionResult::Value(coder_result_ref(
+        result.outcome,
+    ))))
+}
+
+fn encoder_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(state) = nio.encoders.get_mut(&key) else {
+        return Ok(None);
+    };
+    state.byte_order_mark_written = false;
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+fn encoder_charset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let Some(name) = call
+        .nio()
+        .encoders
+        .get(&key)
+        .map(|state| state.charset.clone())
+    else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(reference(
+        CHARSET_PREFIX,
+        &name,
+    ))))
 }
 
 fn set_action(

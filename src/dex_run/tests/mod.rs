@@ -26,6 +26,7 @@ mod gles2_nio_contract;
 mod input;
 mod java_box_locale;
 mod java_concurrency_atomic;
+mod java_core_fdroid_primitives;
 mod java_core_runtime;
 mod java_io;
 mod java_json_collection_extra;

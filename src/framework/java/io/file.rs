@@ -129,6 +129,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Z",
             handler: create_new_file,
         },
+        // cite: libcore File.java#createTempFile
+        MethodSpec {
+            name: "createTempFile",
+            proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;",
+            handler: create_temp_file,
+        },
         MethodSpec {
             name: "renameTo",
             proto: "(Ljava/io/File;)Z",
@@ -342,6 +348,29 @@ fn create_new_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         .vm()
         .file_create_new_file(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn create_temp_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let Some(outcome) = call.vm().file_create_temp_file(invocation) else {
+        return Ok(None);
+    };
+    match outcome {
+        Ok(file) => Ok(Some(DexExecutionResult::Value(file))),
+        Err((exception_descriptor, detail)) => {
+            let exception = call.alloc_object(exception_descriptor);
+            let detail_field =
+                crate::framework::java::lang::core_impl::throwable_detail_message_field();
+            call.vm().write_stored_instance_field(
+                &exception,
+                &detail_field,
+                DexValue::String(Rc::from(detail)),
+            );
+            Ok(Some(DexExecutionResult::Throw(exception)))
+        }
+    }
 }
 
 fn rename_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
