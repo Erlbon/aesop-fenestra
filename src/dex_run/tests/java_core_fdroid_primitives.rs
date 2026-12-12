@@ -514,27 +514,56 @@ fn libcore_byte_value_of_boxes_the_signed_byte() {
 }
 
 #[test]
-fn libcore_normalizer_leaves_ascii_unchanged_and_declines_other_text() {
-    // cite: libcore Normalizer.java#normalize
+fn libcore_normalizer_applies_the_unicode_normalization_forms() {
+    // cite: libcore Normalizer.java#normalize, isNormalized
     let program = DexProgram::new(Vec::new());
-    let form = DexValue::Reference(std::rc::Rc::from("Ljava/text/Normalizer$Form;.NFC"));
+    let form = |name: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!(
+            "Ljava/text/Normalizer$Form;.{name}"
+        )))
+    };
     let method = test_method(
         "Ljava/text/Normalizer;",
         "normalize",
         "Ljava/lang/String;",
         &["Ljava/lang/CharSequence;", "Ljava/text/Normalizer$Form;"],
     );
+    let normalize = |text: &str, name: &str| {
+        invoke_value(&program, &method, vec![string_value(text), form(name)])
+    };
+    let combining_acute = char::from_u32(0x301).expect("combining acute accent");
+    let decomposed = format!("cafe{combining_acute}");
     assert_eq!(
-        invoke_value(
-            &program,
-            &method,
-            vec![string_value("f-droid.org"), form.clone()]
-        ),
+        normalize("f-droid.org", "NFC"),
         Some(string_value("f-droid.org"))
     );
+    assert_eq!(normalize("café", "NFD"), Some(string_value(&decomposed)));
+    assert_eq!(normalize(&decomposed, "NFC"), Some(string_value("café")));
+    assert_eq!(normalize("ﬁ", "NFC"), Some(string_value("ﬁ")));
+    assert_eq!(normalize("ﬁ", "NFKC"), Some(string_value("fi")));
+    assert_eq!(normalize("x", "BOGUS"), None);
+
+    let is_normalized = test_method(
+        "Ljava/text/Normalizer;",
+        "isNormalized",
+        "Z",
+        &["Ljava/lang/CharSequence;", "Ljava/text/Normalizer$Form;"],
+    );
     assert_eq!(
-        invoke_value(&program, &method, vec![string_value("café"), form]),
-        None
+        invoke_int(
+            &program,
+            &is_normalized,
+            vec![string_value("café"), form("NFC")]
+        ),
+        Some(1)
+    );
+    assert_eq!(
+        invoke_int(
+            &program,
+            &is_normalized,
+            vec![string_value("café"), form("NFD")]
+        ),
+        Some(0)
     );
 }
 

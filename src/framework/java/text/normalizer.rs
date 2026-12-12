@@ -1,3 +1,5 @@
+use unicode_normalization::UnicodeNormalization;
+
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
@@ -42,25 +44,31 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
 ];
 
 // cite: libcore Normalizer.java#normalize
-fn ascii_text_for_form(call: &mut FrameworkCall<'_>) -> Option<String> {
+fn text_and_normalized(call: &mut FrameworkCall<'_>) -> Option<(String, String)> {
     let invocation = call.invocation()?;
     if invocation.arguments.len() != 2 {
         return None;
     }
     let form = call.vm().enum_name_value(&invocation.arguments[1])?;
-    if !matches!(form.as_str(), "NFD" | "NFC" | "NFKD" | "NFKC") {
-        return None;
-    }
     let text = call.char_sequence_text(&invocation.arguments[0])?;
-    text.is_ascii().then_some(text)
+    let normalized = match form.as_str() {
+        "NFD" => text.nfd().collect(),
+        "NFC" => text.nfc().collect(),
+        "NFKD" => text.nfkd().collect(),
+        "NFKC" => text.nfkc().collect(),
+        _ => return None,
+    };
+    Some((text, normalized))
 }
 
 fn normalizer_normalize(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(ascii_text_for_form(call)
-        .map(|text| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(text)))))
+    Ok(text_and_normalized(call).map(|(_, normalized)| {
+        DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(normalized)))
+    }))
 }
 
 // cite: libcore Normalizer.java#isNormalized
 fn normalizer_is_normalized(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(ascii_text_for_form(call).map(|_| DexExecutionResult::Int(1)))
+    Ok(text_and_normalized(call)
+        .map(|(text, normalized)| DexExecutionResult::Int(i32::from(text == normalized))))
 }
