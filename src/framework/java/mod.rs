@@ -29,6 +29,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     net::CLASSES,
     net::errors::CLASSES,
     net::inet::CLASSES,
+    net::proxy::CLASSES,
     net::socket::CLASSES,
     nio::CLASSES,
     nio::buffer::CLASSES,
@@ -36,6 +37,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     nio::charset_coding::CLASSES,
     security::CLASSES,
     security::cert::CLASSES,
+    security::cert::factory::CLASSES,
     security::key_store::CLASSES,
     text::break_iterator::CLASSES,
     text::date_format::CLASSES,
@@ -57,4 +59,5 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     util::regex::CLASSES,
     util::service_loader::CLASSES,
     util::stream::CLASSES,
+    util::time_zone::CLASSES,
 ];

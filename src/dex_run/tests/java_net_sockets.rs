@@ -600,3 +600,60 @@ fn server_socket_accepted_socket_streams_from_a_local_client() {
     );
     assert_eq!(&client.join().expect("client thread"), b"ok");
 }
+
+#[test]
+fn default_proxy_selector_without_proxy_properties_selects_direct() {
+    // cite: libcore ProxySelector.java#getDefault
+    // cite: libcore ProxySelector.java#select
+    // cite: libcore Proxy.java#NO_PROXY, type
+    let program = DexProgram::new(Vec::new());
+    let selector = value_of(invoke(
+        &program,
+        "Ljava/net/ProxySelector;",
+        "getDefault",
+        "Ljava/net/ProxySelector;",
+        &[],
+        Vec::new(),
+    ));
+    let uri = program.allocate_object("Ljava/net/URI;".to_owned());
+    assert_eq!(
+        invoke(
+            &program,
+            "Ljava/net/URI;",
+            "<init>",
+            "V",
+            &["Ljava/lang/String;"],
+            vec![uri.clone(), string("https://f-droid.org/repo/entry.jar")],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    let proxies = value_of(invoke(
+        &program,
+        "Ljava/net/ProxySelector;",
+        "select",
+        "Ljava/util/List;",
+        &["Ljava/net/URI;"],
+        vec![selector, uri],
+    ));
+    let entries = program
+        .framework()
+        .collections
+        .borrow()
+        .list_entries
+        .get_value(&proxies)
+        .cloned()
+        .expect("proxy list");
+    assert_eq!(entries.len(), 1);
+    let proxy_type = value_of(invoke(
+        &program,
+        "Ljava/net/Proxy;",
+        "type",
+        "Ljava/net/Proxy$Type;",
+        &[],
+        vec![entries[0].clone()],
+    ));
+    assert!(
+        matches!(&proxy_type, DexValue::Reference(name) if name.ends_with("DIRECT")),
+        "{proxy_type:?}"
+    );
+}

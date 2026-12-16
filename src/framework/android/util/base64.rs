@@ -187,7 +187,7 @@ fn base64_encode(input: &[u8], flags: i32) -> Vec<u8> {
 }
 
 // cite: frameworks-base Base64.java#Decoder
-fn base64_decode(input: &[u8], flags: i32) -> std::result::Result<Vec<u8>, ()> {
+pub(crate) fn base64_decode(input: &[u8], flags: i32) -> std::result::Result<Vec<u8>, ()> {
     let url_safe = (flags & FLAG_URL_SAFE) != 0;
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf = 0u32;

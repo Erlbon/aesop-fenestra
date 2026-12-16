@@ -4,7 +4,7 @@ use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
-    StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
+    StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
 // cite: libcore Objects.java#Objects
@@ -311,7 +311,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)V",
                 handler: noop_void,
             },
+            // cite: libcore Logger.java#setUseParentHandlers, setLevel, addHandler
+            MethodSpec {
+                name: "setUseParentHandlers",
+                proto: "(Z)V",
+                handler: logger_set_use_parent_handlers,
+            },
+            MethodSpec {
+                name: "setLevel",
+                proto: "(Ljava/util/logging/Level;)V",
+                handler: logger_set_level,
+            },
+            MethodSpec {
+                name: "addHandler",
+                proto: "(Ljava/util/logging/Handler;)V",
+                handler: logger_add_handler,
+            },
         ],
+    },
+    // cite: libcore Handler.java#Handler
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/logging/Handler;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: noop_void,
+        }],
     },
 ];
 
@@ -564,6 +596,70 @@ fn level_all(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
 fn logger_get_logger(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let logger = call.alloc_object("Ljava/util/logging/Logger;");
     Ok(Some(DexExecutionResult::Value(logger)))
+}
+
+fn logger_field(name: &str, type_descriptor: &str) -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: "Ljava/util/logging/Logger;".to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn logger_set_use_parent_handlers(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(flag)]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        receiver,
+        &logger_field("useParentHandlers", "Z"),
+        DexValue::Int(i32::from(*flag != 0)),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn logger_set_level(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, level]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        receiver,
+        &logger_field("levelObject", "Ljava/util/logging/Level;"),
+        level.clone(),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn logger_add_handler(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, handler]) = call.args() else {
+        return Ok(None);
+    };
+    if matches!(handler, DexValue::Null | DexValue::Int(0)) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    let handlers_field = logger_field("handlers", "Ljava/util/List;");
+    let handlers = match call.read_field(receiver, &handlers_field) {
+        Some(list) if !matches!(list, DexValue::Null) => list,
+        _ => {
+            let list = call.alloc_object("Ljava/util/ArrayList;");
+            call.collections_mut()
+                .list_entries
+                .insert_value(&list, Vec::new());
+            call.write_field(receiver, &handlers_field, list.clone());
+            list
+        }
+    };
+    let key = call.value_identity_key(&handlers);
+    call.collections_mut()
+        .list_entries
+        .entry(key)
+        .or_default()
+        .push(handler.clone());
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

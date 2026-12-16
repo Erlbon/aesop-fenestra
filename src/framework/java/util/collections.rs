@@ -97,6 +97,12 @@ const COLLECTION_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/util/Collection;)Z",
         handler: collection_retain_all,
     },
+    // cite: libcore Collection.java#toArray
+    MethodSpec {
+        name: "toArray",
+        proto: "()[Ljava/lang/Object;",
+        handler: collection_to_object_array,
+    },
     MethodSpec {
         name: "toArray",
         proto: "([Ljava/lang/Object;)[Ljava/lang/Object;",
@@ -2535,6 +2541,17 @@ fn vector_copy_into(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 
 // cite: libcore Vector.java#toArray
 // cite: libcore LinkedList.java#toArray
+fn collection_to_object_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    let values = call.vm().collection_values_by_contract(receiver, depth)?;
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[Ljava/lang/Object;", values),
+    )))
+}
+
 fn list_to_object_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
         return Ok(None);

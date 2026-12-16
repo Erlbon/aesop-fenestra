@@ -2,13 +2,14 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::net::errors;
 use crate::framework::java::security::cert::{certificate_chain_der, CERTIFICATE_EXCEPTION};
+use crate::framework::java::security::key_store::key_store_trust_anchors;
 use crate::framework::java::security::NO_SUCH_ALGORITHM_EXCEPTION;
-use crate::framework::state::verify_chain_native;
+use crate::framework::state::{verify_chain_native, TrustAnchors};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
 
-use super::values::{string_value, text_of};
+use super::values::{is_null_reference, string_value, text_of};
 
 pub(crate) const X509_TRUST_MANAGER: &str = "Ljavax/net/ssl/X509TrustManager;";
 pub(crate) const TRUST_MANAGER_IMPL: &str = "Ljavax/net/ssl/DefaultX509TrustManager;";
@@ -123,14 +124,30 @@ fn factory_get_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 }
 
 fn factory_init_key_store(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    match call.arg(1) {
-        Some(DexValue::Null) => Ok(Some(DexExecutionResult::Void)),
-        _ => Ok(None),
-    }
+    let (Some(receiver), Some(store)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    let anchors = if is_null_reference(store) {
+        TrustAnchors::Bundled
+    } else {
+        match key_store_trust_anchors(call, store) {
+            Some(anchors) => anchors,
+            None => return Ok(None),
+        }
+    };
+    let key = call.value_identity_key(receiver);
+    call.io_net_mut().trust_anchors.insert(key, anchors);
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn factory_get_trust_managers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let anchors = trust_anchors_of(call, receiver);
     let manager = call.alloc_object(TRUST_MANAGER_IMPL);
+    let manager_key = call.value_identity_key(&manager);
+    call.io_net_mut().trust_anchors.insert(manager_key, anchors);
     Ok(Some(DexExecutionResult::Value(
         call.vm()
             .allocate_filled_array("[Ljavax/net/ssl/TrustManager;".to_owned(), vec![manager]),
@@ -152,10 +169,23 @@ fn trust_manager_check_server_trusted(
     let Some(chain) = certificate_chain_der(call, chain) else {
         return Ok(None);
     };
-    Ok(Some(match verify_chain_native(&chain, None) {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let anchors = trust_anchors_of(call, receiver);
+    Ok(Some(match verify_chain_native(&chain, None, &anchors) {
         Ok(()) => DexExecutionResult::Void,
         Err(detail) => errors::throw(call, CERTIFICATE_EXCEPTION, &detail),
     }))
+}
+
+pub(crate) fn trust_anchors_of(call: &FrameworkCall<'_>, value: &DexValue) -> TrustAnchors {
+    let key = call.value_identity_key(value);
+    call.io_net()
+        .trust_anchors
+        .get(&key)
+        .cloned()
+        .unwrap_or(TrustAnchors::Bundled)
 }
 
 pub(crate) fn is_default_trust_manager(call: &FrameworkCall<'_>, manager: &DexValue) -> bool {

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crate::dex_interpreter::DexValue;
 
-use super::{TlsSession, TlsStep};
+use super::{TlsSession, TlsStep, TrustAnchors};
 
 pub(crate) type SharedTcpStream = Arc<Mutex<TcpStream>>;
 
@@ -24,6 +24,15 @@ pub(crate) struct IoNetState {
     pub(crate) pending_values: HashMap<String, DexValue>,
     pub(crate) tls_sessions: HashMap<String, TlsSession>,
     pub(crate) ssl_contexts: HashMap<String, SslContextState>,
+    pub(crate) key_stores: HashMap<String, KeyStoreState>,
+    pub(crate) trust_anchors: HashMap<String, TrustAnchors>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct KeyStoreState {
+    pub(crate) store_type: String,
+    pub(crate) loaded: bool,
+    pub(crate) certificates: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -48,6 +57,8 @@ impl IoNetState {
             pending_values: HashMap::new(),
             tls_sessions: HashMap::new(),
             ssl_contexts: HashMap::new(),
+            key_stores: HashMap::new(),
+            trust_anchors: HashMap::new(),
         }
     }
 

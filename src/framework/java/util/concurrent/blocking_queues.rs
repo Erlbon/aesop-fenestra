@@ -4,7 +4,23 @@ use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC
 
 // cite: libcore PriorityBlockingQueue.java#PriorityBlockingQueue
 // cite: libcore LinkedBlockingQueue.java#LinkedBlockingQueue
+// cite: libcore SynchronousQueue.java#SynchronousQueue
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/concurrent/SynchronousQueue;",
+        superclass: Some("Ljava/util/AbstractQueue;"),
+        interfaces: &["Ljava/util/Queue;", "Ljava/io/Serializable;"],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: synchronous_queue_init,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/util/concurrent/PriorityBlockingQueue;",
         superclass: Some("Ljava/util/AbstractQueue;"),
@@ -120,6 +136,10 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+fn synchronous_queue_init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn queue_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {

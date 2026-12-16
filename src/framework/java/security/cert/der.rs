@@ -101,6 +101,11 @@ fn general_names(content: &[u8]) -> Vec<GeneralName> {
 }
 
 // cite: libcore X509Certificate.java#getSubjectAlternativeNames
+pub(crate) fn first_element_len(input: &[u8]) -> Option<usize> {
+    let (_, rest) = read_tlv(input)?;
+    Some(input.len() - rest.len())
+}
+
 pub(crate) fn subject_alternative_names(certificate: &[u8]) -> Option<Vec<GeneralName>> {
     let (outer, _) = read_tlv(certificate)?;
     if outer.tag != TAG_SEQUENCE {
