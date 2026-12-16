@@ -13,6 +13,7 @@ const PROXY: &str = "Ljava/net/Proxy;";
 const PROXY_TYPE: &str = "Ljava/net/Proxy$Type;";
 const NO_PROXY: &str = "Ljava/net/Proxy;:NO_PROXY";
 const PROXY_SELECTOR: &str = "Ljava/net/ProxySelector;";
+const PROXY_TYPES: &[&str] = &["DIRECT", "HTTP", "SOCKS"];
 
 // cite: libcore Proxy.java#Proxy, NO_PROXY, type, address
 // cite: libcore ProxySelector.java#ProxySelector, getDefault
@@ -24,10 +25,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         interfaces: &[],
         modifiers: ACC_PUBLIC | ACC_FINAL | ACC_ENUM,
         new_instance: None,
-        enum_constants: &["DIRECT", "HTTP", "SOCKS"],
+        enum_constants: PROXY_TYPES,
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: libcore Proxy.java#Type
+            MethodSpec {
+                name: "values",
+                proto: "()[Ljava/net/Proxy$Type;",
+                handler: proxy_type_values,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: PROXY,
@@ -90,6 +98,16 @@ fn no_proxy(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
 
 fn is_no_proxy(value: &DexValue) -> bool {
     matches!(value, DexValue::Reference(reference) if &**reference == NO_PROXY)
+}
+
+fn proxy_type_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let elements = PROXY_TYPES
+        .iter()
+        .map(|name| DexValue::Reference(Rc::from(format!("{PROXY_TYPE}.{name}"))))
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[Ljava/net/Proxy$Type;", elements),
+    )))
 }
 
 fn proxy_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

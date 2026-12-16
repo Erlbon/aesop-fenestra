@@ -107,7 +107,33 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    FrameworkClassSpec {
+        descriptor: "Landroid/net/ssl/SSLSockets;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base SSLSockets.java#isSupportedSocket
+            MethodSpec {
+                name: "isSupportedSocket",
+                proto: "(Ljavax/net/ssl/SSLSocket;)Z",
+                handler: is_supported_socket,
+            },
+        ],
+    },
 ];
+
+fn is_supported_socket(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(socket) = call.arg(0) else {
+        return Ok(None);
+    };
+    let supported = call.value_class_descriptor(socket) == Some(SSL_SOCKET_IMPL);
+    Ok(Some(DexExecutionResult::Int(i32::from(supported))))
+}
 
 // cite: libcore SSLSocketFactory.java#createSocket
 pub(crate) fn layer_socket(

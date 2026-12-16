@@ -488,27 +488,33 @@ fn math_abs_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
 }
 
 fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([DexValue::Long(x), DexValue::Long(y)]) = call.args() else {
+    let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    if *y == 0 {
+    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+        return Ok(None);
+    };
+    if y == 0 {
         return Ok(Some(divide_by_zero(call)));
     }
-    let quotient = x.wrapping_div(*y);
-    let adjust = i64::from((x ^ y) < 0 && quotient.wrapping_mul(*y) != *x);
+    let quotient = x.wrapping_div(y);
+    let adjust = i64::from((x ^ y) < 0 && quotient.wrapping_mul(y) != x);
     Ok(Some(DexExecutionResult::Value(DexValue::Long(
         quotient - adjust,
     ))))
 }
 
 fn math_floor_mod_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([DexValue::Long(x), DexValue::Long(y)]) = call.args() else {
+    let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    if *y == 0 {
+    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+        return Ok(None);
+    };
+    if y == 0 {
         return Ok(Some(divide_by_zero(call)));
     }
-    let remainder = x.wrapping_rem(*y);
+    let remainder = x.wrapping_rem(y);
     let adjust = remainder != 0 && (remainder ^ y) < 0;
     Ok(Some(DexExecutionResult::Value(DexValue::Long(if adjust {
         remainder + y

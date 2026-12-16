@@ -27,7 +27,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: SESSION_METHODS,
     },
     FrameworkClassSpec {
         descriptor: SSL_SESSION_IMPL,
@@ -38,58 +38,60 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[
-            MethodSpec {
-                name: "getProtocol",
-                proto: "()Ljava/lang/String;",
-                handler: get_protocol,
-            },
-            MethodSpec {
-                name: "getCipherSuite",
-                proto: "()Ljava/lang/String;",
-                handler: get_cipher_suite,
-            },
-            MethodSpec {
-                name: "getPeerCertificates",
-                proto: "()[Ljava/security/cert/Certificate;",
-                handler: get_peer_certificates,
-            },
-            MethodSpec {
-                name: "getLocalCertificates",
-                proto: "()[Ljava/security/cert/Certificate;",
-                handler: get_local_certificates,
-            },
-            MethodSpec {
-                name: "getPeerHost",
-                proto: "()Ljava/lang/String;",
-                handler: get_peer_host,
-            },
-            MethodSpec {
-                name: "getPeerPort",
-                proto: "()I",
-                handler: get_peer_port,
-            },
-            MethodSpec {
-                name: "isValid",
-                proto: "()Z",
-                handler: is_valid,
-            },
-            MethodSpec {
-                name: "getId",
-                proto: "()[B",
-                handler: get_id,
-            },
-            MethodSpec {
-                name: "getCreationTime",
-                proto: "()J",
-                handler: get_creation_time,
-            },
-            MethodSpec {
-                name: "invalidate",
-                proto: "()V",
-                handler: invalidate,
-            },
-        ],
+        methods: SESSION_METHODS,
+    },
+];
+
+const SESSION_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "getProtocol",
+        proto: "()Ljava/lang/String;",
+        handler: get_protocol,
+    },
+    MethodSpec {
+        name: "getCipherSuite",
+        proto: "()Ljava/lang/String;",
+        handler: get_cipher_suite,
+    },
+    MethodSpec {
+        name: "getPeerCertificates",
+        proto: "()[Ljava/security/cert/Certificate;",
+        handler: get_peer_certificates,
+    },
+    MethodSpec {
+        name: "getLocalCertificates",
+        proto: "()[Ljava/security/cert/Certificate;",
+        handler: get_local_certificates,
+    },
+    MethodSpec {
+        name: "getPeerHost",
+        proto: "()Ljava/lang/String;",
+        handler: get_peer_host,
+    },
+    MethodSpec {
+        name: "getPeerPort",
+        proto: "()I",
+        handler: get_peer_port,
+    },
+    MethodSpec {
+        name: "isValid",
+        proto: "()Z",
+        handler: is_valid,
+    },
+    MethodSpec {
+        name: "getId",
+        proto: "()[B",
+        handler: get_id,
+    },
+    MethodSpec {
+        name: "getCreationTime",
+        proto: "()J",
+        handler: get_creation_time,
+    },
+    MethodSpec {
+        name: "invalidate",
+        proto: "()V",
+        handler: invalidate,
     },
 ];
 

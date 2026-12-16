@@ -657,3 +657,99 @@ fn default_proxy_selector_without_proxy_properties_selects_direct() {
         "{proxy_type:?}"
     );
 }
+
+#[test]
+fn math_floor_div_and_mod_take_wide_long_arguments_like_libcore() {
+    // cite: libcore Math.java#floorDiv, floorMod
+    let program = DexProgram::new(Vec::new());
+    let wide = |x: i64, y: i64| {
+        vec![
+            DexValue::Long(x),
+            DexValue::Long(x),
+            DexValue::Long(y),
+            DexValue::Long(y),
+        ]
+    };
+    let div = value_of(invoke(
+        &program,
+        "Ljava/lang/Math;",
+        "floorDiv",
+        "J",
+        &["J", "J"],
+        wide(-7, 2),
+    ));
+    let modulo = value_of(invoke(
+        &program,
+        "Ljava/lang/Math;",
+        "floorMod",
+        "J",
+        &["J", "J"],
+        wide(-7, 2),
+    ));
+    assert_eq!(div, DexValue::Long(-4));
+    assert_eq!(modulo, DexValue::Long(1));
+    assert_eq!(
+        thrown_class(invoke(
+            &program,
+            "Ljava/lang/Math;",
+            "floorDiv",
+            "J",
+            &["J", "J"],
+            wide(1, 0)
+        )),
+        "Ljava/lang/ArithmeticException;"
+    );
+}
+
+#[test]
+fn linked_blocking_queue_poll_with_zero_timeout_and_drain_to() {
+    // cite: libcore LinkedBlockingQueue.java#poll, drainTo
+    let program = DexProgram::new(Vec::new());
+    let queue = program.allocate_object("Ljava/util/concurrent/LinkedBlockingQueue;".to_owned());
+    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    for (class, receiver) in [
+        ("Ljava/util/concurrent/LinkedBlockingQueue;", &queue),
+        ("Ljava/util/ArrayList;", &target),
+    ] {
+        invoke(&program, class, "<init>", "V", &[], vec![receiver.clone()]);
+    }
+    for item in ["a", "b", "c"] {
+        invoke(
+            &program,
+            "Ljava/util/concurrent/LinkedBlockingQueue;",
+            "offer",
+            "Z",
+            &["Ljava/lang/Object;"],
+            vec![queue.clone(), string(item)],
+        );
+    }
+    let drained = invoke(
+        &program,
+        "Ljava/util/concurrent/LinkedBlockingQueue;",
+        "drainTo",
+        "I",
+        &["Ljava/util/Collection;", "I"],
+        vec![queue.clone(), target, DexValue::Int(2)],
+    );
+    assert_eq!(drained, Some(DexExecutionResult::Int(2)));
+    let unit = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
+    ));
+    let polled = |queue: &DexValue| {
+        value_of(invoke(
+            &program,
+            "Ljava/util/concurrent/LinkedBlockingQueue;",
+            "poll",
+            "Ljava/lang/Object;",
+            &["J", "Ljava/util/concurrent/TimeUnit;"],
+            vec![
+                queue.clone(),
+                DexValue::Long(0),
+                DexValue::Long(0),
+                unit.clone(),
+            ],
+        ))
+    };
+    assert_eq!(polled(&queue), string("c"));
+    assert_eq!(polled(&queue), DexValue::Null);
+}

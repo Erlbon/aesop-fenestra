@@ -178,6 +178,9 @@ pub(crate) enum PendingOp {
     WriteProgress {
         written: usize,
     },
+    QueueWait {
+        since: Instant,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

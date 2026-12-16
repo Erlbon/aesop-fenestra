@@ -371,6 +371,11 @@ const ARRAY_LIST_METHODS: &[MethodSpec] = &[
 
 const COPY_ON_WRITE_ARRAY_LIST_METHODS: &[MethodSpec] = &[
     MethodSpec {
+        name: "clear",
+        proto: "()V",
+        handler: list_clear,
+    },
+    MethodSpec {
         name: "<init>",
         proto: "()V",
         handler: init_empty_list,

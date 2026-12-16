@@ -355,10 +355,9 @@ pub(crate) fn unknown_host(call: &FrameworkCall<'_>, host: &str) -> DexExecution
 }
 
 fn host_argument(call: &FrameworkCall<'_>) -> Option<Option<String>> {
-    match call.arg(0) {
-        Some(DexValue::String(host)) => Some(Some(host.to_string())),
-        Some(DexValue::Null) => Some(None),
-        _ => None,
+    match call.arg(0)? {
+        DexValue::Null => Some(None),
+        host => call.vm().string_text(host).map(Some),
     }
 }
 

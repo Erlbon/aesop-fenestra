@@ -60,6 +60,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         }],
     },
     FrameworkClassSpec {
+        descriptor: "Landroid/net/http/X509TrustManagerExtensions;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base X509TrustManagerExtensions.java#X509TrustManagerExtensions, checkServerTrusted
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljavax/net/ssl/X509TrustManager;)V",
+                handler: extensions_init,
+            },
+            MethodSpec {
+                name: "checkServerTrusted",
+                proto: "([Ljava/security/cert/X509Certificate;Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;",
+                handler: extensions_check_server_trusted,
+            },
+        ],
+    },
+    FrameworkClassSpec {
         descriptor: TRUST_MANAGER_FACTORY,
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[],
@@ -177,6 +200,46 @@ fn trust_manager_check_server_trusted(
         Ok(()) => DexExecutionResult::Void,
         Err(detail) => errors::throw(call, CERTIFICATE_EXCEPTION, &detail),
     }))
+}
+
+fn extensions_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(manager)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    if !is_default_trust_manager(call, manager) {
+        return Ok(None);
+    }
+    let anchors = trust_anchors_of(call, manager);
+    let key = call.value_identity_key(receiver);
+    call.io_net_mut().trust_anchors.insert(key, anchors);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn extensions_check_server_trusted(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(chain_value), Some(host)) = (
+        call.arg(0),
+        call.arg(1),
+        call.arg(3).and_then(|host| text_of(call, host)),
+    ) else {
+        return Ok(None);
+    };
+    let Some(chain) = certificate_chain_der(call, chain_value) else {
+        return Ok(None);
+    };
+    let anchors = trust_anchors_of(call, receiver);
+    if let Err(detail) = verify_chain_native(&chain, Some(&host), &anchors) {
+        return Ok(Some(errors::throw(call, CERTIFICATE_EXCEPTION, &detail)));
+    }
+    let Some(certificates) = call.vm().array_to_vec(chain_value) else {
+        return Ok(None);
+    };
+    let list = call.alloc_object("Ljava/util/ArrayList;");
+    call.collections_mut()
+        .list_entries
+        .insert_value(&list, certificates);
+    Ok(Some(DexExecutionResult::Value(list)))
 }
 
 pub(crate) fn trust_anchors_of(call: &FrameworkCall<'_>, value: &DexValue) -> TrustAnchors {
