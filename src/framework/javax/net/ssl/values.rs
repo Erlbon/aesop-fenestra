@@ -19,6 +19,10 @@ pub(crate) fn boolean(value: bool) -> Option<DexExecutionResult> {
     Some(DexExecutionResult::Int(i32::from(value)))
 }
 
+pub(crate) fn is_null_reference(value: &DexValue) -> bool {
+    matches!(value, DexValue::Null | DexValue::Int(0))
+}
+
 pub(crate) fn string_value(text: &str) -> DexValue {
     DexValue::String(Rc::from(text))
 }

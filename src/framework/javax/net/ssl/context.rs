@@ -7,12 +7,12 @@ use crate::framework::java::net::socket::connect_host_port;
 use crate::framework::java::net::{errors, inet};
 use crate::framework::java::security::NO_SUCH_ALGORITHM_EXCEPTION;
 use crate::framework::javax::net::{finish_pending_socket, pending_socket};
-use crate::framework::state::{supported_cipher_suites, SslContextState, TrustMode};
+use crate::framework::state::{supported_cipher_suites, SslContextState, TrustAnchors, TrustMode};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
 
 use super::socket::layer_socket;
-use super::trust::{is_default_trust_manager, X509_TRUST_MANAGER};
-use super::values::{field, string_array, string_value, text_of};
+use super::trust::{is_default_trust_manager, trust_anchors_of, X509_TRUST_MANAGER};
+use super::values::{field, is_null_reference, string_array, string_value, text_of};
 
 pub(crate) const SSL_CONTEXT: &str = "Ljavax/net/ssl/SSLContext;";
 pub(crate) const SSL_SOCKET_FACTORY: &str = "Ljavax/net/ssl/SSLSocketFactory;";
@@ -171,11 +171,11 @@ fn context_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     else {
         return Ok(None);
     };
-    if !matches!(key_managers, DexValue::Null) {
+    if !is_null_reference(key_managers) {
         return Ok(None);
     }
     let mut trust_manager = None;
-    if !matches!(trust_managers, DexValue::Null) {
+    if !is_null_reference(trust_managers) {
         let managers = call.vm().array_to_vec(trust_managers).unwrap_or_default();
         for manager in managers {
             let implements = call
@@ -259,7 +259,8 @@ pub(crate) fn factory_trust(
         Some(manager) if !is_default_trust_manager(call, &manager) => {
             (TrustMode::Recorded, Some(manager))
         }
-        _ => (TrustMode::Native, None),
+        Some(manager) => (TrustMode::Native(trust_anchors_of(call, &manager)), None),
+        None => (TrustMode::Native(TrustAnchors::Bundled), None),
     })
 }
 

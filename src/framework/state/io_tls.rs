@@ -18,8 +18,14 @@ pub(crate) const PROTOCOL_TLS13: &str = "TLSv1.3";
 pub(crate) const PROTOCOL_TLS12: &str = "TLSv1.2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrustAnchors {
+    Bundled,
+    Certificates(Vec<Vec<u8>>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TrustMode {
-    Native,
+    Native(TrustAnchors),
     Recorded,
 }
 
@@ -81,7 +87,7 @@ fn provider() -> ProviderArc {
         .clone()
 }
 
-fn native_verifier() -> Result<Arc<WebPkiServerVerifier>, String> {
+fn bundled_verifier() -> Result<Arc<WebPkiServerVerifier>, String> {
     static VERIFIER: OnceLock<Result<Arc<WebPkiServerVerifier>, String>> = OnceLock::new();
     VERIFIER
         .get_or_init(|| {
@@ -93,6 +99,30 @@ fn native_verifier() -> Result<Arc<WebPkiServerVerifier>, String> {
                 .map_err(|error| error.to_string())
         })
         .clone()
+}
+
+fn verifier_for(anchors: &TrustAnchors) -> Result<Arc<WebPkiServerVerifier>, String> {
+    let TrustAnchors::Certificates(certificates) = anchors else {
+        return bundled_verifier();
+    };
+    if certificates.is_empty() {
+        return Err("Trust anchor for certification path not found.".to_owned());
+    }
+    let mut roots = RootCertStore::empty();
+    for der in certificates {
+        roots
+            .add(CertificateDer::from(der.clone()))
+            .map_err(|error| error.to_string())?;
+    }
+    WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider())
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn check_certificate_der(der: &[u8]) -> Result<(), String> {
+    RootCertStore::empty()
+        .add(CertificateDer::from(der))
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn java_cipher_suite_name(suite: SupportedCipherSuite) -> String {
@@ -188,11 +218,24 @@ impl ServerCertVerifier for ChainVerifier {
     }
 }
 
-pub(crate) fn verify_chain_native(chain: &[Vec<u8>], host: Option<&str>) -> Result<(), String> {
+pub(crate) fn verify_chain_native(
+    chain: &[Vec<u8>],
+    host: Option<&str>,
+    anchors: &TrustAnchors,
+) -> Result<(), String> {
+    verify_chain_at(chain, host, anchors, UnixTime::now())
+}
+
+pub(crate) fn verify_chain_at(
+    chain: &[Vec<u8>],
+    host: Option<&str>,
+    anchors: &TrustAnchors,
+    now: UnixTime,
+) -> Result<(), String> {
     let Some((end_entity, intermediates)) = chain.split_first() else {
         return Err("empty certificate chain".to_owned());
     };
-    let verifier = native_verifier()?;
+    let verifier = verifier_for(anchors)?;
     let intermediates: Vec<CertificateDer<'_>> = intermediates
         .iter()
         .map(|der| CertificateDer::from(der.as_slice()))
@@ -203,7 +246,7 @@ pub(crate) fn verify_chain_native(chain: &[Vec<u8>], host: Option<&str>) -> Resu
         &intermediates,
         &name,
         &[],
-        UnixTime::now(),
+        now,
     );
     match result {
         Ok(_) => Ok(()),
@@ -285,7 +328,10 @@ impl TlsSession {
         let versions = protocol_versions(&self.params.protocols)?;
         let provider = selected_provider(&self.params)?;
         let verifier = ChainVerifier {
-            inner: native_verifier()?,
+            inner: match &self.trust {
+                TrustMode::Native(anchors) => verifier_for(anchors)?,
+                TrustMode::Recorded => bundled_verifier()?,
+            },
             mode: self.trust.clone(),
             require_hostname: self
                 .params

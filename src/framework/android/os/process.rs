@@ -102,6 +102,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/os/StrictMode$ThreadPolicy;",
                 handler: get_thread_policy,
             },
+            // cite: frameworks-base StrictMode.java#noteSlowCall, DETECT_THREAD_CUSTOM
+            MethodSpec {
+                name: "noteSlowCall",
+                proto: "(Ljava/lang/String;)V",
+                handler: noop_void,
+            },
         ],
     },
     FrameworkClassSpec {

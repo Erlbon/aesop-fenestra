@@ -1,4 +1,5 @@
 pub(crate) mod der;
+pub(crate) mod factory;
 
 use std::rc::Rc;
 

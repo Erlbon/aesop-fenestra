@@ -1,6 +1,7 @@
 pub(crate) mod errors;
 pub(crate) mod host_wait;
 pub(crate) mod inet;
+pub(crate) mod proxy;
 pub(crate) mod socket;
 pub(crate) mod socket_io;
 

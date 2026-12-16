@@ -262,6 +262,16 @@ fn connected_plain_socket(program: &DexProgram, port: u16) -> DexValue {
 }
 
 fn socket_factory(program: &DexProgram, trust_manager: Option<DexValue>) -> DexValue {
+    let trust_managers = match trust_manager {
+        Some(manager) => {
+            program.allocate_filled_array("[Ljavax/net/ssl/TrustManager;".to_owned(), vec![manager])
+        }
+        None => DexValue::Null,
+    };
+    socket_factory_with(program, trust_managers, DexValue::Null)
+}
+
+fn socket_factory_with(program: &DexProgram, trust_managers: DexValue, null: DexValue) -> DexValue {
     let context = value_of(invoke(
         program,
         SSL_CONTEXT,
@@ -270,12 +280,6 @@ fn socket_factory(program: &DexProgram, trust_manager: Option<DexValue>) -> DexV
         &["Ljava/lang/String;"],
         vec![string("TLS")],
     ));
-    let trust_managers = match trust_manager {
-        Some(manager) => {
-            program.allocate_filled_array("[Ljavax/net/ssl/TrustManager;".to_owned(), vec![manager])
-        }
-        None => DexValue::Null,
-    };
     assert_eq!(
         invoke(
             program,
@@ -287,12 +291,7 @@ fn socket_factory(program: &DexProgram, trust_manager: Option<DexValue>) -> DexV
                 "[Ljavax/net/ssl/TrustManager;",
                 "Ljava/security/SecureRandom;"
             ],
-            vec![
-                context.clone(),
-                DexValue::Null,
-                trust_managers,
-                DexValue::Null
-            ],
+            vec![context.clone(), null.clone(), trust_managers, null],
         ),
         Some(DexExecutionResult::Void)
     );
@@ -749,5 +748,293 @@ fn ssl_context_rejects_unknown_protocol_and_uninitialized_socket_factory() {
             vec![context],
         )),
         "Ljava/lang/IllegalStateException;"
+    );
+}
+
+const FDROID_LEAF_DER: &[u8] =
+    include_bytes!("fixtures/tls/public_f_droid_org_leaf_2026_11_26.der");
+const LETS_ENCRYPT_YR2_DER: &[u8] = include_bytes!("fixtures/tls/public_lets_encrypt_yr2.der");
+const ISRG_ROOT_YR_CROSS_DER: &[u8] =
+    include_bytes!("fixtures/tls/public_isrg_root_yr_cross_x1.der");
+const KEY_STORE: &str = "Ljava/security/KeyStore;";
+const CERTIFICATE_FACTORY: &str = "Ljava/security/cert/CertificateFactory;";
+const TRUST_MANAGER_FACTORY: &str = "Ljavax/net/ssl/TrustManagerFactory;";
+
+fn signed_bytes(program: &DexProgram, bytes: &[u8]) -> DexValue {
+    program.allocate_filled_array(
+        "[B".to_owned(),
+        bytes
+            .iter()
+            .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+            .collect(),
+    )
+}
+
+fn byte_stream(program: &DexProgram, bytes: &[u8]) -> DexValue {
+    let array = signed_bytes(program, bytes);
+    let stream = program.allocate_object("Ljava/io/ByteArrayInputStream;".to_owned());
+    invoke(
+        program,
+        "Ljava/io/ByteArrayInputStream;",
+        "<init>",
+        "V",
+        &["[B"],
+        vec![stream.clone(), array],
+    );
+    stream
+}
+
+fn generate_certificate(program: &DexProgram, bytes: &[u8]) -> Option<DexExecutionResult> {
+    let factory = value_of(invoke(
+        program,
+        CERTIFICATE_FACTORY,
+        "getInstance",
+        CERTIFICATE_FACTORY,
+        &["Ljava/lang/String;"],
+        vec![string("X.509")],
+    ));
+    let stream = byte_stream(program, bytes);
+    invoke(
+        program,
+        CERTIFICATE_FACTORY,
+        "generateCertificate",
+        "Ljava/security/cert/Certificate;",
+        &["Ljava/io/InputStream;"],
+        vec![factory, stream],
+    )
+}
+
+fn loaded_key_store(program: &DexProgram, store_type: &str) -> DexValue {
+    let store = value_of(invoke(
+        program,
+        KEY_STORE,
+        "getInstance",
+        KEY_STORE,
+        &["Ljava/lang/String;"],
+        vec![string(store_type)],
+    ));
+    assert_eq!(
+        invoke(
+            program,
+            KEY_STORE,
+            "load",
+            "V",
+            &["Ljava/io/InputStream;", "[C"],
+            vec![store.clone(), DexValue::Int(0), DexValue::Int(0)],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    store
+}
+
+fn set_certificate_entry(program: &DexProgram, store: &DexValue, alias: &str, der: &[u8]) {
+    let certificate = value_of(generate_certificate(program, der));
+    assert_eq!(
+        invoke(
+            program,
+            KEY_STORE,
+            "setCertificateEntry",
+            "V",
+            &["Ljava/lang/String;", "Ljava/security/cert/Certificate;"],
+            vec![store.clone(), string(alias), certificate],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+}
+
+fn trust_managers_for(program: &DexProgram, store: DexValue) -> DexValue {
+    let factory = value_of(invoke(
+        program,
+        TRUST_MANAGER_FACTORY,
+        "getInstance",
+        TRUST_MANAGER_FACTORY,
+        &["Ljava/lang/String;"],
+        vec![string("PKIX")],
+    ));
+    assert_eq!(
+        invoke(
+            program,
+            TRUST_MANAGER_FACTORY,
+            "init",
+            "V",
+            &["Ljava/security/KeyStore;"],
+            vec![factory.clone(), store],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    value_of(invoke(
+        program,
+        TRUST_MANAGER_FACTORY,
+        "getTrustManagers",
+        "[Ljavax/net/ssl/TrustManager;",
+        &[],
+        vec![factory],
+    ))
+}
+
+fn handshake_with_trust_managers(
+    program: &DexProgram,
+    trust_managers: DexValue,
+) -> Option<DexExecutionResult> {
+    let (port, server) = local_tls_server(|stream| {
+        let mut request = [0u8; 1];
+        let _ = stream.read(&mut request);
+    });
+    let factory = socket_factory_with(program, trust_managers, DexValue::Int(0));
+    let (_, secure) = tls_socket(program, &factory, port);
+    let outcome = invoke(
+        program,
+        SSL_SOCKET,
+        "startHandshake",
+        "V",
+        &[],
+        vec![secure.clone()],
+    );
+    invoke(
+        program,
+        "Ljava/net/Socket;",
+        "close",
+        "V",
+        &[],
+        vec![secure],
+    );
+    server.join().expect("server thread");
+    outcome
+}
+
+#[test]
+fn tls_trust_manager_from_app_key_store_trusts_exactly_its_certificates() {
+    // cite: libcore KeyStore.java#getInstance, load, setCertificateEntry
+    // cite: libcore TrustManagerFactory.java#init, getTrustManagers
+    // cite: libcore SSLContext.java#init
+    let program = DexProgram::new(Vec::new());
+    let app_store = loaded_key_store(&program, "BKS");
+    set_certificate_entry(&program, &app_store, "local", TEST_ONLY_CERT_DER);
+    let trusted = trust_managers_for(&program, app_store);
+    assert_eq!(
+        handshake_with_trust_managers(&program, trusted),
+        Some(DexExecutionResult::Void)
+    );
+
+    let empty_store = loaded_key_store(&program, "PKCS12");
+    let empty = trust_managers_for(&program, empty_store);
+    assert_eq!(
+        thrown_class(handshake_with_trust_managers(&program, empty)),
+        "Ljavax/net/ssl/SSLHandshakeException;"
+    );
+
+    let system_store = loaded_key_store(&program, "AndroidCAStore");
+    let system = trust_managers_for(&program, system_store);
+    assert_eq!(
+        thrown_class(handshake_with_trust_managers(&program, system)),
+        "Ljavax/net/ssl/SSLHandshakeException;"
+    );
+
+    let null_store = trust_managers_for(&program, DexValue::Int(0));
+    assert_eq!(
+        thrown_class(handshake_with_trust_managers(&program, null_store)),
+        "Ljavax/net/ssl/SSLHandshakeException;"
+    );
+}
+
+#[test]
+fn app_key_store_does_not_trust_a_bundled_root_it_does_not_hold() {
+    // cite: libcore TrustManagerFactory.java#init
+    // cite: libcore X509TrustManager.java#checkServerTrusted
+    use crate::framework::state::{verify_chain_at, TrustAnchors};
+    let chain = vec![
+        FDROID_LEAF_DER.to_vec(),
+        LETS_ENCRYPT_YR2_DER.to_vec(),
+        ISRG_ROOT_YR_CROSS_DER.to_vec(),
+    ];
+    let inside_validity =
+        rustls::pki_types::UnixTime::since_unix_epoch(Duration::from_secs(1_796_083_200));
+    assert_eq!(
+        verify_chain_at(
+            &chain,
+            Some("f-droid.org"),
+            &TrustAnchors::Bundled,
+            inside_validity
+        ),
+        Ok(())
+    );
+    assert!(verify_chain_at(
+        &chain,
+        Some("f-droid.org"),
+        &TrustAnchors::Certificates(vec![TEST_ONLY_CERT_DER.to_vec()]),
+        inside_validity
+    )
+    .is_err());
+    assert_eq!(
+        verify_chain_at(
+            &chain[..2],
+            Some("f-droid.org"),
+            &TrustAnchors::Certificates(vec![ISRG_ROOT_YR_CROSS_DER.to_vec()]),
+            inside_validity
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn key_store_and_certificate_factory_report_their_contract_errors() {
+    // cite: libcore KeyStore.java#getInstance, setCertificateEntry
+    // cite: libcore CertificateFactory.java#getInstance, generateCertificate
+    let program = DexProgram::new(Vec::new());
+    assert_eq!(
+        thrown_class(invoke(
+            &program,
+            KEY_STORE,
+            "getInstance",
+            KEY_STORE,
+            &["Ljava/lang/String;"],
+            vec![string("NoSuchStore")],
+        )),
+        "Ljava/security/KeyStoreException;"
+    );
+    let unloaded = value_of(invoke(
+        &program,
+        KEY_STORE,
+        "getInstance",
+        KEY_STORE,
+        &["Ljava/lang/String;"],
+        vec![string("BKS")],
+    ));
+    let certificate = value_of(generate_certificate(&program, TEST_ONLY_CERT_DER));
+    assert_eq!(
+        thrown_class(invoke(
+            &program,
+            KEY_STORE,
+            "setCertificateEntry",
+            "V",
+            &["Ljava/lang/String;", "Ljava/security/cert/Certificate;"],
+            vec![unloaded, string("local"), certificate.clone()],
+        )),
+        "Ljava/security/KeyStoreException;"
+    );
+    assert_eq!(
+        thrown_class(generate_certificate(&program, b"not a certificate")),
+        "Ljava/security/cert/CertificateException;"
+    );
+    let encoded = text_of(value_of(invoke(
+        &program,
+        "Landroid/util/Base64;",
+        "encodeToString",
+        "Ljava/lang/String;",
+        &["[B", "I"],
+        vec![signed_bytes(&program, TEST_ONLY_CERT_DER), DexValue::Int(0)],
+    )));
+    let pem = format!("-----BEGIN CERTIFICATE-----\n{encoded}-----END CERTIFICATE-----\n");
+    let from_pem = value_of(generate_certificate(&program, pem.as_bytes()));
+    assert_eq!(
+        invoke(
+            &program,
+            "Ljava/security/cert/Certificate;",
+            "equals",
+            "Z",
+            &["Ljava/lang/Object;"],
+            vec![from_pem, certificate],
+        ),
+        Some(DexExecutionResult::Int(1))
     );
 }

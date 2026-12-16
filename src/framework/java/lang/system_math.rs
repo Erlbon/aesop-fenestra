@@ -75,6 +75,17 @@ const MATH_METHODS: &[MethodSpec] = &[
         proto: "(J)J",
         handler: math_abs_long,
     },
+    // cite: libcore Math.java#floorDiv, floorMod
+    MethodSpec {
+        name: "floorDiv",
+        proto: "(JJ)J",
+        handler: math_floor_div_long,
+    },
+    MethodSpec {
+        name: "floorMod",
+        proto: "(JJ)J",
+        handler: math_floor_mod_long,
+    },
     MethodSpec {
         name: "abs",
         proto: "(F)F",
@@ -474,6 +485,46 @@ fn math_abs_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     };
     Ok(java_primitives::single_long_argument(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::Long(value.wrapping_abs()))))
+}
+
+fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+        return Ok(None);
+    };
+    if y == 0 {
+        return Ok(Some(divide_by_zero(call)));
+    }
+    let quotient = x.wrapping_div(y);
+    let adjust = i64::from((x ^ y) < 0 && quotient.wrapping_mul(y) != x);
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        quotient - adjust,
+    ))))
+}
+
+fn math_floor_mod_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+        return Ok(None);
+    };
+    if y == 0 {
+        return Ok(Some(divide_by_zero(call)));
+    }
+    let remainder = x.wrapping_rem(y);
+    let adjust = remainder != 0 && (remainder ^ y) < 0;
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(if adjust {
+        remainder + y
+    } else {
+        remainder
+    }))))
+}
+
+fn divide_by_zero(call: &FrameworkCall<'_>) -> DexExecutionResult {
+    crate::framework::java::net::errors::throw(call, "Ljava/lang/ArithmeticException;", "/ by zero")
 }
 
 fn math_abs_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
