@@ -341,10 +341,98 @@ impl dyn FrameworkVm + '_ {
                 input,
                 search_start: 0,
                 last_groups: Vec::new(),
+                region: None,
+                anchoring_bounds: true,
+                transparent_bounds: false,
             },
         );
 
         Some(matcher)
+    }
+
+    // cite: libcore Matcher.java#region, lookingAt, useAnchoringBounds, useTransparentBounds
+    pub(crate) fn regex_matcher_region(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let [matcher, DexValue::Int(start), DexValue::Int(end)] = invocation.arguments.as_slice()
+        else {
+            return None;
+        };
+        let matcher_key = map_identity_key(matcher);
+        let mut runtime = self.framework().text.borrow_mut();
+        let state = runtime.regex_matchers.get_mut(&matcher_key)?;
+        let length = utf16_units_before_byte(&state.input, state.input.len())?;
+        if *start < 0 || *start > *end || *end > length {
+            return None;
+        }
+        let from = utf16_units_to_byte_index(&state.input, *start)?;
+        let to = utf16_units_to_byte_index(&state.input, *end)?;
+        state.region = Some((from, to));
+        state.search_start = from;
+        state.last_groups.clear();
+        Some(matcher.clone())
+    }
+
+    pub(crate) fn regex_matcher_looking_at(&self, invocation: &DexInvocation) -> Option<i32> {
+        let matcher_key = regex_matcher_key(invocation)?;
+        let (pattern, input, region, anchoring, transparent) = {
+            let runtime = self.framework().text.borrow();
+            let state = runtime.regex_matchers.get(&matcher_key)?;
+            (
+                state.pattern.clone(),
+                state.input.clone(),
+                state.region,
+                state.anchoring_bounds,
+                state.transparent_bounds,
+            )
+        };
+        let (from, to) = region.unwrap_or((0, input.len()));
+        let (found, offset) = match (anchoring, transparent) {
+            (true, false) => {
+                let regex = cached_regex(&format!("^(?:{pattern})"))?;
+                (regex.captures(&input[from..to]), from)
+            }
+            (false, true) if to == input.len() => {
+                let regex = cached_regex(&pattern)?;
+                let captures = regex
+                    .captures_at(&input, from)
+                    .filter(|captures| captures.get(0).is_some_and(|m| m.start() == from));
+                (captures, 0)
+            }
+            _ => return None,
+        };
+        let Some(captures) = found else {
+            self.write_regex_matcher_no_match(&matcher_key, from)?;
+            return Some(0);
+        };
+        let groups = regex_capture_groups(&captures)
+            .into_iter()
+            .map(|range| {
+                range.map(|range| RegexMatchRange {
+                    start: range.start + offset,
+                    end: range.end + offset,
+                })
+            })
+            .collect();
+        let end = captures.get(0)?.end() + offset;
+        self.write_regex_matcher_match(&matcher_key, end, groups)?;
+        Some(1)
+    }
+
+    pub(crate) fn regex_matcher_set_bounds(
+        &self,
+        invocation: &DexInvocation,
+        anchoring: bool,
+    ) -> Option<DexValue> {
+        let [matcher, DexValue::Int(enabled)] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        let mut runtime = self.framework().text.borrow_mut();
+        let state = runtime.regex_matchers.get_mut(&map_identity_key(matcher))?;
+        if anchoring {
+            state.anchoring_bounds = *enabled != 0;
+        } else {
+            state.transparent_bounds = *enabled != 0;
+        }
+        Some(matcher.clone())
     }
 
     pub(crate) fn regex_matcher_find(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -490,6 +578,9 @@ impl dyn FrameworkVm + '_ {
     ) -> Option<(String, String, usize)> {
         let runtime = self.framework().text.borrow();
         let state = runtime.regex_matchers.get(matcher_key)?;
+        if state.region.is_some() {
+            return None;
+        }
 
         Some((
             state.pattern.clone(),

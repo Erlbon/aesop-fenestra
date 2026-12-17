@@ -20,7 +20,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: libcore MatchResult.java#group, start, end
+            MethodSpec {
+                name: "group",
+                proto: "()Ljava/lang/String;",
+                handler: matcher_group,
+            },
+            MethodSpec {
+                name: "group",
+                proto: "(I)Ljava/lang/String;",
+                handler: matcher_group,
+            },
+            MethodSpec {
+                name: "start",
+                proto: "()I",
+                handler: matcher_start,
+            },
+            MethodSpec {
+                name: "start",
+                proto: "(I)I",
+                handler: matcher_start,
+            },
+            MethodSpec {
+                name: "end",
+                proto: "()I",
+                handler: matcher_end,
+            },
+            MethodSpec {
+                name: "end",
+                proto: "(I)I",
+                handler: matcher_end,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/util/regex/Pattern;",
@@ -82,6 +114,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "pattern",
                 proto: "()Ljava/util/regex/Pattern;",
                 handler: matcher_pattern,
+            },
+            // cite: libcore Matcher.java#region, lookingAt, useAnchoringBounds, useTransparentBounds
+            MethodSpec {
+                name: "region",
+                proto: "(II)Ljava/util/regex/Matcher;",
+                handler: matcher_region,
+            },
+            MethodSpec {
+                name: "lookingAt",
+                proto: "()Z",
+                handler: matcher_looking_at,
+            },
+            MethodSpec {
+                name: "useAnchoringBounds",
+                proto: "(Z)Ljava/util/regex/Matcher;",
+                handler: matcher_use_anchoring_bounds,
+            },
+            MethodSpec {
+                name: "useTransparentBounds",
+                proto: "(Z)Ljava/util/regex/Matcher;",
+                handler: matcher_use_transparent_bounds,
             },
             MethodSpec {
                 name: "matches",
@@ -208,6 +261,50 @@ fn matcher_pattern(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(call
         .vm()
         .regex_matcher_pattern(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn matcher_region(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .regex_matcher_region(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn matcher_looking_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .regex_matcher_looking_at(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn matcher_use_anchoring_bounds(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .regex_matcher_set_bounds(invocation, true)
+        .map(DexExecutionResult::Value))
+}
+
+fn matcher_use_transparent_bounds(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .regex_matcher_set_bounds(invocation, false)
         .map(DexExecutionResult::Value))
 }
 

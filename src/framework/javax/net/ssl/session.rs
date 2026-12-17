@@ -13,6 +13,7 @@ use super::SSL_PEER_UNVERIFIED_EXCEPTION;
 
 pub(crate) const SSL_SESSION: &str = "Ljavax/net/ssl/SSLSession;";
 pub(crate) const SSL_SESSION_IMPL: &str = "Ljavax/net/ssl/DefaultSSLSession;";
+const SSL_SESSION_CONTEXT_IMPL: &str = "Ljavax/net/ssl/DefaultSSLSessionContext;";
 pub(crate) const NULL_PROTOCOL: &str = "NONE";
 pub(crate) const NULL_CIPHER_SUITE: &str = "SSL_NULL_WITH_NULL_NULL";
 
@@ -30,6 +31,28 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: SESSION_METHODS,
     },
     FrameworkClassSpec {
+        descriptor: "Ljavax/net/ssl/SSLSessionContext;",
+        superclass: None,
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: CONTEXT_METHODS,
+    },
+    FrameworkClassSpec {
+        descriptor: SSL_SESSION_CONTEXT_IMPL,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljavax/net/ssl/SSLSessionContext;"],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: CONTEXT_METHODS,
+    },
+    FrameworkClassSpec {
         descriptor: SSL_SESSION_IMPL,
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[SSL_SESSION],
@@ -43,6 +66,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
 ];
 
 const SESSION_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "getSessionContext",
+        proto: "()Ljavax/net/ssl/SSLSessionContext;",
+        handler: get_session_context,
+    },
     MethodSpec {
         name: "getProtocol",
         proto: "()Ljava/lang/String;",
@@ -170,6 +198,56 @@ fn get_protocol(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 
 fn get_cipher_suite(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(read(call, cipher_field()))
+}
+
+// cite: libcore SSLSessionContext.java#setSessionTimeout, getSessionTimeout
+const CONTEXT_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "setSessionTimeout",
+        proto: "(I)V",
+        handler: set_session_timeout,
+    },
+    MethodSpec {
+        name: "getSessionTimeout",
+        proto: "()I",
+        handler: get_session_timeout,
+    },
+];
+
+fn timeout_field() -> DexFieldId {
+    field(SSL_SESSION_CONTEXT_IMPL, "sessionTimeout", "I")
+}
+
+fn set_session_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(seconds)]) = call.args() else {
+        return Ok(None);
+    };
+    if *seconds < 0 {
+        return Ok(Some(errors::throw(
+            call,
+            errors::ILLEGAL_ARGUMENT_EXCEPTION,
+            "seconds < 0",
+        )));
+    }
+    call.write_field(receiver, &timeout_field(), DexValue::Int(*seconds));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn get_session_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(match call.read_field(receiver, &timeout_field()) {
+        Some(DexValue::Int(seconds)) => Some(DexExecutionResult::Int(seconds)),
+        _ => None,
+    })
+}
+
+// cite: libcore SSLSession.java#getSessionContext
+fn get_session_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_object(SSL_SESSION_CONTEXT_IMPL),
+    )))
 }
 
 fn get_peer_host(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
