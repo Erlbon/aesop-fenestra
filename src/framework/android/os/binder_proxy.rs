@@ -1,0 +1,287 @@
+use std::rc::Rc;
+
+use crate::dex::{DexFieldId, DexMethodId, DexProto};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
+use crate::error::Result;
+use crate::framework::helpers::value_class_descriptor;
+use crate::framework::state::{ParcelData, EXCEPTION_CODES};
+use crate::framework::vm::FrameworkVm;
+use crate::framework::{
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
+    ACC_FINAL, ACC_PUBLIC,
+};
+
+use super::binder::INTERFACE_TRANSACTION;
+
+const PROXY: &str = "Landroid/os/BinderProxy;";
+const PARCEL: &str = "Landroid/os/Parcel;";
+const FLAG_ONEWAY: i32 = 1;
+
+// cite: frameworks-base BinderProxy.java#BinderProxy, transact, queryLocalInterface
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
+    descriptor: PROXY,
+    superclass: Some("Ljava/lang/Object;"),
+    interfaces: &["Landroid/os/IBinder;"],
+    modifiers: ACC_PUBLIC | ACC_FINAL,
+    new_instance: None,
+    enum_constants: &[],
+    static_fields: &[],
+    instance_fields: &[InstanceFieldSpec {
+        name: "mHandle",
+        type_descriptor: "I",
+        default: default_zero,
+        writable: true,
+    }],
+    methods: &[
+        // cite: frameworks-base BinderProxy.java#transact
+        MethodSpec {
+            name: "transact",
+            proto: "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z",
+            handler: transact,
+        },
+        // cite: frameworks-base BinderProxy.java#getInterfaceDescriptor
+        MethodSpec {
+            name: "getInterfaceDescriptor",
+            proto: "()Ljava/lang/String;",
+            handler: get_interface_descriptor,
+        },
+        // cite: frameworks-base BinderProxy.java#queryLocalInterface
+        MethodSpec {
+            name: "queryLocalInterface",
+            proto: "(Ljava/lang/String;)Landroid/os/IInterface;",
+            handler: query_local_interface,
+        },
+    ],
+}];
+
+fn default_zero(_ctx: &FrameworkFieldContext<'_>, _object: &DexValue) -> Option<DexValue> {
+    Some(DexValue::Int(0))
+}
+
+fn handle_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: PROXY.to_owned(),
+        name: "mHandle".to_owned(),
+        type_descriptor: "I".to_owned(),
+    }
+}
+
+pub(crate) fn new_proxy(vm: &dyn FrameworkVm, handle: i32) -> DexValue {
+    let proxy = vm.allocate_object(PROXY.to_owned());
+    vm.write_stored_instance_field(&proxy, &handle_field(), DexValue::Int(handle));
+    proxy
+}
+
+fn is_null(value: &DexValue) -> bool {
+    matches!(value, DexValue::Null | DexValue::Int(0))
+}
+
+struct RemoteReply {
+    handled: bool,
+    reply: Vec<u8>,
+}
+
+// cite: frameworks-base android_util_Binder.cpp#android_os_BinderProxy_transact
+fn remote_transact(
+    call: &FrameworkCall<'_>,
+    proxy: &DexValue,
+    code: i32,
+    data: &[u8],
+    flags: i32,
+) -> Result<Option<RemoteReply>> {
+    let Some(DexValue::Int(handle)) = call.read_field(proxy, &handle_field()) else {
+        return Ok(None);
+    };
+    let hub = call.parcel().hub.clone();
+    let Some((server, binder)) = hub.endpoint(handle) else {
+        return Ok(None);
+    };
+    let calling_uid = call.vm().process_uid();
+    exec_transact(
+        &*server,
+        &binder,
+        code,
+        data,
+        flags,
+        calling_uid,
+        call.depth() + 1,
+    )
+}
+
+// cite: frameworks-base Binder.java#execTransact, execTransactInternal
+// cite: frameworks-base android_util_Binder.cpp#JavaBBinder
+fn exec_transact(
+    server: &dyn FrameworkVm,
+    binder: &DexValue,
+    code: i32,
+    data: &[u8],
+    flags: i32,
+    calling_uid: i32,
+    depth: usize,
+) -> Result<Option<RemoteReply>> {
+    let Some(class) = value_class_descriptor(binder).map(str::to_owned) else {
+        return Ok(None);
+    };
+    let on_transact = DexMethodId {
+        class_descriptor: class.clone(),
+        name: "onTransact".to_owned(),
+        proto: DexProto {
+            shorty: "ZILLI".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: vec![
+                "I".to_owned(),
+                PARCEL.to_owned(),
+                PARCEL.to_owned(),
+                "I".to_owned(),
+            ],
+        },
+    };
+    let resolved = server.resolve_exact_method_in_class_hierarchy(&class, &on_transact)?;
+
+    let data_parcel = server.allocate_object(PARCEL.to_owned());
+    let reply_parcel = server.allocate_object(PARCEL.to_owned());
+    let previous_uid = {
+        let mut state = server.framework().parcel.borrow_mut();
+        let mut incoming = ParcelData::default();
+        incoming.load(data);
+        state.parcels.insert_value(&data_parcel, incoming);
+        state
+            .parcels
+            .insert_value(&reply_parcel, ParcelData::default());
+        state.calling_uid.replace(calling_uid)
+    };
+    let arguments = [
+        binder.clone(),
+        DexValue::Int(code),
+        data_parcel,
+        reply_parcel.clone(),
+        DexValue::Int(flags),
+    ];
+    let result = match &resolved {
+        Some(resolved) => server.execute_method(None, resolved, Some(&arguments), depth),
+        // cite: frameworks-base Binder.java#onTransact
+        None => {
+            let mut builtin = on_transact.clone();
+            builtin.class_descriptor = "Landroid/os/Binder;".to_owned();
+            let invocation = DexInvocation {
+                kind: DexInvokeKind::Virtual,
+                range: false,
+                method_index: 0,
+                argument_registers: Default::default(),
+                arguments: arguments.into_iter().collect(),
+            };
+            Ok(server
+                .invoke_builtin_method(&builtin, Some(&invocation))
+                .unwrap_or(DexExecutionResult::Int(0)))
+        }
+    };
+    server.framework().parcel.borrow_mut().calling_uid = previous_uid;
+
+    let handled = match result? {
+        DexExecutionResult::Int(value) | DexExecutionResult::Value(DexValue::Int(value)) => {
+            value != 0
+        }
+        DexExecutionResult::Throw(exception) => {
+            if flags & FLAG_ONEWAY == 0 {
+                let Some((exception_code, _)) = EXCEPTION_CODES
+                    .iter()
+                    .find(|(_, class)| server.value_matches_type(&exception, class))
+                else {
+                    return Ok(Some(RemoteReply {
+                        handled: false,
+                        reply: Vec::new(),
+                    }));
+                };
+                let message = server
+                    .read_stored_instance_field(
+                        &exception,
+                        &DexFieldId {
+                            class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+                            name: "detailMessage".to_owned(),
+                            type_descriptor: "Ljava/lang/String;".to_owned(),
+                        },
+                    )
+                    .and_then(|value| match value {
+                        DexValue::String(text) => Some(text),
+                        _ => None,
+                    });
+                let mut state = server.framework().parcel.borrow_mut();
+                if let Some(reply) = state.parcels.get_value_mut(&reply_parcel) {
+                    reply.clear();
+                    reply.write_exception(*exception_code, message.as_deref());
+                }
+            }
+            true
+        }
+        _ => return Ok(None),
+    };
+    let state = server.framework().parcel.borrow();
+    let Some(reply) = state.parcels.get_value(&reply_parcel) else {
+        return Ok(None);
+    };
+    if reply.has_objects() {
+        return Ok(None);
+    }
+    Ok(Some(RemoteReply {
+        handled,
+        reply: reply.contents().to_vec(),
+    }))
+}
+
+fn transact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([proxy, DexValue::Int(code), data, reply, DexValue::Int(flags)]) = call.args() else {
+        return Ok(None);
+    };
+    let (proxy, code, data, reply, flags) =
+        (proxy.clone(), *code, data.clone(), reply.clone(), *flags);
+    if is_null(&data) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    let bytes = {
+        let state = call.parcel();
+        let Some(parcel) = state.parcels.get_value(&data) else {
+            return Ok(None);
+        };
+        if parcel.has_objects() {
+            return Ok(None);
+        }
+        parcel.contents().to_vec()
+    };
+    let Some(answer) = remote_transact(call, &proxy, code, &bytes, flags)? else {
+        return Ok(None);
+    };
+    if !is_null(&reply) && flags & FLAG_ONEWAY == 0 {
+        let mut state = call.parcel_mut();
+        let Some(parcel) = state.parcels.get_value_mut(&reply) else {
+            return Ok(None);
+        };
+        parcel.load(&answer.reply);
+    }
+    Ok(Some(DexExecutionResult::Int(i32::from(answer.handled))))
+}
+
+// cite: frameworks-base BinderProxy.java#getInterfaceDescriptor
+// cite: frameworks-base Binder.java#onTransact, INTERFACE_TRANSACTION
+fn get_interface_descriptor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(proxy) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let Some(answer) = remote_transact(call, &proxy, INTERFACE_TRANSACTION, &[], 0)? else {
+        return Ok(None);
+    };
+    if !answer.handled {
+        return Ok(None);
+    }
+    let mut reply = ParcelData::default();
+    reply.load(&answer.reply);
+    let descriptor = reply
+        .read_string()
+        .map_or(DexValue::Null, |text| DexValue::String(Rc::from(text)));
+    Ok(Some(DexExecutionResult::Value(descriptor)))
+}
+
+fn query_local_interface(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}

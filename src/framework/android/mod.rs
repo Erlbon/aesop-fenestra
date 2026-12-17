@@ -103,6 +103,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     opengl::glu::CLASSES,
     opengl::matrix::CLASSES,
     os::binder::CLASSES,
+    os::binder_proxy::CLASSES,
     os::build::CLASSES,
     os::bundle::CLASSES,
     os::handler::CLASSES,

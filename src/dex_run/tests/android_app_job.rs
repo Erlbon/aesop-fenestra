@@ -878,7 +878,7 @@ const SIGNATURE: &str = "Landroid/content/pm/Signature;";
 const GET_SIGNATURES: i32 = 0x40;
 const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
 
-fn installed_package(
+pub(super) fn installed_package(
     name: &str,
     version_code: &str,
     certificate: &[u8],

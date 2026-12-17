@@ -1,4 +1,5 @@
 pub(crate) mod binder;
+pub(crate) mod binder_proxy;
 pub(crate) mod build;
 pub(crate) mod bundle;
 pub(crate) mod handler;

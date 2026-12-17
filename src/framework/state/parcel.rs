@@ -3,7 +3,16 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::DexValue;
 
-use super::ObjectMap;
+use super::{BinderHub, ObjectMap};
+
+// cite: frameworks-base Parcel.java#EX_SECURITY, EX_ILLEGAL_ARGUMENT, EX_NULL_POINTER, EX_ILLEGAL_STATE, EX_UNSUPPORTED_OPERATION
+pub(crate) const EXCEPTION_CODES: [(i32, &str); 5] = [
+    (-1, "Ljava/lang/SecurityException;"),
+    (-3, "Ljava/lang/IllegalArgumentException;"),
+    (-4, "Ljava/lang/NullPointerException;"),
+    (-5, "Ljava/lang/IllegalStateException;"),
+    (-7, "Ljava/lang/UnsupportedOperationException;"),
+];
 
 // cite: bionic binder.h#flat_binder_object, binder_uintptr_t
 const FLAT_BINDER_OBJECT_SIZE: usize = 24;
@@ -48,6 +57,26 @@ impl ParcelData {
     // cite: frameworks-native Parcel.cpp#setDataPosition
     pub(crate) fn set_position(&mut self, position: usize) {
         self.position = position;
+    }
+
+    pub(crate) fn contents(&self) -> &[u8] {
+        &self.data
+    }
+
+    pub(crate) fn has_objects(&self) -> bool {
+        !self.objects.is_empty()
+    }
+
+    pub(crate) fn load(&mut self, bytes: &[u8]) {
+        self.clear();
+        self.data.extend_from_slice(bytes);
+    }
+
+    // cite: frameworks-base Parcel.java#writeException
+    pub(crate) fn write_exception(&mut self, code: i32, message: Option<&str>) {
+        self.write_i32(code);
+        self.write_string(message);
+        self.write_i32(0);
     }
 
     // cite: frameworks-base Parcel.java#recycle
@@ -216,4 +245,6 @@ pub(crate) struct ParcelState {
     pub(crate) parcels: ObjectMap<ParcelData>,
     pub(crate) binders: ObjectMap<BinderState>,
     pub(crate) local_binders: HashMap<u64, DexValue>,
+    pub(crate) hub: Rc<BinderHub>,
+    pub(crate) calling_uid: Option<i32>,
 }
