@@ -3,6 +3,7 @@ use std::rc::Rc;
 use super::super::*;
 use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
+use crate::framework::vm::FrameworkVm;
 
 const PARCEL: &str = "Landroid/os/Parcel;";
 const BINDER: &str = "Landroid/os/Binder;";
@@ -520,4 +521,198 @@ fn parcel_refuses_plain_reads_of_binder_bytes_and_binders_that_were_never_writte
     }
     set_position(&program, &forged, 0);
     assert_eq!(read_strong_binder(&program, &forged), DexValue::Null);
+}
+
+const PROXY: &str = "Landroid/os/BinderProxy;";
+const UID_BINDER: &str = "Ltest/UidBinder;";
+
+fn uid_binder_dex() -> Vec<u8> {
+    build_dex(&TestClass {
+        descriptor: UID_BINDER,
+        superclass: BINDER,
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "onTransact",
+                return_type: "Z",
+                parameters: &["I", PARCEL, PARCEL, "I"],
+                constructor: false,
+                registers: 8,
+                code: vec![
+                    Op::InvokeStatic {
+                        owner: BINDER,
+                        name: "getCallingUid",
+                        return_type: "I",
+                        parameters: &[],
+                        registers: &[],
+                    },
+                    Op::MoveResult(1),
+                    Op::InvokeVirtual {
+                        owner: PARCEL,
+                        name: "writeInt",
+                        return_type: "V",
+                        parameters: &["I"],
+                        registers: &[6, 1],
+                    },
+                    Op::Const4(2, 1),
+                    Op::Return(2),
+                ],
+            },
+        ],
+    })
+}
+
+fn linked_programs(dex: Vec<u8>, class: &str) -> (DexProgram, Rc<DexProgram>, DexValue, DexValue) {
+    let dex_file = crate::dex::parse_dex_file("service.dex", dex).expect("service dex");
+    let server = Rc::new(DexProgram::new(vec![dex_file]));
+    let binder = server.allocate_object(class.to_owned());
+    let client = DexProgram::new(Vec::new());
+    let hub = FrameworkVm::framework(&client).parcel.borrow().hub.clone();
+    let server_vm: Rc<dyn FrameworkVm> = server.clone();
+    let handle = hub.register(&server_vm, binder.clone());
+    let proxy = crate::framework::android::os::binder_proxy::new_proxy(&client, handle);
+    (client, server, binder, proxy)
+}
+
+fn proxy_transact(
+    client: &DexProgram,
+    proxy: &DexValue,
+    data: &DexValue,
+    reply: &DexValue,
+    flags: i32,
+) -> DexExecutionResult {
+    invoke(
+        client,
+        PROXY,
+        "transact",
+        "Z",
+        &["I", PARCEL, PARCEL, "I"],
+        vec![
+            proxy.clone(),
+            DexValue::Int(1),
+            data.clone(),
+            reply.clone(),
+            DexValue::Int(flags),
+        ],
+    )
+}
+
+// cite: frameworks-base BinderProxy.java#transact
+// cite: frameworks-base Binder.java#execTransact, execTransactInternal
+// cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle
+#[test]
+fn binder_proxy_transact_runs_the_service_in_its_own_vm_and_copies_the_reply_back() {
+    let (client, _server, _binder, proxy) = linked_programs(echo_binder_dex(), ECHO_BINDER);
+    let data = new_parcel(&client);
+    write_token(&client, &data, DESCRIPTOR);
+    write_int(&client, &data, 21);
+    let reply = new_parcel(&client);
+
+    assert_eq!(
+        proxy_transact(&client, &proxy, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+
+    assert_eq!(position(&client, &data), size(&client, &data));
+    assert_eq!(position(&client, &reply), 0);
+    assert_eq!(
+        call(&client, &reply, "readException", "V", &[], vec![]),
+        DexExecutionResult::Void
+    );
+    assert_eq!(read_int(&client, &reply), 42);
+}
+
+// cite: frameworks-base Binder.java#execTransactInternal
+// cite: frameworks-base Parcel.java#writeException, readException, createExceptionOrNull
+#[test]
+fn binder_proxy_carries_a_service_exception_in_the_reply_to_read_exception() {
+    let (client, _server, _binder, proxy) = linked_programs(echo_binder_dex(), ECHO_BINDER);
+    let data = new_parcel(&client);
+    write_token(&client, &data, "another.IInterface");
+    write_int(&client, &data, 21);
+    let reply = new_parcel(&client);
+
+    assert_eq!(
+        proxy_transact(&client, &proxy, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+    assert_eq!(
+        thrown_class(call(&client, &reply, "readException", "V", &[], vec![])),
+        "Ljava/lang/SecurityException;"
+    );
+}
+
+// cite: frameworks-base Binder.java#getCallingUid
+// cite: frameworks-native IPCThreadState.cpp#getCallingUid, clearCallingIdentity
+#[test]
+fn service_sees_the_calling_package_uid_only_during_the_transaction() {
+    let directory =
+        std::env::temp_dir().join(format!("winedroid-binder-uid-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (mut client, server, _binder, proxy) = linked_programs(uid_binder_dex(), UID_BINDER);
+    let mut caller =
+        super::android_app_job::installed_package("com.example.client", "1", b"c", &directory);
+    caller.uid = Some(10042);
+    client.package_name = Some("com.example.client".to_owned());
+    client.installed_packages = vec![caller];
+    let data = new_parcel(&client);
+    let reply = new_parcel(&client);
+
+    assert_eq!(
+        proxy_transact(&client, &proxy, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+    assert_eq!(read_int(&client, &reply), 10042);
+
+    assert_eq!(
+        invoke(&server, BINDER, "getCallingUid", "I", &[], vec![]),
+        DexExecutionResult::Int(10000)
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+// cite: frameworks-base BinderProxy.java#getInterfaceDescriptor, queryLocalInterface
+// cite: frameworks-base Binder.java#onTransact, INTERFACE_TRANSACTION
+#[test]
+fn binder_proxy_reads_the_descriptor_from_the_service_and_has_no_local_interface() {
+    let (client, server, binder, proxy) = linked_programs(echo_binder_dex(), BINDER);
+    invoke(
+        &server,
+        BINDER,
+        "attachInterface",
+        "V",
+        &["Landroid/os/IInterface;", STRING],
+        vec![binder, DexValue::Null, text(DESCRIPTOR)],
+    );
+
+    assert_eq!(
+        invoke(
+            &client,
+            PROXY,
+            "getInterfaceDescriptor",
+            STRING,
+            &[],
+            vec![proxy.clone()]
+        ),
+        DexExecutionResult::Value(text(DESCRIPTOR))
+    );
+    assert_eq!(
+        invoke(
+            &client,
+            PROXY,
+            "queryLocalInterface",
+            "Landroid/os/IInterface;",
+            &[STRING],
+            vec![proxy, text(DESCRIPTOR)]
+        ),
+        DexExecutionResult::Value(DexValue::Null)
+    );
 }

@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::state::ParcelData;
+use crate::framework::state::{ParcelData, EXCEPTION_CODES};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 const STRICT_MODE_PENALTY_GATHER: i32 = i32::MIN;
@@ -472,17 +473,39 @@ fn write_no_exception(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     void_result(with_parcel(call, |parcel| parcel.write_i32(0)))
 }
 
-// cite: frameworks-base Parcel.java#readExceptionCode
+// cite: frameworks-base Parcel.java#readException, readExceptionCode, createExceptionOrNull
 fn read_exception(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(rewound) = with_parcel(call, |parcel| {
-        let start = parcel.position();
-        (parcel.read_i32() != 0).then_some(start)
-    }) else {
+    let Some((start, code)) = with_parcel(call, |parcel| (parcel.position(), parcel.read_i32()))
+    else {
         return Ok(None);
     };
-    let Some(start) = rewound else {
+    if code == 0 {
         return Ok(Some(DexExecutionResult::Void));
+    }
+    let class = EXCEPTION_CODES
+        .iter()
+        .find(|(known, _)| *known == code)
+        .map(|(_, class)| *class);
+    let unwritten = with_parcel(call, |parcel| {
+        let message = parcel.read_string();
+        (parcel.read_i32() == 0).then_some(message)
+    })
+    .flatten();
+    let (Some(class), Some(message)) = (class, unwritten) else {
+        with_parcel(call, |parcel| parcel.set_position(start));
+        return Ok(None);
     };
-    with_parcel(call, |parcel| parcel.set_position(start));
-    Ok(None)
+    let exception = call.alloc_object(class);
+    if let Some(message) = message {
+        call.write_field(
+            &exception,
+            &DexFieldId {
+                class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+                name: "detailMessage".to_owned(),
+                type_descriptor: "Ljava/lang/String;".to_owned(),
+            },
+            DexValue::String(Rc::from(message)),
+        );
+    }
+    Ok(Some(DexExecutionResult::Throw(exception)))
 }

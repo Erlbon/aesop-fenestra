@@ -22,6 +22,13 @@ pub(super) enum Op {
         parameters: &'static [&'static str],
         registers: &'static [u8],
     },
+    InvokeStatic {
+        owner: &'static str,
+        name: &'static str,
+        return_type: &'static str,
+        parameters: &'static [&'static str],
+        registers: &'static [u8],
+    },
     MoveResult(u8),
     Return(u8),
     ReturnVoid,
@@ -168,11 +175,23 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
             return_type,
             parameters,
             registers,
+        }
+        | Op::InvokeStatic {
+            owner,
+            name,
+            return_type,
+            parameters,
+            registers,
         } => {
             let index = refs.methods[&method_key(owner, name, return_type, parameters)];
             let register =
                 |position: usize| u16::from(registers.get(position).copied().unwrap_or(0));
-            out.push(((registers.len() as u16) << 12) | 0x6e);
+            let opcode = if matches!(op, Op::InvokeStatic { .. }) {
+                0x71
+            } else {
+                0x6e
+            };
+            out.push(((registers.len() as u16) << 12) | opcode);
             out.push(index);
             out.push((register(3) << 12) | (register(2) << 8) | (register(1) << 4) | register(0));
         }
@@ -210,6 +229,13 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
                 refs.strings.push((text, index));
             }
             Op::InvokeVirtual {
+                owner,
+                name,
+                return_type,
+                parameters,
+                ..
+            }
+            | Op::InvokeStatic {
                 owner,
                 name,
                 return_type,

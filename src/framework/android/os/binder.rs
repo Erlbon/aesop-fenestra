@@ -8,7 +8,7 @@ use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
 
-const INTERFACE_TRANSACTION: i32 = i32::from_be_bytes(*b"_NTF");
+pub(super) const INTERFACE_TRANSACTION: i32 = i32::from_be_bytes(*b"_NTF");
 const DUMP_TRANSACTION: i32 = i32::from_be_bytes(*b"_DMP");
 const SHELL_COMMAND_TRANSACTION: i32 = i32::from_be_bytes(*b"_CMD");
 
@@ -106,7 +106,11 @@ fn is_null(value: &DexValue) -> bool {
 
 // cite: frameworks-base Binder.java#getCallingUid
 fn get_calling_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(call.vm().process_uid())))
+    let uid = call
+        .parcel()
+        .calling_uid
+        .unwrap_or_else(|| call.vm().process_uid());
+    Ok(Some(DexExecutionResult::Int(uid)))
 }
 
 fn init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

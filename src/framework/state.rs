@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod binder_hub;
 mod collections;
 mod connectivity;
 mod gles;
@@ -22,6 +23,7 @@ use std::cell::RefCell;
 
 pub(crate) use app::*;
 pub(crate) use audio::*;
+pub(crate) use binder_hub::*;
 pub(crate) use collections::*;
 pub(crate) use connectivity::*;
 pub(crate) use gles::*;
