@@ -156,6 +156,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Landroid/content/pm/PackageManager$PackageInfoFlags;)Landroid/content/pm/PackageInfo;",
                 handler: get_package_info,
             },
+            // cite: frameworks-base PackageManager.java#getPackagesForUid
+            MethodSpec {
+                name: "getPackagesForUid",
+                proto: "(I)[Ljava/lang/String;",
+                handler: get_packages_for_uid,
+            },
             // cite: frameworks-base PackageManager.java#getInstallerPackageName
             MethodSpec {
                 name: "getInstallerPackageName",
@@ -506,6 +512,38 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         }
     }
     Ok(Some(DexExecutionResult::Value(info)))
+}
+
+// cite: frameworks-base PackageManager.java#getPackagesForUid
+fn get_packages_for_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(uid)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let uid = *uid;
+    let own_name = call.vm().package_name().map(str::to_owned);
+    let mut names: Vec<String> = call
+        .vm()
+        .installed_packages()
+        .iter()
+        .filter(|artifact| i64::from(uid) == artifact.uid.map_or(-1, i64::from))
+        .map(|artifact| artifact.package_name.clone())
+        .collect();
+    if let Some(own_name) = own_name {
+        if !names.contains(&own_name) && call.vm().process_uid() == uid {
+            names.push(own_name);
+        }
+    }
+    if names.is_empty() {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    let array = call.alloc_filled_array(
+        "[Ljava/lang/String;",
+        names
+            .iter()
+            .map(|name| DexValue::String(Rc::from(name.as_str())))
+            .collect(),
+    );
+    Ok(Some(DexExecutionResult::Value(array)))
 }
 
 fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

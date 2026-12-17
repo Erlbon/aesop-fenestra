@@ -7,6 +7,20 @@ use crate::framework::{FrameworkCall, FrameworkRegistry};
 use super::{map_identity_key, value_class_descriptor, DexProgram};
 
 impl DexProgram {
+    // cite: frameworks-base Process.java#myUid, FIRST_APPLICATION_UID
+    pub(crate) fn process_uid(&self) -> i32 {
+        self.package_name
+            .as_deref()
+            .and_then(|name| {
+                self.installed_packages
+                    .iter()
+                    .find(|artifact| artifact.package_name == name)
+            })
+            .and_then(|artifact| artifact.uid)
+            .and_then(|uid| i32::try_from(uid).ok())
+            .unwrap_or(crate::framework::constants::BOOTSTRAP_PROCESS_UID)
+    }
+
     pub(super) fn invoke_registered_framework_method(
         &self,
         method: &DexMethodId,
@@ -1107,6 +1121,14 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.installed_packages
             .iter()
             .find(|artifact| artifact.package_name == package_name)
+    }
+
+    fn installed_packages(&self) -> &[crate::install::InstalledPackageArtifact] {
+        &self.installed_packages
+    }
+
+    fn process_uid(&self) -> i32 {
+        DexProgram::process_uid(self)
     }
 
     fn bootstrap_process_name(&self) -> String {

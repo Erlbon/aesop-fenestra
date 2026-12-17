@@ -304,6 +304,8 @@ pub(crate) trait FrameworkVm {
         &self,
         package_name: &str,
     ) -> Option<&crate::install::InstalledPackageArtifact>;
+    fn installed_packages(&self) -> &[crate::install::InstalledPackageArtifact];
+    fn process_uid(&self) -> i32;
     fn bootstrap_process_name(&self) -> String;
     fn guest_filesystem(&self) -> Option<&GuestFilesystem>;
     fn external_storage_policy(&self) -> &ExternalStoragePolicy;

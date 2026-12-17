@@ -244,8 +244,8 @@ fn my_pid(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(1000)))
 }
 
-fn my_uid(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(10000)))
+fn my_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(call.vm().process_uid())))
 }
 
 fn get_vm_policy(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

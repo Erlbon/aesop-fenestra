@@ -45,6 +45,7 @@ pub struct InstalledPackageArtifact {
     pub version_name: Option<String>,
     pub version_code: Option<String>,
     pub package_name: String,
+    pub uid: Option<u32>,
     pub launch_activity: String,
     pub source_apk: PathBuf,
     pub source_size: u64,
@@ -98,8 +99,9 @@ pub fn install_apk(
     }
     let artifact = {
         let _span = trace::span("install", "write package artifact");
-        let artifact =
+        let mut artifact =
             InstalledPackageArtifact::from_install(&layout.source_apk, report, &native_libraries)?;
+        artifact.uid = Some(assign_uid(prefix, &layout, package_name)?);
         write_package_artifact(&layout.package_artifact, &artifact)?;
         read_package_artifact(&layout.package_artifact)?
     };
@@ -164,6 +166,31 @@ fn installed_native_libraries(
             path: native_dir.join(abi).join(name),
         })
         .collect()
+}
+
+// cite: frameworks-base Process.java#FIRST_APPLICATION_UID, LAST_APPLICATION_UID
+const FIRST_APPLICATION_UID: u32 = 10000;
+const LAST_APPLICATION_UID: u32 = 19999;
+
+fn assign_uid(prefix: &WinedroidPrefix, layout: &AppLayout, package_name: &str) -> Result<u32> {
+    if let Some(uid) = read_package_artifact(&layout.package_artifact)
+        .ok()
+        .and_then(|artifact| artifact.uid)
+    {
+        return Ok(uid);
+    }
+    let taken: Vec<u32> = list_installed(prefix)?
+        .into_iter()
+        .filter(|artifact| artifact.package_name != package_name)
+        .filter_map(|artifact| artifact.uid)
+        .collect();
+    (FIRST_APPLICATION_UID..=LAST_APPLICATION_UID)
+        .find(|uid| !taken.contains(uid))
+        .ok_or_else(|| {
+            WinedroidError::new(format!(
+                "no free application uid for `{package_name}` between {FIRST_APPLICATION_UID} and {LAST_APPLICATION_UID}"
+            ))
+        })
 }
 
 pub fn list_installed(prefix: &WinedroidPrefix) -> Result<Vec<InstalledPackageArtifact>> {
@@ -434,6 +461,7 @@ impl InstalledPackageArtifact {
                 .package_name()
                 .ok_or_else(|| WinedroidError::new("manifest does not declare a package name"))?
                 .to_owned(),
+            uid: None,
             launch_activity: report.single_launch_activity()?,
             source_apk: source_apk.to_path_buf(),
             source_size: metadata.len(),
@@ -912,6 +940,9 @@ fn write_package_artifact(path: &Path, artifact: &InstalledPackageArtifact) -> R
 
     push_artifact_line(&mut lines, "version", "2")?;
     push_artifact_line(&mut lines, "package", &artifact.package_name)?;
+    if let Some(uid) = artifact.uid {
+        push_artifact_line(&mut lines, "uid", &uid.to_string())?;
+    }
     if let Some(version) = &artifact.version_name {
         push_artifact_line(
             &mut lines,
@@ -1016,6 +1047,19 @@ fn read_package_artifact(path: &Path) -> Result<InstalledPackageArtifact> {
         version_name: optional_artifact_json_string(path, &entries, "app_version_name_json")?,
         version_code: optional_artifact_json_string(path, &entries, "app_version_code_json")?,
         package_name: required_artifact_field(path, &entries, "package")?,
+        uid: optional_artifact_field(path, &entries, "uid")?
+            .map(|value| {
+                u32::try_from(parse_artifact_u64(path, "uid", &value)?).map_err(|error| {
+                    WinedroidError::with_source(
+                        format!(
+                            "package artifact `{}` field `uid` is not a u32",
+                            path.display()
+                        ),
+                        error,
+                    )
+                })
+            })
+            .transpose()?,
         launch_activity: required_artifact_field(path, &entries, "launch_activity")?,
         source_apk: PathBuf::from(required_artifact_field(path, &entries, "source_apk")?),
         source_size: parse_artifact_u64(
@@ -1465,6 +1509,7 @@ mod tests {
             version_name: Some("1.2\nbeta".to_owned()),
             version_code: Some("12".to_owned()),
             package_name: "com.example".to_owned(),
+            uid: Some(10007),
             launch_activity: "com.example.MainActivity".to_owned(),
             source_apk: PathBuf::from("/tmp/example.apk"),
             source_size: 123,
@@ -1487,6 +1532,7 @@ mod tests {
 
         assert_eq!(loaded.version_name, artifact.version_name);
         assert_eq!(loaded.version_code, artifact.version_code);
+        assert_eq!(loaded.uid, artifact.uid);
         assert_eq!(loaded.native_abi_names, artifact.native_abi_names);
         assert_eq!(
             loaded.android_system_libraries,
@@ -1512,6 +1558,32 @@ mod tests {
             vec!["libc.so", "liblog.so"]
         );
         assert_eq!(dependency_plan.missing_libraries, vec!["libandroid.so"]);
+    }
+
+    // cite: frameworks-base Process.java#FIRST_APPLICATION_UID, LAST_APPLICATION_UID
+    #[test]
+    fn assign_uid_takes_the_lowest_free_uid_and_keeps_the_one_a_package_has() {
+        let root = test_install_root("assign-uid");
+        let prefix = WinedroidPrefix::from_root(root.clone());
+        let install = |name: &str, uid: Option<u32>| {
+            let layout = AppLayout::new(&prefix, name).expect("layout");
+            fs::create_dir_all(&layout.app_dir).expect("app dir");
+            let uid_line = uid.map_or(String::new(), |uid| format!("uid={uid}\n"));
+            let text = format!(
+                "version=2\npackage={name}\n{uid_line}launch_activity=Main\nsource_apk=/x.apk\nsource_size=1\nsource_modified_unix_millis=1\nentry_count=1\n"
+            );
+            fs::write(&layout.package_artifact, text).expect("artifact");
+        };
+        install("com.a", Some(10000));
+        install("com.c", Some(10002));
+        install("com.legacy", None);
+
+        let layout = AppLayout::new(&prefix, "com.b").expect("layout");
+        assert_eq!(assign_uid(&prefix, &layout, "com.b").unwrap(), 10001);
+        install("com.b", Some(10001));
+        assert_eq!(assign_uid(&prefix, &layout, "com.b").unwrap(), 10001);
+
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]

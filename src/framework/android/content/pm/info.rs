@@ -119,6 +119,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 writable: true,
             },
             InstanceFieldSpec {
+                name: "uid",
+                type_descriptor: "I",
+                default: default_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
                 name: "publicSourceDir",
                 type_descriptor: "Ljava/lang/String;",
                 default: default_null,
@@ -400,7 +406,7 @@ pub(crate) fn write_package_item_fields(
     }
 }
 
-// cite: frameworks-base ApplicationInfo.java#ApplicationInfo, sourceDir, publicSourceDir, dataDir, credentialProtectedDataDir, deviceProtectedDataDir
+// cite: frameworks-base ApplicationInfo.java#ApplicationInfo, uid, sourceDir, publicSourceDir, dataDir, credentialProtectedDataDir, deviceProtectedDataDir
 pub(crate) fn build_application_info(vm: &dyn FrameworkVm, include_meta_data: bool) -> DexValue {
     use crate::guest_filesystem::PrivateStorageKind;
 
@@ -408,6 +414,15 @@ pub(crate) fn build_application_info(vm: &dyn FrameworkVm, include_meta_data: bo
     let info = vm.allocate_object("Landroid/content/pm/ApplicationInfo;".to_owned());
     let meta = vm.manifest_application_meta_data().to_vec();
     write_package_item_fields(vm, &info, &pkg_name, &meta, include_meta_data);
+    vm.write_stored_instance_field(
+        &info,
+        &DexFieldId {
+            class_descriptor: "Landroid/content/pm/ApplicationInfo;".to_owned(),
+            name: "uid".to_owned(),
+            type_descriptor: "I".to_owned(),
+        },
+        DexValue::Int(vm.process_uid()),
+    );
     let source_dir = DexValue::String(Rc::from(format!("/data/app/{pkg_name}/base.apk")));
     let (ce_dir, de_dir) = match vm.guest_filesystem() {
         Some(fs) => (
