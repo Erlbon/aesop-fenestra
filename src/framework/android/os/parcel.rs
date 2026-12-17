@@ -3,8 +3,10 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::state::{ParcelData, EXCEPTION_CODES};
+use crate::framework::state::{ParcelData, StrongBinder, EXCEPTION_CODES};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
+
+use super::binder_proxy::{new_proxy, proxy_handle};
 
 const STRICT_MODE_PENALTY_GATHER: i32 = i32::MIN;
 const UNSET_WORK_SOURCE: i32 = -1;
@@ -407,6 +409,9 @@ fn write_strong_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(binder) = call.arg(1).cloned() else {
         return Ok(None);
     };
+    if let Some(handle) = proxy_handle(call, &binder) {
+        return void_result(with_parcel(call, |parcel| parcel.write_handle(handle)));
+    }
     let cookie = match &binder {
         value if is_null(value) => 0,
         DexValue::Object(object) if is_local_binder(call, &binder) => object.id,
@@ -422,13 +427,17 @@ fn write_strong_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_readStrongBinder
 fn read_strong_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(cookie) = with_parcel(call, ParcelData::read_strong_binder) else {
+    let Some(found) = with_parcel(call, ParcelData::read_strong_binder) else {
         return Ok(None);
     };
-    let binder = cookie
-        .and_then(|cookie| call.parcel().local_binders.get(&cookie).cloned())
-        .unwrap_or(DexValue::Null);
-    Ok(Some(DexExecutionResult::Value(binder)))
+    let binder = match found {
+        Some(StrongBinder::Local(cookie)) => call.parcel().local_binders.get(&cookie).cloned(),
+        Some(StrongBinder::Handle(handle)) => Some(new_proxy(call.vm(), handle)),
+        Some(StrongBinder::Null) | None => None,
+    };
+    Ok(Some(DexExecutionResult::Value(
+        binder.unwrap_or(DexValue::Null),
+    )))
 }
 
 // cite: frameworks-native Parcel.cpp#writeInterfaceToken

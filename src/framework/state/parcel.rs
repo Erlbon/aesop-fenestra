@@ -18,6 +18,15 @@ pub(crate) const EXCEPTION_CODES: [(i32, &str); 5] = [
 const FLAT_BINDER_OBJECT_SIZE: usize = 24;
 // cite: bionic binder.h#BINDER_TYPE_BINDER, B_TYPE_LARGE
 const BINDER_TYPE_BINDER: u32 = u32::from_be_bytes(*b"sb*\x85");
+// cite: bionic binder.h#BINDER_TYPE_HANDLE, B_TYPE_LARGE
+const BINDER_TYPE_HANDLE: u32 = u32::from_be_bytes(*b"sh*\x85");
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum StrongBinder {
+    Null,
+    Local(u64),
+    Handle(i32),
+}
 // cite: bionic binder.h#FLAT_BINDER_FLAG_ACCEPTS_FDS, FLAT_BINDER_FLAG_PRIORITY_MASK, FLAT_BINDER_FLAG_SCHED_POLICY_SHIFT
 // cite: frameworks-native Parcel.cpp#schedPolicyMask, flattenBinder
 const SCHED_BITS: u32 = 19;
@@ -26,7 +35,7 @@ const ACCEPTS_FDS: u32 = 0x100;
 // cite: frameworks-native Stability.cpp#getLocalLevel, tryMarkCompilationUnit
 const STABILITY_SYSTEM: i32 = 0b001100;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct ParcelData {
     data: Vec<u8>,
     position: usize,
@@ -59,17 +68,42 @@ impl ParcelData {
         self.position = position;
     }
 
-    pub(crate) fn contents(&self) -> &[u8] {
-        &self.data
-    }
-
-    pub(crate) fn has_objects(&self) -> bool {
-        !self.objects.is_empty()
-    }
-
-    pub(crate) fn load(&mut self, bytes: &[u8]) {
-        self.clear();
-        self.data.extend_from_slice(bytes);
+    // cite: bionic binder.h#binder_transaction_data, BINDER_TYPE_HANDLE
+    pub(crate) fn translated(
+        &self,
+        mut map: impl FnMut(StrongBinder) -> Option<StrongBinder>,
+    ) -> Option<ParcelData> {
+        let mut data = self.data.clone();
+        for &start in &self.objects {
+            let object = data.get_mut(start..start + FLAT_BINDER_OBJECT_SIZE)?;
+            let current = match u32::from_le_bytes(object[0..4].try_into().ok()?) {
+                BINDER_TYPE_BINDER => {
+                    StrongBinder::Local(u64::from_le_bytes(object[16..24].try_into().ok()?))
+                }
+                BINDER_TYPE_HANDLE => {
+                    StrongBinder::Handle(i32::from_le_bytes(object[8..12].try_into().ok()?))
+                }
+                _ => return None,
+            };
+            match map(current)? {
+                StrongBinder::Local(cookie) => {
+                    object[0..4].copy_from_slice(&BINDER_TYPE_BINDER.to_le_bytes());
+                    object[8..16].copy_from_slice(&cookie.to_le_bytes());
+                    object[16..24].copy_from_slice(&cookie.to_le_bytes());
+                }
+                StrongBinder::Handle(handle) => {
+                    object[0..4].copy_from_slice(&BINDER_TYPE_HANDLE.to_le_bytes());
+                    object[8..16].copy_from_slice(&u64::from(handle as u32).to_le_bytes());
+                    object[16..24].copy_from_slice(&0u64.to_le_bytes());
+                }
+                StrongBinder::Null => return None,
+            }
+        }
+        Some(ParcelData {
+            data,
+            position: 0,
+            objects: self.objects.clone(),
+        })
     }
 
     // cite: frameworks-base Parcel.java#writeException
@@ -168,8 +202,19 @@ impl ParcelData {
         self.write_i32(if cookie == 0 { 0 } else { STABILITY_SYSTEM });
     }
 
+    // cite: frameworks-native Parcel.cpp#flattenBinder, finishFlattenBinder, writeObject
+    pub(crate) fn write_handle(&mut self, handle: i32) {
+        let mut object = [0u8; FLAT_BINDER_OBJECT_SIZE];
+        object[0..4].copy_from_slice(&BINDER_TYPE_HANDLE.to_le_bytes());
+        object[4..8].copy_from_slice(&SCHED_BITS.to_le_bytes());
+        object[8..12].copy_from_slice(&handle.to_le_bytes());
+        self.objects.push(self.position);
+        self.write_padded(&object);
+        self.write_i32(STABILITY_SYSTEM);
+    }
+
     // cite: frameworks-native Parcel.cpp#unflattenBinder, readObject, finishUnflattenBinder
-    pub(crate) fn read_strong_binder(&mut self) -> Option<u64> {
+    pub(crate) fn read_strong_binder(&mut self) -> Option<StrongBinder> {
         let start = self.position;
         let end = start.checked_add(FLAT_BINDER_OBJECT_SIZE)?;
         let object: [u8; FLAT_BINDER_OBJECT_SIZE] = self.data.get(start..end)?.try_into().ok()?;
@@ -179,13 +224,18 @@ impl ParcelData {
         if (binder != 0 || cookie != 0) && !self.objects.contains(&start) {
             return None;
         }
-        if u32::from_le_bytes(object[0..4].try_into().ok()?) != BINDER_TYPE_BINDER {
-            return None;
-        }
         let stability_end = end.checked_add(4)?;
+        let found = match u32::from_le_bytes(object[0..4].try_into().ok()?) {
+            BINDER_TYPE_BINDER if cookie == 0 => StrongBinder::Null,
+            BINDER_TYPE_BINDER => StrongBinder::Local(cookie),
+            BINDER_TYPE_HANDLE => {
+                StrongBinder::Handle(i32::from_le_bytes(object[8..12].try_into().ok()?))
+            }
+            _ => return None,
+        };
         self.data.get(end..stability_end)?;
         self.position = stability_end;
-        (cookie != 0).then_some(cookie)
+        Some(found)
     }
 
     // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_writeByteArray

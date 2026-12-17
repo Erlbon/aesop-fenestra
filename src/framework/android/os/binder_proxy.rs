@@ -4,7 +4,7 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::value_class_descriptor;
-use crate::framework::state::{ParcelData, EXCEPTION_CODES};
+use crate::framework::state::{BinderHub, ParcelData, StrongBinder, EXCEPTION_CODES};
 use crate::framework::vm::FrameworkVm;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
@@ -78,7 +78,60 @@ fn is_null(value: &DexValue) -> bool {
 
 struct RemoteReply {
     handled: bool,
-    reply: Vec<u8>,
+    reply: ParcelData,
+}
+
+pub(crate) fn proxy_handle(call: &FrameworkCall<'_>, value: &DexValue) -> Option<i32> {
+    if call.value_class_descriptor(value) != Some(PROXY) {
+        return None;
+    }
+    match call.read_field(value, &handle_field()) {
+        Some(DexValue::Int(handle)) => Some(handle),
+        _ => None,
+    }
+}
+
+fn same_vm(a: &dyn FrameworkVm, b: &dyn FrameworkVm) -> bool {
+    std::ptr::from_ref(a).cast::<()>() == std::ptr::from_ref(b).cast::<()>()
+}
+
+// cite: bionic binder.h#BINDER_TYPE_HANDLE, BINDER_TYPE_BINDER
+fn translate(
+    parcel: &ParcelData,
+    hub: &BinderHub,
+    from: &dyn FrameworkVm,
+    to: &dyn FrameworkVm,
+) -> Option<ParcelData> {
+    parcel.translated(|object| match object {
+        StrongBinder::Local(cookie) => {
+            let binder = from
+                .framework()
+                .parcel
+                .borrow()
+                .local_binders
+                .get(&cookie)?
+                .clone();
+            Some(StrongBinder::Handle(
+                hub.handle_for(&from.shared()?, &binder),
+            ))
+        }
+        StrongBinder::Handle(handle) => {
+            let (owner, binder) = hub.endpoint(handle)?;
+            if !same_vm(&*owner, to) {
+                return Some(StrongBinder::Handle(handle));
+            }
+            let DexValue::Object(object) = &binder else {
+                return None;
+            };
+            to.framework()
+                .parcel
+                .borrow_mut()
+                .local_binders
+                .insert(object.id, binder.clone());
+            Some(StrongBinder::Local(object.id))
+        }
+        StrongBinder::Null => None,
+    })
 }
 
 // cite: frameworks-base android_util_Binder.cpp#android_os_BinderProxy_transact
@@ -86,39 +139,45 @@ fn remote_transact(
     call: &FrameworkCall<'_>,
     proxy: &DexValue,
     code: i32,
-    data: &[u8],
+    data: &ParcelData,
     flags: i32,
 ) -> Result<Option<RemoteReply>> {
-    let Some(DexValue::Int(handle)) = call.read_field(proxy, &handle_field()) else {
+    let Some(handle) = proxy_handle(call, proxy) else {
         return Ok(None);
     };
     let hub = call.parcel().hub.clone();
     let Some((server, binder)) = hub.endpoint(handle) else {
         return Ok(None);
     };
-    let calling_uid = call.vm().process_uid();
     exec_transact(
+        call.vm(),
         &*server,
+        &hub,
         &binder,
         code,
         data,
         flags,
-        calling_uid,
         call.depth() + 1,
     )
 }
 
 // cite: frameworks-base Binder.java#execTransact, execTransactInternal
 // cite: frameworks-base android_util_Binder.cpp#JavaBBinder
+#[allow(clippy::too_many_arguments)]
 fn exec_transact(
+    client: &dyn FrameworkVm,
     server: &dyn FrameworkVm,
+    hub: &BinderHub,
     binder: &DexValue,
     code: i32,
-    data: &[u8],
+    data: &ParcelData,
     flags: i32,
-    calling_uid: i32,
     depth: usize,
 ) -> Result<Option<RemoteReply>> {
+    let calling_uid = client.process_uid();
+    let Some(incoming) = translate(data, hub, client, server) else {
+        return Ok(None);
+    };
     let Some(class) = value_class_descriptor(binder).map(str::to_owned) else {
         return Ok(None);
     };
@@ -142,8 +201,6 @@ fn exec_transact(
     let reply_parcel = server.allocate_object(PARCEL.to_owned());
     let previous_uid = {
         let mut state = server.framework().parcel.borrow_mut();
-        let mut incoming = ParcelData::default();
-        incoming.load(data);
         state.parcels.insert_value(&data_parcel, incoming);
         state
             .parcels
@@ -189,7 +246,7 @@ fn exec_transact(
                 else {
                     return Ok(Some(RemoteReply {
                         handled: false,
-                        reply: Vec::new(),
+                        reply: ParcelData::default(),
                     }));
                 };
                 let message = server
@@ -215,17 +272,17 @@ fn exec_transact(
         }
         _ => return Ok(None),
     };
-    let state = server.framework().parcel.borrow();
-    let Some(reply) = state.parcels.get_value(&reply_parcel) else {
+    let answer = server
+        .framework()
+        .parcel
+        .borrow()
+        .parcels
+        .get_value(&reply_parcel)
+        .cloned();
+    let Some(reply) = answer.and_then(|reply| translate(&reply, hub, server, client)) else {
         return Ok(None);
     };
-    if reply.has_objects() {
-        return Ok(None);
-    }
-    Ok(Some(RemoteReply {
-        handled,
-        reply: reply.contents().to_vec(),
-    }))
+    Ok(Some(RemoteReply { handled, reply }))
 }
 
 fn transact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -239,17 +296,10 @@ fn transact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
             call.alloc_object("Ljava/lang/NullPointerException;"),
         )));
     }
-    let bytes = {
-        let state = call.parcel();
-        let Some(parcel) = state.parcels.get_value(&data) else {
-            return Ok(None);
-        };
-        if parcel.has_objects() {
-            return Ok(None);
-        }
-        parcel.contents().to_vec()
+    let Some(payload) = call.parcel().parcels.get_value(&data).cloned() else {
+        return Ok(None);
     };
-    let Some(answer) = remote_transact(call, &proxy, code, &bytes, flags)? else {
+    let Some(answer) = remote_transact(call, &proxy, code, &payload, flags)? else {
         return Ok(None);
     };
     if !is_null(&reply) && flags & FLAG_ONEWAY == 0 {
@@ -257,7 +307,7 @@ fn transact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         let Some(parcel) = state.parcels.get_value_mut(&reply) else {
             return Ok(None);
         };
-        parcel.load(&answer.reply);
+        *parcel = answer.reply;
     }
     Ok(Some(DexExecutionResult::Int(i32::from(answer.handled))))
 }
@@ -268,14 +318,20 @@ fn get_interface_descriptor(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     let Some(proxy) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let Some(answer) = remote_transact(call, &proxy, INTERFACE_TRANSACTION, &[], 0)? else {
+    let Some(answer) = remote_transact(
+        call,
+        &proxy,
+        INTERFACE_TRANSACTION,
+        &ParcelData::default(),
+        0,
+    )?
+    else {
         return Ok(None);
     };
     if !answer.handled {
         return Ok(None);
     }
-    let mut reply = ParcelData::default();
-    reply.load(&answer.reply);
+    let mut reply = answer.reply;
     let descriptor = reply
         .read_string()
         .map_or(DexValue::Null, |text| DexValue::String(Rc::from(text)));
