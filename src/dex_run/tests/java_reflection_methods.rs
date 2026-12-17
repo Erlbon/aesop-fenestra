@@ -164,3 +164,16 @@ fn class_get_declared_classes_is_empty_without_member_classes_annotation() {
         .expect("declared classes");
     assert_eq!(program.array_to_vec(&classes), Some(Vec::new()));
 }
+
+// cite: art dex_file_annotations.cc#GetDeclaringClass
+// A class without an EnclosingClass annotation has no declaring class.
+#[test]
+fn class_get_declaring_class_is_null_without_enclosing_class_annotation() {
+    let program = contract_program();
+    assert_eq!(
+        program
+            .fw()
+            .class_get_declaring_class(&test_invocation(vec![class_reference(CONTRACT)])),
+        Some(DexValue::Null)
+    );
+}
