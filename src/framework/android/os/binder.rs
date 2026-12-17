@@ -48,6 +48,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base Binder.java#getCallingUid
+            MethodSpec {
+                name: "getCallingUid",
+                proto: "()I",
+                handler: get_calling_uid,
+            },
             // cite: frameworks-base Binder.java#Binder
             MethodSpec {
                 name: "<init>",
@@ -96,6 +102,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
 
 fn is_null(value: &DexValue) -> bool {
     matches!(value, DexValue::Null | DexValue::Int(0))
+}
+
+// cite: frameworks-base Binder.java#getCallingUid
+fn get_calling_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(call.vm().process_uid())))
 }
 
 fn init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

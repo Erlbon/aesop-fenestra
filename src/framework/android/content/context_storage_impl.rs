@@ -95,7 +95,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
         if storage_permission.is_some()
-            && invocation.arguments.get(3)? != &DexValue::Int(BOOTSTRAP_PROCESS_UID)
+            && invocation.arguments.get(3)? != &DexValue::Int(self.process_uid())
         {
             return None;
         }

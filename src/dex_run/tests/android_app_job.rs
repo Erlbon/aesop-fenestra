@@ -894,6 +894,7 @@ fn installed_package(
         version_name: Some("2.5".to_owned()),
         version_code: Some(version_code.to_owned()),
         package_name: name.to_owned(),
+        uid: None,
         launch_activity: String::new(),
         source_apk,
         source_size: 0,
@@ -1080,6 +1081,85 @@ fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing
             GET_SIGNING_CERTIFICATES
         ),
         None
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+// cite: frameworks-base Process.java#myUid
+// cite: frameworks-base Binder.java#getCallingUid
+// cite: frameworks-base PackageManager.java#getPackagesForUid
+// cite: frameworks-base ApplicationInfo.java#uid
+#[test]
+fn package_uid_drives_my_uid_calling_uid_packages_for_uid_and_application_info() {
+    let directory = std::env::temp_dir().join(format!("winedroid-pm-uid-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut own = installed_package("com.example.own", "1", b"a", &directory);
+    own.uid = Some(10003);
+    let mut other = installed_package("com.example.other", "1", b"b", &directory);
+    other.uid = Some(10004);
+    let mut program = DexProgram::new(Vec::new());
+    program.package_name = Some("com.example.own".to_owned());
+    program.installed_packages = vec![own, other];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+
+    assert_eq!(
+        int_of(invoke(
+            &program,
+            "Landroid/os/Process;",
+            "myUid",
+            "I",
+            &[],
+            vec![]
+        )),
+        10003
+    );
+    assert_eq!(
+        int_of(invoke(
+            &program,
+            "Landroid/os/Binder;",
+            "getCallingUid",
+            "I",
+            &[],
+            vec![]
+        )),
+        10003
+    );
+    let packages_for = |uid: i32| {
+        value_of(invoke(
+            &program,
+            PACKAGE_MANAGER,
+            "getPackagesForUid",
+            "[Ljava/lang/String;",
+            &["I"],
+            vec![manager.clone(), DexValue::Int(uid)],
+        ))
+    };
+    let names = program.array_to_vec(&packages_for(10004)).expect("names");
+    assert_eq!(names, vec![DexValue::String(Rc::from("com.example.other"))]);
+    assert_eq!(packages_for(10099), DexValue::Null);
+
+    let info = value_of(invoke(
+        &program,
+        PACKAGE_MANAGER,
+        "getApplicationInfo",
+        "Landroid/content/pm/ApplicationInfo;",
+        &[STRING, "I"],
+        vec![
+            manager,
+            DexValue::String(Rc::from("com.example.own")),
+            DexValue::Int(0),
+        ],
+    ));
+    assert_eq!(
+        program.read_stored_instance_field(
+            &info,
+            &DexFieldId {
+                class_descriptor: "Landroid/content/pm/ApplicationInfo;".to_owned(),
+                name: "uid".to_owned(),
+                type_descriptor: "I".to_owned(),
+            },
+        ),
+        Some(DexValue::Int(10003))
     );
     std::fs::remove_dir_all(&directory).ok();
 }
