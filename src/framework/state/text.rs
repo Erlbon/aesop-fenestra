@@ -74,6 +74,9 @@ pub(crate) struct RegexMatcherState {
     pub(crate) input: String,
     pub(crate) search_start: usize,
     pub(crate) last_groups: Vec<Option<RegexMatchRange>>,
+    pub(crate) region: Option<(usize, usize)>,
+    pub(crate) anchoring_bounds: bool,
+    pub(crate) transparent_bounds: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

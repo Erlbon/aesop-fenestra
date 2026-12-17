@@ -123,9 +123,26 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljavax/net/ssl/SSLSocket;)Z",
                 handler: is_supported_socket,
             },
+            // cite: frameworks-base SSLSockets.java#setUseSessionTickets
+            MethodSpec {
+                name: "setUseSessionTickets",
+                proto: "(Ljavax/net/ssl/SSLSocket;Z)V",
+                handler: set_use_session_tickets,
+            },
         ],
     },
 ];
+
+fn set_use_session_tickets(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match call.args() {
+        Some([socket, DexValue::Int(1)])
+            if call.value_class_descriptor(socket) == Some(SSL_SOCKET_IMPL) =>
+        {
+            Ok(Some(DexExecutionResult::Void))
+        }
+        _ => Ok(None),
+    }
+}
 
 fn is_supported_socket(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(socket) = call.arg(0) else {

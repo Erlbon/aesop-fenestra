@@ -523,3 +523,78 @@ fn builtin_matcher_matches_forces_lazy_optional_group_to_span_whole_input() {
         Some(DexExecutionResult::Int(1))
     );
 }
+
+#[test]
+fn matcher_region_looking_at_with_default_and_kotlin_match_at_bounds() {
+    // cite: libcore Matcher.java#region, lookingAt, useAnchoringBounds, useTransparentBounds
+    let program = DexProgram::new(Vec::new());
+    let call = |class: &str, name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
+        program
+            .invoke_builtin_method(
+                &test_method(class, name, ret, params),
+                Some(&test_invocation(args)),
+            )
+            .expect("handled")
+    };
+    let value = |result: DexExecutionResult| match result {
+        DexExecutionResult::Value(value) => value,
+        other => panic!("expected value, got {other:?}"),
+    };
+    let pattern = value(call(
+        "Ljava/util/regex/Pattern;",
+        "compile",
+        "Ljava/util/regex/Pattern;",
+        &["Ljava/lang/String;"],
+        vec![DexValue::String(std::rc::Rc::from("a+"))],
+    ));
+    let matcher = value(call(
+        "Ljava/util/regex/Pattern;",
+        "matcher",
+        "Ljava/util/regex/Matcher;",
+        &["Ljava/lang/CharSequence;"],
+        vec![pattern, DexValue::String(std::rc::Rc::from("xxaab"))],
+    ));
+    let region = |from: i32, to: i32| {
+        call(
+            "Ljava/util/regex/Matcher;",
+            "region",
+            "Ljava/util/regex/Matcher;",
+            &["I", "I"],
+            vec![matcher.clone(), DexValue::Int(from), DexValue::Int(to)],
+        )
+    };
+    let looking_at = || {
+        call(
+            "Ljava/util/regex/Matcher;",
+            "lookingAt",
+            "Z",
+            &[],
+            vec![matcher.clone()],
+        )
+    };
+    region(2, 5);
+    assert_eq!(looking_at(), DexExecutionResult::Int(1));
+    let end = call(
+        "Ljava/util/regex/Matcher;",
+        "end",
+        "I",
+        &[],
+        vec![matcher.clone()],
+    );
+    assert_eq!(end, DexExecutionResult::Int(4));
+    region(1, 5);
+    assert_eq!(looking_at(), DexExecutionResult::Int(0));
+    for (name, enabled) in [("useAnchoringBounds", 0), ("useTransparentBounds", 1)] {
+        call(
+            "Ljava/util/regex/Matcher;",
+            name,
+            "Ljava/util/regex/Matcher;",
+            &["Z"],
+            vec![matcher.clone(), DexValue::Int(enabled)],
+        );
+    }
+    region(2, 5);
+    assert_eq!(looking_at(), DexExecutionResult::Int(1));
+    region(1, 5);
+    assert_eq!(looking_at(), DexExecutionResult::Int(0));
+}
