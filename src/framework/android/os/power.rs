@@ -2,52 +2,12 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
-    ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_FINAL,
+    ACC_PUBLIC,
 };
 
 // cite: frameworks-base PowerManager.java#PowerManager, PARTIAL_WAKE_LOCK, SCREEN_DIM_WAKE_LOCK, SCREEN_BRIGHT_WAKE_LOCK, FULL_WAKE_LOCK, ACQUIRE_CAUSES_WAKEUP, ON_AFTER_RELEASE, newWakeLock, WakeLock
-// cite: frameworks-base Binder.java#Binder
-// cite: frameworks-base IBinder.java#IBinder
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    FrameworkClassSpec {
-        descriptor: "Landroid/os/IBinder;",
-        superclass: None,
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[],
-    },
-    FrameworkClassSpec {
-        descriptor: "Landroid/os/Binder;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Landroid/os/IBinder;"],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            MethodSpec {
-                name: "<init>",
-                proto: "()V",
-                handler: noop_void,
-            },
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;)V",
-                handler: noop_void,
-            },
-            MethodSpec {
-                name: "attachInterface",
-                proto: "(Landroid/os/IInterface;Ljava/lang/String;)V",
-                handler: noop_void,
-            },
-        ],
-    },
     FrameworkClassSpec {
         descriptor: "Landroid/os/PowerManager;",
         superclass: Some("Ljava/lang/Object;"),
@@ -137,10 +97,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
-
-fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Void))
-}
 
 fn wake_lock_held_count_field() -> DexFieldId {
     DexFieldId {

@@ -14,8 +14,27 @@ pub(super) enum Op {
     AddLit8(u8, u8, i8),
     InvokeDirectSuperInit(u8),
     Const4(u8, i8),
+    ConstString(u8, &'static str),
+    InvokeVirtual {
+        owner: &'static str,
+        name: &'static str,
+        return_type: &'static str,
+        parameters: &'static [&'static str],
+        registers: &'static [u8],
+    },
+    MoveResult(u8),
     Return(u8),
     ReturnVoid,
+}
+
+fn method_key(owner: &str, name: &str, return_type: &str, parameters: &[&str]) -> String {
+    format!("{owner}.{name}({}){return_type}", parameters.concat())
+}
+
+#[derive(Default)]
+struct Refs {
+    strings: Vec<(&'static str, u16)>,
+    methods: std::collections::HashMap<String, u16>,
 }
 
 pub(super) struct TestMethod {
@@ -96,7 +115,7 @@ fn shorty_char(descriptor: &str) -> char {
     }
 }
 
-fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, out: &mut Vec<u16>) {
+fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &mut Vec<u16>) {
     let field_index = |name: &str| {
         fields
             .iter()
@@ -133,6 +152,31 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, out: &mut Vec<u16>) 
         Op::Const4(register, literal) => {
             out.push((u16::from(*literal as u8 & 0x0f) << 12) | (u16::from(*register) << 8) | 0x12);
         }
+        Op::ConstString(register, text) => {
+            let index = refs
+                .strings
+                .iter()
+                .find(|(known, _)| known == text)
+                .map(|(_, index)| *index)
+                .expect("string is registered before encoding");
+            out.push((u16::from(*register) << 8) | 0x1a);
+            out.push(index);
+        }
+        Op::InvokeVirtual {
+            owner,
+            name,
+            return_type,
+            parameters,
+            registers,
+        } => {
+            let index = refs.methods[&method_key(owner, name, return_type, parameters)];
+            let register =
+                |position: usize| u16::from(registers.get(position).copied().unwrap_or(0));
+            out.push(((registers.len() as u16) << 12) | 0x6e);
+            out.push(index);
+            out.push((register(3) << 12) | (register(2) << 8) | (register(1) << 4) | register(0));
+        }
+        Op::MoveResult(register) => out.push((u16::from(*register) << 8) | 0x0a),
         Op::Return(register) => out.push((u16::from(*register) << 8) | 0x0f),
         Op::ReturnVoid => out.push(0x000e),
     }
@@ -158,6 +202,28 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         ));
     }
     let super_init = tables.method(super_type, "V", &[], "<init>");
+    let mut refs = Refs::default();
+    for op in class.methods.iter().flat_map(|method| &method.code) {
+        match op {
+            Op::ConstString(_, text) => {
+                let index = tables.string(text) as u16;
+                refs.strings.push((text, index));
+            }
+            Op::InvokeVirtual {
+                owner,
+                name,
+                return_type,
+                parameters,
+                ..
+            } => {
+                let owner_type = tables.type_id(owner);
+                let index = tables.method(owner_type, return_type, parameters, name);
+                refs.methods
+                    .insert(method_key(owner, name, return_type, parameters), index);
+            }
+            _ => {}
+        }
+    }
 
     let mut data = vec![0u8; DEX_HEADER_SIZE];
     let mut type_list_offsets = Vec::new();
@@ -196,7 +262,7 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         code_offsets.push(data.len() as u32);
         let mut code = Vec::new();
         for op in &method.code {
-            encode(op, &static_field_ids, super_init, &mut code);
+            encode(op, &static_field_ids, super_init, &refs, &mut code);
         }
         let ins = method.parameters.len() as u16 + 1;
         data.extend_from_slice(&method.registers.to_le_bytes());

@@ -1,0 +1,464 @@
+use std::rc::Rc;
+
+use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+use super::helpers::*;
+
+const PARCEL: &str = "Landroid/os/Parcel;";
+const BINDER: &str = "Landroid/os/Binder;";
+const STRING: &str = "Ljava/lang/String;";
+const ECHO_BINDER: &str = "Ltest/EchoBinder;";
+const DESCRIPTOR: &str = "test.IEcho";
+
+fn invoke(
+    program: &DexProgram,
+    class: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+    arguments: Vec<DexValue>,
+) -> DexExecutionResult {
+    program
+        .invoke_builtin_method(
+            &test_method(class, name, return_type, parameters),
+            Some(&test_invocation(arguments)),
+        )
+        .unwrap_or_else(|| panic!("{class}.{name} is not implemented"))
+}
+
+fn text(value: &str) -> DexValue {
+    DexValue::String(Rc::from(value))
+}
+
+fn new_parcel(program: &DexProgram) -> DexValue {
+    match invoke(program, PARCEL, "obtain", PARCEL, &[], vec![]) {
+        DexExecutionResult::Value(parcel) => parcel,
+        other => panic!("obtain returned {other:?}"),
+    }
+}
+
+fn call(
+    program: &DexProgram,
+    parcel: &DexValue,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+    mut arguments: Vec<DexValue>,
+) -> DexExecutionResult {
+    arguments.insert(0, parcel.clone());
+    invoke(program, PARCEL, name, return_type, parameters, arguments)
+}
+
+fn read_int(program: &DexProgram, parcel: &DexValue) -> i32 {
+    match call(program, parcel, "readInt", "I", &[], vec![]) {
+        DexExecutionResult::Int(value) => value,
+        other => panic!("readInt returned {other:?}"),
+    }
+}
+
+fn write_int(program: &DexProgram, parcel: &DexValue, value: i32) {
+    call(
+        program,
+        parcel,
+        "writeInt",
+        "V",
+        &["I"],
+        vec![DexValue::Int(value)],
+    );
+}
+
+fn position(program: &DexProgram, parcel: &DexValue) -> i32 {
+    match call(program, parcel, "dataPosition", "I", &[], vec![]) {
+        DexExecutionResult::Int(value) => value,
+        other => panic!("dataPosition returned {other:?}"),
+    }
+}
+
+fn size(program: &DexProgram, parcel: &DexValue) -> i32 {
+    match call(program, parcel, "dataSize", "I", &[], vec![]) {
+        DexExecutionResult::Int(value) => value,
+        other => panic!("dataSize returned {other:?}"),
+    }
+}
+
+fn set_position(program: &DexProgram, parcel: &DexValue, position: i32) {
+    call(
+        program,
+        parcel,
+        "setDataPosition",
+        "V",
+        &["I"],
+        vec![DexValue::Int(position)],
+    );
+}
+
+fn write_token(program: &DexProgram, parcel: &DexValue, descriptor: &str) {
+    call(
+        program,
+        parcel,
+        "writeInterfaceToken",
+        "V",
+        &[STRING],
+        vec![text(descriptor)],
+    );
+}
+
+fn read_string(program: &DexProgram, parcel: &DexValue) -> DexValue {
+    match call(program, parcel, "readString", STRING, &[], vec![]) {
+        DexExecutionResult::Value(value) => value,
+        other => panic!("readString returned {other:?}"),
+    }
+}
+
+fn thrown_class(result: DexExecutionResult) -> String {
+    match result {
+        DexExecutionResult::Throw(exception) => value_class_descriptor(&exception)
+            .expect("class")
+            .to_owned(),
+        other => panic!("expected a thrown exception, got {other:?}"),
+    }
+}
+
+fn echo_binder_dex() -> Vec<u8> {
+    const ENFORCE: Op = Op::InvokeVirtual {
+        owner: PARCEL,
+        name: "enforceInterface",
+        return_type: "V",
+        parameters: &[STRING],
+        registers: &[5, 0],
+    };
+    build_dex(&TestClass {
+        descriptor: ECHO_BINDER,
+        superclass: BINDER,
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "onTransact",
+                return_type: "Z",
+                parameters: &["I", PARCEL, PARCEL, "I"],
+                constructor: false,
+                registers: 8,
+                code: vec![
+                    Op::ConstString(0, DESCRIPTOR),
+                    ENFORCE,
+                    Op::InvokeVirtual {
+                        owner: PARCEL,
+                        name: "readInt",
+                        return_type: "I",
+                        parameters: &[],
+                        registers: &[5],
+                    },
+                    Op::MoveResult(1),
+                    Op::MulLit8(1, 1, 2),
+                    Op::InvokeVirtual {
+                        owner: PARCEL,
+                        name: "writeNoException",
+                        return_type: "V",
+                        parameters: &[],
+                        registers: &[6],
+                    },
+                    Op::InvokeVirtual {
+                        owner: PARCEL,
+                        name: "writeInt",
+                        return_type: "V",
+                        parameters: &["I"],
+                        registers: &[6, 1],
+                    },
+                    Op::Const4(2, 1),
+                    Op::Return(2),
+                ],
+            },
+        ],
+    })
+}
+
+fn echo_program() -> (DexProgram, DexValue) {
+    let dex_file = crate::dex::parse_dex_file("echo_binder.dex", echo_binder_dex())
+        .expect("echo binder dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let binder = program.allocate_object(ECHO_BINDER.to_owned());
+    (program, binder)
+}
+
+fn transact(
+    program: &DexProgram,
+    binder: &DexValue,
+    data: &DexValue,
+    reply: &DexValue,
+) -> DexExecutionResult {
+    invoke(
+        program,
+        BINDER,
+        "transact",
+        "Z",
+        &["I", PARCEL, PARCEL, "I"],
+        vec![
+            binder.clone(),
+            DexValue::Int(1),
+            data.clone(),
+            reply.clone(),
+            DexValue::Int(0),
+        ],
+    )
+}
+
+// cite: frameworks-native Parcel.cpp#writeAligned, writeInplace, readAligned
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_writeString16
+#[test]
+fn parcel_layout_pads_strings_to_four_bytes_and_reads_past_the_end_as_zero() {
+    let (program, _) = echo_program();
+    let parcel = new_parcel(&program);
+    write_int(&program, &parcel, 7);
+    call(
+        &program,
+        &parcel,
+        "writeLong",
+        "V",
+        &["J"],
+        vec![DexValue::Long(-5)],
+    );
+    call(
+        &program,
+        &parcel,
+        "writeString",
+        "V",
+        &[STRING],
+        vec![text("hi")],
+    );
+    call(
+        &program,
+        &parcel,
+        "writeString",
+        "V",
+        &[STRING],
+        vec![DexValue::Null],
+    );
+    assert_eq!(size(&program, &parcel), 4 + 8 + 12 + 4);
+
+    set_position(&program, &parcel, 0);
+    assert_eq!(read_int(&program, &parcel), 7);
+    assert_eq!(
+        call(&program, &parcel, "readLong", "J", &[], vec![]),
+        DexExecutionResult::Value(DexValue::Long(-5))
+    );
+    assert_eq!(read_string(&program, &parcel), text("hi"));
+    assert_eq!(read_string(&program, &parcel), DexValue::Null);
+    assert_eq!(read_int(&program, &parcel), 0);
+}
+
+// cite: frameworks-native Parcel.cpp#setDataPosition, finishWrite
+#[test]
+fn parcel_overwrite_at_an_earlier_position_keeps_the_size_like_safe_parcel_headers() {
+    let (program, _) = echo_program();
+    let parcel = new_parcel(&program);
+    let start = position(&program, &parcel);
+    write_int(&program, &parcel, 0);
+    write_int(&program, &parcel, 99);
+    let end = position(&program, &parcel);
+    set_position(&program, &parcel, start);
+    write_int(&program, &parcel, end - start);
+    set_position(&program, &parcel, end);
+    assert_eq!(size(&program, &parcel), 8);
+    set_position(&program, &parcel, 0);
+    assert_eq!(read_int(&program, &parcel), 8);
+    assert_eq!(read_int(&program, &parcel), 99);
+}
+
+// cite: frameworks-native Parcel.cpp#writeInterfaceToken, enforceInterface
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_enforceInterface
+#[test]
+fn parcel_enforce_interface_accepts_its_own_token_and_rejects_another() {
+    let (program, _) = echo_program();
+    let parcel = new_parcel(&program);
+    write_token(&program, &parcel, DESCRIPTOR);
+    assert_eq!(size(&program, &parcel), 12 + 4 + 24);
+    set_position(&program, &parcel, 0);
+    assert_eq!(
+        call(
+            &program,
+            &parcel,
+            "enforceInterface",
+            "V",
+            &[STRING],
+            vec![text(DESCRIPTOR)]
+        ),
+        DexExecutionResult::Void
+    );
+    set_position(&program, &parcel, 0);
+    assert_eq!(
+        thrown_class(call(
+            &program,
+            &parcel,
+            "enforceInterface",
+            "V",
+            &[STRING],
+            vec![text("other.IEcho")]
+        )),
+        "Ljava/lang/SecurityException;"
+    );
+}
+
+// cite: frameworks-base Parcel.java#createIntArray, writeIntArray
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_createByteArray
+#[test]
+fn parcel_arrays_round_trip_and_reject_lengths_beyond_the_data() {
+    let (program, _) = echo_program();
+    let parcel = new_parcel(&program);
+    let ints =
+        program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(3), DexValue::Int(-4)]);
+    let bytes = program.allocate_filled_array(
+        "[B".to_owned(),
+        vec![DexValue::Int(1), DexValue::Int(-2), DexValue::Int(3)],
+    );
+    call(&program, &parcel, "writeIntArray", "V", &["[I"], vec![ints]);
+    call(
+        &program,
+        &parcel,
+        "writeByteArray",
+        "V",
+        &["[B"],
+        vec![bytes],
+    );
+    call(
+        &program,
+        &parcel,
+        "writeByteArray",
+        "V",
+        &["[B"],
+        vec![DexValue::Null],
+    );
+    write_int(&program, &parcel, 1000);
+
+    set_position(&program, &parcel, 0);
+    let DexExecutionResult::Value(ints) =
+        call(&program, &parcel, "createIntArray", "[I", &[], vec![])
+    else {
+        panic!("createIntArray returned no value");
+    };
+    assert_eq!(
+        program.array_to_vec(&ints),
+        Some(vec![DexValue::Int(3), DexValue::Int(-4)])
+    );
+    let DexExecutionResult::Value(bytes) =
+        call(&program, &parcel, "createByteArray", "[B", &[], vec![])
+    else {
+        panic!("createByteArray returned no value");
+    };
+    assert_eq!(
+        program.array_to_vec(&bytes),
+        Some(vec![DexValue::Int(1), DexValue::Int(-2), DexValue::Int(3)])
+    );
+    assert_eq!(
+        call(&program, &parcel, "createByteArray", "[B", &[], vec![]),
+        DexExecutionResult::Value(DexValue::Null)
+    );
+    assert_eq!(
+        call(&program, &parcel, "createByteArray", "[B", &[], vec![]),
+        DexExecutionResult::Value(DexValue::Null)
+    );
+}
+
+// cite: frameworks-base Binder.java#transact
+// cite: frameworks-base Parcel.java#writeNoException, readException
+#[test]
+fn binder_transact_runs_the_guest_on_transact_and_rewinds_only_the_reply() {
+    let (program, binder) = echo_program();
+    let data = new_parcel(&program);
+    let reply = new_parcel(&program);
+    write_token(&program, &data, DESCRIPTOR);
+    write_int(&program, &data, 21);
+
+    assert_eq!(
+        transact(&program, &binder, &data, &reply),
+        DexExecutionResult::Int(1)
+    );
+
+    assert_eq!(position(&program, &data), size(&program, &data));
+    assert_eq!(position(&program, &reply), 0);
+    assert_eq!(
+        call(&program, &reply, "readException", "V", &[], vec![]),
+        DexExecutionResult::Void
+    );
+    assert_eq!(read_int(&program, &reply), 42);
+}
+
+// cite: frameworks-base Binder.java#transact
+#[test]
+fn binder_transact_lets_a_guest_exception_escape_without_touching_the_reply() {
+    let (program, binder) = echo_program();
+    let data = new_parcel(&program);
+    let reply = new_parcel(&program);
+    write_token(&program, &data, "wrong.IEcho");
+    write_int(&program, &data, 21);
+
+    assert_eq!(
+        thrown_class(transact(&program, &binder, &data, &reply)),
+        "Ljava/lang/SecurityException;"
+    );
+    assert_eq!(size(&program, &reply), 0);
+}
+
+// cite: frameworks-base Binder.java#attachInterface, queryLocalInterface, getInterfaceDescriptor, onTransact
+#[test]
+fn binder_descriptor_owner_and_interface_transaction_follow_binder_java() {
+    let (program, binder) = echo_program();
+    let owner = program.allocate_object(ECHO_BINDER.to_owned());
+    invoke(
+        &program,
+        BINDER,
+        "attachInterface",
+        "V",
+        &["Landroid/os/IInterface;", STRING],
+        vec![binder.clone(), owner.clone(), text(DESCRIPTOR)],
+    );
+    let query = |descriptor: &str| {
+        invoke(
+            &program,
+            BINDER,
+            "queryLocalInterface",
+            "Landroid/os/IInterface;",
+            &[STRING],
+            vec![binder.clone(), text(descriptor)],
+        )
+    };
+    assert_eq!(query(DESCRIPTOR), DexExecutionResult::Value(owner));
+    assert_eq!(
+        query("other.IEcho"),
+        DexExecutionResult::Value(DexValue::Null)
+    );
+
+    let reply = new_parcel(&program);
+    let data = new_parcel(&program);
+    let interface_transaction = i32::from_be_bytes(*b"_NTF");
+    let on_transact = |code: i32| {
+        invoke(
+            &program,
+            BINDER,
+            "onTransact",
+            "Z",
+            &["I", PARCEL, PARCEL, "I"],
+            vec![
+                binder.clone(),
+                DexValue::Int(code),
+                data.clone(),
+                reply.clone(),
+                DexValue::Int(0),
+            ],
+        )
+    };
+    assert_eq!(
+        on_transact(interface_transaction),
+        DexExecutionResult::Int(1)
+    );
+    set_position(&program, &reply, 0);
+    assert_eq!(read_string(&program, &reply), text(DESCRIPTOR));
+    assert_eq!(on_transact(12345), DexExecutionResult::Int(0));
+}
