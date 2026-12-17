@@ -205,6 +205,11 @@ const LONG_METHODS: &[MethodSpec] = &[
         handler: long_get_long,
     },
     MethodSpec {
+        name: "parseLong",
+        proto: "(Ljava/lang/String;)J",
+        handler: long_parse_long_dec,
+    },
+    MethodSpec {
         name: "longValue",
         proto: "()J",
         handler: long_long_value,
@@ -891,6 +896,20 @@ fn long_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Long.java#parseLong
+fn long_parse_long_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    match i64::from_str_radix(&text, 10) {
+        Ok(value) => Ok(Some(DexExecutionResult::Value(DexValue::Long(value)))),
+        Err(_) => {
+            let exception = call.alloc_object("Ljava/lang/NumberFormatException;");
+            Ok(Some(DexExecutionResult::Throw(exception)))
+        }
+    }
 }
 
 fn long_to_string_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

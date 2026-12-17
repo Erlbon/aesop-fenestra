@@ -3589,3 +3589,49 @@ fn system_get_security_manager_is_null_and_inheritable_thread_local_constructs()
     );
     assert_eq!(constructed, Some(DexExecutionResult::Void));
 }
+
+#[test]
+fn parse_long_date_parse_and_equals_ignore_case_null_follow_libcore() {
+    // cite: libcore Long.java#parseLong
+    // cite: libcore String.java#equalsIgnoreCase
+    // cite: libcore Date.java#parse
+    let program = DexProgram::new(Vec::new());
+    let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
+    let parse_long = test_method(
+        "Ljava/lang/Long;",
+        "parseLong",
+        "J",
+        &["Ljava/lang/String;"],
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&parse_long, Some(&test_invocation(vec![text("2595")]))),
+        Some(DexExecutionResult::Value(DexValue::Long(2595)))
+    );
+    assert!(matches!(
+        program.invoke_builtin_method(&parse_long, Some(&test_invocation(vec![text("25x")]))),
+        Some(DexExecutionResult::Throw(_))
+    ));
+    let equals_ignore_case = test_method(
+        "Ljava/lang/String;",
+        "equalsIgnoreCase",
+        "Z",
+        &["Ljava/lang/String;"],
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &equals_ignore_case,
+            Some(&test_invocation(vec![text("GET"), DexValue::Int(0)]))
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+    let date_parse = test_method("Ljava/util/Date;", "parse", "J", &["Ljava/lang/String;"]);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &date_parse,
+            Some(&test_invocation(vec![text(
+                "Thu, 17 Dec 2026 09:00:00 GMT"
+            )]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(1_797_498_000_000)))
+    );
+}

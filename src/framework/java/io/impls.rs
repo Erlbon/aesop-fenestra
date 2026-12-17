@@ -206,9 +206,12 @@ impl dyn FrameworkVm + '_ {
         &self,
         invocation: &DexInvocation,
     ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
+        if !(2..=3).contains(&invocation.arguments.len())
+            || !dex_value_is_object_like(&invocation.arguments[0])
+        {
             return None;
         }
+        let append = matches!(invocation.arguments.get(2), Some(DexValue::Int(flag)) if *flag != 0);
 
         let guest_path = file_path_from_value(self, &invocation.arguments[1])?;
         let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
@@ -221,7 +224,15 @@ impl dyn FrameworkVm + '_ {
         };
         // cite: libcore FileOutputStream.java#FileOutputStream
         // cite: libcore IoBridge.java#open
-        if let Err(error) = path.open_truncate() {
+        let opened = if append {
+            path.open_append().or_else(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => path.open_truncate(),
+                _ => Err(error),
+            })
+        } else {
+            path.open_truncate()
+        };
+        if let Err(error) = opened {
             let exception = self.file_not_found_exception_for_io_error(&guest_path, &error);
             return Some(DexExecutionResult::Throw(exception));
         }
@@ -241,7 +252,10 @@ impl dyn FrameworkVm + '_ {
         crate::guest_filesystem::read_virtual_proc_file(guest_path, &self.bootstrap_process_name())
     }
 
-    fn read_guest_file_bytes(&self, guest_path: &str) -> std::result::Result<Vec<u8>, DexValue> {
+    pub(crate) fn read_guest_file_bytes(
+        &self,
+        guest_path: &str,
+    ) -> std::result::Result<Vec<u8>, DexValue> {
         if let Some(bytes) = self.read_virtual_guest_file(guest_path) {
             return Ok(bytes);
         }
@@ -1043,7 +1057,7 @@ fn file_name(path: &str) -> &str {
     }
 }
 
-fn file_path_from_value(program: &dyn FrameworkVm, value: &DexValue) -> Option<String> {
+pub(crate) fn file_path_from_value(program: &dyn FrameworkVm, value: &DexValue) -> Option<String> {
     match value {
         DexValue::Reference(reference) => file_reference_path(reference).map(ToOwned::to_owned),
         DexValue::Object(_) => {

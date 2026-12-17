@@ -14,9 +14,9 @@ const SIGNING_BLOCK_MAGIC: &[u8; 16] = b"APK Sig Block 42";
 const V2_BLOCK_ID: u32 = 0x7109_871a;
 const V3_BLOCK_ID: u32 = 0xf053_68c0;
 const V31_BLOCK_ID: u32 = 0x1b93_ad61;
-const DER_SEQUENCE: u8 = 0x30;
-const DER_SET: u8 = 0x31;
-const DER_INTEGER: u8 = 0x02;
+pub(crate) const DER_SEQUENCE: u8 = 0x30;
+pub(crate) const DER_SET: u8 = 0x31;
+pub(crate) const DER_INTEGER: u8 = 0x02;
 const DER_CERTIFICATES: u8 = 0xa0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,14 +207,14 @@ fn is_v1_signature_block(name: &str) -> bool {
             .any(|extension| upper.ends_with(extension))
 }
 
-struct Der<'a> {
-    tag: u8,
-    whole: &'a [u8],
-    content: &'a [u8],
-    rest: &'a [u8],
+pub(crate) struct Der<'a> {
+    pub(crate) tag: u8,
+    pub(crate) whole: &'a [u8],
+    pub(crate) content: &'a [u8],
+    pub(crate) rest: &'a [u8],
 }
 
-fn read_der(data: &[u8]) -> Result<Der<'_>> {
+pub(crate) fn read_der(data: &[u8]) -> Result<Der<'_>> {
     let truncated = || WinedroidError::new("PKCS#7 signature block is truncated");
     let tag = *data.first().ok_or_else(truncated)?;
     let first_length = *data.get(1).ok_or_else(truncated)?;
@@ -246,7 +246,7 @@ fn read_der(data: &[u8]) -> Result<Der<'_>> {
     })
 }
 
-fn expect_der(data: &[u8], tag: u8) -> Result<Der<'_>> {
+pub(crate) fn expect_der(data: &[u8], tag: u8) -> Result<Der<'_>> {
     let der = read_der(data)?;
     if der.tag != tag {
         return Err(WinedroidError::new(format!(
