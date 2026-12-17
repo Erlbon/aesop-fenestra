@@ -380,6 +380,7 @@ pub(in crate::dex_run) fn bootstrap_static_field(field: &DexFieldId) -> Option<D
             StaticFieldValue::Float(v) => Some(DexValue::Float(v)),
             StaticFieldValue::Double(v) => Some(DexValue::Long(v.to_bits() as i64)),
             StaticFieldValue::Str(s) => Some(DexValue::String(std::rc::Rc::from(s))),
+            StaticFieldValue::StrArray(_) => None,
             StaticFieldValue::Null => Some(DexValue::Null),
             StaticFieldValue::Dynamic(getter) => {
                 let context = FrameworkFieldContext::new(DisplaySize::default());

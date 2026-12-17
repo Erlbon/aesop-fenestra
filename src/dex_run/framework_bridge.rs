@@ -224,6 +224,23 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     }
 
     fn bootstrap_static_field(&self, field: &DexFieldId) -> Option<DexValue> {
+        if let Some(crate::framework::StaticFieldValue::StrArray(items)) =
+            crate::framework::FrameworkRegistry::global().static_field(
+                field.class_descriptor.as_str(),
+                field.name.as_str(),
+                field.type_descriptor.as_str(),
+            )
+        {
+            let values = items
+                .iter()
+                .map(|item| DexValue::String(std::rc::Rc::from(*item)))
+                .collect();
+            return Some(DexProgram::allocate_filled_array(
+                self,
+                "[Ljava/lang/String;".to_owned(),
+                values,
+            ));
+        }
         super::bootstrap_static_field(field)
     }
 

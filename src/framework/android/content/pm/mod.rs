@@ -85,6 +85,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Z",
                 handler: return_zero,
             },
+            MethodSpec {
+                name: "getSystemAvailableFeatures",
+                proto: "()[Landroid/content/pm/FeatureInfo;",
+                handler: get_system_available_features,
+            },
             // cite: frameworks-base ApplicationPackageManager.java#checkPermission
             MethodSpec {
                 name: "checkPermission",
@@ -555,6 +560,16 @@ fn query_empty_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     let key = call.value_identity_key(&list);
     call.collections_mut().list_entries.insert(key, Vec::new());
     Ok(Some(DexExecutionResult::Value(list)))
+}
+
+// cite: frameworks-base PackageManager.java#getSystemAvailableFeatures, hasSystemFeature
+fn get_system_available_features(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let features = call
+        .vm()
+        .allocate_filled_array("[Landroid/content/pm/FeatureInfo;".to_owned(), Vec::new());
+    Ok(Some(DexExecutionResult::Value(features)))
 }
 
 // cite: frameworks-base PackageManager.java#getApplicationLabel
