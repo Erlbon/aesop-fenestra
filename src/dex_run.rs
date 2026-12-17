@@ -154,7 +154,7 @@ pub(crate) fn start_activity_on_create_runtime(
             spec.config,
         )?;
         program.installed_packages = spec.installed_packages;
-        program
+        program.into_shared()
     };
     let class_descriptor = normalize_class_name(&spec.activity_name);
     let started = {

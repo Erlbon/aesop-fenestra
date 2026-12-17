@@ -943,3 +943,251 @@ fn a_service_can_call_back_into_the_client_through_the_binder_it_was_sent() {
 
     assert_eq!(read_int(&client, &reply), 14);
 }
+
+const SERVICE_CLASS: &str = "Ltest/BoundService;";
+const CONNECTION_CLASS: &str = "Ltest/Connection;";
+const ANDROID_NAMESPACE: &str = "http://schemas.android.com/apk/res/android";
+
+fn bound_service_dex() -> Vec<u8> {
+    build_dex(&TestClass {
+        descriptor: SERVICE_CLASS,
+        superclass: "Landroid/app/Service;",
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "onBind",
+                return_type: IBINDER,
+                parameters: &["Landroid/content/Intent;"],
+                constructor: false,
+                registers: 2,
+                code: vec![Op::ReturnObject(0)],
+            },
+            TestMethod {
+                name: "onTransact",
+                return_type: "Z",
+                parameters: &["I", PARCEL, PARCEL, "I"],
+                constructor: false,
+                registers: 8,
+                code: vec![
+                    Op::InvokeStatic {
+                        owner: BINDER,
+                        name: "getCallingUid",
+                        return_type: "I",
+                        parameters: &[],
+                        registers: &[],
+                    },
+                    Op::MoveResult(0),
+                    parcel_op("writeInt", &["I"], &[6, 0]),
+                    Op::Const4(1, 1),
+                    Op::Return(1),
+                ],
+            },
+        ],
+    })
+}
+
+fn connection_dex() -> Vec<u8> {
+    build_dex(&TestClass {
+        descriptor: CONNECTION_CLASS,
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[("binder", IBINDER)],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "onServiceConnected",
+                return_type: "V",
+                parameters: &["Landroid/content/ComponentName;", IBINDER],
+                constructor: false,
+                registers: 4,
+                code: vec![Op::SputObject(3, "binder"), Op::ReturnVoid],
+            },
+        ],
+    })
+}
+
+fn manifest_xml(package: &str, service: &str) -> Vec<u8> {
+    const NO_INDEX: u32 = u32::MAX;
+    let strings = [
+        "package",
+        "name",
+        "manifest",
+        "application",
+        "service",
+        ANDROID_NAMESPACE,
+        package,
+        service,
+    ];
+    let mut pool = Vec::new();
+    let mut offsets = Vec::new();
+    for text in strings {
+        offsets.push(pool.len() as u32);
+        pool.extend_from_slice(&[text.len() as u8, text.len() as u8]);
+        pool.extend_from_slice(text.as_bytes());
+        pool.push(0);
+    }
+    while pool.len() % 4 != 0 {
+        pool.push(0);
+    }
+    let strings_start = 28 + 4 * strings.len() as u32;
+    let mut body = Vec::new();
+    let words = |out: &mut Vec<u8>, values: &[u32]| {
+        for value in values {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    };
+    body.extend_from_slice(&1u16.to_le_bytes());
+    body.extend_from_slice(&28u16.to_le_bytes());
+    words(
+        &mut body,
+        &[
+            strings_start + pool.len() as u32,
+            strings.len() as u32,
+            0,
+            0x100,
+            strings_start,
+            0,
+        ],
+    );
+    words(&mut body, &offsets);
+    body.extend_from_slice(&pool);
+    let start = |out: &mut Vec<u8>, name: u32, attributes: &[(u32, u32, u32)]| {
+        out.extend_from_slice(&0x0102u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        words(
+            out,
+            &[
+                36 + 20 * attributes.len() as u32,
+                1,
+                NO_INDEX,
+                NO_INDEX,
+                name,
+            ],
+        );
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&(attributes.len() as u16).to_le_bytes());
+        out.extend_from_slice(&[0; 6]);
+        for (namespace, attribute, value) in attributes {
+            words(out, &[*namespace, *attribute, *value]);
+            out.extend_from_slice(&8u16.to_le_bytes());
+            out.extend_from_slice(&[0, 3]);
+            words(out, &[*value]);
+        }
+    };
+    let end = |out: &mut Vec<u8>, name: u32| {
+        out.extend_from_slice(&0x0103u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        words(out, &[24, 1, NO_INDEX, NO_INDEX, name]);
+    };
+    start(&mut body, 2, &[(NO_INDEX, 0, 6)]);
+    start(&mut body, 3, &[]);
+    start(&mut body, 4, &[(5, 1, 7)]);
+    end(&mut body, 4);
+    end(&mut body, 3);
+    end(&mut body, 2);
+    let mut document = Vec::new();
+    document.extend_from_slice(&3u16.to_le_bytes());
+    document.extend_from_slice(&8u16.to_le_bytes());
+    words(&mut document, &[8 + body.len() as u32]);
+    document.extend_from_slice(&body);
+    document
+}
+
+// cite: frameworks-base Binder.java#getCallingUid
+// cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle
+#[test]
+fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_its_binder() {
+    let root = std::env::temp_dir().join(format!("winedroid-bind-service-{}", std::process::id()));
+    let client_dir = root.join("client");
+    let service_dir = root.join("service");
+    std::fs::create_dir_all(&client_dir).unwrap();
+    std::fs::create_dir_all(service_dir.join("runtime").join("dex")).unwrap();
+    std::fs::write(
+        service_dir.join("runtime").join("AndroidManifest.xml"),
+        manifest_xml("com.example.service", "test.BoundService"),
+    )
+    .unwrap();
+    std::fs::write(
+        service_dir.join("runtime").join("dex").join("classes.dex"),
+        bound_service_dex(),
+    )
+    .unwrap();
+    let mut client_package =
+        super::android_app_job::installed_package("com.example.client", "1", b"c", &client_dir);
+    client_package.uid = Some(10042);
+    let mut service_package =
+        super::android_app_job::installed_package("com.example.service", "1", b"s", &service_dir);
+    service_package.uid = Some(10043);
+    let dex_file = crate::dex::parse_dex_file("client.dex", connection_dex()).expect("client dex");
+    let mut client = DexProgram::new(vec![dex_file]);
+    client.package_name = Some("com.example.client".to_owned());
+    client.installed_packages = vec![client_package, service_package];
+    let client = client.into_shared();
+    let connection = client.allocate_object(CONNECTION_CLASS.to_owned());
+    let intent = client.allocate_object("Landroid/content/Intent;".to_owned());
+    let component = crate::framework::android::content::intent::allocate_component_name(
+        &*client,
+        "com.example.service",
+        "test.BoundService",
+    );
+    client.write_stored_instance_field(
+        &intent,
+        &crate::framework::android::content::intent::intent_component_field(),
+        component,
+    );
+
+    let bind = test_method(
+        "Landroid/content/Context;",
+        "bindService",
+        "Z",
+        &[
+            "Landroid/content/Intent;",
+            "Landroid/content/ServiceConnection;",
+            "I",
+        ],
+    );
+    let arguments = test_invocation(vec![
+        client.allocate_object("Landroid/app/Application;".to_owned()),
+        intent,
+        connection,
+        DexValue::Int(1),
+    ]);
+    assert_eq!(
+        client
+            .invoke_registered_framework_method(&bind, Some(&arguments), 0, None)
+            .unwrap(),
+        Some(DexExecutionResult::Int(1))
+    );
+
+    let proxy = client
+        .read_static_field(&crate::dex::DexFieldId {
+            class_descriptor: CONNECTION_CLASS.to_owned(),
+            name: "binder".to_owned(),
+            type_descriptor: IBINDER.to_owned(),
+        })
+        .expect("onServiceConnected ran in the client");
+    assert_eq!(value_class_descriptor(&proxy), Some(PROXY));
+    let data = new_parcel(&client);
+    let reply = new_parcel(&client);
+    assert_eq!(
+        proxy_transact(&client, &proxy, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+    assert_eq!(read_int(&client, &reply), 10042);
+    std::fs::remove_dir_all(&root).ok();
+}
