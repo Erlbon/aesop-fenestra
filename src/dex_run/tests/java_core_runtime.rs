@@ -3754,3 +3754,75 @@ fn crc32_and_short_reverse_bytes_follow_libcore() {
         Some(DexExecutionResult::Int(-256))
     );
 }
+
+#[test]
+fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
+    // cite: libcore Inflater.java#Inflater, setInput, inflate, finished, needsInput, getRemaining
+    let program = DexProgram::new(Vec::new());
+    let inflater = DexValue::Object(DexObjectRef {
+        id: 42,
+        class_descriptor: std::rc::Rc::from("Ljava/util/zip/Inflater;"),
+    });
+    let method = |name: &str, return_type: &str, parameters: &[&str]| {
+        test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
+    };
+    let stored_block = [0x01u8, 0x05, 0x00, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
+    let input = program.allocate_filled_array(
+        "[B".to_owned(),
+        stored_block
+            .iter()
+            .map(|byte| DexValue::Int(i32::from(*byte)))
+            .collect(),
+    );
+    let output = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 3]);
+    program.invoke_builtin_method(
+        &method("<init>", "V", &["Z"]),
+        Some(&test_invocation(vec![inflater.clone(), DexValue::Int(1)])),
+    );
+    program.invoke_builtin_method(
+        &method("setInput", "V", &["[B", "I", "I"]),
+        Some(&test_invocation(vec![
+            inflater.clone(),
+            input,
+            DexValue::Int(0),
+            DexValue::Int(10),
+        ])),
+    );
+    let inflate = method("inflate", "I", &["[B", "I", "I"]);
+    let mut text = Vec::new();
+    for _ in 0..4 {
+        let Some(DexExecutionResult::Int(count)) = program.invoke_builtin_method(
+            &inflate,
+            Some(&test_invocation(vec![
+                inflater.clone(),
+                output.clone(),
+                DexValue::Int(0),
+                DexValue::Int(3),
+            ])),
+        ) else {
+            panic!("inflate should return a count");
+        };
+        let bytes = program.array_to_vec(&output).expect("output array");
+        for value in &bytes[..count as usize] {
+            let DexValue::Int(byte) = value else {
+                panic!("byte element");
+            };
+            text.push(*byte as u8);
+        }
+    }
+    assert_eq!(text, b"hello");
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("finished", "Z", &[]),
+            Some(&test_invocation(vec![inflater.clone()]))
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("getRemaining", "I", &[]),
+            Some(&test_invocation(vec![inflater]))
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+}

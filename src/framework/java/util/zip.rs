@@ -1,6 +1,10 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::map_identity_key;
+use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
+use crate::framework::java::net::errors;
+use crate::framework::state::InflaterState;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
@@ -179,4 +183,270 @@ fn array_bytes(call: &FrameworkCall<'_>, array: &DexValue) -> Vec<u8> {
             _ => 0,
         })
         .collect()
+}
+
+const INFLATER: &str = "Ljava/util/zip/Inflater;";
+const DATA_FORMAT_EXCEPTION: &str = "Ljava/util/zip/DataFormatException;";
+
+const INFLATER_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "<init>",
+        proto: "()V",
+        handler: inflater_init_zlib,
+    },
+    MethodSpec {
+        name: "<init>",
+        proto: "(Z)V",
+        handler: inflater_init,
+    },
+    MethodSpec {
+        name: "setInput",
+        proto: "([B)V",
+        handler: inflater_set_input,
+    },
+    MethodSpec {
+        name: "setInput",
+        proto: "([BII)V",
+        handler: inflater_set_input_range,
+    },
+    MethodSpec {
+        name: "needsInput",
+        proto: "()Z",
+        handler: inflater_needs_input,
+    },
+    MethodSpec {
+        name: "finished",
+        proto: "()Z",
+        handler: inflater_finished,
+    },
+    MethodSpec {
+        name: "getRemaining",
+        proto: "()I",
+        handler: inflater_get_remaining,
+    },
+    MethodSpec {
+        name: "inflate",
+        proto: "([B)I",
+        handler: inflater_inflate_all,
+    },
+    MethodSpec {
+        name: "inflate",
+        proto: "([BII)I",
+        handler: inflater_inflate_range,
+    },
+    MethodSpec {
+        name: "end",
+        proto: "()V",
+        handler: inflater_end,
+    },
+];
+
+// cite: libcore Inflater.java#Inflater, setInput, needsInput, finished, getRemaining, inflate, end
+pub(crate) const INFLATER_CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: DATA_FORMAT_EXCEPTION,
+        superclass: Some("Ljava/lang/Exception;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: THROWABLE_INIT_METHODS,
+    },
+    FrameworkClassSpec {
+        descriptor: INFLATER,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: INFLATER_METHODS,
+    },
+];
+
+fn inflater_start(
+    call: &mut FrameworkCall<'_>,
+    nowrap: bool,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    call.collections_mut().inflaters.insert(
+        key,
+        InflaterState {
+            decompress: flate2::Decompress::new(!nowrap),
+            input: Vec::new(),
+            consumed: 0,
+            finished: false,
+        },
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn inflater_init_zlib(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    inflater_start(call, false)
+}
+
+fn inflater_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(nowrap)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let nowrap = *nowrap != 0;
+    inflater_start(call, nowrap)
+}
+
+fn set_input(
+    call: &mut FrameworkCall<'_>,
+    array: &DexValue,
+    offset: usize,
+    length: usize,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    let bytes = array_bytes(call, array);
+    let Some(slice) = offset
+        .checked_add(length)
+        .and_then(|end| bytes.get(offset..end))
+    else {
+        return Ok(None);
+    };
+    let mut collections = call.collections_mut();
+    let Some(state) = collections.inflaters.get_mut(&key) else {
+        return Ok(None);
+    };
+    state.input = slice.to_vec();
+    state.consumed = 0;
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn inflater_set_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(array) = call.arg(1).cloned() else {
+        return Ok(None);
+    };
+    let length = call.vm().array_len(&array).unwrap_or(0);
+    set_input(call, &array, 0, length)
+}
+
+fn inflater_set_input_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(array), Some(DexValue::Int(offset)), Some(DexValue::Int(length))) =
+        (call.arg(1).cloned(), call.arg(2), call.arg(3))
+    else {
+        return Ok(None);
+    };
+    let (Ok(offset), Ok(length)) = (usize::try_from(*offset), usize::try_from(*length)) else {
+        return Ok(None);
+    };
+    set_input(call, &array, offset, length)
+}
+
+fn inflater_query(
+    call: &mut FrameworkCall<'_>,
+    read: fn(&InflaterState) -> i32,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    let collections = call.collections();
+    Ok(collections
+        .inflaters
+        .get(&key)
+        .map(|state| DexExecutionResult::Int(read(state))))
+}
+
+fn inflater_needs_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    inflater_query(call, |state| i32::from(state.consumed >= state.input.len()))
+}
+
+fn inflater_finished(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    inflater_query(call, |state| i32::from(state.finished))
+}
+
+fn inflater_get_remaining(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    inflater_query(call, |state| (state.input.len() - state.consumed) as i32)
+}
+
+fn inflater_inflate_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(array) = call.arg(1).cloned() else {
+        return Ok(None);
+    };
+    let length = call.vm().array_len(&array).unwrap_or(0);
+    inflate(call, &array, 0, length)
+}
+
+fn inflater_inflate_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(array), Some(DexValue::Int(offset)), Some(DexValue::Int(length))) =
+        (call.arg(1).cloned(), call.arg(2), call.arg(3))
+    else {
+        return Ok(None);
+    };
+    let (Ok(offset), Ok(length)) = (usize::try_from(*offset), usize::try_from(*length)) else {
+        return Ok(None);
+    };
+    inflate(call, &array, offset, length)
+}
+
+// cite: libcore Inflater.java#inflate
+fn inflate(
+    call: &mut FrameworkCall<'_>,
+    array: &DexValue,
+    offset: usize,
+    length: usize,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    let mut output = vec![0u8; length];
+    let outcome = {
+        let mut collections = call.collections_mut();
+        let Some(state) = collections.inflaters.get_mut(&key) else {
+            return Ok(None);
+        };
+        if state.finished {
+            Ok(0)
+        } else {
+            let before_in = state.decompress.total_in();
+            let before_out = state.decompress.total_out();
+            let status = state.decompress.decompress(
+                &state.input[state.consumed..],
+                &mut output,
+                flate2::FlushDecompress::None,
+            );
+            match status {
+                Ok(status) => {
+                    state.consumed += (state.decompress.total_in() - before_in) as usize;
+                    state.finished = matches!(status, flate2::Status::StreamEnd);
+                    Ok((state.decompress.total_out() - before_out) as usize)
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        }
+    };
+    let produced = match outcome {
+        Ok(produced) => produced,
+        Err(message) => {
+            return Ok(Some(errors::throw(call, DATA_FORMAT_EXCEPTION, &message)));
+        }
+    };
+    for (index, byte) in output[..produced].iter().enumerate() {
+        call.vm()
+            .array_set(array, offset + index, DexValue::Int(i32::from(*byte as i8)));
+    }
+    Ok(Some(DexExecutionResult::Int(produced as i32)))
+}
+
+fn inflater_end(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    call.collections_mut().inflaters.remove(&key);
+    Ok(Some(DexExecutionResult::Void))
 }

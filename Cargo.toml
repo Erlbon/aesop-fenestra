@@ -13,6 +13,7 @@ skia-safe = "0.97.2"
 smallvec = "1"
 symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm", "isomp4", "aac"], optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
 sha2 = "0.10"
 image-webp = "0.2.5"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
