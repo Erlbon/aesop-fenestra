@@ -462,3 +462,62 @@ fn binder_descriptor_owner_and_interface_transaction_follow_binder_java() {
     assert_eq!(read_string(&program, &reply), text(DESCRIPTOR));
     assert_eq!(on_transact(12345), DexExecutionResult::Int(0));
 }
+
+fn write_strong_binder(program: &DexProgram, parcel: &DexValue, binder: DexValue) {
+    call(
+        program,
+        parcel,
+        "writeStrongBinder",
+        "V",
+        &["Landroid/os/IBinder;"],
+        vec![binder],
+    );
+}
+
+fn read_strong_binder(program: &DexProgram, parcel: &DexValue) -> DexValue {
+    match call(
+        program,
+        parcel,
+        "readStrongBinder",
+        "Landroid/os/IBinder;",
+        &[],
+        vec![],
+    ) {
+        DexExecutionResult::Value(value) => value,
+        other => panic!("readStrongBinder returned {other:?}"),
+    }
+}
+
+// cite: frameworks-native Parcel.cpp#flattenBinder, finishFlattenBinder, unflattenBinder, readObject
+// cite: bionic binder.h#flat_binder_object
+#[test]
+fn parcel_strong_binder_round_trips_the_same_local_object_and_a_null() {
+    let (program, binder) = echo_program();
+    let parcel = new_parcel(&program);
+    write_strong_binder(&program, &parcel, binder.clone());
+    write_strong_binder(&program, &parcel, DexValue::Null);
+    assert_eq!(size(&program, &parcel), 2 * (24 + 4));
+
+    set_position(&program, &parcel, 0);
+    assert_eq!(read_strong_binder(&program, &parcel), binder);
+    assert_eq!(read_strong_binder(&program, &parcel), DexValue::Null);
+    assert_eq!(position(&program, &parcel), size(&program, &parcel));
+}
+
+// cite: frameworks-native Parcel.cpp#validateReadData, readObject
+#[test]
+fn parcel_refuses_plain_reads_of_binder_bytes_and_binders_that_were_never_written() {
+    let (program, binder) = echo_program();
+    let parcel = new_parcel(&program);
+    write_strong_binder(&program, &parcel, binder);
+    set_position(&program, &parcel, 0);
+    assert_eq!(read_int(&program, &parcel), 0);
+    assert_eq!(position(&program, &parcel), 4);
+
+    let forged = new_parcel(&program);
+    for word in [i32::from_be_bytes(*b"sb*\x85"), 0, 7, 0, 7, 0, 12] {
+        write_int(&program, &forged, word);
+    }
+    set_position(&program, &forged, 0);
+    assert_eq!(read_strong_binder(&program, &forged), DexValue::Null);
+}
