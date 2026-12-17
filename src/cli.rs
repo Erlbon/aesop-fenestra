@@ -6,6 +6,7 @@ use crate::app_icon;
 use crate::config::DisplaySize;
 use crate::dex_run;
 use crate::error::{Result, WinedroidError};
+use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::inspect;
 use crate::install;
 use crate::launch;
@@ -80,6 +81,10 @@ pub fn run() -> Result<()> {
 
     if command == OsStr::new("launch") {
         return run_launch_installed(&program, args.collect());
+    }
+
+    if command == OsStr::new("bind-service") {
+        return run_bind_service(&program, args.collect());
     }
 
     if command == OsStr::new("icon") {
@@ -323,6 +328,47 @@ fn run_list(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     Ok(())
 }
 
+fn run_bind_service(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+    let [action] = args.as_slice() else {
+        return Err(WinedroidError::new(format!(
+            "bind-service expects exactly one intent action\n\n{}",
+            usage(program)
+        )));
+    };
+    let Some(action) = action.to_str() else {
+        return Err(WinedroidError::new(
+            "bind-service action is not valid UTF-8",
+        ));
+    };
+    let prefix = WinedroidPrefix::default()?;
+    let Some(report) = dex_run::bind_service_by_action(&prefix, action)? else {
+        return Err(WinedroidError::new(format!(
+            "no installed package has a service with action {action}"
+        )));
+    };
+    println!("service: {}/{}", report.package, report.service);
+    match report.outcome {
+        ServiceBindOutcome::NoSuchService => println!("result: service class not found"),
+        ServiceBindOutcome::Thrown(class) => println!("result: onCreate/onBind threw {class}"),
+        ServiceBindOutcome::NoBinder => println!("result: onBind returned no binder"),
+        ServiceBindOutcome::Bound {
+            binder_class,
+            interface_descriptor,
+        } => {
+            println!("result: bound");
+            println!(
+                "binder class: {}",
+                binder_class.as_deref().unwrap_or("unknown")
+            );
+            println!(
+                "interface descriptor: {}",
+                interface_descriptor.as_deref().unwrap_or("none")
+            );
+        }
+    }
+    Ok(())
+}
+
 fn run_uninstall(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let keep_data = take_flag(&mut args, "--keep-data");
     let package_name = single_package_argument(program, "uninstall", &args)?;
@@ -447,6 +493,7 @@ fn usage(program: &OsStr) -> String {
         "install <apk>",
         "list [--json]",
         "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
+        "bind-service <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",

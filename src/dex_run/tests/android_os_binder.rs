@@ -1191,3 +1191,50 @@ fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_it
     assert_eq!(read_int(&client, &reply), 10042);
     std::fs::remove_dir_all(&root).ok();
 }
+
+// cite: frameworks-base ContextImpl.java#bindServiceCommon
+#[test]
+fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder() {
+    use crate::framework::android::app::service::{bind_service_by_name, ServiceBindOutcome};
+
+    let root = std::env::temp_dir().join(format!("winedroid-bind-by-name-{}", std::process::id()));
+    let service_dir = root.join("service");
+    std::fs::create_dir_all(service_dir.join("runtime").join("dex")).unwrap();
+    std::fs::write(
+        service_dir.join("runtime").join("AndroidManifest.xml"),
+        manifest_xml("com.example.service", "test.BoundService"),
+    )
+    .unwrap();
+    std::fs::write(
+        service_dir.join("runtime").join("dex").join("classes.dex"),
+        bound_service_dex(),
+    )
+    .unwrap();
+    let service_package =
+        super::android_app_job::installed_package("com.example.service", "1", b"s", &service_dir);
+    let mut host = DexProgram::new(Vec::new());
+    host.installed_packages = vec![service_package];
+    let host = host.into_shared();
+    let service_vm = host
+        .start_package_vm("com.example.service")
+        .unwrap()
+        .expect("package vm");
+
+    let bound = bind_service_by_name(
+        &*service_vm,
+        "com.example.service",
+        "test.BoundService",
+        "com.example.BIND",
+    )
+    .unwrap();
+    assert!(matches!(
+        bound,
+        ServiceBindOutcome::Bound { binder_class: Some(class), interface_descriptor: None }
+            if class == SERVICE_CLASS
+    ));
+    assert!(matches!(
+        bind_service_by_name(&*service_vm, "com.example.service", "test.Other", "x").unwrap(),
+        ServiceBindOutcome::NoSuchService
+    ));
+    std::fs::remove_dir_all(&root).ok();
+}

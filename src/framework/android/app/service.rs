@@ -6,7 +6,9 @@ use crate::framework::android::content::intent::{
     intent_component_field,
 };
 use crate::framework::android::os::binder_proxy::new_proxy;
-use crate::framework::android::view::impls::helpers::intent_target_class_field;
+use crate::framework::android::view::impls::helpers::{
+    intent_action_field, intent_target_class_field,
+};
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
 use crate::framework::state::RuntimeService;
 use crate::framework::vm::FrameworkVm;
@@ -437,6 +439,66 @@ pub(crate) fn context_bind_service(
     }
 
     Ok(Some(DexExecutionResult::Int(1)))
+}
+
+pub(crate) enum ServiceBindOutcome {
+    NoSuchService,
+    Thrown(String),
+    NoBinder,
+    Bound {
+        binder_class: Option<String>,
+        interface_descriptor: Option<String>,
+    },
+}
+
+// cite: frameworks-base ContextImpl.java#bindServiceCommon
+// cite: frameworks-base ActivityThread.java#handleBindService
+pub(crate) fn bind_service_by_name(
+    vm: &dyn FrameworkVm,
+    package: &str,
+    class_name: &str,
+    action: &str,
+) -> Result<ServiceBindOutcome> {
+    if !vm
+        .manifest_services()
+        .iter()
+        .any(|service| service.name == class_name)
+    {
+        return Ok(ServiceBindOutcome::NoSuchService);
+    }
+    let service_descriptor = crate::framework::helpers::normalize_class_name(class_name);
+    let intent = vm.allocate_object("Landroid/content/Intent;".to_owned());
+    let component = allocate_component_name(vm, package, class_name);
+    let _ = vm.write_stored_instance_field(&intent, &intent_component_field(), component);
+    let _ = vm.write_stored_instance_field(
+        &intent,
+        &intent_action_field(),
+        DexValue::String(std::rc::Rc::from(action)),
+    );
+    let context = vm.application_value();
+    let outcome = match obtain_service_binder(vm, &context, &intent, &service_descriptor, true, 0)?
+    {
+        ServiceBinder::Missing => ServiceBindOutcome::NoSuchService,
+        ServiceBinder::Thrown(exception) => ServiceBindOutcome::Thrown(
+            crate::framework::helpers::value_class_descriptor(&exception)
+                .unwrap_or("unknown")
+                .to_owned(),
+        ),
+        ServiceBinder::Deferred => ServiceBindOutcome::NoBinder,
+        ServiceBinder::Bound(DexValue::Null) => ServiceBindOutcome::NoBinder,
+        ServiceBinder::Bound(binder) => ServiceBindOutcome::Bound {
+            binder_class: crate::framework::helpers::value_class_descriptor(&binder)
+                .map(str::to_owned),
+            interface_descriptor: vm
+                .framework()
+                .parcel
+                .borrow()
+                .binders
+                .get_value(&binder)
+                .and_then(|state| state.descriptor.as_deref().map(str::to_owned)),
+        },
+    };
+    Ok(outcome)
 }
 
 enum ServiceBinder {

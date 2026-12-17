@@ -173,6 +173,62 @@ pub(crate) fn start_activity_on_create_runtime(
     })
 }
 
+pub(crate) struct ServiceBindReport {
+    pub(crate) package: String,
+    pub(crate) service: String,
+    pub(crate) outcome: crate::framework::android::app::service::ServiceBindOutcome,
+}
+
+// cite: frameworks-base ComputerEngine.java#queryIntentServicesInternal
+pub(crate) fn bind_service_by_action(
+    prefix: &crate::prefix::WinedroidPrefix,
+    action: &str,
+) -> Result<Option<ServiceBindReport>> {
+    let installed = crate::install::list_installed(prefix)?;
+    let mut matched = None;
+    for artifact in &installed {
+        let Some(app_dir) = artifact.source_apk.parent() else {
+            continue;
+        };
+        let context =
+            load_apk_manifest_context(&artifact.source_apk, Some(&app_dir.join("runtime")))?;
+        if let Some(service) = context.services.iter().find(|service| {
+            service.enabled != Some(false) && service.actions.iter().any(|name| name == action)
+        }) {
+            matched = Some((artifact, app_dir.to_path_buf(), service.name.clone()));
+            break;
+        }
+    }
+    let Some((artifact, app_dir, service_name)) = matched else {
+        return Ok(None);
+    };
+
+    let mut program = DexProgram::load_from_launch_spec(
+        &artifact.source_apk,
+        None,
+        Some(&app_dir.join("runtime")),
+        Some(&app_dir.join("data")),
+        Some(&app_dir.join("data_de")),
+        None,
+        None,
+        None,
+        WinedroidConfig::load_or_create(prefix)?,
+    )?;
+    program.installed_packages = installed.clone();
+    let program = program.into_shared();
+    let outcome = crate::framework::android::app::service::bind_service_by_name(
+        &*program,
+        &artifact.package_name,
+        &service_name,
+        action,
+    )?;
+    Ok(Some(ServiceBindReport {
+        package: artifact.package_name.clone(),
+        service: service_name,
+        outcome,
+    }))
+}
+
 impl DexActivityRuntime {
     pub fn activity_start(&self) -> DexActivityStart {
         let active = self.program.fw().active_activity_start();
