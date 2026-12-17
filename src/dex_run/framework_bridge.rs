@@ -1100,6 +1100,15 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.package_name.as_deref()
     }
 
+    fn installed_package(
+        &self,
+        package_name: &str,
+    ) -> Option<&crate::install::InstalledPackageArtifact> {
+        self.installed_packages
+            .iter()
+            .find(|artifact| artifact.package_name == package_name)
+    }
+
     fn bootstrap_process_name(&self) -> String {
         DexProgram::bootstrap_process_name(self)
     }

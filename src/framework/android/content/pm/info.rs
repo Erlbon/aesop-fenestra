@@ -141,13 +141,52 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         new_instance: None,
         enum_constants: &[],
         static_fields: &[],
-        instance_fields: &[InstanceFieldSpec {
-            name: "applicationInfo",
-            type_descriptor: "Landroid/content/pm/ApplicationInfo;",
-            default: package_info_application_info,
-            writable: true,
-        }],
-        methods: &[],
+        instance_fields: &[
+            InstanceFieldSpec {
+                name: "applicationInfo",
+                type_descriptor: "Landroid/content/pm/ApplicationInfo;",
+                default: package_info_application_info,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "packageName",
+                type_descriptor: "Ljava/lang/String;",
+                default: default_null,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "versionCode",
+                type_descriptor: "I",
+                default: default_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "versionCodeMajor",
+                type_descriptor: "I",
+                default: default_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "versionName",
+                type_descriptor: "Ljava/lang/String;",
+                default: default_null,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "signatures",
+                type_descriptor: "[Landroid/content/pm/Signature;",
+                default: default_null,
+                writable: true,
+            },
+        ],
+        methods: &[
+            // cite: frameworks-base PackageInfo.java#getLongVersionCode, composeLongVersionCode
+            MethodSpec {
+                name: "getLongVersionCode",
+                proto: "()J",
+                handler: get_long_version_code,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/content/pm/ActivityInfo;",
@@ -233,6 +272,28 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
 ];
+
+// cite: frameworks-base PackageInfo.java#getLongVersionCode, composeLongVersionCode
+fn get_long_version_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let field = |name: &str| DexFieldId {
+        class_descriptor: "Landroid/content/pm/PackageInfo;".to_owned(),
+        name: name.to_owned(),
+        type_descriptor: "I".to_owned(),
+    };
+    let int_field = |name: &str| match call.read_field(&receiver, &field(name)) {
+        Some(DexValue::Int(value)) => Some(value),
+        _ => None,
+    };
+    let (Some(major), Some(minor)) = (int_field("versionCodeMajor"), int_field("versionCode"))
+    else {
+        return Ok(None);
+    };
+    let value = (i64::from(major) << 32) | (i64::from(minor) & 0xffff_ffff);
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(value))))
+}
 
 fn default_zero(_ctx: &FrameworkFieldContext<'_>, _object: &DexValue) -> Option<DexValue> {
     Some(DexValue::Int(0))

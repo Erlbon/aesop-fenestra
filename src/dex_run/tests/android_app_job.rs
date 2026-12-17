@@ -871,3 +871,247 @@ fn sqlite_blob_values_round_trip_through_bind_and_cursor_rows() {
     );
     std::fs::remove_dir_all(&directory).ok();
 }
+
+const PACKAGE_MANAGER: &str = "Landroid/content/pm/PackageManager;";
+const PACKAGE_INFO: &str = "Landroid/content/pm/PackageInfo;";
+const SIGNATURE: &str = "Landroid/content/pm/Signature;";
+const GET_SIGNATURES: i32 = 0x40;
+const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
+
+fn installed_package(
+    name: &str,
+    version_code: &str,
+    certificate: &[u8],
+    directory: &std::path::Path,
+) -> crate::install::InstalledPackageArtifact {
+    let source_apk = directory.join(format!("{name}.apk"));
+    std::fs::write(
+        &source_apk,
+        crate::apk_signature::signed_apk_bytes(certificate),
+    )
+    .unwrap();
+    crate::install::InstalledPackageArtifact {
+        version_name: Some("2.5".to_owned()),
+        version_code: Some(version_code.to_owned()),
+        package_name: name.to_owned(),
+        launch_activity: String::new(),
+        source_apk,
+        source_size: 0,
+        source_modified_unix_millis: 0,
+        entry_count: 0,
+        dex_files: Vec::new(),
+        dex_metadata: Vec::new(),
+        resource_table_summary: None,
+        resource_files: Vec::new(),
+        native_abi_names: Vec::new(),
+        selected_guest_abi: None,
+        native_libraries: Vec::new(),
+        android_system_libraries: Vec::new(),
+        missing_native_libraries: Vec::new(),
+    }
+}
+
+fn package_info(
+    program: &DexProgram,
+    manager: &DexValue,
+    name: &str,
+    flags: i32,
+) -> Option<DexExecutionResult> {
+    invoke(
+        program,
+        PACKAGE_MANAGER,
+        "getPackageInfo",
+        PACKAGE_INFO,
+        &[STRING, "I"],
+        vec![
+            manager.clone(),
+            DexValue::String(Rc::from(name)),
+            DexValue::Int(flags),
+        ],
+    )
+}
+
+fn info_field(
+    program: &DexProgram,
+    info: &DexValue,
+    name: &str,
+    type_descriptor: &str,
+) -> DexValue {
+    program
+        .read_stored_instance_field(
+            info,
+            &DexFieldId {
+                class_descriptor: PACKAGE_INFO.to_owned(),
+                name: name.to_owned(),
+                type_descriptor: type_descriptor.to_owned(),
+            },
+        )
+        .unwrap_or_else(|| panic!("PackageInfo.{name} was not set"))
+}
+
+fn signature_bytes(program: &DexProgram, signature: &DexValue) -> Vec<DexValue> {
+    let bytes = value_of(invoke(
+        program,
+        SIGNATURE,
+        "toByteArray",
+        "[B",
+        &[],
+        vec![signature.clone()],
+    ));
+    program.array_to_vec(&bytes).expect("byte array")
+}
+
+// cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNATURES
+// cite: frameworks-base PackageInfo.java#signatures, versionCode, versionName
+// cite: frameworks-base Signature.java#toByteArray, equals
+#[test]
+fn get_package_info_answers_other_installed_packages_with_version_and_signature() {
+    let directory = std::env::temp_dir().join(format!("winedroid-pm-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let certificate = b"certificate-one";
+    let mut program = DexProgram::new(Vec::new());
+    program.installed_packages = vec![
+        installed_package("com.example.other", "7", certificate, &directory),
+        installed_package("com.example.third", "8", b"certificate-two", &directory),
+    ];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+
+    let info = value_of(package_info(
+        &program,
+        &manager,
+        "com.example.other",
+        GET_SIGNATURES,
+    ));
+    assert_eq!(
+        info_field(&program, &info, "packageName", STRING),
+        DexValue::String(Rc::from("com.example.other"))
+    );
+    assert_eq!(
+        info_field(&program, &info, "versionCode", "I"),
+        DexValue::Int(7)
+    );
+    assert_eq!(
+        info_field(&program, &info, "versionName", STRING),
+        DexValue::String(Rc::from("2.5"))
+    );
+    let signatures = info_field(
+        &program,
+        &info,
+        "signatures",
+        "[Landroid/content/pm/Signature;",
+    );
+    let signatures = program.array_to_vec(&signatures).expect("signatures array");
+    assert_eq!(signatures.len(), 1);
+    let expected: Vec<DexValue> = certificate
+        .iter()
+        .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+        .collect();
+    assert_eq!(signature_bytes(&program, &signatures[0]), expected);
+
+    let third = value_of(package_info(
+        &program,
+        &manager,
+        "com.example.third",
+        GET_SIGNATURES,
+    ));
+    let third = program
+        .array_to_vec(&info_field(
+            &program,
+            &third,
+            "signatures",
+            "[Landroid/content/pm/Signature;",
+        ))
+        .expect("signatures array");
+    let equals = |left: &DexValue, right: &DexValue| {
+        int_of(invoke(
+            &program,
+            SIGNATURE,
+            "equals",
+            "Z",
+            &["Ljava/lang/Object;"],
+            vec![left.clone(), right.clone()],
+        ))
+    };
+    assert_eq!(equals(&signatures[0], &signatures[0]), 1);
+    assert_eq!(equals(&signatures[0], &third[0]), 0);
+
+    let without_flag = value_of(package_info(&program, &manager, "com.example.other", 0));
+    assert_eq!(
+        program.read_stored_instance_field(
+            &without_flag,
+            &DexFieldId {
+                class_descriptor: PACKAGE_INFO.to_owned(),
+                name: "signatures".to_owned(),
+                type_descriptor: "[Landroid/content/pm/Signature;".to_owned(),
+            },
+        ),
+        None
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+// cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNING_CERTIFICATES, NameNotFoundException
+#[test]
+fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {
+    let directory =
+        std::env::temp_dir().join(format!("winedroid-pm-missing-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    program.installed_packages = vec![installed_package(
+        "com.example.other",
+        "7",
+        b"c",
+        &directory,
+    )];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+
+    match package_info(&program, &manager, "com.example.absent", 0) {
+        Some(DexExecutionResult::Throw(exception)) => assert!(program.value_matches_type(
+            &exception,
+            "Landroid/content/pm/PackageManager$NameNotFoundException;"
+        )),
+        other => panic!("expected NameNotFoundException, got {other:?}"),
+    }
+    assert_eq!(
+        package_info(
+            &program,
+            &manager,
+            "com.example.other",
+            GET_SIGNING_CERTIFICATES
+        ),
+        None
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+// cite: frameworks-base PackageInfo.java#getLongVersionCode, composeLongVersionCode
+#[test]
+fn package_info_long_version_code_composes_major_and_minor() {
+    let directory = std::env::temp_dir().join(format!("winedroid-pm-long-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    program.installed_packages = vec![installed_package(
+        "com.example.other",
+        "4294967295",
+        b"c",
+        &directory,
+    )];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+    let info = value_of(package_info(&program, &manager, "com.example.other", 0));
+    assert_eq!(
+        info_field(&program, &info, "versionCode", "I"),
+        DexValue::Int(-1)
+    );
+    assert_eq!(
+        long_of(invoke(
+            &program,
+            PACKAGE_INFO,
+            "getLongVersionCode",
+            "J",
+            &[],
+            vec![info]
+        )),
+        4_294_967_295
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}

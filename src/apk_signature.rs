@@ -23,6 +23,7 @@ const DER_CERTIFICATES: u8 = 0xa0;
 pub struct ApkSigner {
     pub scheme: &'static str,
     pub certificate_sha256: String,
+    pub certificate: Vec<u8>,
 }
 
 pub fn read_signer(path: &Path) -> Result<Option<ApkSigner>> {
@@ -37,6 +38,7 @@ pub fn read_signer(path: &Path) -> Result<Option<ApkSigner>> {
                 return Ok(Some(ApkSigner {
                     scheme,
                     certificate_sha256: sha256_hex(certificate),
+                    certificate: certificate.to_vec(),
                 }));
             }
         }
@@ -195,6 +197,7 @@ fn read_v1_signer(path: &Path) -> Result<Option<ApkSigner>> {
     Ok(Some(ApkSigner {
         scheme: "v1",
         certificate_sha256: sha256_hex(certificate),
+        certificate: certificate.to_vec(),
     }))
 }
 
