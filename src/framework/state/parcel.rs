@@ -1,13 +1,27 @@
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::dex_interpreter::DexValue;
 
 use super::ObjectMap;
 
+// cite: bionic binder.h#flat_binder_object, binder_uintptr_t
+const FLAT_BINDER_OBJECT_SIZE: usize = 24;
+// cite: bionic binder.h#BINDER_TYPE_BINDER, B_TYPE_LARGE
+const BINDER_TYPE_BINDER: u32 = u32::from_be_bytes(*b"sb*\x85");
+// cite: bionic binder.h#FLAT_BINDER_FLAG_ACCEPTS_FDS, FLAT_BINDER_FLAG_PRIORITY_MASK, FLAT_BINDER_FLAG_SCHED_POLICY_SHIFT
+// cite: frameworks-native Parcel.cpp#schedPolicyMask, flattenBinder
+const SCHED_BITS: u32 = 19;
+const ACCEPTS_FDS: u32 = 0x100;
+// cite: frameworks-native Stability.h#SYSTEM
+// cite: frameworks-native Stability.cpp#getLocalLevel, tryMarkCompilationUnit
+const STABILITY_SYSTEM: i32 = 0b001100;
+
 #[derive(Debug, Default)]
 pub(crate) struct ParcelData {
     data: Vec<u8>,
     position: usize,
+    objects: Vec<usize>,
 }
 
 // cite: frameworks-native Parcel.cpp#pad_size
@@ -40,6 +54,15 @@ impl ParcelData {
     pub(crate) fn clear(&mut self) {
         self.data.clear();
         self.position = 0;
+        self.objects.clear();
+    }
+
+    // cite: frameworks-native Parcel.cpp#validateReadData
+    fn overlaps_object(&self, len: usize) -> bool {
+        let end = self.position + len;
+        self.objects
+            .iter()
+            .any(|&start| start < end && self.position < start + FLAT_BINDER_OBJECT_SIZE)
     }
 
     // cite: frameworks-native Parcel.cpp#writeInplace, finishWrite
@@ -67,8 +90,9 @@ impl ParcelData {
     fn read_array<const N: usize>(&mut self) -> Option<[u8; N]> {
         let end = self.position.checked_add(N)?;
         let bytes = self.data.get(self.position..end)?.try_into().ok()?;
+        let protected = self.overlaps_object(N);
         self.position = end;
-        Some(bytes)
+        (!protected).then_some(bytes)
     }
 
     // cite: frameworks-native Parcel.cpp#readInt32
@@ -88,8 +112,51 @@ impl ParcelData {
             return None;
         }
         let start = self.position;
+        let protected = self.overlaps_object(padded(len));
         self.position = end;
+        if protected {
+            return None;
+        }
         Some(&self.data[start..start + len])
+    }
+
+    // cite: frameworks-native Parcel.cpp#flattenBinder, finishFlattenBinder, writeObject
+    pub(crate) fn write_strong_binder(&mut self, cookie: u64) {
+        let mut object = [0u8; FLAT_BINDER_OBJECT_SIZE];
+        object[0..4].copy_from_slice(&BINDER_TYPE_BINDER.to_le_bytes());
+        let flags = if cookie == 0 {
+            SCHED_BITS
+        } else {
+            ACCEPTS_FDS | SCHED_BITS
+        };
+        object[4..8].copy_from_slice(&flags.to_le_bytes());
+        object[8..16].copy_from_slice(&cookie.to_le_bytes());
+        object[16..24].copy_from_slice(&cookie.to_le_bytes());
+        if cookie != 0 {
+            self.objects.push(self.position);
+        }
+        self.write_padded(&object);
+        self.write_i32(if cookie == 0 { 0 } else { STABILITY_SYSTEM });
+    }
+
+    // cite: frameworks-native Parcel.cpp#unflattenBinder, readObject, finishUnflattenBinder
+    pub(crate) fn read_strong_binder(&mut self) -> Option<u64> {
+        let start = self.position;
+        let end = start.checked_add(FLAT_BINDER_OBJECT_SIZE)?;
+        let object: [u8; FLAT_BINDER_OBJECT_SIZE] = self.data.get(start..end)?.try_into().ok()?;
+        self.position = end;
+        let binder = u64::from_le_bytes(object[8..16].try_into().ok()?);
+        let cookie = u64::from_le_bytes(object[16..24].try_into().ok()?);
+        if (binder != 0 || cookie != 0) && !self.objects.contains(&start) {
+            return None;
+        }
+        if u32::from_le_bytes(object[0..4].try_into().ok()?) != BINDER_TYPE_BINDER {
+            return None;
+        }
+        let stability_end = end.checked_add(4)?;
+        self.data.get(end..stability_end)?;
+        self.position = stability_end;
+        (cookie != 0).then_some(cookie)
     }
 
     // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_writeByteArray
@@ -148,4 +215,5 @@ pub(crate) struct BinderState {
 pub(crate) struct ParcelState {
     pub(crate) parcels: ObjectMap<ParcelData>,
     pub(crate) binders: ObjectMap<BinderState>,
+    pub(crate) local_binders: HashMap<u64, DexValue>,
 }

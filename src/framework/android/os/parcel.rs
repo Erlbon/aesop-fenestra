@@ -152,6 +152,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()[I",
             handler: create_int_array,
         },
+        // cite: frameworks-base Parcel.java#writeStrongBinder
+        MethodSpec {
+            name: "writeStrongBinder",
+            proto: "(Landroid/os/IBinder;)V",
+            handler: write_strong_binder,
+        },
+        // cite: frameworks-base Parcel.java#readStrongBinder
+        MethodSpec {
+            name: "readStrongBinder",
+            proto: "()Landroid/os/IBinder;",
+            handler: read_strong_binder,
+        },
         // cite: frameworks-base Parcel.java#writeInterfaceToken
         MethodSpec {
             name: "writeInterfaceToken",
@@ -376,6 +388,46 @@ fn create_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         None => DexValue::Null,
     };
     Ok(Some(DexExecutionResult::Value(value)))
+}
+
+fn is_local_binder(call: &FrameworkCall<'_>, value: &DexValue) -> bool {
+    let mut class = call.value_class_descriptor(value).map(str::to_owned);
+    while let Some(descriptor) = class {
+        if descriptor == "Landroid/os/Binder;" {
+            return true;
+        }
+        class = call.vm().superclass_descriptor(&descriptor);
+    }
+    false
+}
+
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_writeStrongBinder
+fn write_strong_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(binder) = call.arg(1).cloned() else {
+        return Ok(None);
+    };
+    let cookie = match &binder {
+        value if is_null(value) => 0,
+        DexValue::Object(object) if is_local_binder(call, &binder) => object.id,
+        _ => return Ok(None),
+    };
+    if cookie != 0 {
+        call.parcel_mut().local_binders.insert(cookie, binder);
+    }
+    void_result(with_parcel(call, |parcel| {
+        parcel.write_strong_binder(cookie)
+    }))
+}
+
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_readStrongBinder
+fn read_strong_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(cookie) = with_parcel(call, ParcelData::read_strong_binder) else {
+        return Ok(None);
+    };
+    let binder = cookie
+        .and_then(|cookie| call.parcel().local_binders.get(&cookie).cloned())
+        .unwrap_or(DexValue::Null);
+    Ok(Some(DexExecutionResult::Value(binder)))
 }
 
 // cite: frameworks-native Parcel.cpp#writeInterfaceToken
