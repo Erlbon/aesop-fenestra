@@ -2160,8 +2160,12 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let left = self.string_text(&invocation.arguments[0])?;
-        let right = self.string_text(&invocation.arguments[1])?;
+        self.compare_ignore_case(&invocation.arguments[0], &invocation.arguments[1])
+    }
+
+    pub(crate) fn compare_ignore_case(&self, left: &DexValue, right: &DexValue) -> Option<i32> {
+        let left = self.string_text(left)?;
+        let right = self.string_text(right)?;
         let left_units: Vec<u16> = left.to_lowercase().encode_utf16().collect();
         let right_units: Vec<u16> = right.to_lowercase().encode_utf16().collect();
 

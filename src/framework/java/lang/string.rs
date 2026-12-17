@@ -4,8 +4,8 @@ use crate::framework::java::lang::character;
 use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_FINAL, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
+    StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
 const STRING_METHODS: &[MethodSpec] = &[
@@ -531,9 +531,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC | ACC_FINAL,
         new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
         enum_constants: &[],
-        static_fields: &[],
+        static_fields: &[StaticFieldSpec {
+            name: "CASE_INSENSITIVE_ORDER",
+            type_descriptor: "Ljava/util/Comparator;",
+            value: StaticFieldValue::Dynamic(case_insensitive_order),
+        }],
         instance_fields: &[],
         methods: STRING_METHODS,
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/String$CaseInsensitiveComparator;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/util/Comparator;", "Ljava/io/Serializable;"],
+        modifiers: ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: CASE_INSENSITIVE_COMPARATOR_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/StringBuilder;",
@@ -977,6 +992,33 @@ fn string_contains(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(call
         .vm()
         .string_contains(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+const CASE_INSENSITIVE_COMPARATOR_METHODS: &[MethodSpec] = &[MethodSpec {
+    name: "compare",
+    proto: "(Ljava/lang/Object;Ljava/lang/Object;)I",
+    handler: case_insensitive_compare,
+}];
+
+// cite: libcore String.java#CASE_INSENSITIVE_ORDER
+fn case_insensitive_order(_: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/String$CaseInsensitiveComparator;:CASE_INSENSITIVE_ORDER",
+    )))
+}
+
+// cite: libcore String.java#CaseInsensitiveComparator, compare
+fn case_insensitive_compare(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if invocation.arguments.len() != 3 {
+        return Ok(None);
+    }
+    Ok(call
+        .vm()
+        .compare_ignore_case(&invocation.arguments[1], &invocation.arguments[2])
         .map(DexExecutionResult::Int))
 }
 
