@@ -64,7 +64,9 @@ pub(crate) fn record(primitive: &str, message: &str) {
             first_detail: message.to_owned(),
             abandoned_calls: BTreeMap::new(),
         });
-    write_log_if_requested(&registry.values().cloned().collect::<Vec<_>>());
+    if first {
+        write_log_if_requested(&registry.values().cloned().collect::<Vec<_>>());
+    }
     drop(registry);
     if first {
         eprintln!("FIXME: not implemented: {primitive}");
@@ -101,7 +103,9 @@ pub(crate) fn record_abandoned_call(primitive: &str, signature: &str, detail: &s
             count: 1,
             first_detail: detail.to_owned(),
         });
-    write_log_if_requested(&entries.values().cloned().collect::<Vec<_>>());
+    if first {
+        write_log_if_requested(&entries.values().cloned().collect::<Vec<_>>());
+    }
     drop(entries);
     if first {
         eprintln!("CONTEXT: abandoned {signature}; caused by: {primitive}");
