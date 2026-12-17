@@ -3566,3 +3566,26 @@ fn math_abs_long_mirrors_libcore() {
         Some(DexExecutionResult::Value(DexValue::Long(i64::MIN)))
     );
 }
+
+#[test]
+fn system_get_security_manager_is_null_and_inheritable_thread_local_constructs() {
+    // cite: libcore System.java#getSecurityManager
+    // cite: libcore InheritableThreadLocal.java#InheritableThreadLocal
+    let program = DexProgram::new(Vec::new());
+    let manager = program.invoke_builtin_method(
+        &test_method(
+            "Ljava/lang/System;",
+            "getSecurityManager",
+            "Ljava/lang/SecurityManager;",
+            &[],
+        ),
+        Some(&test_invocation(Vec::new())),
+    );
+    assert_eq!(manager, Some(DexExecutionResult::Value(DexValue::Null)));
+    let local = program.allocate_object("Ljava/lang/InheritableThreadLocal;".to_owned());
+    let constructed = program.invoke_builtin_method(
+        &test_method("Ljava/lang/InheritableThreadLocal;", "<init>", "V", &[]),
+        Some(&test_invocation(vec![local])),
+    );
+    assert_eq!(constructed, Some(DexExecutionResult::Void));
+}
