@@ -1398,9 +1398,13 @@ fn decode_mutf8_string(data: &[u8], expected_utf16_size: u32) -> Result<String> 
         )));
     }
 
-    String::from_utf16(&code_units).map_err(|error| {
-        WinedroidError::with_source("DEX MUTF-8 string is not valid UTF-16", error)
-    })
+    Ok(String::from_utf16(&code_units).unwrap_or_else(|_| {
+        eprintln!(
+            "missing primitive: DEX string with an unpaired surrogate is stored as U+FFFD (Rust strings are UTF-8): {} code unit(s)",
+            code_units.len()
+        );
+        String::from_utf16_lossy(&code_units)
+    }))
 }
 
 fn require_mutf8_continuation(byte: u8, offset: usize) -> Result<()> {
@@ -2268,6 +2272,14 @@ mod tests {
             .expect("string should decode");
 
         assert_eq!(value, "😀");
+    }
+
+    #[test]
+    fn decodes_mutf8_unpaired_surrogate_as_replacement_character_recorded_from_gmscore_install() {
+        let value =
+            decode_mutf8_string(&[0x61, 0xed, 0xa0, 0xbd, 0x62], 3).expect("string should decode");
+
+        assert_eq!(value, "a\u{fffd}b");
     }
 
     #[test]
