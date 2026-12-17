@@ -3159,3 +3159,51 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         None
     );
 }
+
+#[test]
+fn builtin_atomic_reference_field_updater_treats_dex_zero_as_null() {
+    // cite: libcore AtomicReferenceFieldUpdater.java#compareAndSet, get
+    let program = DexProgram::new(Vec::new());
+    let holder = DexValue::Object(DexObjectRef {
+        id: 7,
+        class_descriptor: std::rc::Rc::from("LJ1/b;"),
+    });
+    let field = DexFieldId {
+        class_descriptor: "LJ1/b;".to_owned(),
+        type_descriptor: "Ljava/lang/Object;".to_owned(),
+        name: "_closedCause".to_owned(),
+    };
+    let updater = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;:LJ1/b;:Ljava/lang/Object;:_closedCause",
+    ));
+    let token = DexValue::Reference(std::rc::Rc::from("Lio/ktor/utils/io/CloseToken;.x:L;"));
+    assert!(program.write_stored_instance_field(&holder, &field, DexValue::Int(0)));
+    let method = |name: &str, shorty: &str, return_type: &str, count: usize| DexMethodId {
+        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: shorty.to_owned(),
+            return_type: return_type.to_owned(),
+            parameters: vec!["Ljava/lang/Object;".to_owned(); count],
+        },
+    };
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("get", "LL", "Ljava/lang/Object;", 1),
+            Some(&test_invocation(vec![updater.clone(), holder.clone()])),
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("compareAndSet", "ZLLL", "Z", 3),
+            Some(&test_invocation(vec![
+                updater.clone(),
+                holder.clone(),
+                DexValue::Int(0),
+                token.clone(),
+            ])),
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+}
