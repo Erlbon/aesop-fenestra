@@ -7,7 +7,7 @@ use crate::dex_interpreter::{DexInvocation, DexValue};
 use super::helpers::{dex_value_is_object_like, map_identity_key, value_class_descriptor};
 use super::state::{
     AppState, AudioState, CollectionState, GlesState, GraphicsState, IoNetState, NioBufferState,
-    ResourcesState, StorageState, TextState, ViewState,
+    ParcelState, ResourcesState, StorageState, TextState, ViewState,
 };
 use super::vm::FrameworkVm;
 
@@ -256,6 +256,16 @@ impl<'a> FrameworkCall<'a> {
     #[inline]
     pub(crate) fn audio_mut(&self) -> RefMut<'a, AudioState> {
         self.vm.framework().audio.borrow_mut()
+    }
+
+    #[inline]
+    pub(crate) fn parcel(&self) -> Ref<'a, ParcelState> {
+        self.vm.framework().parcel.borrow()
+    }
+
+    #[inline]
+    pub(crate) fn parcel_mut(&self) -> RefMut<'a, ParcelState> {
+        self.vm.framework().parcel.borrow_mut()
     }
 
     #[inline]

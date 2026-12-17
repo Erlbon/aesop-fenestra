@@ -1,0 +1,436 @@
+use std::rc::Rc;
+
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
+use crate::framework::state::ParcelData;
+use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
+
+const STRICT_MODE_PENALTY_GATHER: i32 = i32::MIN;
+const UNSET_WORK_SOURCE: i32 = -1;
+const HEADER: i32 = i32::from_be_bytes(*b"SYST");
+
+// cite: frameworks-base Parcel.java#Parcel
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
+    descriptor: "Landroid/os/Parcel;",
+    superclass: Some("Ljava/lang/Object;"),
+    interfaces: &[],
+    modifiers: ACC_PUBLIC | ACC_FINAL,
+    new_instance: None,
+    enum_constants: &[],
+    static_fields: &[],
+    instance_fields: &[],
+    methods: &[
+        // cite: frameworks-base Parcel.java#obtain
+        MethodSpec {
+            name: "obtain",
+            proto: "()Landroid/os/Parcel;",
+            handler: obtain,
+        },
+        // cite: frameworks-base Parcel.java#recycle
+        MethodSpec {
+            name: "recycle",
+            proto: "()V",
+            handler: recycle,
+        },
+        // cite: frameworks-base Parcel.java#dataSize
+        MethodSpec {
+            name: "dataSize",
+            proto: "()I",
+            handler: data_size,
+        },
+        // cite: frameworks-base Parcel.java#dataAvail
+        MethodSpec {
+            name: "dataAvail",
+            proto: "()I",
+            handler: data_avail,
+        },
+        // cite: frameworks-base Parcel.java#dataPosition
+        MethodSpec {
+            name: "dataPosition",
+            proto: "()I",
+            handler: data_position,
+        },
+        // cite: frameworks-base Parcel.java#setDataPosition
+        MethodSpec {
+            name: "setDataPosition",
+            proto: "(I)V",
+            handler: set_data_position,
+        },
+        // cite: frameworks-base Parcel.java#writeInt
+        MethodSpec {
+            name: "writeInt",
+            proto: "(I)V",
+            handler: write_int,
+        },
+        // cite: frameworks-base Parcel.java#readInt
+        MethodSpec {
+            name: "readInt",
+            proto: "()I",
+            handler: read_int,
+        },
+        // cite: frameworks-base Parcel.java#writeLong
+        MethodSpec {
+            name: "writeLong",
+            proto: "(J)V",
+            handler: write_long,
+        },
+        // cite: frameworks-base Parcel.java#readLong
+        MethodSpec {
+            name: "readLong",
+            proto: "()J",
+            handler: read_long,
+        },
+        // cite: frameworks-base Parcel.java#writeFloat
+        MethodSpec {
+            name: "writeFloat",
+            proto: "(F)V",
+            handler: write_float,
+        },
+        // cite: frameworks-base Parcel.java#readFloat
+        MethodSpec {
+            name: "readFloat",
+            proto: "()F",
+            handler: read_float,
+        },
+        // cite: frameworks-base Parcel.java#writeDouble
+        MethodSpec {
+            name: "writeDouble",
+            proto: "(D)V",
+            handler: write_long,
+        },
+        // cite: frameworks-base Parcel.java#readDouble
+        MethodSpec {
+            name: "readDouble",
+            proto: "()D",
+            handler: read_long,
+        },
+        // cite: frameworks-base Parcel.java#writeByte
+        MethodSpec {
+            name: "writeByte",
+            proto: "(B)V",
+            handler: write_int,
+        },
+        // cite: frameworks-base Parcel.java#readByte
+        MethodSpec {
+            name: "readByte",
+            proto: "()B",
+            handler: read_byte,
+        },
+        // cite: frameworks-base Parcel.java#writeString
+        MethodSpec {
+            name: "writeString",
+            proto: "(Ljava/lang/String;)V",
+            handler: write_string,
+        },
+        // cite: frameworks-base Parcel.java#readString
+        MethodSpec {
+            name: "readString",
+            proto: "()Ljava/lang/String;",
+            handler: read_string,
+        },
+        // cite: frameworks-base Parcel.java#writeByteArray
+        MethodSpec {
+            name: "writeByteArray",
+            proto: "([B)V",
+            handler: write_byte_array,
+        },
+        // cite: frameworks-base Parcel.java#createByteArray
+        MethodSpec {
+            name: "createByteArray",
+            proto: "()[B",
+            handler: create_byte_array,
+        },
+        // cite: frameworks-base Parcel.java#writeIntArray
+        MethodSpec {
+            name: "writeIntArray",
+            proto: "([I)V",
+            handler: write_int_array,
+        },
+        // cite: frameworks-base Parcel.java#createIntArray
+        MethodSpec {
+            name: "createIntArray",
+            proto: "()[I",
+            handler: create_int_array,
+        },
+        // cite: frameworks-base Parcel.java#writeInterfaceToken
+        MethodSpec {
+            name: "writeInterfaceToken",
+            proto: "(Ljava/lang/String;)V",
+            handler: write_interface_token,
+        },
+        // cite: frameworks-base Parcel.java#enforceInterface
+        MethodSpec {
+            name: "enforceInterface",
+            proto: "(Ljava/lang/String;)V",
+            handler: enforce_interface,
+        },
+        // cite: frameworks-base Parcel.java#writeNoException
+        MethodSpec {
+            name: "writeNoException",
+            proto: "()V",
+            handler: write_no_exception,
+        },
+        // cite: frameworks-base Parcel.java#readException
+        MethodSpec {
+            name: "readException",
+            proto: "()V",
+            handler: read_exception,
+        },
+    ],
+}];
+
+fn with_parcel<R>(
+    call: &FrameworkCall<'_>,
+    operation: impl FnOnce(&mut ParcelData) -> R,
+) -> Option<R> {
+    let receiver = call.arg(0)?;
+    let mut state = call.parcel_mut();
+    Some(operation(state.parcels.get_value_mut(receiver)?))
+}
+
+fn is_null(value: &DexValue) -> bool {
+    matches!(value, DexValue::Null | DexValue::Int(0))
+}
+
+fn int_result(value: Option<i32>) -> Result<Option<DexExecutionResult>> {
+    Ok(value.map(DexExecutionResult::Int))
+}
+
+fn void_result(done: Option<()>) -> Result<Option<DexExecutionResult>> {
+    Ok(done.map(|()| DexExecutionResult::Void))
+}
+
+fn obtain(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let parcel = call.alloc_object("Landroid/os/Parcel;");
+    call.parcel_mut()
+        .parcels
+        .insert_value(&parcel, ParcelData::default());
+    Ok(Some(DexExecutionResult::Value(parcel)))
+}
+
+fn recycle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    void_result(with_parcel(call, ParcelData::clear))
+}
+
+fn data_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int_result(with_parcel(call, |parcel| parcel.size() as i32))
+}
+
+fn data_avail(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int_result(with_parcel(call, |parcel| parcel.available() as i32))
+}
+
+fn data_position(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int_result(with_parcel(call, |parcel| parcel.position() as i32))
+}
+
+fn set_data_position(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(position)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let position = *position as usize;
+    void_result(with_parcel(call, |parcel| parcel.set_position(position)))
+}
+
+fn write_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let value = *value;
+    void_result(with_parcel(call, |parcel| parcel.write_i32(value)))
+}
+
+fn read_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int_result(with_parcel(call, ParcelData::read_i32))
+}
+
+// cite: frameworks-base Parcel.java#readByte
+fn read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int_result(with_parcel(call, |parcel| {
+        i32::from(parcel.read_i32() as i8)
+    }))
+}
+
+fn write_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(value)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let value = *value;
+    void_result(with_parcel(call, |parcel| parcel.write_i64(value)))
+}
+
+fn read_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(with_parcel(call, ParcelData::read_i64)
+        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
+}
+
+fn write_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Float(value)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let bits = value.to_bits() as i32;
+    void_result(with_parcel(call, |parcel| parcel.write_i32(bits)))
+}
+
+fn read_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(
+        with_parcel(call, |parcel| f32::from_bits(parcel.read_i32() as u32))
+            .map(|value| DexExecutionResult::Value(DexValue::Float(value))),
+    )
+}
+
+fn write_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let text = match call.arg(1) {
+        Some(DexValue::String(text)) => Some(text.to_string()),
+        Some(value) if is_null(value) => None,
+        _ => return Ok(None),
+    };
+    void_result(with_parcel(call, |parcel| {
+        parcel.write_string(text.as_deref());
+    }))
+}
+
+fn read_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = with_parcel(call, ParcelData::read_string) else {
+        return Ok(None);
+    };
+    let value = text.map_or(DexValue::Null, |text| DexValue::String(Rc::from(text)));
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
+// cite: frameworks-base Parcel.java#writeByteArray
+fn write_byte_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(array) = call.arg(1).cloned() else {
+        return Ok(None);
+    };
+    if is_null(&array) {
+        return void_result(with_parcel(call, |parcel| parcel.write_i32(-1)));
+    }
+    let Some(values) = call.vm().array_to_vec(&array) else {
+        return Ok(None);
+    };
+    let bytes: Vec<u8> = values
+        .iter()
+        .map(|value| match value {
+            DexValue::Int(byte) => *byte as u8,
+            _ => 0,
+        })
+        .collect();
+    void_result(with_parcel(call, |parcel| parcel.write_bytes(&bytes)))
+}
+
+fn create_byte_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(bytes) = with_parcel(call, ParcelData::read_bytes) else {
+        return Ok(None);
+    };
+    let value = match bytes {
+        Some(bytes) => call.alloc_filled_array(
+            "[B",
+            bytes
+                .into_iter()
+                .map(|byte| DexValue::Int(i32::from(byte as i8)))
+                .collect(),
+        ),
+        None => DexValue::Null,
+    };
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
+// cite: frameworks-base Parcel.java#writeIntArray
+fn write_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(array) = call.arg(1).cloned() else {
+        return Ok(None);
+    };
+    if is_null(&array) {
+        return void_result(with_parcel(call, |parcel| parcel.write_i32(-1)));
+    }
+    let Some(values) = call.vm().array_to_vec(&array) else {
+        return Ok(None);
+    };
+    void_result(with_parcel(call, |parcel| {
+        parcel.write_i32(values.len() as i32);
+        for value in &values {
+            parcel.write_i32(match value {
+                DexValue::Int(int) => *int,
+                _ => 0,
+            });
+        }
+    }))
+}
+
+// cite: frameworks-base Parcel.java#createIntArray
+fn create_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(values) = with_parcel(call, |parcel| {
+        let count = parcel.read_i32();
+        if count < 0 || count as usize > parcel.available() >> 2 {
+            return None;
+        }
+        Some((0..count).map(|_| parcel.read_i32()).collect::<Vec<_>>())
+    }) else {
+        return Ok(None);
+    };
+    let value = match values {
+        Some(values) => {
+            call.alloc_filled_array("[I", values.into_iter().map(DexValue::Int).collect())
+        }
+        None => DexValue::Null,
+    };
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
+// cite: frameworks-native Parcel.cpp#writeInterfaceToken
+fn write_interface_token(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::String(descriptor)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let descriptor = descriptor.to_string();
+    void_result(with_parcel(call, |parcel| {
+        parcel.write_i32(STRICT_MODE_PENALTY_GATHER);
+        parcel.write_i32(UNSET_WORK_SOURCE);
+        parcel.write_i32(HEADER);
+        parcel.write_string(Some(&descriptor));
+    }))
+}
+
+// cite: frameworks-native Parcel.cpp#enforceInterface
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_enforceInterface
+fn enforce_interface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::String(descriptor)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let descriptor = descriptor.to_string();
+    let Some(valid) = with_parcel(call, |parcel| {
+        parcel.read_i32();
+        parcel.read_i32();
+        let header = parcel.read_i32();
+        let actual = parcel.read_string().unwrap_or_default();
+        header == HEADER && actual == descriptor
+    }) else {
+        return Ok(None);
+    };
+    if valid {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    Ok(Some(DexExecutionResult::Throw(
+        call.alloc_object("Ljava/lang/SecurityException;"),
+    )))
+}
+
+fn write_no_exception(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    void_result(with_parcel(call, |parcel| parcel.write_i32(0)))
+}
+
+// cite: frameworks-base Parcel.java#readExceptionCode
+fn read_exception(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(rewound) = with_parcel(call, |parcel| {
+        let start = parcel.position();
+        (parcel.read_i32() != 0).then_some(start)
+    }) else {
+        return Ok(None);
+    };
+    let Some(start) = rewound else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    with_parcel(call, |parcel| parcel.set_position(start));
+    Ok(None)
+}
