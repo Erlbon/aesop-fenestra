@@ -282,6 +282,7 @@ fn inflater_start(
             input: Vec::new(),
             consumed: 0,
             finished: false,
+            output_pending: false,
         },
     );
     Ok(Some(DexExecutionResult::Void))
@@ -361,7 +362,9 @@ fn inflater_query(
 }
 
 fn inflater_needs_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    inflater_query(call, |state| i32::from(state.consumed >= state.input.len()))
+    inflater_query(call, |state| {
+        i32::from(state.consumed >= state.input.len() && !state.output_pending)
+    })
 }
 
 fn inflater_finished(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -423,7 +426,9 @@ fn inflate(
                 Ok(status) => {
                     state.consumed += (state.decompress.total_in() - before_in) as usize;
                     state.finished = matches!(status, flate2::Status::StreamEnd);
-                    Ok((state.decompress.total_out() - before_out) as usize)
+                    let produced = (state.decompress.total_out() - before_out) as usize;
+                    state.output_pending = produced == length && !state.finished;
+                    Ok(produced)
                 }
                 Err(error) => Err(error.to_string()),
             }

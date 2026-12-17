@@ -1075,18 +1075,21 @@ fn byte_buffer_set_order(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     Ok(Some(DexExecutionResult::Value(receiver.clone())))
 }
 
+// cite: libcore ByteBuffer.java#allocate, HeapByteBuffer
 fn byte_buffer_allocate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([DexValue::Int(cap)]) = call.args() else {
+    let Some([DexValue::Int(cap_arg)]) = call.args() else {
         return Ok(None);
     };
-    let Ok(cap) = usize::try_from(*cap) else {
+    let cap_arg = &(*cap_arg);
+    let Ok(cap) = usize::try_from(*cap_arg) else {
         return Ok(Some(throw_iae(call)));
     };
-    let obj = alloc_buffer(
-        call,
-        "Ljava/nio/ByteBuffer;",
-        NioBuffer::allocate(NioBufferKind::Byte, cap, false),
-    );
+    let Some(array) = call.vm().allocate_array("[B".to_owned(), *cap_arg) else {
+        return Ok(Some(throw_iae(call)));
+    };
+    let mut buf = NioBuffer::allocate(NioBufferKind::Byte, cap, false);
+    buf.array_backing = Some(NioArrayBacking { array, offset: 0 });
+    let obj = alloc_buffer(call, "Ljava/nio/ByteBuffer;", buf);
     Ok(Some(DexExecutionResult::Value(obj)))
 }
 

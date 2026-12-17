@@ -104,14 +104,6 @@ fn alg_field() -> DexFieldId {
     }
 }
 
-fn buf_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/security/MessageDigest;".to_owned(),
-        name: "mBuffer".to_owned(),
-        type_descriptor: "[B".to_owned(),
-    }
-}
-
 fn normalize_algorithm(name: &str) -> Option<&'static str> {
     match name.to_ascii_uppercase().as_str() {
         "MD5" => Some("MD5"),
@@ -154,19 +146,16 @@ fn md_get_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     };
     let md = call.alloc_object("Ljava/security/MessageDigest;");
     call.write_field(&md, &alg_field(), DexValue::String(Rc::from(alg)));
-    let empty = make_byte_array(call, &[]);
-    call.write_field(&md, &buf_field(), empty);
     Ok(Some(DexExecutionResult::Value(md)))
 }
 
 fn append_bytes(call: &mut FrameworkCall<'_>, receiver: &DexValue, extra: &[u8]) {
-    let mut data = call
-        .read_field(receiver, &buf_field())
-        .map(|v| read_bytes(call, &v))
-        .unwrap_or_default();
-    data.extend_from_slice(extra);
-    let updated = make_byte_array(call, &data);
-    call.write_field(receiver, &buf_field(), updated);
+    let key = call.value_identity_key(receiver);
+    call.collections_mut()
+        .digest_buffers
+        .entry(key)
+        .or_default()
+        .extend_from_slice(extra);
 }
 
 fn md_update_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -221,13 +210,13 @@ fn md_digest(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         .read_field(&receiver, &alg_field())
         .and_then(|v| call.vm().string_text(&v))
         .unwrap_or_else(|| "SHA-256".to_owned());
+    let key = call.value_identity_key(&receiver);
     let data = call
-        .read_field(&receiver, &buf_field())
-        .map(|v| read_bytes(call, &v))
+        .collections_mut()
+        .digest_buffers
+        .remove(&key)
         .unwrap_or_default();
     let out = compute_digest(&alg, &data);
-    let empty = make_byte_array(call, &[]);
-    call.write_field(&receiver, &buf_field(), empty);
     Ok(Some(DexExecutionResult::Value(make_byte_array(call, &out))))
 }
 
@@ -245,8 +234,8 @@ fn md_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let empty = make_byte_array(call, &[]);
-    call.write_field(&receiver, &buf_field(), empty);
+    let key = call.value_identity_key(&receiver);
+    call.collections_mut().digest_buffers.remove(&key);
     Ok(Some(DexExecutionResult::Void))
 }
 

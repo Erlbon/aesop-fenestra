@@ -3826,3 +3826,220 @@ fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
         Some(DexExecutionResult::Int(0))
     );
 }
+
+#[test]
+fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
+    // cite: libcore Inflater.java#setInput, needsInput, inflate, finished
+    use std::io::Write;
+    let program = DexProgram::new(Vec::new());
+    let original: Vec<u8> = (0..3_000_000u32)
+        .map(|index| (index.wrapping_mul(2_654_435_761) >> 24) as u8 % 61 + 32)
+        .collect();
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&original).expect("deflate input");
+    let mut compressed = encoder.finish().expect("deflate finish");
+    let deflate_length = compressed.len();
+    compressed.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    let inflater = DexValue::Object(DexObjectRef {
+        id: 43,
+        class_descriptor: std::rc::Rc::from("Ljava/util/zip/Inflater;"),
+    });
+    let method = |name: &str, return_type: &str, parameters: &[&str]| {
+        test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
+    };
+    let call_bool = |name: &str| {
+        program.invoke_builtin_method(
+            &method(name, "Z", &[]),
+            Some(&test_invocation(vec![inflater.clone()])),
+        ) == Some(DexExecutionResult::Int(1))
+    };
+    program.invoke_builtin_method(
+        &method("<init>", "V", &["Z"]),
+        Some(&test_invocation(vec![inflater.clone(), DexValue::Int(1)])),
+    );
+    let output = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 1000]);
+    let inflate = method("inflate", "I", &["[B", "I", "I"]);
+    let mut recovered = Vec::new();
+    let mut fed = 0;
+    let mut at_finish = None;
+    for chunk in compressed.chunks(4098) {
+        if call_bool("finished") {
+            break;
+        }
+        fed += chunk.len();
+        let input = program.allocate_filled_array(
+            "[B".to_owned(),
+            chunk
+                .iter()
+                .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+                .collect(),
+        );
+        program.invoke_builtin_method(
+            &method("setInput", "V", &["[B", "I", "I"]),
+            Some(&test_invocation(vec![
+                inflater.clone(),
+                input,
+                DexValue::Int(0),
+                DexValue::Int(chunk.len() as i32),
+            ])),
+        );
+        while !call_bool("needsInput") && !call_bool("finished") {
+            let Some(DexExecutionResult::Int(count)) = program.invoke_builtin_method(
+                &inflate,
+                Some(&test_invocation(vec![
+                    inflater.clone(),
+                    output.clone(),
+                    DexValue::Int(0),
+                    DexValue::Int(1000),
+                ])),
+            ) else {
+                panic!("inflate should return a count");
+            };
+            let bytes = program.array_to_vec(&output).expect("output array");
+            for value in &bytes[..count as usize] {
+                let DexValue::Int(byte) = value else {
+                    panic!("byte element");
+                };
+                recovered.push(*byte as u8);
+            }
+        }
+        if call_bool("finished") {
+            at_finish = program.invoke_builtin_method(
+                &method("getRemaining", "I", &[]),
+                Some(&test_invocation(vec![inflater.clone()])),
+            );
+        }
+    }
+    assert!(call_bool("finished"));
+    assert_eq!(recovered.len(), original.len());
+    assert!(recovered == original);
+    assert_eq!(
+        at_finish,
+        Some(DexExecutionResult::Int((fed - deflate_length) as i32))
+    );
+}
+
+#[test]
+fn message_digest_update_in_chunks_equals_one_shot_digest_without_guest_copies() {
+    // cite: libcore MessageDigest.java#update, digest
+    let program = DexProgram::new(Vec::new());
+    let get_instance = test_method(
+        "Ljava/security/MessageDigest;",
+        "getInstance",
+        "Ljava/security/MessageDigest;",
+        &["Ljava/lang/String;"],
+    );
+    let Some(DexExecutionResult::Value(digest)) = program.invoke_builtin_method(
+        &get_instance,
+        Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+            "SHA-256",
+        ))])),
+    ) else {
+        panic!("getInstance should return a digest");
+    };
+    let update = test_method("Ljava/security/MessageDigest;", "update", "V", &["[B"]);
+    let finish = test_method("Ljava/security/MessageDigest;", "digest", "[B", &[]);
+    for part in [&b"ab"[..], &b"c"[..]] {
+        let array = program.allocate_filled_array(
+            "[B".to_owned(),
+            part.iter()
+                .map(|byte| DexValue::Int(i32::from(*byte)))
+                .collect(),
+        );
+        program.invoke_builtin_method(&update, Some(&test_invocation(vec![digest.clone(), array])));
+    }
+    let Some(DexExecutionResult::Value(result)) =
+        program.invoke_builtin_method(&finish, Some(&test_invocation(vec![digest])))
+    else {
+        panic!("digest should return a byte array");
+    };
+    let bytes: Vec<u8> = program
+        .array_to_vec(&result)
+        .expect("digest array")
+        .iter()
+        .map(|value| match value {
+            DexValue::Int(byte) => *byte as u8,
+            _ => 0,
+        })
+        .collect();
+    assert_eq!(bytes[..4], [0xba, 0x78, 0x16, 0xbf]);
+}
+
+#[test]
+fn crc32_update_range_over_chunks_equals_the_one_shot_crc() {
+    // cite: libcore CRC32.java#update, getValue
+    let program = DexProgram::new(Vec::new());
+    let data: Vec<u8> = (0..200_000u32)
+        .map(|index| (index * 31 % 251) as u8)
+        .collect();
+    let crc = DexValue::Object(DexObjectRef {
+        id: 45,
+        class_descriptor: std::rc::Rc::from("Ljava/util/zip/CRC32;"),
+    });
+    let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
+    let update = test_method("Ljava/util/zip/Checksum;", "update", "V", &["[B", "I", "I"]);
+    let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
+    program.invoke_builtin_method(&init, Some(&test_invocation(vec![crc.clone()])));
+    let array = program.allocate_filled_array(
+        "[B".to_owned(),
+        data.iter()
+            .map(|byte| DexValue::Int(i32::from(*byte as i8)))
+            .collect(),
+    );
+    for start in (0..data.len()).step_by(4098) {
+        let length = 4098.min(data.len() - start);
+        program.invoke_builtin_method(
+            &update,
+            Some(&test_invocation(vec![
+                crc.clone(),
+                array.clone(),
+                DexValue::Int(start as i32),
+                DexValue::Int(length as i32),
+            ])),
+        );
+    }
+    let mut expected = flate2::Crc::new();
+    expected.update(&data);
+    assert_eq!(
+        program.invoke_builtin_method(&get_value, Some(&test_invocation(vec![crc]))),
+        Some(DexExecutionResult::Value(DexValue::Long(i64::from(
+            expected.sum()
+        ))))
+    );
+}
+
+#[test]
+fn heap_byte_buffer_array_aliases_the_buffer_contents() {
+    // cite: libcore ByteBuffer.java#allocate, array
+    let program = DexProgram::new(Vec::new());
+    let allocate = test_method(
+        "Ljava/nio/ByteBuffer;",
+        "allocate",
+        "Ljava/nio/ByteBuffer;",
+        &["I"],
+    );
+    let array_method = test_method("Ljava/nio/ByteBuffer;", "array", "[B", &[]);
+    let get = test_method("Ljava/nio/ByteBuffer;", "get", "B", &["I"]);
+    let Some(DexExecutionResult::Value(buffer)) =
+        program.invoke_builtin_method(&allocate, Some(&test_invocation(vec![DexValue::Int(4)])))
+    else {
+        panic!("allocate should return a buffer");
+    };
+    let Some(DexExecutionResult::Value(first)) =
+        program.invoke_builtin_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
+    else {
+        panic!("array should return the backing array");
+    };
+    let Some(DexExecutionResult::Value(second)) =
+        program.invoke_builtin_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
+    else {
+        panic!("array should return the backing array");
+    };
+    assert_eq!(first, second);
+    assert!(program.array_set(&first, 1, DexValue::Int(7)));
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&test_invocation(vec![buffer, DexValue::Int(1)]))),
+        Some(DexExecutionResult::Int(7))
+    );
+}
