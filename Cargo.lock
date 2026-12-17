@@ -3697,6 +3697,7 @@ dependencies = [
  "cranelift-jit",
  "cranelift-module",
  "cranelift-native",
+ "flate2",
  "image-webp",
  "libc",
  "regex",

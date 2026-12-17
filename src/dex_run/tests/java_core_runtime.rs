@@ -3635,3 +3635,194 @@ fn parse_long_date_parse_and_equals_ignore_case_null_follow_libcore() {
         Some(DexExecutionResult::Value(DexValue::Long(1_797_498_000_000)))
     );
 }
+
+#[test]
+fn tree_map_with_case_insensitive_order_matches_keys_through_the_comparator() {
+    // cite: libcore TreeMap.java#TreeMap, put, get, containsKey, remove
+    // cite: libcore String.java#CASE_INSENSITIVE_ORDER
+    let program = DexProgram::new(Vec::new());
+    let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
+    let map = DexValue::Object(DexObjectRef {
+        id: 40,
+        class_descriptor: std::rc::Rc::from("Ljava/util/TreeMap;"),
+    });
+    let comparator = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/String$CaseInsensitiveComparator;:CASE_INSENSITIVE_ORDER",
+    ));
+    let call = |name: &str, proto_return: &str, parameters: &[&str], arguments: Vec<DexValue>| {
+        let method = test_method("Ljava/util/TreeMap;", name, proto_return, parameters);
+        program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+    };
+
+    assert_eq!(
+        call(
+            "<init>",
+            "V",
+            &["Ljava/util/Comparator;"],
+            vec![map.clone(), comparator]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    call(
+        "put",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+        vec![map.clone(), text("Content-Type"), text("json")],
+    );
+    assert_eq!(
+        call(
+            "get",
+            "Ljava/lang/Object;",
+            &["Ljava/lang/Object;"],
+            vec![map.clone(), text("content-type")]
+        ),
+        Some(DexExecutionResult::Value(text("json")))
+    );
+    assert_eq!(
+        call(
+            "containsKey",
+            "Z",
+            &["Ljava/lang/Object;"],
+            vec![map.clone(), text("CONTENT-TYPE")]
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    call(
+        "put",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+        vec![map.clone(), text("content-type"), text("xml")],
+    );
+    assert_eq!(
+        call("size", "I", &[], vec![map.clone()]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        call(
+            "remove",
+            "Ljava/lang/Object;",
+            &["Ljava/lang/Object;"],
+            vec![map.clone(), text("CONTENT-type")]
+        ),
+        Some(DexExecutionResult::Value(text("xml")))
+    );
+    assert_eq!(
+        call("size", "I", &[], vec![map]),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+#[test]
+fn crc32_and_short_reverse_bytes_follow_libcore() {
+    // cite: libcore CRC32.java#update, getValue
+    // cite: libcore Short.java#reverseBytes
+    let program = DexProgram::new(Vec::new());
+    let crc = DexValue::Object(DexObjectRef {
+        id: 41,
+        class_descriptor: std::rc::Rc::from("Ljava/util/zip/CRC32;"),
+    });
+    let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
+    let update = test_method("Ljava/util/zip/CRC32;", "update", "V", &["I"]);
+    let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
+    program.invoke_builtin_method(&init, Some(&test_invocation(vec![crc.clone()])));
+    for byte in b"123456789" {
+        program.invoke_builtin_method(
+            &update,
+            Some(&test_invocation(vec![
+                crc.clone(),
+                DexValue::Int(i32::from(*byte)),
+            ])),
+        );
+    }
+    assert_eq!(
+        program.invoke_builtin_method(&get_value, Some(&test_invocation(vec![crc]))),
+        Some(DexExecutionResult::Value(DexValue::Long(0xCBF4_3926)))
+    );
+    let reverse = test_method("Ljava/lang/Short;", "reverseBytes", "S", &["S"]);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &reverse,
+            Some(&test_invocation(vec![DexValue::Int(0x0102)]))
+        ),
+        Some(DexExecutionResult::Int(0x0201))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &reverse,
+            Some(&test_invocation(vec![DexValue::Int(0x00ff)]))
+        ),
+        Some(DexExecutionResult::Int(-256))
+    );
+}
+
+#[test]
+fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
+    // cite: libcore Inflater.java#Inflater, setInput, inflate, finished, needsInput, getRemaining
+    let program = DexProgram::new(Vec::new());
+    let inflater = DexValue::Object(DexObjectRef {
+        id: 42,
+        class_descriptor: std::rc::Rc::from("Ljava/util/zip/Inflater;"),
+    });
+    let method = |name: &str, return_type: &str, parameters: &[&str]| {
+        test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
+    };
+    let stored_block = [0x01u8, 0x05, 0x00, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
+    let input = program.allocate_filled_array(
+        "[B".to_owned(),
+        stored_block
+            .iter()
+            .map(|byte| DexValue::Int(i32::from(*byte)))
+            .collect(),
+    );
+    let output = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 3]);
+    program.invoke_builtin_method(
+        &method("<init>", "V", &["Z"]),
+        Some(&test_invocation(vec![inflater.clone(), DexValue::Int(1)])),
+    );
+    program.invoke_builtin_method(
+        &method("setInput", "V", &["[B", "I", "I"]),
+        Some(&test_invocation(vec![
+            inflater.clone(),
+            input,
+            DexValue::Int(0),
+            DexValue::Int(10),
+        ])),
+    );
+    let inflate = method("inflate", "I", &["[B", "I", "I"]);
+    let mut text = Vec::new();
+    for _ in 0..4 {
+        let Some(DexExecutionResult::Int(count)) = program.invoke_builtin_method(
+            &inflate,
+            Some(&test_invocation(vec![
+                inflater.clone(),
+                output.clone(),
+                DexValue::Int(0),
+                DexValue::Int(3),
+            ])),
+        ) else {
+            panic!("inflate should return a count");
+        };
+        let bytes = program.array_to_vec(&output).expect("output array");
+        for value in &bytes[..count as usize] {
+            let DexValue::Int(byte) = value else {
+                panic!("byte element");
+            };
+            text.push(*byte as u8);
+        }
+    }
+    assert_eq!(text, b"hello");
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("finished", "Z", &[]),
+            Some(&test_invocation(vec![inflater.clone()]))
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method("getRemaining", "I", &[]),
+            Some(&test_invocation(vec![inflater]))
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+}

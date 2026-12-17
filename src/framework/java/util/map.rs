@@ -590,6 +590,11 @@ const TREE_MAP_METHODS: &[MethodSpec] = &[
         handler: void_noop,
     },
     MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/util/Comparator;)V",
+        handler: tree_map_init_comparator,
+    },
+    MethodSpec {
         name: "get",
         proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
         handler: map_get,
@@ -971,6 +976,16 @@ fn void_noop(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn tree_map_init_comparator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .initialize_tree_map_comparator(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
 fn map_entry_get_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -996,6 +1011,12 @@ fn map_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    if let Some(comparator) = call.vm().tree_map_comparator(&invocation.arguments[0]) {
+        return Ok(Some(DexExecutionResult::Value(
+            call.vm()
+                .comparator_map_get(invocation, &comparator, call.depth() + 1)?,
+        )));
+    }
     if call
         .vm()
         .map_invocation_uses_java_key_equality(call.method(), invocation)
@@ -1016,6 +1037,12 @@ fn map_contains_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    if let Some(comparator) = call.vm().tree_map_comparator(&invocation.arguments[0]) {
+        return Ok(Some(DexExecutionResult::Int(
+            call.vm()
+                .comparator_map_contains_key(invocation, &comparator, call.depth() + 1)?,
+        )));
+    }
     if call
         .vm()
         .map_invocation_uses_java_key_equality(call.method(), invocation)
@@ -1047,6 +1074,12 @@ fn map_put(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    if let Some(comparator) = call.vm().tree_map_comparator(&invocation.arguments[0]) {
+        return Ok(Some(DexExecutionResult::Value(
+            call.vm()
+                .comparator_map_put(invocation, &comparator, call.depth() + 1)?,
+        )));
+    }
     if call
         .vm()
         .map_invocation_uses_java_key_equality(call.method(), invocation)
@@ -1077,6 +1110,12 @@ fn map_remove(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    if let Some(comparator) = call.vm().tree_map_comparator(&invocation.arguments[0]) {
+        return Ok(Some(DexExecutionResult::Value(
+            call.vm()
+                .comparator_map_remove(invocation, &comparator, call.depth() + 1)?,
+        )));
+    }
     if call
         .vm()
         .map_invocation_uses_java_key_equality(call.method(), invocation)

@@ -60,6 +60,12 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
     },
 ];
 
+const SHORT_METHODS: &[MethodSpec] = &[MethodSpec {
+    name: "reverseBytes",
+    proto: "(S)S",
+    handler: short_reverse_bytes,
+}];
+
 const BYTE_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "valueOf",
@@ -436,7 +442,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             value: StaticFieldValue::Dynamic(primitive_class_s),
         }],
         instance_fields: &[],
-        methods: &[],
+        methods: SHORT_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/Character;",
@@ -648,6 +654,16 @@ fn byte_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         std::rc::Rc::from(format!("Ljava/lang/Byte;:{}", *value as i8)),
+    ))))
+}
+
+// cite: libcore Short.java#reverseBytes
+fn short_reverse_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        (*value as i16).swap_bytes(),
     ))))
 }
 

@@ -283,6 +283,139 @@ impl dyn FrameworkVm + '_ {
         Ok(None)
     }
 
+    pub(crate) fn tree_map_comparator(&self, map: &DexValue) -> Option<DexValue> {
+        self.framework()
+            .collections
+            .borrow()
+            .tree_set_comparators
+            .get(&map_identity_key(map))
+            .filter(|comparator| !matches!(comparator, DexValue::Null | DexValue::Int(0)))
+            .cloned()
+    }
+
+    // cite: libcore TreeMap.java#TreeMap
+    pub(crate) fn initialize_tree_map_comparator(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+        self.framework()
+            .collections
+            .borrow_mut()
+            .tree_set_comparators
+            .insert(
+                map_identity_key(&invocation.arguments[0]),
+                invocation.arguments[1].clone(),
+            );
+        Some(())
+    }
+
+    // cite: libcore TreeMap.java#getEntryUsingComparator
+    fn comparator_map_find_entry(
+        &self,
+        map: &DexValue,
+        comparator: &DexValue,
+        needle: &DexValue,
+        depth: usize,
+    ) -> Result<Option<(String, DexValue, DexValue)>> {
+        let entries = {
+            let runtime = self.framework().collections.borrow();
+            let Some(map_table) = runtime.map_entries.get_value(map) else {
+                return Ok(None);
+            };
+            map_table
+                .iter()
+                .map(|(entry_key, (key, value))| (entry_key.clone(), key.clone(), value.clone()))
+                .collect::<Vec<_>>()
+        };
+        for (entry_key, stored_key, value) in entries {
+            if self.compare_with_comparator(comparator, needle, &stored_key, depth + 1)? == 0 {
+                return Ok(Some((entry_key, stored_key, value)));
+            }
+        }
+        Ok(None)
+    }
+
+    // cite: libcore TreeMap.java#get
+    pub(crate) fn comparator_map_get(
+        &self,
+        invocation: &DexInvocation,
+        comparator: &DexValue,
+        depth: usize,
+    ) -> Result<DexValue> {
+        let found = self.comparator_map_find_entry(
+            &invocation.arguments[0],
+            comparator,
+            &invocation.arguments[1],
+            depth,
+        )?;
+        Ok(found.map(|(_, _, value)| value).unwrap_or(DexValue::Null))
+    }
+
+    // cite: libcore TreeMap.java#containsKey
+    pub(crate) fn comparator_map_contains_key(
+        &self,
+        invocation: &DexInvocation,
+        comparator: &DexValue,
+        depth: usize,
+    ) -> Result<i32> {
+        let found = self.comparator_map_find_entry(
+            &invocation.arguments[0],
+            comparator,
+            &invocation.arguments[1],
+            depth,
+        )?;
+        Ok(i32::from(found.is_some()))
+    }
+
+    // cite: libcore TreeMap.java#put
+    pub(crate) fn comparator_map_put(
+        &self,
+        invocation: &DexInvocation,
+        comparator: &DexValue,
+        depth: usize,
+    ) -> Result<DexValue> {
+        let map = &invocation.arguments[0];
+        let key = invocation.arguments[1].clone();
+        let value = invocation.arguments[2].clone();
+        let (entry_key, stored_key) =
+            match self.comparator_map_find_entry(map, comparator, &key, depth)? {
+                Some((entry_key, stored_key, _)) => (entry_key, stored_key),
+                None => (self.map_storage_entry_key(&key), key),
+            };
+        let previous = self
+            .framework()
+            .collections
+            .borrow_mut()
+            .map_entries
+            .entry_or_default_value(map)
+            .insert(entry_key, (stored_key, value))
+            .map(|(_, previous)| previous)
+            .unwrap_or(DexValue::Null);
+        Ok(previous)
+    }
+
+    // cite: libcore TreeMap.java#remove
+    pub(crate) fn comparator_map_remove(
+        &self,
+        invocation: &DexInvocation,
+        comparator: &DexValue,
+        depth: usize,
+    ) -> Result<DexValue> {
+        let map = &invocation.arguments[0];
+        let Some((entry_key, _, value)) =
+            self.comparator_map_find_entry(map, comparator, &invocation.arguments[1], depth)?
+        else {
+            return Ok(DexValue::Null);
+        };
+        self.framework()
+            .collections
+            .borrow_mut()
+            .map_entries
+            .get_value_mut(map)
+            .and_then(|entries| entries.remove(&entry_key));
+        Ok(value)
+    }
+
     fn map_storage_entry_key(&self, value: &DexValue) -> String {
         if let Some(class_key) = self.class_backed_storage_key(value) {
             return class_key;
@@ -5548,6 +5681,14 @@ impl dyn FrameworkVm + '_ {
                 "Comparator.compare requires an object-backed comparator\nargument: {comparator}"
             )));
         };
+        // cite: libcore String.java#CaseInsensitiveComparator, compare
+        if class_descriptor == "Ljava/lang/String$CaseInsensitiveComparator;" {
+            return self.compare_ignore_case(left, right).ok_or_else(|| {
+                WinedroidError::new(format!(
+                    "String.CASE_INSENSITIVE_ORDER.compare requires two strings\nleft: {left}\nright: {right}"
+                ))
+            });
+        }
         let method = DexMethodId {
             class_descriptor: class_descriptor.to_owned(),
             name: "compare".to_owned(),

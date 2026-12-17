@@ -10,3 +10,4 @@ pub(crate) mod regex;
 pub(crate) mod service_loader;
 pub(crate) mod stream;
 pub(crate) mod time_zone;
+pub(crate) mod zip;
