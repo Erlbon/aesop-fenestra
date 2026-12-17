@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::{DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::reflect_impl as reflection;
@@ -129,6 +130,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "isEnum",
                 proto: "()Z",
                 handler: is_enum,
+            },
+            // cite: libcore Class.java#getEnumConstants, getEnumConstantsShared, getDeclaringClass
+            // cite: libcore Enum.java#enumValues
+            MethodSpec {
+                name: "getEnumConstants",
+                proto: "()[Ljava/lang/Object;",
+                handler: get_enum_constants,
+            },
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: get_declaring_class,
             },
             MethodSpec {
                 name: "getDeclaredClasses",
@@ -406,6 +419,53 @@ fn is_enum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .vm()
         .class_is_enum(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn get_enum_constants(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    match call.vm().class_is_enum(invocation) {
+        Some(1) => {}
+        Some(_) => return Ok(Some(DexExecutionResult::Value(DexValue::Null))),
+        None => return Ok(None),
+    }
+    let Some(descriptor) = reflection::class_reference_descriptor(invocation).map(str::to_owned)
+    else {
+        return Ok(None);
+    };
+    let values = DexMethodId {
+        class_descriptor: descriptor.clone(),
+        name: "values".to_owned(),
+        proto: DexProto {
+            shorty: "L".to_owned(),
+            return_type: format!("[{descriptor}"),
+            parameters: Vec::new(),
+        },
+    };
+    let Some(resolved) = call
+        .vm()
+        .resolve_exact_method_in_class_hierarchy(&descriptor, &values)?
+    else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    Ok(Some(call.vm().execute_method(
+        None,
+        &resolved,
+        Some(&[]),
+        depth,
+    )?))
+}
+
+fn get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_declaring_class(invocation)
+        .map(DexExecutionResult::Value))
 }
 
 // cite: libcore Class.java#getDeclaredClasses; art dex_file_annotations.cc#GetDeclaredClasses

@@ -945,6 +945,32 @@ impl dyn FrameworkVm + '_ {
         self.allocate_class_array(&members)
     }
 
+    // cite: art dex_file_annotations.cc#GetDeclaringClass
+    pub(crate) fn class_get_declaring_class(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let Some(loaded_class) = self.load_class(descriptor) else {
+            return Some(DexValue::Null);
+        };
+        let annotations = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+            .ok()?;
+        for annotation in annotations {
+            if annotation.type_descriptor != "Ldalvik/annotation/EnclosingClass;" {
+                continue;
+            }
+            for element in annotation.elements {
+                if let (true, DexAnnotationValue::Type(enclosing)) =
+                    (element.name == "value", element.value)
+                {
+                    return Some(DexValue::Reference(std::rc::Rc::from(format!(
+                        "Ljava/lang/Class;:{enclosing}"
+                    ))));
+                }
+            }
+        }
+        Some(DexValue::Null)
+    }
+
     pub(crate) fn class_to_string(&self, invocation: &DexInvocation) -> Option<String> {
         let descriptor = class_reference_descriptor(invocation)?;
         let name = class_display_name(descriptor)?;
