@@ -2144,7 +2144,11 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
+        // cite: libcore String.java#equalsIgnoreCase
         let left = self.string_text(&invocation.arguments[0])?;
+        if matches!(invocation.arguments[1], DexValue::Null | DexValue::Int(0)) {
+            return Some(0);
+        }
         let right = self.string_text(&invocation.arguments[1])?;
 
         Some(i32::from(left.to_lowercase() == right.to_lowercase()))
@@ -3468,8 +3472,8 @@ pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option
             's' => format_string_argument(argument)?,
             'S' => format_string_argument(argument)?.to_uppercase(),
             'd' => format_integer_argument(argument)?.to_string(),
-            'x' => format!("{:x}", format_integer_argument(argument)?),
-            'X' => format!("{:X}", format_integer_argument(argument)?),
+            'x' => format!("{:x}", unsigned_integer_argument(argument)?),
+            'X' => format!("{:X}", unsigned_integer_argument(argument)?),
             'f' => {
                 let value = format_float_argument(argument)?;
                 let digits = precision.unwrap_or(6);
@@ -3508,6 +3512,23 @@ pub(crate) fn format_string_argument(value: &DexValue) -> Option<String> {
         DexValue::Float(value) => Some(value.to_string()),
         DexValue::Reference(reference) => boxed_reference_display_value(reference),
         DexValue::Object(_) | DexValue::Uninitialized => None,
+    }
+}
+
+// cite: libcore Formatter.java#print
+fn unsigned_integer_argument(value: &DexValue) -> Option<u64> {
+    let signed = format_integer_argument(value)?;
+    let bits = match value {
+        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Byte;:") => 8,
+        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Short;:") => 16,
+        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Long;:") => 64,
+        DexValue::Long(_) => 64,
+        _ => 32,
+    };
+    if bits == 64 {
+        Some(signed as u64)
+    } else {
+        Some(signed as u64 & ((1u64 << bits) - 1))
     }
 }
 

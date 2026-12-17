@@ -80,7 +80,7 @@ pub(crate) struct TlsSession {
 type ProviderArc = Arc<CryptoProvider>;
 
 #[allow(deprecated)]
-fn provider() -> ProviderArc {
+pub(crate) fn provider() -> ProviderArc {
     static PROVIDER: OnceLock<ProviderArc> = OnceLock::new();
     PROVIDER
         .get_or_init(|| Arc::new(rustls::crypto::ring::default_provider()))

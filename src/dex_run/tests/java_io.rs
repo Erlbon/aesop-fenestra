@@ -1733,3 +1733,105 @@ impl Drop for GuestIoFixture {
         fs::remove_dir_all(&self.root).ok();
     }
 }
+
+#[test]
+fn libcore_file_output_stream_append_flag_keeps_or_truncates_existing_content() {
+    // cite: libcore FileOutputStream.java#FileOutputStream
+    let fixture = GuestIoFixture::new("output_stream_append");
+    let program = fixture.program();
+    let files = fixture.private.join("files");
+    fs::create_dir_all(&files).expect("files directory should exist");
+    fs::write(files.join("kept.txt"), b"abc").expect("existing file");
+    fs::write(files.join("cut.txt"), b"abc").expect("existing file");
+    let constructor = java_io_method(
+        "Ljava/io/FileOutputStream;",
+        "<init>",
+        "V",
+        &["Ljava/io/File;", "Z"],
+    );
+    let open = |id: u64, name: &str, append: i32| {
+        program.invoke_builtin_method(
+            &constructor,
+            Some(&test_invocation(vec![
+                object_value(id, "Ljava/io/FileOutputStream;"),
+                file_value(&format!("/data/user/0/com.example/files/{name}")),
+                DexValue::Int(append),
+            ])),
+        )
+    };
+
+    assert_eq!(open(2, "kept.txt", 1), Some(DexExecutionResult::Void));
+    assert_eq!(open(3, "created.txt", 1), Some(DexExecutionResult::Void));
+    assert_eq!(open(4, "cut.txt", 0), Some(DexExecutionResult::Void));
+    assert_eq!(fs::read(files.join("kept.txt")).expect("kept"), b"abc");
+    assert!(files.join("created.txt").is_file());
+    assert_eq!(fs::read(files.join("cut.txt")).expect("cut"), b"");
+}
+
+#[test]
+fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entry() {
+    // cite: libcore JarFile.java#JarFile, getEntry, getInputStream
+    // cite: libcore JarEntry.java#getCodeSigners
+    let fixture = GuestIoFixture::new("jar_file");
+    let program = fixture.program();
+    let files = fixture.private.join("files");
+    fs::create_dir_all(&files).expect("files directory should exist");
+    fs::write(
+        files.join("entry.jar"),
+        include_bytes!("fixtures/jar/entry.jar"),
+    )
+    .expect("jar fixture");
+    let jar = object_value(2, "Ljava/util/jar/JarFile;");
+    let construct = java_io_method(
+        "Ljava/util/jar/JarFile;",
+        "<init>",
+        "V",
+        &["Ljava/io/File;", "Z"],
+    );
+    let get_entry = java_io_method(
+        "Ljava/util/jar/JarFile;",
+        "getEntry",
+        "Ljava/util/zip/ZipEntry;",
+        &["Ljava/lang/String;"],
+    );
+    let get_signers = java_io_method(
+        "Ljava/util/jar/JarEntry;",
+        "getCodeSigners",
+        "[Ljava/security/CodeSigner;",
+        &[],
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &construct,
+            Some(&test_invocation(vec![
+                jar.clone(),
+                file_value("/data/user/0/com.example/files/entry.jar"),
+                DexValue::Int(1),
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    let missing = program.invoke_builtin_method(
+        &get_entry,
+        Some(&test_invocation(vec![
+            jar.clone(),
+            DexValue::String(std::rc::Rc::from("absent.json")),
+        ])),
+    );
+    assert_eq!(missing, Some(DexExecutionResult::Value(DexValue::Null)));
+    let Some(DexExecutionResult::Value(entry)) = program.invoke_builtin_method(
+        &get_entry,
+        Some(&test_invocation(vec![
+            jar,
+            DexValue::String(std::rc::Rc::from("entry.json")),
+        ])),
+    ) else {
+        panic!("entry.json should be found");
+    };
+    let Some(DexExecutionResult::Value(signers)) =
+        program.invoke_builtin_method(&get_signers, Some(&test_invocation(vec![entry])))
+    else {
+        panic!("getCodeSigners should return a value");
+    };
+    assert_eq!(program.array_len(&signers), Some(1));
+}

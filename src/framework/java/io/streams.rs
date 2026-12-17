@@ -442,6 +442,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: file_output_stream_init,
             },
             MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/File;Z)V",
+                handler: file_output_stream_init,
+            },
+            MethodSpec {
                 name: "getChannel",
                 proto: "()Ljava/nio/channels/FileChannel;",
                 handler: file_output_stream_get_channel,

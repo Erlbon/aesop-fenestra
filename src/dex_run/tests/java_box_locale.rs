@@ -907,3 +907,21 @@ fn builtin_locale_get_display_language_returns_bootstrap_language() {
         )))
     );
 }
+
+#[test]
+fn string_format_hex_masks_negative_values_to_the_argument_width() {
+    // cite: libcore Formatter.java#print
+    use crate::framework::java::text::impls::format_java_string;
+    let byte = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Byte;:-126"));
+    let short = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Short;:-2"));
+    assert_eq!(format_java_string("%02x", &[byte]).as_deref(), Some("82"));
+    assert_eq!(format_java_string("%x", &[short]).as_deref(), Some("fffe"));
+    assert_eq!(
+        format_java_string("%x", &[DexValue::Int(-126)]).as_deref(),
+        Some("ffffff82")
+    );
+    assert_eq!(
+        format_java_string("%X", &[DexValue::Long(-1)]).as_deref(),
+        Some("FFFFFFFFFFFFFFFF")
+    );
+}

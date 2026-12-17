@@ -50,6 +50,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(J)V",
                 handler: date_init_millis,
             },
+            // cite: libcore Date.java#parse
+            MethodSpec {
+                name: "parse",
+                proto: "(Ljava/lang/String;)J",
+                handler: date_parse,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -311,6 +317,87 @@ fn date_get_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Long(millis))))
+}
+
+fn date_parse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    match parse_legacy_date(&text) {
+        Some(millis) => Ok(Some(DexExecutionResult::Value(DexValue::Long(millis)))),
+        None => {
+            let exception = call.alloc_object("Ljava/lang/IllegalArgumentException;");
+            Ok(Some(DexExecutionResult::Throw(exception)))
+        }
+    }
+}
+
+const MONTH_PREFIXES: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+
+fn parse_legacy_date(text: &str) -> Option<i64> {
+    let mut day = None;
+    let mut month = None;
+    let mut year = None;
+    let mut seconds_of_day = None;
+    let mut offset_minutes = 0;
+    let mut depth = 0;
+    let mut cleaned = String::new();
+    for character in text.chars() {
+        match character {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            ',' => cleaned.push(' '),
+            _ => cleaned.push(character),
+        }
+    }
+    for token in cleaned.split_whitespace() {
+        let lower = token.to_ascii_lowercase();
+        if token.contains(':') {
+            let mut parts = token.split(':').map(|part| part.parse::<i64>().ok());
+            let hours = parts.next()??;
+            let minutes = parts.next()??;
+            let seconds = parts.next().unwrap_or(Some(0))?;
+            seconds_of_day = Some(hours * 3600 + minutes * 60 + seconds);
+        } else if token.chars().next()?.is_ascii_digit() {
+            let value: i32 = token.parse().ok()?;
+            if day.is_none() && value <= 31 {
+                day = Some(value);
+            } else if year.is_none() {
+                year = Some(if token.len() <= 2 {
+                    1900 + value
+                } else {
+                    value
+                });
+            } else {
+                return None;
+            }
+        } else if matches!(token.as_bytes()[0], b'+' | b'-') {
+            let digits = &token[1..];
+            if digits.len() != 4 {
+                return None;
+            }
+            let value: i32 = digits.parse().ok()?;
+            let sign = if token.starts_with('-') { -1 } else { 1 };
+            offset_minutes = sign * ((value / 100) * 60 + value % 100);
+        } else if matches!(lower.as_str(), "gmt" | "utc" | "ut" | "z") {
+            offset_minutes = 0;
+        } else if let Some(index) = MONTH_PREFIXES
+            .iter()
+            .position(|prefix| lower.len() >= 3 && lower.starts_with(prefix))
+        {
+            month = Some(index as i32 + 1);
+        } else if !["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+        {
+            return None;
+        }
+    }
+    let days = days_from_civil(year?, month?, day?);
+    Some((days * 86_400 + seconds_of_day.unwrap_or(0) - i64::from(offset_minutes) * 60) * 1000)
 }
 
 fn calendar_time_field() -> DexFieldId {
