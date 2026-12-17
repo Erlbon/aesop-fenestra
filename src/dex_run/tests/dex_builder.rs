@@ -32,6 +32,7 @@ pub(super) enum Op {
     MoveResult(u8),
     MoveResultObject(u8),
     Return(u8),
+    ReturnObject(u8),
     ReturnVoid,
 }
 
@@ -199,6 +200,7 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
         Op::MoveResult(register) => out.push((u16::from(*register) << 8) | 0x0a),
         Op::MoveResultObject(register) => out.push((u16::from(*register) << 8) | 0x0c),
         Op::Return(register) => out.push((u16::from(*register) << 8) | 0x0f),
+        Op::ReturnObject(register) => out.push((u16::from(*register) << 8) | 0x11),
         Op::ReturnVoid => out.push(0x000e),
     }
 }

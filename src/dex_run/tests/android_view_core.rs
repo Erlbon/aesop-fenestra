@@ -3733,7 +3733,7 @@ fn view_perform_click_without_listener_returns_false() {
 #[test]
 fn activity_runtime_click_view_id_dispatches_by_android_id() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),
@@ -3750,7 +3750,7 @@ fn activity_runtime_click_view_id_dispatches_by_android_id() {
 // cite: androidx AppCompatDelegateImpl.java#onMenuItemSelected
 fn androidx_menuitemimpl_invoke_routes_options_item_before_popup_overlay_dismissal() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),
@@ -3835,7 +3835,7 @@ fn popupwindow_dismiss_visible_overlay_changes_view_snapshot() {
 #[test]
 fn activity_runtime_click_view_id_dispatches_dialog_scoped_child_listener() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),
@@ -3889,7 +3889,7 @@ fn activity_runtime_click_view_id_dispatches_dialog_scoped_child_listener() {
 #[test]
 fn activity_runtime_click_view_id_falls_back_to_synthetic_xml_onclick() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),
@@ -4286,7 +4286,7 @@ fn start_activity_from_non_web_action_view_intent_errors_at_named_primitive() {
 #[test]
 fn activity_runtime_registers_declared_on_click_handler() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),
@@ -4309,7 +4309,7 @@ fn activity_runtime_registers_declared_on_click_handler() {
 #[test]
 fn activity_runtime_declared_on_click_errors_when_activity_method_is_missing() {
     let runtime = DexActivityRuntime {
-        program: DexProgram::new(Vec::new()),
+        program: DexProgram::new(Vec::new()).into_shared(),
         class_descriptor: "Lexample/MainActivity;".to_owned(),
         method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
         result: "void".to_owned(),

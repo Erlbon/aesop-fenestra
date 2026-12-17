@@ -2,8 +2,10 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::content::intent::{
-    allocate_component_name, component_name_class_field, intent_component_field,
+    allocate_component_name, component_name_class_field, component_name_package_field,
+    intent_component_field,
 };
+use crate::framework::android::os::binder_proxy::new_proxy;
 use crate::framework::android::view::impls::helpers::intent_target_class_field;
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
 use crate::framework::state::RuntimeService;
@@ -384,87 +386,37 @@ pub(crate) fn context_bind_service(
         return Ok(Some(DexExecutionResult::Int(0)));
     };
 
+    let depth = call.depth() + 1;
+    let own_package = call.vm().package_name().map(str::to_owned);
+    let target_package = intent_component_package(call.vm(), &intent)
+        .filter(|package| own_package.as_deref() != Some(package.as_str()))
+        .filter(|package| call.vm().installed_package(package).is_some());
+    if let Some(package) = target_package {
+        return bind_remote_service(
+            call,
+            &conn,
+            &package,
+            &service_descriptor,
+            auto_create,
+            depth,
+        );
+    }
+
     if !service_class_exists(call.vm(), &service_descriptor)? {
         return Ok(Some(DexExecutionResult::Int(0)));
     }
-
-    let depth = call.depth() + 1;
-    let existing = call
-        .vm()
-        .framework()
-        .app
-        .borrow()
-        .services
-        .get(&service_descriptor)
-        .map(|s| s.instance.clone());
-    let service = match existing {
-        Some(instance) => instance,
-        None if !auto_create => {
-            let conn_key = call.value_identity_key(&conn);
-            call.vm()
-                .framework()
-                .app
-                .borrow_mut()
-                .service_bindings
-                .push((conn_key, service_descriptor));
-            return Ok(Some(DexExecutionResult::Int(1)));
-        }
-        None => match ensure_service_instance(call.vm(), &context, &service_descriptor, depth)? {
-            ServiceCreateResult::Ready(instance) => instance,
-            ServiceCreateResult::NotFound => return Ok(Some(DexExecutionResult::Int(0))),
-            ServiceCreateResult::Thrown(exc) => return Ok(Some(DexExecutionResult::Throw(exc))),
-        },
-    };
-    let existing_binder = call
-        .vm()
-        .framework()
-        .app
-        .borrow()
-        .services
-        .get(&service_descriptor)
-        .and_then(|s| s.binder.clone());
-
-    let binder = if let Some(binder) = existing_binder {
-        binder
-    } else {
-        let on_bind = DexMethodId {
-            class_descriptor: service_descriptor.clone(),
-            name: "onBind".to_owned(),
-            proto: DexProto {
-                shorty: "LL".to_owned(),
-                return_type: "Landroid/os/IBinder;".to_owned(),
-                parameters: vec!["Landroid/content/Intent;".to_owned()],
-            },
-        };
-        let bound = if let Some(resolved_bind) = call
-            .vm()
-            .resolve_exact_method_in_class_hierarchy(&service_descriptor, &on_bind)?
-        {
-            match call.vm().execute_method(
-                None,
-                &resolved_bind,
-                Some(&[service.clone(), intent.clone()]),
-                depth,
-            )? {
-                DexExecutionResult::Value(DexValue::Int(0)) => DexValue::Null,
-                DexExecutionResult::Value(v) => v,
-                DexExecutionResult::Throw(exc) => return Ok(Some(DexExecutionResult::Throw(exc))),
-                _ => DexValue::Null,
-            }
-        } else {
-            DexValue::Null
-        };
-        if let Some(entry) = call
-            .vm()
-            .framework()
-            .app
-            .borrow_mut()
-            .services
-            .get_mut(&service_descriptor)
-        {
-            entry.binder = Some(bound.clone());
-        }
-        bound
+    let binder = match obtain_service_binder(
+        call.vm(),
+        &context,
+        &intent,
+        &service_descriptor,
+        auto_create,
+        depth,
+    )? {
+        ServiceBinder::Missing => return Ok(Some(DexExecutionResult::Int(0))),
+        ServiceBinder::Thrown(exc) => return Ok(Some(DexExecutionResult::Throw(exc))),
+        ServiceBinder::Deferred => DexValue::Null,
+        ServiceBinder::Bound(binder) => binder,
     };
 
     let conn_key = call.value_identity_key(&conn);
@@ -476,38 +428,230 @@ pub(crate) fn context_bind_service(
         .push((conn_key, service_descriptor.clone()));
 
     if !matches!(binder, DexValue::Null) {
-        if let Some(conn_desc) = call.value_class_descriptor(&conn).map(str::to_owned) {
-            let pkg = call.vm().bootstrap_process_name();
-            let cls_name = descriptor_to_java_class_name(&service_descriptor);
-            let component = allocate_component_name(call.vm(), &pkg, &cls_name);
-            let on_connected = DexMethodId {
-                class_descriptor: conn_desc.clone(),
-                name: "onServiceConnected".to_owned(),
-                proto: DexProto {
-                    shorty: "VLL".to_owned(),
-                    return_type: "V".to_owned(),
-                    parameters: vec![
-                        "Landroid/content/ComponentName;".to_owned(),
-                        "Landroid/os/IBinder;".to_owned(),
-                    ],
-                },
-            };
-            if let Some(resolved_connected) = call
-                .vm()
-                .resolve_exact_method_in_class_hierarchy(&conn_desc, &on_connected)?
-            {
-                if let DexExecutionResult::Throw(exc) = call.vm().execute_method(
-                    None,
-                    &resolved_connected,
-                    Some(&[conn, component, binder]),
-                    depth,
-                )? {
-                    return Ok(Some(DexExecutionResult::Throw(exc)));
-                }
-            }
+        let pkg = call.vm().bootstrap_process_name();
+        if let Some(exc) =
+            deliver_service_connected(call, &conn, &pkg, &service_descriptor, binder, depth)?
+        {
+            return Ok(Some(DexExecutionResult::Throw(exc)));
         }
     }
 
+    Ok(Some(DexExecutionResult::Int(1)))
+}
+
+enum ServiceBinder {
+    Missing,
+    Thrown(DexValue),
+    Deferred,
+    Bound(DexValue),
+}
+
+fn obtain_service_binder(
+    vm: &dyn FrameworkVm,
+    context: &DexValue,
+    intent: &DexValue,
+    service_descriptor: &str,
+    auto_create: bool,
+    depth: usize,
+) -> Result<ServiceBinder> {
+    let existing = vm
+        .framework()
+        .app
+        .borrow()
+        .services
+        .get(service_descriptor)
+        .map(|s| s.instance.clone());
+    let service = match existing {
+        Some(instance) => instance,
+        None if !auto_create => return Ok(ServiceBinder::Deferred),
+        None => match ensure_service_instance(vm, context, service_descriptor, depth)? {
+            ServiceCreateResult::Ready(instance) => instance,
+            ServiceCreateResult::NotFound => return Ok(ServiceBinder::Missing),
+            ServiceCreateResult::Thrown(exc) => return Ok(ServiceBinder::Thrown(exc)),
+        },
+    };
+    let existing_binder = vm
+        .framework()
+        .app
+        .borrow()
+        .services
+        .get(service_descriptor)
+        .and_then(|s| s.binder.clone());
+    if let Some(binder) = existing_binder {
+        return Ok(ServiceBinder::Bound(binder));
+    }
+
+    let on_bind = DexMethodId {
+        class_descriptor: service_descriptor.to_owned(),
+        name: "onBind".to_owned(),
+        proto: DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Landroid/os/IBinder;".to_owned(),
+            parameters: vec!["Landroid/content/Intent;".to_owned()],
+        },
+    };
+    let bound = if let Some(resolved_bind) =
+        vm.resolve_exact_method_in_class_hierarchy(service_descriptor, &on_bind)?
+    {
+        match vm.execute_method(
+            None,
+            &resolved_bind,
+            Some(&[service, intent.clone()]),
+            depth,
+        )? {
+            DexExecutionResult::Value(DexValue::Int(0)) => DexValue::Null,
+            DexExecutionResult::Value(v) => v,
+            DexExecutionResult::Throw(exc) => return Ok(ServiceBinder::Thrown(exc)),
+            _ => DexValue::Null,
+        }
+    } else {
+        DexValue::Null
+    };
+    if let Some(entry) = vm
+        .framework()
+        .app
+        .borrow_mut()
+        .services
+        .get_mut(service_descriptor)
+    {
+        entry.binder = Some(bound.clone());
+    }
+    Ok(ServiceBinder::Bound(bound))
+}
+
+// cite: frameworks-base ServiceConnection.java#onServiceConnected
+fn deliver_service_connected(
+    call: &mut FrameworkCall<'_>,
+    conn: &DexValue,
+    package: &str,
+    service_descriptor: &str,
+    binder: DexValue,
+    depth: usize,
+) -> Result<Option<DexValue>> {
+    let Some(conn_desc) = call.value_class_descriptor(conn).map(str::to_owned) else {
+        return Ok(None);
+    };
+    let cls_name = descriptor_to_java_class_name(service_descriptor);
+    let component = allocate_component_name(call.vm(), package, &cls_name);
+    let on_connected = DexMethodId {
+        class_descriptor: conn_desc.clone(),
+        name: "onServiceConnected".to_owned(),
+        proto: DexProto {
+            shorty: "VLL".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: vec![
+                "Landroid/content/ComponentName;".to_owned(),
+                "Landroid/os/IBinder;".to_owned(),
+            ],
+        },
+    };
+    let Some(resolved_connected) = call
+        .vm()
+        .resolve_exact_method_in_class_hierarchy(&conn_desc, &on_connected)?
+    else {
+        return Ok(None);
+    };
+    match call.vm().execute_method(
+        None,
+        &resolved_connected,
+        Some(&[conn.clone(), component, binder]),
+        depth,
+    )? {
+        DexExecutionResult::Throw(exc) => Ok(Some(exc)),
+        _ => Ok(None),
+    }
+}
+
+fn intent_component_package(vm: &dyn FrameworkVm, intent: &DexValue) -> Option<String> {
+    let component = vm.read_stored_instance_field(intent, &intent_component_field())?;
+    match vm.read_stored_instance_field(&component, &component_name_package_field())? {
+        DexValue::String(package) if !package.is_empty() => Some(package.to_string()),
+        _ => None,
+    }
+}
+
+// cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle
+fn bind_remote_service(
+    call: &mut FrameworkCall<'_>,
+    conn: &DexValue,
+    package: &str,
+    service_descriptor: &str,
+    auto_create: bool,
+    depth: usize,
+) -> Result<Option<DexExecutionResult>> {
+    let known_vm = call
+        .vm()
+        .framework()
+        .app
+        .borrow()
+        .package_vms
+        .get(package)
+        .cloned();
+    let service_vm = match known_vm {
+        Some(vm) => vm,
+        None => {
+            let Some(vm) = call.vm().start_package_vm(package)? else {
+                return Ok(Some(DexExecutionResult::Int(0)));
+            };
+            call.vm()
+                .framework()
+                .app
+                .borrow_mut()
+                .package_vms
+                .insert(package.to_owned(), vm.clone());
+            vm
+        }
+    };
+    let class_name = descriptor_to_java_class_name(service_descriptor);
+    if !service_vm
+        .manifest_services()
+        .iter()
+        .any(|service| service.name == class_name)
+    {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    }
+
+    let service_intent = service_vm.allocate_object("Landroid/content/Intent;".to_owned());
+    let component = allocate_component_name(&*service_vm, package, &class_name);
+    let _ = service_vm.write_stored_instance_field(
+        &service_intent,
+        &intent_component_field(),
+        component,
+    );
+    let service_context = service_vm.application_value();
+    let binder = match obtain_service_binder(
+        &*service_vm,
+        &service_context,
+        &service_intent,
+        service_descriptor,
+        auto_create,
+        depth,
+    )? {
+        ServiceBinder::Missing => return Ok(Some(DexExecutionResult::Int(0))),
+        ServiceBinder::Thrown(exc) => return Ok(Some(DexExecutionResult::Throw(exc))),
+        ServiceBinder::Deferred => DexValue::Null,
+        ServiceBinder::Bound(binder) => binder,
+    };
+
+    let conn_key = call.value_identity_key(conn);
+    call.vm()
+        .framework()
+        .app
+        .borrow_mut()
+        .remote_service_bindings
+        .push(conn_key);
+    if matches!(binder, DexValue::Null) {
+        return Ok(Some(DexExecutionResult::Int(1)));
+    }
+
+    let hub = call.parcel().hub.clone();
+    let handle = hub.handle_for(&service_vm, &binder);
+    let proxy = new_proxy(call.vm(), handle);
+    if let Some(exc) =
+        deliver_service_connected(call, conn, package, service_descriptor, proxy, depth)?
+    {
+        return Ok(Some(DexExecutionResult::Throw(exc)));
+    }
     Ok(Some(DexExecutionResult::Int(1)))
 }
 
@@ -539,6 +683,16 @@ pub(crate) fn context_unbind_service(
         matched
     };
     if unbound_services.is_empty() {
+        let mut app = call.vm().framework().app.borrow_mut();
+        if let Some(index) = app
+            .remote_service_bindings
+            .iter()
+            .position(|key| key == &conn_key)
+        {
+            app.remote_service_bindings.remove(index);
+            return Ok(Some(DexExecutionResult::Void));
+        }
+        drop(app);
         return Ok(Some(DexExecutionResult::Throw(
             call.alloc_object("Ljava/lang/IllegalArgumentException;"),
         )));

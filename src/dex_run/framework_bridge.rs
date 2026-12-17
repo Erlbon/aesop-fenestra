@@ -1155,6 +1155,34 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::process_uid(self)
     }
 
+    fn start_package_vm(
+        &self,
+        package_name: &str,
+    ) -> Result<Option<Rc<dyn crate::framework::vm::FrameworkVm>>> {
+        let Some(artifact) = self.installed_package(package_name) else {
+            return Ok(None);
+        };
+        let Some(app_dir) = artifact.source_apk.parent() else {
+            return Ok(None);
+        };
+        let mut program = DexProgram::load_from_launch_spec(
+            &artifact.source_apk,
+            None,
+            Some(&app_dir.join("runtime")),
+            Some(&app_dir.join("data")),
+            Some(&app_dir.join("data_de")),
+            None,
+            None,
+            None,
+            self.config.clone(),
+        )?;
+        program.installed_packages = self.installed_packages.clone();
+        let program = program.into_shared();
+        let hub = self.framework().parcel.borrow().hub.clone();
+        program.framework().parcel.borrow_mut().hub = hub;
+        Ok(Some(program))
+    }
+
     fn shared(&self) -> Option<Rc<dyn crate::framework::vm::FrameworkVm>> {
         let program: Rc<DexProgram> = self.shared_self.borrow().upgrade()?;
         Some(program)
