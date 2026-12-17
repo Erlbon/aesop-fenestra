@@ -30,6 +30,7 @@ pub(super) enum Op {
         registers: &'static [u8],
     },
     MoveResult(u8),
+    MoveResultObject(u8),
     Return(u8),
     ReturnVoid,
 }
@@ -191,11 +192,12 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
             } else {
                 0x6e
             };
-            out.push(((registers.len() as u16) << 12) | opcode);
+            out.push(((registers.len() as u16) << 12) | (register(4) << 8) | opcode);
             out.push(index);
             out.push((register(3) << 12) | (register(2) << 8) | (register(1) << 4) | register(0));
         }
         Op::MoveResult(register) => out.push((u16::from(*register) << 8) | 0x0a),
+        Op::MoveResultObject(register) => out.push((u16::from(*register) << 8) | 0x0c),
         Op::Return(register) => out.push((u16::from(*register) << 8) | 0x0f),
         Op::ReturnVoid => out.push(0x000e),
     }

@@ -25,6 +25,18 @@ impl BinderHub {
         endpoints.len() as i32
     }
 
+    // cite: frameworks-native ProcessState.cpp#lookupHandleLocked
+    pub(crate) fn handle_for(&self, vm: &Rc<dyn FrameworkVm>, binder: &DexValue) -> i32 {
+        let known = self.endpoints.borrow().iter().position(|endpoint| {
+            endpoint.vm.as_ptr().cast::<()>() == Rc::as_ptr(vm).cast::<()>()
+                && endpoint.binder == *binder
+        });
+        match known {
+            Some(index) => index as i32 + 1,
+            None => self.register(vm, binder.clone()),
+        }
+    }
+
     pub(crate) fn endpoint(&self, handle: i32) -> Option<(Rc<dyn FrameworkVm>, DexValue)> {
         let endpoints = self.endpoints.borrow();
         let endpoint = endpoints.get(usize::try_from(handle.checked_sub(1)?).ok()?)?;

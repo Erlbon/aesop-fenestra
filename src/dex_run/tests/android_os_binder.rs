@@ -716,3 +716,230 @@ fn binder_proxy_reads_the_descriptor_from_the_service_and_has_no_local_interface
         DexExecutionResult::Value(DexValue::Null)
     );
 }
+
+const RELAY_BINDER: &str = "Ltest/RelayBinder;";
+const SELF_BINDER: &str = "Ltest/SelfBinder;";
+const CALLBACK_BINDER: &str = "Ltest/CallbackBinder;";
+const IBINDER: &str = "Landroid/os/IBinder;";
+
+fn service_dex(class: &'static str, registers: u16, code: Vec<Op>) -> Vec<u8> {
+    build_dex(&TestClass {
+        descriptor: class,
+        superclass: BINDER,
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "onTransact",
+                return_type: "Z",
+                parameters: &["I", PARCEL, PARCEL, "I"],
+                constructor: false,
+                registers,
+                code,
+            },
+        ],
+    })
+}
+
+fn parcel_op(
+    name: &'static str,
+    parameters: &'static [&'static str],
+    registers: &'static [u8],
+) -> Op {
+    Op::InvokeVirtual {
+        owner: PARCEL,
+        name,
+        return_type: "V",
+        parameters,
+        registers,
+    }
+}
+
+fn relay_dex() -> Vec<u8> {
+    service_dex(
+        RELAY_BINDER,
+        8,
+        vec![
+            Op::InvokeVirtual {
+                owner: PARCEL,
+                name: "readStrongBinder",
+                return_type: IBINDER,
+                parameters: &[],
+                registers: &[5],
+            },
+            Op::MoveResultObject(0),
+            parcel_op("writeStrongBinder", &[IBINDER], &[6, 0]),
+            Op::Const4(1, 1),
+            Op::Return(1),
+        ],
+    )
+}
+
+fn self_dex() -> Vec<u8> {
+    service_dex(
+        SELF_BINDER,
+        8,
+        vec![
+            parcel_op("writeStrongBinder", &[IBINDER], &[6, 3]),
+            Op::Const4(1, 1),
+            Op::Return(1),
+        ],
+    )
+}
+
+fn callback_dex() -> Vec<u8> {
+    let obtain = || Op::InvokeStatic {
+        owner: PARCEL,
+        name: "obtain",
+        return_type: PARCEL,
+        parameters: &[],
+        registers: &[],
+    };
+    service_dex(
+        CALLBACK_BINDER,
+        12,
+        vec![
+            Op::InvokeVirtual {
+                owner: PARCEL,
+                name: "readStrongBinder",
+                return_type: IBINDER,
+                parameters: &[],
+                registers: &[9],
+            },
+            Op::MoveResultObject(0),
+            obtain(),
+            Op::MoveResultObject(1),
+            obtain(),
+            Op::MoveResultObject(2),
+            Op::ConstString(3, DESCRIPTOR),
+            parcel_op("writeInterfaceToken", &[STRING], &[1, 3]),
+            Op::Const4(4, 7),
+            parcel_op("writeInt", &["I"], &[1, 4]),
+            Op::Const4(5, 1),
+            Op::Const4(6, 0),
+            Op::InvokeVirtual {
+                owner: PROXY,
+                name: "transact",
+                return_type: "Z",
+                parameters: &["I", PARCEL, PARCEL, "I"],
+                registers: &[0, 5, 1, 2, 6],
+            },
+            parcel_op("readException", &[], &[2]),
+            Op::InvokeVirtual {
+                owner: PARCEL,
+                name: "readInt",
+                return_type: "I",
+                parameters: &[],
+                registers: &[2],
+            },
+            Op::MoveResult(4),
+            parcel_op("writeInt", &["I"], &[10, 4]),
+            Op::Const4(5, 1),
+            Op::Return(5),
+        ],
+    )
+}
+
+fn shared_program(dex: Vec<u8>) -> Rc<DexProgram> {
+    let dex_file = crate::dex::parse_dex_file("guest.dex", dex).expect("guest dex");
+    DexProgram::new(vec![dex_file]).into_shared()
+}
+
+fn proxy_handle_of(program: &DexProgram, proxy: &DexValue) -> Option<DexValue> {
+    program.read_stored_instance_field(
+        proxy,
+        &crate::dex::DexFieldId {
+            class_descriptor: PROXY.to_owned(),
+            name: "mHandle".to_owned(),
+            type_descriptor: "I".to_owned(),
+        },
+    )
+}
+
+fn connect(client: &Rc<DexProgram>, server: &Rc<DexProgram>, class: &str) -> DexValue {
+    let hub = FrameworkVm::framework(&**client)
+        .parcel
+        .borrow()
+        .hub
+        .clone();
+    FrameworkVm::framework(&**server).parcel.borrow_mut().hub = hub.clone();
+    let binder = server.allocate_object(class.to_owned());
+    let server_vm: Rc<dyn FrameworkVm> = server.clone();
+    let handle = hub.register(&server_vm, binder);
+    crate::framework::android::os::binder_proxy::new_proxy(&**client, handle)
+}
+
+// cite: bionic binder.h#BINDER_TYPE_HANDLE, BINDER_TYPE_BINDER
+// cite: frameworks-native Parcel.cpp#flattenBinder, unflattenBinder
+#[test]
+fn a_binder_sent_through_a_service_comes_back_as_the_original_object() {
+    let client = shared_program(echo_binder_dex());
+    let server = shared_program(relay_dex());
+    let relay = connect(&client, &server, RELAY_BINDER);
+    let local = client.allocate_object(ECHO_BINDER.to_owned());
+    let data = new_parcel(&client);
+    write_strong_binder(&client, &data, local.clone());
+    let reply = new_parcel(&client);
+
+    assert_eq!(
+        proxy_transact(&client, &relay, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+
+    assert_eq!(read_strong_binder(&client, &reply), local);
+}
+
+// cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle, lookupHandleLocked
+#[test]
+fn a_service_binder_in_a_reply_becomes_a_proxy_for_the_same_handle_that_can_be_called() {
+    let client = shared_program(echo_binder_dex());
+    let server = shared_program(self_dex());
+    let service = connect(&client, &server, SELF_BINDER);
+    let data = new_parcel(&client);
+    let reply = new_parcel(&client);
+    assert_eq!(
+        proxy_transact(&client, &service, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+
+    let received = read_strong_binder(&client, &reply);
+
+    assert_eq!(value_class_descriptor(&received), Some(PROXY));
+    assert_eq!(
+        proxy_handle_of(&client, &received),
+        proxy_handle_of(&client, &service)
+    );
+    let second_data = new_parcel(&client);
+    let second_reply = new_parcel(&client);
+    assert_eq!(
+        proxy_transact(&client, &received, &second_data, &second_reply, 0),
+        DexExecutionResult::Int(1)
+    );
+}
+
+// cite: frameworks-base Binder.java#execTransact
+// cite: frameworks-native Parcel.cpp#unflattenBinder
+#[test]
+fn a_service_can_call_back_into_the_client_through_the_binder_it_was_sent() {
+    let client = shared_program(echo_binder_dex());
+    let server = shared_program(callback_dex());
+    let service = connect(&client, &server, CALLBACK_BINDER);
+    let echo = client.allocate_object(ECHO_BINDER.to_owned());
+    let data = new_parcel(&client);
+    write_strong_binder(&client, &data, echo);
+    let reply = new_parcel(&client);
+
+    assert_eq!(
+        proxy_transact(&client, &service, &data, &reply, 0),
+        DexExecutionResult::Int(1)
+    );
+
+    assert_eq!(read_int(&client, &reply), 14);
+}

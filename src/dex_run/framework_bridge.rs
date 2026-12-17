@@ -3,10 +3,17 @@ use crate::dex::{DexFieldId, DexMethodId};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
+use std::rc::Rc;
 
 use super::{map_identity_key, value_class_descriptor, DexProgram};
 
 impl DexProgram {
+    pub(crate) fn into_shared(self) -> Rc<Self> {
+        let program = Rc::new(self);
+        *program.shared_self.borrow_mut() = Rc::downgrade(&program);
+        program
+    }
+
     // cite: frameworks-base Process.java#myUid, FIRST_APPLICATION_UID
     pub(crate) fn process_uid(&self) -> i32 {
         self.package_name
@@ -1146,6 +1153,11 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn process_uid(&self) -> i32 {
         DexProgram::process_uid(self)
+    }
+
+    fn shared(&self) -> Option<Rc<dyn crate::framework::vm::FrameworkVm>> {
+        let program: Rc<DexProgram> = self.shared_self.borrow().upgrade()?;
+        Some(program)
     }
 
     fn bootstrap_process_name(&self) -> String {
