@@ -2,7 +2,7 @@ use crate::framework::{
     FrameworkClassSpec, StaticFieldSpec, StaticFieldValue, ACC_PUBLIC, ACC_STATIC,
 };
 
-// cite: frameworks-base Build.java#Build, VERSION, FINGERPRINT, MANUFACTURER, MODEL, BRAND, DEVICE, PRODUCT, HARDWARE, BOARD, SDK_INT
+// cite: frameworks-base Build.java#Build, SUPPORTED_ABIS, SUPPORTED_64_BIT_ABIS, SUPPORTED_32_BIT_ABIS, VERSION, FINGERPRINT, MANUFACTURER, MODEL, BRAND, DEVICE, PRODUCT, HARDWARE, BOARD, SDK_INT
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Landroid/os/Build;",
@@ -53,6 +53,21 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "BOARD",
                 type_descriptor: "Ljava/lang/String;",
                 value: StaticFieldValue::Str("generic"),
+            },
+            StaticFieldSpec {
+                name: "SUPPORTED_ABIS",
+                type_descriptor: "[Ljava/lang/String;",
+                value: StaticFieldValue::StrArray(&["x86_64"]),
+            },
+            StaticFieldSpec {
+                name: "SUPPORTED_64_BIT_ABIS",
+                type_descriptor: "[Ljava/lang/String;",
+                value: StaticFieldValue::StrArray(&["x86_64"]),
+            },
+            StaticFieldSpec {
+                name: "SUPPORTED_32_BIT_ABIS",
+                type_descriptor: "[Ljava/lang/String;",
+                value: StaticFieldValue::StrArray(&[]),
             },
         ],
         instance_fields: &[],

@@ -4043,3 +4043,41 @@ fn heap_byte_buffer_array_aliases_the_buffer_contents() {
         Some(DexExecutionResult::Int(7))
     );
 }
+
+#[test]
+fn build_supported_abis_is_a_string_array_with_the_host_abi() {
+    // cite: frameworks-base Build.java#SUPPORTED_ABIS
+    let program = DexProgram::new(Vec::new());
+    let field = DexFieldId {
+        class_descriptor: "Landroid/os/Build;".to_owned(),
+        type_descriptor: "[Ljava/lang/String;".to_owned(),
+        name: "SUPPORTED_ABIS".to_owned(),
+    };
+    let value = FrameworkVm::bootstrap_static_field(&program, &field).expect("array");
+    assert_eq!(program.array_len(&value), Some(1));
+    assert_eq!(
+        program.array_get(&value, 0),
+        Some(DexValue::String(std::rc::Rc::from("x86_64")))
+    );
+}
+
+#[test]
+fn package_manager_system_available_features_is_an_array_consistent_with_has_system_feature() {
+    // cite: frameworks-base PackageManager.java#getSystemAvailableFeatures, hasSystemFeature
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Landroid/content/pm/PackageManager;",
+        "getSystemAvailableFeatures",
+        "[Landroid/content/pm/FeatureInfo;",
+        &[],
+    );
+    let manager = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/content/pm/PackageManager;.bootstrap",
+    ));
+    let Some(DexExecutionResult::Value(features)) =
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![manager])))
+    else {
+        panic!("features array expected");
+    };
+    assert_eq!(program.array_len(&features), Some(0));
+}

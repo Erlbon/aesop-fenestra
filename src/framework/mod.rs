@@ -55,6 +55,7 @@ pub(crate) enum StaticFieldValue {
     Float(f32),
     Double(f64),
     Str(&'static str),
+    StrArray(&'static [&'static str]),
     Null,
     Dynamic(StaticFieldGetterFn),
 }
