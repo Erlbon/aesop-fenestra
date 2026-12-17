@@ -461,6 +461,7 @@ impl dyn FrameworkVm + '_ {
 
         Some(
             self.read_stored_instance_field(target, &field)
+                .and_then(|stored| atomic_reference_value(&stored))
                 .unwrap_or(DexValue::Null),
         )
     }
@@ -516,7 +517,8 @@ impl dyn FrameworkVm + '_ {
         };
         let previous = self
             .read_stored_instance_field(target, &field)
-            .or_else(|| self.default_field_value(&field))?;
+            .or_else(|| self.default_field_value(&field))
+            .and_then(|stored| atomic_reference_value(&stored))?;
         self.write_stored_instance_field(target, &field, value)
             .then_some(previous)
     }
@@ -546,7 +548,8 @@ impl dyn FrameworkVm + '_ {
         };
         let current = self
             .read_stored_instance_field(target, &field)
-            .or_else(|| self.default_field_value(&field))?;
+            .or_else(|| self.default_field_value(&field))
+            .and_then(|stored| atomic_reference_value(&stored))?;
 
         if current != expected {
             return Some(0);
