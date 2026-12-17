@@ -46,6 +46,7 @@ pub(crate) struct InflaterState {
     pub(crate) input: Vec<u8>,
     pub(crate) consumed: usize,
     pub(crate) finished: bool,
+    pub(crate) output_pending: bool,
 }
 
 pub(crate) struct CollectionState {
@@ -64,6 +65,7 @@ pub(crate) struct CollectionState {
     pub(crate) content_values_entries: HashMap<(String, String), DexValue>,
     pub(crate) random_seeds: HashMap<String, i64>,
     pub(crate) inflaters: HashMap<String, InflaterState>,
+    pub(crate) digest_buffers: HashMap<String, Vec<u8>>,
     pub(crate) atomic_boolean_values: ObjectMap<i32>,
     pub(crate) atomic_integer_values: ObjectMap<i32>,
     pub(crate) atomic_reference_values: ObjectMap<DexValue>,
@@ -106,6 +108,7 @@ impl CollectionState {
             content_values_entries: HashMap::new(),
             random_seeds: HashMap::new(),
             inflaters: HashMap::new(),
+            digest_buffers: HashMap::new(),
             atomic_boolean_values: ObjectMap::default(),
             atomic_integer_values: ObjectMap::default(),
             atomic_reference_values: ObjectMap::default(),
