@@ -1,5 +1,6 @@
 pub(crate) mod info;
 mod meta_data;
+pub(crate) mod signature;
 
 use std::rc::Rc;
 
@@ -10,6 +11,12 @@ use crate::framework::android::content::intent::{
     component_name_class_field, component_name_package_field,
 };
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
+
+use signature::new_signature;
+
+// cite: frameworks-base PackageManager.java#GET_SIGNATURES, GET_SIGNING_CERTIFICATES
+const GET_SIGNATURES: i32 = 0x0000_0040;
+const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
     ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
@@ -421,22 +428,84 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
     };
-    if call.vm().package_name() == Some(pkg_name.as_str()) {
-        let info = call.alloc_object("Landroid/content/pm/PackageInfo;");
-        let app_info = build_application_info(call.vm(), true);
+    let is_own_package = call.vm().package_name() == Some(pkg_name.as_str());
+    let installed = call.vm().installed_package(&pkg_name).cloned();
+    if !is_own_package && installed.is_none() {
+        let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
+        return Ok(Some(DexExecutionResult::Throw(ex)));
+    }
+    let flags = match call.arg(2) {
+        Some(DexValue::Int(flags)) => Some(*flags),
+        _ => None,
+    };
+    let Some(flags) = flags.or(is_own_package.then_some(0)) else {
+        return Ok(None);
+    };
+    if flags & GET_SIGNING_CERTIFICATES != 0 {
+        return Ok(None);
+    }
+
+    let info = call.alloc_object("Landroid/content/pm/PackageInfo;");
+    let package_info_field = |name: &str, type_descriptor: &str| DexFieldId {
+        class_descriptor: "Landroid/content/pm/PackageInfo;".to_owned(),
+        name: name.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+    };
+    let app_info = if is_own_package {
+        build_application_info(call.vm(), true)
+    } else {
+        DexValue::Null
+    };
+    call.write_field(
+        &info,
+        &package_info_field("applicationInfo", "Landroid/content/pm/ApplicationInfo;"),
+        app_info,
+    );
+    let Some(installed) = installed else {
+        return Ok(Some(DexExecutionResult::Value(info)));
+    };
+    call.write_field(
+        &info,
+        &package_info_field("packageName", "Ljava/lang/String;"),
+        DexValue::String(Rc::from(installed.package_name.as_str())),
+    );
+    if let Some(version_name) = &installed.version_name {
         call.write_field(
             &info,
-            &DexFieldId {
-                class_descriptor: "Landroid/content/pm/PackageInfo;".to_owned(),
-                name: "applicationInfo".to_owned(),
-                type_descriptor: "Landroid/content/pm/ApplicationInfo;".to_owned(),
-            },
-            app_info,
+            &package_info_field("versionName", "Ljava/lang/String;"),
+            DexValue::String(Rc::from(version_name.as_str())),
         );
-        return Ok(Some(DexExecutionResult::Value(info)));
     }
-    let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
-    Ok(Some(DexExecutionResult::Throw(ex)))
+    if let Some(version_code) = installed
+        .version_code
+        .as_deref()
+        .and_then(|text| text.parse::<i64>().ok())
+    {
+        call.write_field(
+            &info,
+            &package_info_field("versionCode", "I"),
+            DexValue::Int(version_code as i32),
+        );
+        call.write_field(
+            &info,
+            &package_info_field("versionCodeMajor", "I"),
+            DexValue::Int((version_code >> 32) as i32),
+        );
+    }
+    if flags & GET_SIGNATURES != 0 {
+        let signer = crate::apk_signature::read_signer(&installed.source_apk)?;
+        if let Some(signer) = signer {
+            let signature = new_signature(call, &signer.certificate);
+            let signatures =
+                call.alloc_filled_array("[Landroid/content/pm/Signature;", vec![signature]);
+            call.write_field(
+                &info,
+                &package_info_field("signatures", "[Landroid/content/pm/Signature;"),
+                signatures,
+            );
+        }
+    }
+    Ok(Some(DexExecutionResult::Value(info)))
 }
 
 fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

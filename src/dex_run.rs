@@ -134,6 +134,7 @@ pub(crate) struct ActivityRuntimeLaunchSpec {
     pub(crate) manifest: Option<manifest::AndroidManifest>,
     pub(crate) resources: Option<std::sync::Arc<ResourceTable>>,
     pub(crate) config: WinedroidConfig,
+    pub(crate) installed_packages: Vec<crate::install::InstalledPackageArtifact>,
 }
 
 pub(crate) fn start_activity_on_create_runtime(
@@ -141,7 +142,7 @@ pub(crate) fn start_activity_on_create_runtime(
 ) -> Result<DexActivityRuntime> {
     let program = {
         let _span = trace::span("runtime", "load DEX program");
-        DexProgram::load_from_launch_spec(
+        let mut program = DexProgram::load_from_launch_spec(
             &spec.apk_path,
             spec.apk,
             spec.runtime_dir.as_deref(),
@@ -151,7 +152,9 @@ pub(crate) fn start_activity_on_create_runtime(
             spec.manifest,
             spec.resources,
             spec.config,
-        )?
+        )?;
+        program.installed_packages = spec.installed_packages;
+        program
     };
     let class_descriptor = normalize_class_name(&spec.activity_name);
     let started = {
@@ -398,6 +401,7 @@ struct DexProgram {
     strict_missing: bool,
     dex_files: Vec<DexFile>,
     package_name: Option<String>,
+    installed_packages: Vec<crate::install::InstalledPackageArtifact>,
     target_sdk_version: i32,
     external_storage_policy: ExternalStoragePolicy,
     application_class_descriptor: Option<String>,
@@ -667,6 +671,7 @@ impl DexProgram {
             strict_missing: crate::missing::strict_enabled(),
             dex_files,
             package_name,
+            installed_packages: Vec::new(),
             target_sdk_version: BOOTSTRAP_ANDROID_SDK_INT,
             external_storage_policy: ExternalStoragePolicy::restricted(BOOTSTRAP_ANDROID_SDK_INT),
             application_class_descriptor,

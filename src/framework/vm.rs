@@ -300,6 +300,10 @@ pub(crate) trait FrameworkVm {
     fn config(&self) -> &WinedroidConfig;
     fn cached_apk(&self) -> Option<&std::sync::Arc<crate::apk::CachedApk>>;
     fn package_name(&self) -> Option<&str>;
+    fn installed_package(
+        &self,
+        package_name: &str,
+    ) -> Option<&crate::install::InstalledPackageArtifact>;
     fn bootstrap_process_name(&self) -> String;
     fn guest_filesystem(&self) -> Option<&GuestFilesystem>;
     fn external_storage_policy(&self) -> &ExternalStoragePolicy;

@@ -282,6 +282,7 @@ fn run_installed(
             manifest: metadata.manifest,
             resources: preloaded_resources,
             config,
+            installed_packages: install::list_installed(prefix)?,
         })?
     };
     let mut window_request = host_window::ActivityWindowRequest::new(
