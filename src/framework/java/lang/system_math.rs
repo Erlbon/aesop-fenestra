@@ -213,6 +213,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         instance_fields: &[],
         methods: &[
+            // cite: libcore System.java#getSecurityManager
+            MethodSpec {
+                name: "getSecurityManager",
+                proto: "()Ljava/lang/SecurityManager;",
+                handler: system_get_security_manager,
+            },
             MethodSpec {
                 name: "currentTimeMillis",
                 proto: "()J",
@@ -307,6 +313,12 @@ fn system_err(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(std::rc::Rc::from(
         "Ljava/io/PrintStream;:System.err",
     )))
+}
+
+fn system_get_security_manager(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn system_current_time_millis(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
