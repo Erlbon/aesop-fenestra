@@ -446,6 +446,7 @@ pub(crate) enum ServiceBindOutcome {
     Thrown(String),
     NoBinder,
     Bound {
+        binder: DexValue,
         binder_class: Option<String>,
         interface_descriptor: Option<String>,
     },
@@ -496,6 +497,7 @@ pub(crate) fn bind_service_by_name(
                 .binders
                 .get_value(&binder)
                 .and_then(|state| state.descriptor.as_deref().map(str::to_owned)),
+            binder,
         },
     };
     Ok(outcome)

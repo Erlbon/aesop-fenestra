@@ -447,11 +447,16 @@ fn write_interface_token(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     };
     let descriptor = descriptor.to_string();
     void_result(with_parcel(call, |parcel| {
-        parcel.write_i32(STRICT_MODE_PENALTY_GATHER);
-        parcel.write_i32(UNSET_WORK_SOURCE);
-        parcel.write_i32(HEADER);
-        parcel.write_string(Some(&descriptor));
+        write_interface_token_header(parcel, &descriptor)
     }))
+}
+
+// cite: frameworks-native Parcel.cpp#writeInterfaceToken
+pub(crate) fn write_interface_token_header(parcel: &mut ParcelData, descriptor: &str) {
+    parcel.write_i32(STRICT_MODE_PENALTY_GATHER);
+    parcel.write_i32(UNSET_WORK_SOURCE);
+    parcel.write_i32(HEADER);
+    parcel.write_string(Some(descriptor));
 }
 
 // cite: frameworks-native Parcel.cpp#enforceInterface
