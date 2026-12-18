@@ -3670,7 +3670,7 @@ impl dyn FrameworkVm + '_ {
         };
         let value = match &invocation.arguments[2] {
             DexValue::String(value) => DexValue::String(value.clone()),
-            DexValue::Null => DexValue::Null,
+            DexValue::Null | DexValue::Int(0) => DexValue::Null,
             DexValue::Uninitialized
             | DexValue::Int(_)
             | DexValue::Long(_)

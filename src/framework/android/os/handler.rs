@@ -130,6 +130,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/os/Message;)Landroid/os/Message;",
                 handler: message_obtain_copy,
             },
+            // cite: frameworks-base Message.java#getData
+            MethodSpec {
+                name: "getData",
+                proto: "()Landroid/os/Bundle;",
+                handler: message_get_data,
+            },
             // cite: frameworks-base Message.java#sendToTarget
             MethodSpec {
                 name: "sendToTarget",
@@ -305,13 +311,126 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "<init>",
-            proto: "(Landroid/os/Handler;)V",
-            handler: noop_void,
-        }],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/os/Handler;)V",
+                handler: messenger_init_with_handler,
+            },
+            // A BinderProxy target would need Message marshalling over Binder and is not implemented.
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/os/IBinder;)V",
+                handler: messenger_init_with_binder,
+            },
+            // cite: frameworks-base Messenger.java#getBinder
+            MethodSpec {
+                name: "getBinder",
+                proto: "()Landroid/os/IBinder;",
+                handler: messenger_get_binder,
+            },
+            // cite: frameworks-base Messenger.java#send
+            MethodSpec {
+                name: "send",
+                proto: "(Landroid/os/Message;)V",
+                handler: messenger_send,
+            },
+        ],
+    },
+    // cite: frameworks-base Handler.java#MessengerImpl
+    FrameworkClassSpec {
+        descriptor: MESSENGER_IMPL,
+        superclass: Some("Landroid/os/Binder;"),
+        interfaces: &[],
+        modifiers: ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
     },
 ];
+
+const MESSENGER_IMPL: &str = "Landroid/os/Handler$MessengerImpl;";
+
+fn messenger_field(name: &str, type_descriptor: &str) -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: "Landroid/os/Messenger;".to_owned(),
+        name: name.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+    }
+}
+
+fn messenger_impl_handler_field() -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: MESSENGER_IMPL.to_owned(),
+        name: "mHandler".to_owned(),
+        type_descriptor: "Landroid/os/Handler;".to_owned(),
+    }
+}
+
+// cite: frameworks-base Messenger.java#Messenger(Handler)
+fn messenger_init_with_handler(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([messenger, handler]) = call.args() else {
+        return Ok(None);
+    };
+    let (messenger, handler) = (messenger.clone(), handler.clone());
+    let target = call.alloc_object(MESSENGER_IMPL);
+    call.write_field(&target, &messenger_impl_handler_field(), handler);
+    call.write_field(
+        &messenger,
+        &messenger_field("mTarget", "Landroid/os/IBinder;"),
+        target,
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Messenger.java#Messenger(IBinder)
+fn messenger_init_with_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([messenger, target]) = call.args() else {
+        return Ok(None);
+    };
+    let (messenger, target) = (messenger.clone(), target.clone());
+    if call.value_class_descriptor(&target) != Some(MESSENGER_IMPL) {
+        return Ok(None);
+    }
+    call.write_field(
+        &messenger,
+        &messenger_field("mTarget", "Landroid/os/IBinder;"),
+        target,
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn messenger_get_binder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([messenger]) = call.args() else {
+        return Ok(None);
+    };
+    let target = call.read_field(
+        messenger,
+        &messenger_field("mTarget", "Landroid/os/IBinder;"),
+    );
+    Ok(target.map(DexExecutionResult::Value))
+}
+
+// cite: frameworks-base Handler.java#MessengerImpl.send
+fn messenger_send(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([messenger, message]) = call.args() else {
+        return Ok(None);
+    };
+    let message = message.clone();
+    let Some(target) = call.read_field(
+        messenger,
+        &messenger_field("mTarget", "Landroid/os/IBinder;"),
+    ) else {
+        return Ok(None);
+    };
+    let Some(handler) = call.read_field(&target, &messenger_impl_handler_field()) else {
+        return Ok(None);
+    };
+    dispatch_message(call, handler, message)?;
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
@@ -482,6 +601,26 @@ fn message_obtain_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 // cite: frameworks-base Message.java#sendToTarget
 // cite: frameworks-base Handler.java#sendMessage, dispatchMessage, handleMessage
+fn message_get_data(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([message]) = call.args() else {
+        return Ok(None);
+    };
+    let message = message.clone();
+    let field = crate::dex::DexFieldId {
+        class_descriptor: "Landroid/os/Message;".to_owned(),
+        name: "data".to_owned(),
+        type_descriptor: "Landroid/os/Bundle;".to_owned(),
+    };
+    if let Some(existing) = call.read_field(&message, &field) {
+        if !matches!(existing, DexValue::Null | DexValue::Int(0)) {
+            return Ok(Some(DexExecutionResult::Value(existing)));
+        }
+    }
+    let data = call.alloc_object("Landroid/os/Bundle;");
+    call.write_field(&message, &field, data.clone());
+    Ok(Some(DexExecutionResult::Value(data)))
+}
+
 fn message_send_to_target(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([message]) = call.args() else {
         return Ok(None);
@@ -539,6 +678,15 @@ fn send_message(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     };
     let handler = handler.clone();
     let message = message.clone();
+    dispatch_message(call, handler, message)?;
+    Ok(Some(DexExecutionResult::Int(1)))
+}
+
+fn dispatch_message(
+    call: &mut FrameworkCall<'_>,
+    handler: DexValue,
+    message: DexValue,
+) -> Result<()> {
     if let Some(handler_class) = call.value_class_descriptor(&handler).map(str::to_owned) {
         let method = crate::dex::DexMethodId {
             class_descriptor: handler_class.clone(),
@@ -561,7 +709,7 @@ fn send_message(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
             )?;
         }
     }
-    Ok(Some(DexExecutionResult::Int(1)))
+    Ok(())
 }
 
 // cite: frameworks-base Handler.java#sendEmptyMessage
