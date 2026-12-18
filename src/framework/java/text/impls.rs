@@ -786,7 +786,9 @@ impl dyn FrameworkVm + '_ {
             .paint_text_size(&invocation.arguments[1])
             .unwrap_or(16.0);
         let text_size = size.max(0.0);
-        let width = (text.encode_utf16().count() as f32 * text_size * 0.5).ceil() as i32;
+        let width = self
+            .text_layout_measure_desired_width(&text, &invocation.arguments[1])?
+            .ceil() as i32;
         let ascent = -(text_size * 0.8).ceil() as i32;
         let descent = (text_size * 0.2).ceil() as i32;
         let top = -(text_size * 0.95).ceil() as i32;
@@ -1324,12 +1326,7 @@ impl dyn FrameworkVm + '_ {
                 .then_some(())?;
         }
 
-        let line_count = i32::try_from(
-            text_layout_line_starts(&text_string)
-                .len()
-                .saturating_sub(1),
-        )
-        .ok()?;
+        let line_count = i32::try_from(self.text_layout_lines(&layout)?.len()).ok()?;
         let metric_height = bottom.saturating_sub(top).max(0);
         let line_height = ((metric_height as f32 * spacing_mult) + spacing_add)
             .ceil()
@@ -1453,20 +1450,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let text = self
-            .read_stored_instance_field(
-                &invocation.arguments[0],
-                &text_layout_char_sequence_field("text"),
-            )
-            .and_then(|value| self.char_sequence_text(&value))
-            .unwrap_or_default();
-        let line_count = text
-            .encode_utf16()
-            .filter(|unit| *unit == b'\n' as u16)
-            .count()
-            + 1;
-
-        i32::try_from(line_count).ok()
+        self.text_layout_line_count_for_layout(&invocation.arguments[0])
     }
 
     pub(crate) fn text_layout_get_desired_width(&self, invocation: &DexInvocation) -> Option<f32> {
@@ -1508,10 +1492,14 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let text = self.text_layout_text(&invocation.arguments[0])?;
-        let starts = text_layout_line_starts(&text);
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
         let line = usize::try_from(line).ok()?;
-        starts.get(line).copied()
+        // cite: frameworks-base StaticLayout.java#getLineStart
+        match lines.get(line) {
+            Some(layout_line) => Some(layout_line.start),
+            None if line == lines.len() => lines.last().map(|last| last.end),
+            None => None,
+        }
     }
 
     pub(crate) fn text_layout_get_line_end(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -1530,10 +1518,9 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let text = self.text_layout_text(&invocation.arguments[0])?;
-        let starts = text_layout_line_starts(&text);
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
         let line = usize::try_from(line).ok()?;
-        starts.get(line + 1).copied()
+        lines.get(line).map(|line| line.end)
     }
 
     pub(crate) fn text_layout_get_line_for_offset(
@@ -1561,7 +1548,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        i32::try_from(self.text_layout_line_for_offset(&text, offset)?).ok()
+        i32::try_from(self.text_layout_line_for_offset(&invocation.arguments[0], offset)?).ok()
     }
 
     pub(crate) fn text_layout_get_line_for_vertical(
@@ -1695,9 +1682,11 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let line = self.text_layout_line_for_offset(&text, offset)?;
-        let starts = text_layout_line_starts(&text);
-        let line_start = starts.get(line).copied()?;
+        let line = self.text_layout_line_for_offset(&invocation.arguments[0], offset)?;
+        let line_start = self
+            .text_layout_lines(&invocation.arguments[0])?
+            .get(line)?
+            .start;
         let text = utf16_string_slice(&text, line_start, offset)?;
         let paint =
             self.read_stored_instance_field(&invocation.arguments[0], &text_layout_paint_field())?;
@@ -1727,11 +1716,10 @@ impl dyn FrameworkVm + '_ {
         }
 
         let text = self.text_layout_text(&invocation.arguments[0])?;
-        let starts = text_layout_line_starts(&text);
-        let line_index = usize::try_from(line).ok()?;
-        let line_start = starts.get(line_index).copied()?;
-        let line_end = starts.get(line_index + 1).copied()?;
-        let line_end = text_layout_line_visible_end(&text, line_start, line_end)?;
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
+        let layout_line = lines.get(usize::try_from(line).ok()?)?;
+        let line_start = layout_line.start;
+        let line_end = text_layout_line_visible_end(&text, line_start, layout_line.end)?;
         if horizontal <= 0.0 || line_start >= line_end {
             return Some(line_start);
         }
@@ -1769,7 +1757,10 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        Some(0)
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
+        lines
+            .get(usize::try_from(line).ok()?)
+            .map(|line| line.ellipsis_count)
     }
 
     pub(crate) fn text_layout_get_height(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -1942,18 +1933,37 @@ impl dyn FrameworkVm + '_ {
         let text = self.text_layout_text(&invocation.arguments[0])?;
         let paint =
             self.read_stored_instance_field(&invocation.arguments[0], &text_layout_paint_field())?;
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
         let canvas_key = self.text_layout_canvas_key(&invocation.arguments[1]);
+        let new_ops = if lines.len() == 1 && lines[0].ellipsis_count == 0 {
+            vec![CanvasDrawOp::TextLayout {
+                text,
+                paint,
+                layout: invocation.arguments[0].clone(),
+            }]
+        } else {
+            let text_size = self.paint_text_size(&paint).unwrap_or(16.0).max(0.0);
+            let line_count = i32::try_from(lines.len()).ok()?;
+            let line_height = self.text_layout_line_height(&invocation.arguments[0], line_count)?;
+            let units: Vec<u16> = text.encode_utf16().collect();
+            lines
+                .iter()
+                .enumerate()
+                .map(|(index, line)| CanvasDrawOp::Text {
+                    text: text_layout_line_visible_text(&units, line),
+                    x: 0.0,
+                    y: text_size + (index as f32) * (line_height as f32),
+                    paint: paint.clone(),
+                })
+                .collect()
+        };
         self.framework()
             .graphics
             .borrow_mut()
             .canvas_draw_ops
             .entry(canvas_key)
             .or_default()
-            .push(CanvasDrawOp::TextLayout {
-                text,
-                paint,
-                layout: invocation.arguments[0].clone(),
-            });
+            .extend(new_ops);
 
         Some(())
     }
@@ -1986,14 +1996,126 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn text_layout_line_count_for_layout(&self, layout: &DexValue) -> Option<i32> {
+        i32::try_from(self.text_layout_lines(layout)?.len()).ok()
+    }
+
+    // cite: frameworks-base StaticLayout.java#generate
+    // cite: frameworks-base Layout.java#getEllipsisStart, getEllipsisCount
+    fn text_layout_lines(&self, layout: &DexValue) -> Option<Vec<TextLayoutLine>> {
         let text = self.text_layout_text(layout)?;
-        i32::try_from(
-            text.encode_utf16()
-                .filter(|unit| *unit == b'\n' as u16)
-                .count()
-                + 1,
-        )
-        .ok()
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let int_field = |field: DexFieldId| match self.read_stored_instance_field(layout, &field) {
+            Some(DexValue::Int(value)) => Some(value),
+            _ => None,
+        };
+        let width = int_field(text_layout_int_field("width")).unwrap_or(i32::MAX);
+        let max_lines = int_field(text_layout_int_field("maxLines"))
+            .unwrap_or(i32::MAX)
+            .max(1) as usize;
+        let ellipsized_width =
+            int_field(boring_layout_int_field("ellipsizedWidth")).unwrap_or(width);
+        let ellipsize_end =
+            match self.read_stored_instance_field(layout, &boring_layout_truncate_at_field()) {
+                None | Some(DexValue::Null) | Some(DexValue::Int(0)) => false,
+                Some(DexValue::Reference(value)) if value.ends_with(".END") => true,
+                Some(_) => return None,
+            };
+        let paint = self.read_stored_instance_field(layout, &text_layout_paint_field());
+        let wraps = width > 0 && width < i32::MAX / 2 && paint.is_some();
+        let measure = |start: usize, end: usize| -> Option<f32> {
+            let slice = String::from_utf16_lossy(&units[start..end]);
+            self.text_layout_measure_desired_width(&slice, paint.as_ref()?)
+        };
+        let width_limit = width as f32;
+
+        let mut lines: Vec<TextLayoutLine> = Vec::new();
+        let mut position = 0_usize;
+        loop {
+            let newline = units[position..].iter().position(|unit| *unit == 10);
+            let paragraph_end = newline.map_or(units.len(), |index| position + index + 1);
+            let visible_end = if newline.is_some() {
+                paragraph_end - 1
+            } else {
+                paragraph_end
+            };
+            let mut line_start = position;
+            loop {
+                let mut line_end = visible_end;
+                if wraps && measure(line_start, visible_end)? > width_limit {
+                    let mut fit_end = line_start;
+                    let mut last_break = line_start;
+                    for candidate in line_start + 1..=visible_end {
+                        let mut trimmed = candidate;
+                        while trimmed > line_start && units[trimmed - 1] == 32 {
+                            trimmed -= 1;
+                        }
+                        if measure(line_start, trimmed)? > width_limit {
+                            break;
+                        }
+                        fit_end = candidate;
+                        if candidate == visible_end
+                            || units[candidate - 1] == 32
+                            || units[candidate - 1] == b'-' as u16
+                        {
+                            last_break = candidate;
+                        }
+                    }
+                    line_end = if last_break > line_start {
+                        last_break
+                    } else {
+                        fit_end.max(line_start + 1)
+                    };
+                }
+                let last_in_paragraph = line_end >= visible_end;
+                let end = if last_in_paragraph {
+                    paragraph_end
+                } else {
+                    line_end
+                };
+                lines.push(TextLayoutLine {
+                    start: i32::try_from(line_start).ok()?,
+                    end: i32::try_from(end).ok()?,
+                    ellipsis_start: 0,
+                    ellipsis_count: 0,
+                });
+                if last_in_paragraph {
+                    break;
+                }
+                line_start = line_end;
+            }
+            if newline.is_none() {
+                break;
+            }
+            position = paragraph_end;
+            if position == units.len() {
+                let offset = i32::try_from(position).ok()?;
+                lines.push(TextLayoutLine {
+                    start: offset,
+                    end: offset,
+                    ellipsis_start: 0,
+                    ellipsis_count: 0,
+                });
+                break;
+            }
+        }
+
+        if lines.len() > max_lines {
+            lines.truncate(max_lines);
+            if ellipsize_end {
+                let last = lines.last_mut()?;
+                let start = usize::try_from(last.start).ok()?;
+                let available = ellipsized_width as f32
+                    - self.text_layout_measure_desired_width("\u{2026}", paint.as_ref()?)?;
+                let mut keep = 0_usize;
+                while start + keep < units.len() && measure(start, start + keep + 1)? <= available {
+                    keep += 1;
+                }
+                last.end = i32::try_from(units.len()).ok()?;
+                last.ellipsis_start = i32::try_from(keep).ok()?;
+                last.ellipsis_count = last.end - last.start - last.ellipsis_start;
+            }
+        }
+        Some(lines)
     }
 
     fn text_layout_metric_from_layout(&self, layout: &DexValue, metric_name: &str) -> Option<i32> {
@@ -2020,19 +2142,15 @@ impl dyn FrameworkVm + '_ {
         Some(height / line_count)
     }
 
-    fn text_layout_line_for_offset(&self, text: &str, offset: i32) -> Option<usize> {
-        let starts = text_layout_line_starts(text);
-        let line_count = starts.len().checked_sub(1)?;
+    fn text_layout_line_for_offset(&self, layout: &DexValue, offset: i32) -> Option<usize> {
+        let lines = self.text_layout_lines(layout)?;
         let mut line = 0_usize;
-        for candidate in 0..line_count {
-            if starts[candidate] <= offset {
+        for (candidate, layout_line) in lines.iter().enumerate() {
+            if layout_line.start <= offset {
                 line = candidate;
             } else {
                 break;
             }
-        }
-        if line >= line_count {
-            line = line_count.saturating_sub(1);
         }
 
         Some(line)
@@ -2052,19 +2170,8 @@ impl dyn FrameworkVm + '_ {
             return Some(0.0);
         }
 
-        let mut max_units = 0_i32;
-        let mut line_units = 0_i32;
-        for unit in text.encode_utf16() {
-            if unit == b'\n' as u16 {
-                max_units = max_units.max(line_units);
-                line_units = 0;
-            } else {
-                line_units = line_units.saturating_add(1);
-            }
-        }
-        max_units = max_units.max(line_units);
-
-        Some(max_units as f32 * text_size * text_scale_x * 0.5)
+        // cite: frameworks-base Layout.java#getDesiredWidthWithLimit
+        Some(crate::skia_renderer::measured_label_text_width(text, text_size) as f32 * text_scale_x)
     }
 
     pub(crate) fn char_array_string(
@@ -4014,17 +4121,27 @@ fn normalize_nullable_object(value: &DexValue) -> Option<DexValue> {
     }
 }
 
-fn text_layout_line_starts(text: &str) -> Vec<i32> {
-    let mut starts = vec![0];
-    let mut offset = 0_i32;
-    for unit in text.encode_utf16() {
-        offset = offset.saturating_add(1);
-        if unit == b'\n' as u16 {
-            starts.push(offset);
+struct TextLayoutLine {
+    start: i32,
+    end: i32,
+    ellipsis_start: i32,
+    ellipsis_count: i32,
+}
+
+fn text_layout_line_visible_text(units: &[u16], line: &TextLayoutLine) -> String {
+    let start = line.start as usize;
+    let end = line.end as usize;
+    let mut visible = Vec::new();
+    if line.ellipsis_count > 0 {
+        visible.extend_from_slice(&units[start..start + line.ellipsis_start as usize]);
+        visible.push(0x2026);
+    } else {
+        visible.extend_from_slice(&units[start..end]);
+        while matches!(visible.last(), Some(10 | 13)) {
+            visible.pop();
         }
     }
-    starts.push(offset);
-    starts
+    String::from_utf16_lossy(&visible)
 }
 
 fn text_layout_line_visible_end(text: &str, start: i32, end: i32) -> Option<i32> {
