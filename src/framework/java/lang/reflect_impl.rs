@@ -971,6 +971,23 @@ impl dyn FrameworkVm + '_ {
         Some(DexValue::Null)
     }
 
+    // cite: libcore Class.java#getEnclosingClass
+    // The EnclosingMethod annotation carries a method value, which the DEX reader does not decode, so such classes are reported as missing.
+    pub(crate) fn class_get_enclosing_class(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        if let Some(loaded_class) = self.load_class(descriptor) {
+            let annotations = self.dex_files()[loaded_class.dex_file_index]
+                .class_annotations(&loaded_class.class_def)
+                .ok()?;
+            if annotations.iter().any(|annotation| {
+                annotation.type_descriptor == "Ldalvik/annotation/EnclosingMethod;"
+            }) {
+                return None;
+            }
+        }
+        self.class_get_declaring_class(invocation)
+    }
+
     pub(crate) fn class_to_string(&self, invocation: &DexInvocation) -> Option<String> {
         let descriptor = class_reference_descriptor(invocation)?;
         let name = class_display_name(descriptor)?;

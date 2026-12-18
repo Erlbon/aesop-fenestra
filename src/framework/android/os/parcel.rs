@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::dex::DexFieldId;
+use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::state::{ParcelData, StrongBinder, EXCEPTION_CODES};
@@ -154,6 +154,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "createIntArray",
             proto: "()[I",
             handler: create_int_array,
+        },
+        // cite: frameworks-base Parcel.java#createTypedArray
+        MethodSpec {
+            name: "createTypedArray",
+            proto: "(Landroid/os/Parcelable$Creator;)[Ljava/lang/Object;",
+            handler: create_typed_array,
         },
         // cite: frameworks-base Parcel.java#writeStrongBinder
         MethodSpec {
@@ -391,6 +397,91 @@ fn create_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         None => DexValue::Null,
     };
     Ok(Some(DexExecutionResult::Value(value)))
+}
+
+// cite: frameworks-base Parcel.java#createTypedArray, readTypedObject
+fn create_typed_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(parcel), Some(creator)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
+        return Ok(None);
+    };
+    let Some(count) = with_parcel(call, ParcelData::read_i32) else {
+        return Ok(None);
+    };
+    if count < 0 {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    let Some(creator_class) = call.value_class_descriptor(&creator).map(str::to_owned) else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    let Some(array) = call_creator(
+        call,
+        &creator_class,
+        "newArray",
+        "[Ljava/lang/Object;",
+        "I",
+        &[creator.clone(), DexValue::Int(count)],
+        depth,
+    )?
+    else {
+        return Ok(None);
+    };
+    for index in 0..count as usize {
+        let Some(present) = with_parcel(call, ParcelData::read_i32) else {
+            return Ok(None);
+        };
+        if present == 0 {
+            continue;
+        }
+        let Some(element) = call_creator(
+            call,
+            &creator_class,
+            "createFromParcel",
+            "Ljava/lang/Object;",
+            "Landroid/os/Parcel;",
+            &[creator.clone(), parcel.clone()],
+            depth,
+        )?
+        else {
+            return Ok(None);
+        };
+        call.vm().array_set(&array, index, element);
+    }
+    Ok(Some(DexExecutionResult::Value(array)))
+}
+
+fn call_creator(
+    call: &FrameworkCall<'_>,
+    class: &str,
+    name: &str,
+    return_type: &str,
+    parameter: &str,
+    arguments: &[DexValue],
+    depth: usize,
+) -> Result<Option<DexValue>> {
+    let shorty = if parameter == "I" { "LI" } else { "LL" };
+    let method = DexMethodId {
+        class_descriptor: class.to_owned(),
+        name: name.to_owned(),
+        proto: DexProto {
+            shorty: shorty.to_owned(),
+            return_type: return_type.to_owned(),
+            parameters: vec![parameter.to_owned()],
+        },
+    };
+    let Some(resolved) = call
+        .vm()
+        .resolve_exact_method_in_class_hierarchy(class, &method)?
+    else {
+        return Ok(None);
+    };
+    match call
+        .vm()
+        .execute_method(None, &resolved, Some(arguments), depth)?
+    {
+        DexExecutionResult::Value(value) => Ok(Some(value)),
+        _ => Ok(None),
+    }
 }
 
 fn is_local_binder(call: &FrameworkCall<'_>, value: &DexValue) -> bool {

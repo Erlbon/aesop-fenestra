@@ -177,3 +177,16 @@ fn class_get_declaring_class_is_null_without_enclosing_class_annotation() {
         Some(DexValue::Null)
     );
 }
+
+// cite: libcore Class.java#getEnclosingClass
+// A top-level class has no enclosing class.
+#[test]
+fn class_get_enclosing_class_is_null_for_top_level_class() {
+    let program = contract_program();
+    assert_eq!(
+        program
+            .fw()
+            .class_get_enclosing_class(&test_invocation(vec![class_reference(CONTRACT)])),
+        Some(DexValue::Null)
+    );
+}

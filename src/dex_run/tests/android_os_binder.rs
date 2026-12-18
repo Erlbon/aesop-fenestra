@@ -1319,3 +1319,29 @@ fn host_callback_binder_records_incoming_transaction_and_reports_it_handled() {
     received.set_position(0);
     assert_eq!(received.read_i32(), 42);
 }
+
+// cite: frameworks-base Parcel.java#writeTypedArray
+// cite: GmsCore GetServiceRequest.java (field 6 scopes), Scope.java (fields 1, 2)
+#[test]
+fn parcel_script_writes_scope_array_as_typed_array_of_safe_parcelables() {
+    let client = DexProgram::new(Vec::new()).into_shared();
+    let mut parcel =
+        crate::parcel_script::build_parcel(&*client, None, "safe[6=scopes:profile|email]")
+            .expect("script");
+    parcel.set_position(0);
+    assert_eq!(parcel.read_i32(), 0xFFFF_4F45_u32 as i32);
+    let body_size = parcel.read_i32();
+    assert_eq!(parcel.read_i32() & 0xFFFF, 6);
+    assert_eq!(parcel.read_i32(), 2);
+    for uri in ["profile", "email"] {
+        assert_eq!(parcel.read_i32(), 1);
+        assert_eq!(parcel.read_i32(), 0xFFFF_4F45_u32 as i32);
+        parcel.read_i32();
+        assert_eq!(parcel.read_i32(), 4 << 16 | 1);
+        assert_eq!(parcel.read_i32(), 1);
+        parcel.read_i32();
+        assert_eq!(parcel.read_string().as_deref(), Some(uri));
+    }
+    assert_eq!(parcel.available(), 0);
+    assert_eq!(body_size as usize, parcel.size() - 8);
+}
