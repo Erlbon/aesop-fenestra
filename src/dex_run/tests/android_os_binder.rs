@@ -1454,3 +1454,31 @@ fn message_set_data_stores_the_bundle_that_obtain_copy_carries() {
         Some(bundle)
     );
 }
+
+// cite: frameworks-base AccountManager.java#get
+#[test]
+fn account_manager_get_returns_the_same_manager_for_every_context() {
+    let program = DexProgram::new(Vec::new());
+    let context = program.allocate_object("Landroid/content/Context;".to_owned());
+    let manager = |program: &DexProgram| {
+        invoke(
+            program,
+            "Landroid/accounts/AccountManager;",
+            "get",
+            "Landroid/accounts/AccountManager;",
+            &["Landroid/content/Context;"],
+            vec![context.clone()],
+        )
+    };
+    let DexExecutionResult::Value(first) = manager(&program) else {
+        panic!("AccountManager.get should return a manager");
+    };
+    let DexExecutionResult::Value(second) = manager(&program) else {
+        panic!("AccountManager.get should return a manager");
+    };
+    assert_eq!(first, second);
+    assert_eq!(
+        value_class_descriptor(&first),
+        Some("Landroid/accounts/AccountManager;")
+    );
+}

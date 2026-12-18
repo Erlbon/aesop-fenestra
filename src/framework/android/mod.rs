@@ -1,3 +1,4 @@
+pub(crate) mod accounts;
 pub(crate) mod animation;
 pub(crate) mod app;
 pub(crate) mod content;
@@ -23,6 +24,7 @@ pub(crate) mod window;
 use super::FrameworkClassSpec;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
+    accounts::CLASSES,
     animation::CLASSES,
     app::action_bar::CLASSES,
     app::activity::CLASSES,
