@@ -1417,3 +1417,40 @@ fn messenger_built_from_a_local_messenger_binder_delivers_to_the_handler() {
         Some(DexValue::Int(7))
     );
 }
+
+// cite: frameworks-base Message.java#setData
+#[test]
+fn message_set_data_stores_the_bundle_that_obtain_copy_carries() {
+    let program = DexProgram::new(Vec::new());
+    let message = program.allocate_object("Landroid/os/Message;".to_owned());
+    let bundle = program.allocate_object("Landroid/os/Bundle;".to_owned());
+    let result = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "setData",
+        "V",
+        &["Landroid/os/Bundle;"],
+        vec![message.clone(), bundle.clone()],
+    );
+    assert!(matches!(result, DexExecutionResult::Void));
+
+    let DexExecutionResult::Value(copy) = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "obtain",
+        "Landroid/os/Message;",
+        &["Landroid/os/Message;"],
+        vec![message],
+    ) else {
+        panic!("Message.obtain(Message) should return a copy");
+    };
+    let data_field = DexFieldId {
+        class_descriptor: "Landroid/os/Message;".to_owned(),
+        type_descriptor: "Landroid/os/Bundle;".to_owned(),
+        name: "data".to_owned(),
+    };
+    assert_eq!(
+        program.read_stored_instance_field(&copy, &data_field),
+        Some(bundle)
+    );
+}
