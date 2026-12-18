@@ -256,18 +256,26 @@ fn create_scaled_bitmap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         return Ok(None);
     }
     let src = src.clone();
-    let dst_w = *dst_w as u32;
-    let dst_h = *dst_h as u32;
+    let scaled = scaled_bitmap_copy(call, &src, *dst_w as u32, *dst_h as u32);
+    Ok(Some(DexExecutionResult::Value(scaled)))
+}
+
+pub(crate) fn scaled_bitmap_copy(
+    call: &FrameworkCall<'_>,
+    src: &DexValue,
+    dst_w: u32,
+    dst_h: u32,
+) -> DexValue {
     let config = call
         .read_field(
-            &src,
+            src,
             &bitmap_object_field("config", "Landroid/graphics/Bitmap$Config;"),
         )
         .unwrap_or_else(|| {
             DexValue::Reference(Rc::from("Landroid/graphics/Bitmap$Config;.ARGB_8888"))
         });
 
-    let scaled = if let Some((src_w, src_h, src_pixels)) = ensure_bitmap_pixels(call, &src) {
+    let scaled = if let Some((src_w, src_h, src_pixels)) = ensure_bitmap_pixels(call, src) {
         let mut out = vec![0u32; (dst_w as usize).saturating_mul(dst_h as usize)];
         for y in 0..dst_h {
             let sy =
@@ -310,7 +318,7 @@ fn create_scaled_bitmap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
             argb: scaled,
         },
     );
-    Ok(Some(DexExecutionResult::Value(dst)))
+    dst
 }
 
 fn get_dimension(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

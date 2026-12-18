@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
+use crate::framework::{
+    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_PUBLIC,
+};
 
 // cite: libcore File.java#File
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -12,7 +14,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     modifiers: ACC_PUBLIC,
     new_instance: None,
     enum_constants: &[],
-    static_fields: &[],
+    // cite: libcore File.java#separator, separatorChar, pathSeparator, pathSeparatorChar
+    static_fields: &[
+        StaticFieldSpec {
+            name: "separator",
+            type_descriptor: "Ljava/lang/String;",
+            value: StaticFieldValue::Str("/"),
+        },
+        StaticFieldSpec {
+            name: "separatorChar",
+            type_descriptor: "C",
+            value: StaticFieldValue::Int(47),
+        },
+        StaticFieldSpec {
+            name: "pathSeparator",
+            type_descriptor: "Ljava/lang/String;",
+            value: StaticFieldValue::Str(":"),
+        },
+        StaticFieldSpec {
+            name: "pathSeparatorChar",
+            type_descriptor: "C",
+            value: StaticFieldValue::Int(58),
+        },
+    ],
     instance_fields: &[],
     methods: &[
         // cite: libcore File.java#File

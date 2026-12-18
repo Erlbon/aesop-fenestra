@@ -1651,3 +1651,70 @@ fn audio_hardening_eviction_io_exception_looper_completion_and_backpressure() {
         Some(&test_invocation(vec![track])),
     );
 }
+
+#[test]
+fn image_decoder_decode_bitmap_decodes_byte_buffer_source() {
+    // cite: frameworks-base ImageDecoder.java#createSource, decodeBitmap
+    let mut surface = skia_safe::surfaces::raster_n32_premul((3, 2)).expect("surface");
+    surface
+        .canvas()
+        .clear(skia_safe::Color::from_argb(255, 0, 255, 0));
+    let png = surface
+        .image_snapshot()
+        .encode(None, skia_safe::EncodedImageFormat::PNG, 100)
+        .expect("png");
+    let bytes: Vec<DexValue> = png
+        .as_bytes()
+        .iter()
+        .map(|&b| DexValue::Int(i32::from(b as i8)))
+        .collect();
+    let program = DexProgram::new(Vec::new());
+    let arr = program.allocate_filled_array("[B".to_owned(), bytes);
+    let Some(DexExecutionResult::Value(buffer)) = program.invoke_builtin_method(
+        &contract_method(
+            "Ljava/nio/ByteBuffer;",
+            "wrap",
+            "Ljava/nio/ByteBuffer;",
+            &["[B"],
+        ),
+        Some(&test_invocation(vec![arr])),
+    ) else {
+        panic!("wrap should return a buffer");
+    };
+    let Some(DexExecutionResult::Value(source)) = program.invoke_builtin_method(
+        &contract_method(
+            "Landroid/graphics/ImageDecoder;",
+            "createSource",
+            "Landroid/graphics/ImageDecoder$Source;",
+            &["Ljava/nio/ByteBuffer;"],
+        ),
+        Some(&test_invocation(vec![buffer])),
+    ) else {
+        panic!("createSource should return a source");
+    };
+    let Some(DexExecutionResult::Value(bitmap)) = program.invoke_builtin_method(
+        &contract_method(
+            "Landroid/graphics/ImageDecoder;",
+            "decodeBitmap",
+            "Landroid/graphics/Bitmap;",
+            &["Landroid/graphics/ImageDecoder$Source;"],
+        ),
+        Some(&test_invocation(vec![source])),
+    ) else {
+        panic!("decodeBitmap should return a bitmap");
+    };
+    assert_eq!(
+        program.invoke_builtin_method(
+            &contract_method("Landroid/graphics/Bitmap;", "getWidth", "I", &[]),
+            Some(&test_invocation(vec![bitmap.clone()])),
+        ),
+        Some(DexExecutionResult::Int(3))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &contract_method("Landroid/graphics/Bitmap;", "getHeight", "I", &[]),
+            Some(&test_invocation(vec![bitmap])),
+        ),
+        Some(DexExecutionResult::Int(2))
+    );
+}

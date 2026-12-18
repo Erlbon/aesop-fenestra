@@ -208,7 +208,7 @@ fn options_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn detect_mime_type(bytes: &[u8]) -> &'static str {
+pub(super) fn detect_mime_type(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         "image/png"
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -222,7 +222,7 @@ fn detect_mime_type(bytes: &[u8]) -> &'static str {
     }
 }
 
-fn decode_bytes_into_bitmap(
+pub(super) fn decode_bytes_into_bitmap(
     call: &FrameworkCall<'_>,
     bytes: Vec<u8>,
     options: Option<&DexValue>,
