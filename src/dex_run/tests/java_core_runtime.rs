@@ -4081,3 +4081,55 @@ fn package_manager_system_available_features_is_an_array_consistent_with_has_sys
     };
     assert_eq!(program.array_len(&features), Some(0));
 }
+
+#[test]
+fn file_separator_statics_match_android() {
+    // cite: libcore File.java#separator, separatorChar, pathSeparator, pathSeparatorChar
+    let field = |name: &str, type_descriptor: &str| DexFieldId {
+        class_descriptor: "Ljava/io/File;".to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    };
+
+    assert_eq!(
+        bootstrap_static_field(&field("separator", "Ljava/lang/String;")),
+        Some(DexValue::String(std::rc::Rc::from("/")))
+    );
+    assert_eq!(
+        bootstrap_static_field(&field("separatorChar", "C")),
+        Some(DexValue::Int(47))
+    );
+    assert_eq!(
+        bootstrap_static_field(&field("pathSeparatorChar", "C")),
+        Some(DexValue::Int(58))
+    );
+}
+
+#[test]
+fn arrays_copy_of_range_bytes_copies_and_zero_pads() {
+    // cite: libcore Arrays.java#copyOfRange
+    let program = DexProgram::new(Vec::new());
+    let method = test_method("Ljava/util/Arrays;", "copyOfRange", "[B", &["[B", "I", "I"]);
+    let source =
+        program.allocate_filled_array("[B".to_owned(), (1..=4).map(DexValue::Int).collect());
+    let Some(DexExecutionResult::Value(copy)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![
+            source,
+            DexValue::Int(1),
+            DexValue::Int(6),
+        ])),
+    ) else {
+        panic!("copyOfRange should return an array");
+    };
+    assert_eq!(
+        program.array_to_vec(&copy),
+        Some(vec![
+            DexValue::Int(2),
+            DexValue::Int(3),
+            DexValue::Int(4),
+            DexValue::Int(0),
+            DexValue::Int(0)
+        ])
+    );
+}

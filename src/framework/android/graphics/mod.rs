@@ -6,6 +6,7 @@ pub(crate) mod color;
 pub(crate) mod color_filter;
 pub(crate) mod color_space;
 pub(crate) mod drawable;
+pub(crate) mod image_decoder;
 pub(crate) mod impls;
 pub(crate) mod insets;
 pub(crate) mod line_break_config;

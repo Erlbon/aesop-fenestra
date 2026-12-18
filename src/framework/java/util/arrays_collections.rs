@@ -102,6 +102,11 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "copyOfRange",
+        proto: "([BII)[B",
+        handler: arrays_copy_of_range_byte,
+    },
+    MethodSpec {
+        name: "copyOfRange",
         proto: "([Ljava/lang/Object;II)[Ljava/lang/Object;",
         handler: arrays_copy_of_range_object,
     },
@@ -504,6 +509,39 @@ fn arrays_copy_of_range_object(call: &mut FrameworkCall<'_>) -> Result<Option<De
         .vm()
         .arrays_copy_of_range_object(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Arrays.java#copyOfRange, copyOf
+fn arrays_copy_of_range_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([array, DexValue::Int(from), DexValue::Int(to)]) = call.args() else {
+        return Ok(None);
+    };
+    let (from, to) = (*from, *to);
+    let Some(len) = call.vm().array_len(array) else {
+        return Ok(None);
+    };
+    let len_i32 = i32::try_from(len).unwrap_or(i32::MAX);
+    if from > to {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    }
+    if from < 0 || from > len_i32 {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/ArrayIndexOutOfBoundsException;"),
+        )));
+    }
+    let source = call.vm().array_to_vec(array).unwrap_or_default();
+    let copied: Vec<DexValue> = (from..to)
+        .map(|index| {
+            source
+                .get(index as usize)
+                .cloned()
+                .unwrap_or(DexValue::Int(0))
+        })
+        .collect();
+    let result = call.vm().allocate_filled_array("[B".to_owned(), copied);
+    Ok(Some(DexExecutionResult::Value(result)))
 }
 
 fn arrays_copy_of_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
