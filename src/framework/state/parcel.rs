@@ -48,6 +48,11 @@ fn padded(len: usize) -> usize {
 }
 
 impl ParcelData {
+    // cite: frameworks-native Parcel.cpp#data
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.data
+    }
+
     // cite: frameworks-native Parcel.cpp#dataSize
     pub(crate) fn size(&self) -> usize {
         self.data.len()

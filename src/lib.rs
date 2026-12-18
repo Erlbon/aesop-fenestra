@@ -62,6 +62,7 @@ mod missing;
 mod native_deps;
 mod native_runtime;
 mod package_info;
+mod parcel_script;
 mod permissions;
 mod prefix;
 mod render_metrics;

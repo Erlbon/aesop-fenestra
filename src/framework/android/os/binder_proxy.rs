@@ -315,6 +315,23 @@ fn exec_transact(
     let Some(reply) = answer.and_then(|reply| translate(&reply, hub, server, client)) else {
         return Ok(None);
     };
+    crate::trace::event(
+        "binder",
+        format!(
+            "transact {class} code {code}: {} data bytes, handled {handled}, {} reply bytes\ndata words: {}",
+            data.size(),
+            reply.size(),
+            data.as_bytes()
+                .chunks(4)
+                .map(|word| word
+                    .iter()
+                    .rev()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>())
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    );
     Ok(Some(RemoteReply { handled, reply }))
 }
 

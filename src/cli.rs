@@ -335,6 +335,8 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
                 .map_err(|_| WinedroidError::new(format!("--transact `{code}` is not an integer")))
         })
         .transpose()?;
+    let parcel_script = take_option(&mut args, "--parcel")?;
+    let client_package = take_option(&mut args, "--as")?;
     let [action] = args.as_slice() else {
         return Err(WinedroidError::new(format!(
             "bind-service expects exactly one intent action\n\n{}",
@@ -347,7 +349,12 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         ));
     };
     let prefix = WinedroidPrefix::default()?;
-    let Some(report) = dex_run::bind_service_by_action(&prefix, action, transact_code)? else {
+    let transact = transact_code.map(|code| dex_run::HostTransact {
+        code,
+        parcel_script: parcel_script.as_deref(),
+        client_package: client_package.as_deref(),
+    });
+    let Some(report) = dex_run::bind_service_by_action(&prefix, action, transact.as_ref())? else {
         return Err(WinedroidError::new(format!(
             "no installed package has a service with action {action}"
         )));
@@ -517,7 +524,7 @@ fn usage(program: &OsStr) -> String {
         "install <apk>",
         "list [--json]",
         "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
-        "bind-service [--transact code] <intent-action>",
+        "bind-service [--transact code [--parcel script] [--as package]] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",

@@ -1,5 +1,17 @@
 use super::*;
 
+pub(in crate::dex_run) fn android_os_ibinder_method(method: &DexMethodId) -> bool {
+    method.class_descriptor == "Landroid/os/IBinder;"
+        && matches!(
+            (method.name.as_str(), method.proto.descriptor().as_str()),
+            ("transact", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z")
+                | (
+                    "queryLocalInterface",
+                    "(Ljava/lang/String;)Landroid/os/IInterface;"
+                )
+        )
+}
+
 pub(in crate::dex_run) fn java_collection_interface_method(method: &DexMethodId) -> bool {
     matches!(
         method.class_descriptor.as_str(),
