@@ -81,6 +81,39 @@ struct RemoteReply {
     reply: ParcelData,
 }
 
+pub(crate) struct HostTransactReply {
+    pub(crate) handled: bool,
+    pub(crate) reply_size: usize,
+    pub(crate) exception: Option<(i32, Option<String>)>,
+}
+
+// cite: frameworks-base Binder.java#execTransact
+// cite: frameworks-base Parcel.java#readException
+pub(crate) fn transact_from_host(
+    client: &dyn FrameworkVm,
+    server: &dyn FrameworkVm,
+    binder: &DexValue,
+    code: i32,
+    data: &ParcelData,
+) -> Result<Option<HostTransactReply>> {
+    let hub = client.framework().parcel.borrow().hub.clone();
+    let Some(answer) = exec_transact(client, server, &hub, binder, code, data, 0, 0)? else {
+        return Ok(None);
+    };
+    let mut reply = answer.reply;
+    let reply_size = reply.size();
+    reply.set_position(0);
+    let exception = match reply.read_i32() {
+        0 => None,
+        exception_code => Some((exception_code, reply.read_string())),
+    };
+    Ok(Some(HostTransactReply {
+        handled: answer.handled,
+        reply_size,
+        exception,
+    }))
+}
+
 pub(crate) fn proxy_handle(call: &FrameworkCall<'_>, value: &DexValue) -> Option<i32> {
     if call.value_class_descriptor(value) != Some(PROXY) {
         return None;

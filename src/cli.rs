@@ -328,7 +328,13 @@ fn run_list(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     Ok(())
 }
 
-fn run_bind_service(program: &OsStr, args: Vec<OsString>) -> Result<()> {
+fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
+    let transact_code = take_option(&mut args, "--transact")?
+        .map(|code| {
+            code.parse::<i32>()
+                .map_err(|_| WinedroidError::new(format!("--transact `{code}` is not an integer")))
+        })
+        .transpose()?;
     let [action] = args.as_slice() else {
         return Err(WinedroidError::new(format!(
             "bind-service expects exactly one intent action\n\n{}",
@@ -341,7 +347,7 @@ fn run_bind_service(program: &OsStr, args: Vec<OsString>) -> Result<()> {
         ));
     };
     let prefix = WinedroidPrefix::default()?;
-    let Some(report) = dex_run::bind_service_by_action(&prefix, action)? else {
+    let Some(report) = dex_run::bind_service_by_action(&prefix, action, transact_code)? else {
         return Err(WinedroidError::new(format!(
             "no installed package has a service with action {action}"
         )));
@@ -354,6 +360,7 @@ fn run_bind_service(program: &OsStr, args: Vec<OsString>) -> Result<()> {
         ServiceBindOutcome::Bound {
             binder_class,
             interface_descriptor,
+            ..
         } => {
             println!("result: bound");
             println!(
@@ -364,6 +371,23 @@ fn run_bind_service(program: &OsStr, args: Vec<OsString>) -> Result<()> {
                 "interface descriptor: {}",
                 interface_descriptor.as_deref().unwrap_or("none")
             );
+        }
+    }
+    if let Some(code) = transact_code {
+        match report.transact {
+            None => println!("transact {code}: not run (missing primitive, see summary)"),
+            Some(reply) => {
+                println!(
+                    "transact {code}: handled={} reply bytes={}",
+                    reply.handled, reply.reply_size
+                );
+                if let Some((exception_code, message)) = reply.exception {
+                    println!(
+                        "transact {code}: exception code {exception_code}: {}",
+                        message.as_deref().unwrap_or("no message")
+                    );
+                }
+            }
         }
     }
     Ok(())
@@ -493,7 +517,7 @@ fn usage(program: &OsStr) -> String {
         "install <apk>",
         "list [--json]",
         "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
-        "bind-service <intent-action>",
+        "bind-service [--transact code] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",

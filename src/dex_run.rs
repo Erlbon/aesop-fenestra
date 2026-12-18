@@ -24,6 +24,7 @@ use crate::dex_interpreter::{
 };
 use crate::error::{Result, WinedroidError};
 use crate::external_storage::ExternalStoragePolicy;
+use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::input::InputKey;
 use crate::manifest;
 use crate::resource_table::{self, ResourceFile, ResourceTable, ResourceValue};
@@ -176,13 +177,15 @@ pub(crate) fn start_activity_on_create_runtime(
 pub(crate) struct ServiceBindReport {
     pub(crate) package: String,
     pub(crate) service: String,
-    pub(crate) outcome: crate::framework::android::app::service::ServiceBindOutcome,
+    pub(crate) outcome: ServiceBindOutcome,
+    pub(crate) transact: Option<crate::framework::android::os::binder_proxy::HostTransactReply>,
 }
 
 // cite: frameworks-base ComputerEngine.java#queryIntentServicesInternal
 pub(crate) fn bind_service_by_action(
     prefix: &crate::prefix::WinedroidPrefix,
     action: &str,
+    transact_code: Option<i32>,
 ) -> Result<Option<ServiceBindReport>> {
     let installed = crate::install::list_installed(prefix)?;
     let mut matched = None;
@@ -195,37 +198,65 @@ pub(crate) fn bind_service_by_action(
         if let Some(service) = context.services.iter().find(|service| {
             service.enabled != Some(false) && service.actions.iter().any(|name| name == action)
         }) {
-            matched = Some((artifact, app_dir.to_path_buf(), service.name.clone()));
+            matched = Some((artifact, service.name.clone()));
             break;
         }
     }
-    let Some((artifact, app_dir, service_name)) = matched else {
+    let Some((artifact, service_name)) = matched else {
         return Ok(None);
     };
 
-    let mut program = DexProgram::load_from_launch_spec(
-        &artifact.source_apk,
+    let mut client = DexProgram::with_resource_table_and_config(
+        Vec::new(),
         None,
-        Some(&app_dir.join("runtime")),
-        Some(&app_dir.join("data")),
-        Some(&app_dir.join("data_de")),
+        None,
+        None,
         None,
         None,
         None,
         WinedroidConfig::load_or_create(prefix)?,
-    )?;
-    program.installed_packages = installed.clone();
-    let program = program.into_shared();
+    );
+    client.installed_packages = installed.clone();
+    let client = client.into_shared();
+    let Some(service_vm) = client.start_package_vm(&artifact.package_name)? else {
+        return Ok(None);
+    };
     let outcome = crate::framework::android::app::service::bind_service_by_name(
-        &*program,
+        &*service_vm,
         &artifact.package_name,
         &service_name,
         action,
     )?;
+    let transact = match (&outcome, transact_code) {
+        (
+            ServiceBindOutcome::Bound {
+                binder,
+                interface_descriptor,
+                ..
+            },
+            Some(code),
+        ) => {
+            let mut data = crate::framework::state::ParcelData::default();
+            if let Some(descriptor) = interface_descriptor {
+                crate::framework::android::os::parcel::write_interface_token_header(
+                    &mut data, descriptor,
+                );
+            }
+            crate::framework::android::os::binder_proxy::transact_from_host(
+                &*client,
+                &*service_vm,
+                binder,
+                code,
+                &data,
+            )?
+        }
+        _ => None,
+    };
     Ok(Some(ServiceBindReport {
         package: artifact.package_name.clone(),
         service: service_name,
         outcome,
+        transact,
     }))
 }
 

@@ -1227,14 +1227,31 @@ fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder
         "com.example.BIND",
     )
     .unwrap();
-    assert!(matches!(
-        bound,
-        ServiceBindOutcome::Bound { binder_class: Some(class), interface_descriptor: None }
-            if class == SERVICE_CLASS
-    ));
+    let ServiceBindOutcome::Bound {
+        binder,
+        binder_class,
+        interface_descriptor,
+    } = bound
+    else {
+        panic!("service should bind");
+    };
+    assert_eq!(binder_class.as_deref(), Some(SERVICE_CLASS));
+    assert_eq!(interface_descriptor, None);
     assert!(matches!(
         bind_service_by_name(&*service_vm, "com.example.service", "test.Other", "x").unwrap(),
         ServiceBindOutcome::NoSuchService
     ));
+
+    let reply = crate::framework::android::os::binder_proxy::transact_from_host(
+        &*host,
+        &*service_vm,
+        &binder,
+        1,
+        &crate::framework::state::ParcelData::default(),
+    )
+    .unwrap()
+    .expect("transact runs onTransact in the service VM");
+    assert!(reply.handled);
+    assert_eq!(reply.reply_size, 4);
     std::fs::remove_dir_all(&root).ok();
 }
