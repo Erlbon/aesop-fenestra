@@ -1366,7 +1366,7 @@ fn builtin_boring_layout_is_boring_writes_metrics_for_simple_text() {
     );
     assert_eq!(
         program.read_stored_instance_field(&metrics, &boring_layout_metrics_width_field()),
-        Some(DexValue::Int(50))
+        Some(DexValue::Int(ui_text_width("timer", 20.0) as i32))
     );
     assert_eq!(
         program.read_stored_instance_field(&metrics, &paint_font_metrics_int_field("ascent")),
@@ -1420,7 +1420,9 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
                 paint.clone(),
             ]))
         ),
-        Some(DexExecutionResult::Value(DexValue::Float(40.0)))
+        Some(DexExecutionResult::Value(DexValue::Float(
+            ui_text_width("\u{1f600}bc", 10.0) * 2.0
+        )))
     );
     assert_eq!(
         program.invoke_builtin_method(
@@ -1432,7 +1434,9 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
                 paint.clone(),
             ]))
         ),
-        Some(DexExecutionResult::Value(DexValue::Float(50.0)))
+        Some(DexExecutionResult::Value(DexValue::Float(
+            ui_text_width("a\u{1f600}bc\ndef", 10.0) * 2.0
+        )))
     );
     assert_eq!(
         program.invoke_builtin_method(
@@ -1568,7 +1572,9 @@ fn builtin_layout_get_primary_horizontal_measures_from_line_start() {
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(1)]))
         ),
-        Some(DexExecutionResult::Value(DexValue::Float(10.0)))
+        Some(DexExecutionResult::Value(DexValue::Float(
+            ui_text_width("a", 10.0) * 2.0
+        )))
     );
     assert_eq!(
         program.invoke_builtin_method(
@@ -1582,7 +1588,9 @@ fn builtin_layout_get_primary_horizontal_measures_from_line_start() {
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(5)]))
         ),
-        Some(DexExecutionResult::Value(DexValue::Float(30.0)))
+        Some(DexExecutionResult::Value(DexValue::Float(
+            ui_text_width("b\u{1f600}", 10.0) * 2.0
+        )))
     );
     assert_eq!(
         program.invoke_builtin_method(
@@ -3132,10 +3140,10 @@ fn builtin_layout_get_offset_for_horizontal_returns_nearest_line_offset() {
 
     for (line, horizontal, expected_offset) in [
         (0, 0.0, 0),
-        (0, 6.0, 1),
-        (0, 26.0, 3),
-        (0, 100.0, 4),
-        (1, 12.0, 6),
+        (0, ui_text_width("a", 20.0) + 0.1, 1),
+        (0, ui_text_width("abc", 20.0) + 0.1, 3),
+        (0, 1000.0, 4),
+        (1, ui_text_width("e", 20.0) + 0.1, 6),
     ] {
         assert_eq!(
             program.invoke_builtin_method(
@@ -4373,4 +4381,97 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
     }
     assert!(saw_csd);
     assert!(saw_eos);
+}
+
+fn ui_text_width(text: &str, size: f32) -> f32 {
+    crate::skia_renderer::measured_label_text_width(text, size) as f32
+}
+
+// cite: frameworks-base StaticLayout.java#generate
+// cite: frameworks-base Layout.java#getEllipsisCount
+#[test]
+fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
+    let program = DexProgram::new(Vec::new());
+    let call = |name: &str, shorty: &str, ret: &str, params: Vec<&str>, args: Vec<DexValue>| {
+        let method = DexMethodId {
+            class_descriptor: "Landroid/text/Layout;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: shorty.to_owned(),
+                return_type: ret.to_owned(),
+                parameters: params.into_iter().map(str::to_owned).collect(),
+            },
+        };
+        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+    };
+    let layout = DexValue::Object(DexObjectRef {
+        id: 301,
+        class_descriptor: std::rc::Rc::from("Landroid/text/StaticLayout;"),
+    });
+    let paint = DexValue::Object(DexObjectRef {
+        id: 302,
+        class_descriptor: std::rc::Rc::from("Landroid/text/TextPaint;"),
+    });
+    let width = ui_text_width("aaa bbb", 20.0) as i32 + 1;
+    assert!(program.write_stored_instance_field(
+        &paint,
+        &paint_text_size_field(),
+        DexValue::Float(20.0)
+    ));
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &text_layout_char_sequence_field("text"),
+        DexValue::String(std::rc::Rc::from("aaa bbb ccc")),
+    ));
+    assert!(program.write_stored_instance_field(&layout, &text_layout_paint_field(), paint));
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &text_layout_int_field("width"),
+        DexValue::Int(width)
+    ));
+
+    assert_eq!(
+        call("getLineCount", "I", "I", vec![], vec![layout.clone()]),
+        Some(DexExecutionResult::Int(2))
+    );
+    assert_eq!(
+        call(
+            "getLineEnd",
+            "II",
+            "I",
+            vec!["I"],
+            vec![layout.clone(), DexValue::Int(0)]
+        ),
+        Some(DexExecutionResult::Int(8))
+    );
+
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &text_layout_int_field("maxLines"),
+        DexValue::Int(1)
+    ));
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &boring_layout_truncate_at_field(),
+        DexValue::Reference(std::rc::Rc::from("Landroid/text/TextUtils$TruncateAt;.END")),
+    ));
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &boring_layout_int_field("ellipsizedWidth"),
+        DexValue::Int(width)
+    ));
+    assert_eq!(
+        call("getLineCount", "I", "I", vec![], vec![layout.clone()]),
+        Some(DexExecutionResult::Int(1))
+    );
+    let Some(DexExecutionResult::Int(ellipsis)) = call(
+        "getEllipsisCount",
+        "II",
+        "I",
+        vec!["I"],
+        vec![layout, DexValue::Int(0)],
+    ) else {
+        panic!("getEllipsisCount should return an int");
+    };
+    assert!(ellipsis > 0);
 }

@@ -526,7 +526,7 @@ fn measure_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     };
     let text = call.vm().string_text(text_arg).unwrap_or_default();
     let text_size = read_paint_text_size(call, paint);
-    let width = (text.chars().count() as f32) * text_size * 0.6;
+    let width = crate::skia_renderer::measured_label_text_width(&text, text_size) as f32;
     Ok(Some(DexExecutionResult::Value(DexValue::Float(width))))
 }
 
@@ -537,9 +537,10 @@ fn measure_text_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     };
     let text = call.vm().string_text(text_arg).unwrap_or_default();
     let text_size = read_paint_text_size(call, paint);
+    let from = (*start).max(0) as usize;
     let len = ((*end).max(0) - (*start).max(0)).max(0) as usize;
-    let chars = len.min(text.chars().count());
-    let width = (chars as f32) * text_size * 0.6;
+    let range: String = text.chars().skip(from).take(len).collect();
+    let width = crate::skia_renderer::measured_label_text_width(&range, text_size) as f32;
     Ok(Some(DexExecutionResult::Value(DexValue::Float(width))))
 }
 
