@@ -842,6 +842,71 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         )
     }
 
+    fn dispatch_object_method(
+        &self,
+        receiver: &DexValue,
+        method_name: &str,
+        proto: crate::dex::DexProto,
+        arguments: Vec<DexValue>,
+        label: &str,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        DexProgram::dispatch_object_method(
+            self,
+            receiver,
+            method_name,
+            proto,
+            arguments,
+            label,
+            depth,
+        )
+    }
+
+    fn record_guest_stream_read(&self, stream_key: &str, buffer: &DexValue, count: i32) {
+        DexProgram::record_guest_stream_chunk(self, stream_key, buffer, count);
+    }
+
+    fn take_finished_guest_stream(&self, stream_key: &str) -> Option<Vec<u8>> {
+        self.runtime.take_finished_guest_stream(stream_key)
+    }
+
+    fn discard_guest_stream(&self, stream_key: &str) {
+        self.runtime.discard_guest_stream(stream_key);
+    }
+
+    fn append_parked_guest_stream_read(
+        &self,
+        execution: &mut crate::dex_interpreter::DexParkedExecution,
+        method: DexMethodId,
+        invocation: DexInvocation,
+        stream_key: String,
+        buffer: DexValue,
+    ) {
+        DexProgram::append_parked_runtime_action(
+            self,
+            execution,
+            super::runtime::ParkedRuntimeAction::ResumeGuestStreamRead {
+                method,
+                invocation,
+                stream_key,
+                buffer,
+            },
+        );
+    }
+
+    fn append_parked_digest_update(
+        &self,
+        execution: &mut crate::dex_interpreter::DexParkedExecution,
+        digest: DexValue,
+        range: Option<(DexValue, DexValue)>,
+    ) {
+        DexProgram::append_parked_runtime_action(
+            self,
+            execution,
+            super::runtime::ParkedRuntimeAction::DigestUpdateAfterRead { digest, range },
+        );
+    }
+
     fn invoke_virtual_to_string(
         &self,
         receiver: &DexValue,

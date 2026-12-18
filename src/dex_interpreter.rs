@@ -1126,6 +1126,10 @@ impl DexPendingResult {
         self.value.into_value()
     }
 
+    pub(crate) fn as_int(&self) -> Option<i32> {
+        (self.value.tag == RegTag::Int).then_some(self.value.word as u32 as i32)
+    }
+
     pub(crate) fn write_to_frame(self, frame: &mut DexFrame, register: u16) -> Result<()> {
         self.value.write_to_frame(frame, register)
     }

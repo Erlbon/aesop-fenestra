@@ -99,6 +99,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: get_byte_count,
             },
+            // cite: frameworks-base Bitmap.java#getAllocationByteCount
+            MethodSpec {
+                name: "getAllocationByteCount",
+                proto: "()I",
+                handler: get_byte_count,
+            },
             MethodSpec {
                 name: "getRowBytes",
                 proto: "()I",

@@ -180,6 +180,7 @@ pub(crate) struct VmState {
     pub(crate) parked_threads: HashMap<String, DexParkedExecution>,
     pub(crate) next_parked_runtime_action_id: u64,
     pub(crate) parked_runtime_actions: HashMap<u64, ParkedRuntimeAction>,
+    pub(crate) guest_stream_drains: HashMap<String, GuestStreamDrain>,
     pub(crate) thread_park_permits: HashSet<String>,
     pub(crate) parked_thread_values: HashMap<String, DexValue>,
     pub(crate) parked_thread_deadlines: HashMap<String, i64>,
@@ -209,6 +210,7 @@ impl VmState {
             parked_threads: HashMap::new(),
             next_parked_runtime_action_id: 1,
             parked_runtime_actions: HashMap::new(),
+            guest_stream_drains: HashMap::new(),
             thread_park_permits: HashSet::new(),
             parked_thread_values: HashMap::new(),
             parked_thread_deadlines: HashMap::new(),
@@ -454,6 +456,32 @@ impl DexRuntimeState {
         vm.next_parked_runtime_action_id = vm.next_parked_runtime_action_id.wrapping_add(1);
         vm.parked_runtime_actions.insert(action_id, action);
         action_id
+    }
+
+    pub(super) fn record_guest_stream_read(&self, stream_key: &str, chunk: Option<Vec<u8>>) {
+        let mut vm = self.vm.borrow_mut();
+        let drain = vm
+            .guest_stream_drains
+            .entry(stream_key.to_owned())
+            .or_default();
+        match chunk {
+            Some(bytes) => drain.bytes.extend(bytes),
+            None => drain.finished = true,
+        }
+    }
+
+    pub(super) fn take_finished_guest_stream(&self, stream_key: &str) -> Option<Vec<u8>> {
+        let mut vm = self.vm.borrow_mut();
+        if !vm.guest_stream_drains.get(stream_key)?.finished {
+            return None;
+        }
+        vm.guest_stream_drains
+            .remove(stream_key)
+            .map(|drain| drain.bytes)
+    }
+
+    pub(super) fn discard_guest_stream(&self, stream_key: &str) {
+        self.vm.borrow_mut().guest_stream_drains.remove(stream_key);
     }
 
     pub(super) fn take_parked_runtime_action(&self, action_id: u64) -> Option<ParkedRuntimeAction> {
@@ -953,7 +981,11 @@ impl VmState {
                     self.abort_class_initialization(&class_descriptor);
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
-                | ParkedRuntimeAction::InvokeBuiltinVoid { .. } => {}
+                | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
+                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+                ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
+                    self.guest_stream_drains.remove(&stream_key);
+                }
             }
         }
     }
@@ -1108,6 +1140,22 @@ pub(crate) enum ParkedRuntimeAction {
         method: DexMethodId,
         invocation: DexInvocation,
     },
+    DigestUpdateAfterRead {
+        digest: DexValue,
+        range: Option<(DexValue, DexValue)>,
+    },
+    ResumeGuestStreamRead {
+        method: DexMethodId,
+        invocation: DexInvocation,
+        stream_key: String,
+        buffer: DexValue,
+    },
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct GuestStreamDrain {
+    bytes: Vec<u8>,
+    finished: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

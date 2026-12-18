@@ -1,5 +1,6 @@
 pub(crate) mod cert;
 pub(crate) mod code_signer;
+pub(crate) mod digest_input_stream;
 pub(crate) mod key_store;
 
 use std::rc::Rc;

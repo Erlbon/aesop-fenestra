@@ -54,8 +54,10 @@ fn return_false(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     Ok(Some(DexExecutionResult::Int(0)))
 }
 
+pub(crate) const HEAP_GROWTH_LIMIT_MEGABYTES: i32 = 256;
+
 fn memory_class(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(256)))
+    Ok(Some(DexExecutionResult::Int(HEAP_GROWTH_LIMIT_MEGABYTES)))
 }
 
 fn large_memory_class(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
