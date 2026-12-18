@@ -99,6 +99,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: get_byte_count,
             },
+            // cite: frameworks-base Bitmap.java#getAllocationByteCount
+            MethodSpec {
+                name: "getAllocationByteCount",
+                proto: "()I",
+                handler: get_byte_count,
+            },
             MethodSpec {
                 name: "getRowBytes",
                 proto: "()I",
@@ -310,7 +316,12 @@ pub(crate) fn scaled_bitmap_copy(
     );
     call.write_field(&dst, &bitmap_bool_field("hasAlpha"), DexValue::Int(1));
     let key = call.value_identity_key(&dst);
-    call.graphics_mut().bitmap_pixels.insert(
+    let encoded = encode_argb_png(dst_w, dst_h, &scaled);
+    let mut graphics = call.graphics_mut();
+    if let Some(bytes) = encoded {
+        graphics.bitmap_encoded_images.insert(key.clone(), bytes);
+    }
+    graphics.bitmap_pixels.insert(
         key,
         crate::framework::state::DecodedBitmapPixels {
             width: dst_w,
@@ -318,6 +329,7 @@ pub(crate) fn scaled_bitmap_copy(
             argb: scaled,
         },
     );
+    drop(graphics);
     dst
 }
 
@@ -415,6 +427,31 @@ pub(crate) fn decode_encoded_bitmap_argb(bytes: &[u8]) -> Option<(u32, u32, Vec<
         argb.push((a << 24) | (r << 16) | (g << 8) | b);
     }
     Some((width, height, argb))
+}
+
+pub(crate) fn encode_argb_png(width: u32, height: u32, argb: &[u32]) -> Option<Vec<u8>> {
+    let mut rgba = Vec::with_capacity(argb.len().checked_mul(4)?);
+    for pixel in argb {
+        rgba.extend_from_slice(&[
+            (pixel >> 16) as u8,
+            (pixel >> 8) as u8,
+            *pixel as u8,
+            (pixel >> 24) as u8,
+        ]);
+    }
+    let info = skia_safe::ImageInfo::new(
+        (i32::try_from(width).ok()?, i32::try_from(height).ok()?),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let image = skia_safe::images::raster_from_data(
+        &info,
+        skia_safe::Data::new_copy(&rgba),
+        (width as usize).checked_mul(4)?,
+    )?;
+    let encoded = image.encode(None, skia_safe::EncodedImageFormat::PNG, 100)?;
+    Some(encoded.as_bytes().to_vec())
 }
 
 pub(crate) fn ensure_bitmap_pixels(

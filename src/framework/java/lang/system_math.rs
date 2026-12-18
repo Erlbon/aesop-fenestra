@@ -288,6 +288,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: runtime_available_processors,
             },
+            // cite: art java_lang_Runtime.cc#Runtime_maxMemory
+            // cite: frameworks-base ActivityManager.java#getMemoryClass
+            MethodSpec {
+                name: "maxMemory",
+                proto: "()J",
+                handler: runtime_max_memory,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -400,6 +407,14 @@ fn system_identity_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
 fn runtime_get_runtime(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         std::rc::Rc::from("Ljava/lang/Runtime;.bootstrap"),
+    ))))
+}
+
+fn runtime_max_memory(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        i64::from(crate::framework::android::app::activity_manager::HEAP_GROWTH_LIMIT_MEGABYTES)
+            * 1024
+            * 1024,
     ))))
 }
 

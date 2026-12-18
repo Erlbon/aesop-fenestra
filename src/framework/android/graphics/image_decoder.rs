@@ -123,6 +123,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)V",
                 handler: accept_setting,
             },
+            // cite: frameworks-base ImageDecoder.java#setOnPartialImageListener, setUnpremultipliedRequired
+            MethodSpec {
+                name: "setOnPartialImageListener",
+                proto: "(Landroid/graphics/ImageDecoder$OnPartialImageListener;)V",
+                handler: accept_setting,
+            },
+            MethodSpec {
+                name: "setUnpremultipliedRequired",
+                proto: "(Z)V",
+                handler: accept_setting,
+            },
         ],
     },
     FrameworkClassSpec {

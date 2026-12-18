@@ -931,6 +931,26 @@ fn builtin_runtime_available_processors_returns_positive_count() {
 }
 
 #[test]
+fn builtin_runtime_max_memory_equals_the_memory_class_in_bytes() {
+    // cite: frameworks-base ActivityManager.java#getMemoryClass
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/Runtime;".to_owned(),
+        name: "maxMemory".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "J".to_owned(),
+            return_type: "J".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+
+    assert_eq!(
+        program.invoke_builtin_method(&method, None),
+        Some(DexExecutionResult::Value(DexValue::Long(256 * 1024 * 1024)))
+    );
+}
+
+#[test]
 fn builtin_math_min_and_max_return_integer_extrema() {
     let program = DexProgram::new(Vec::new());
     let min = DexMethodId {
@@ -4132,4 +4152,101 @@ fn arrays_copy_of_range_bytes_copies_and_zero_pads() {
             DexValue::Int(0)
         ])
     );
+}
+
+#[test]
+fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
+    // cite: libcore DigestInputStream.java#read
+    let program = DexProgram::new(Vec::new());
+    let Some(DexExecutionResult::Value(digest)) = program.invoke_builtin_method(
+        &test_method(
+            "Ljava/security/MessageDigest;",
+            "getInstance",
+            "Ljava/security/MessageDigest;",
+            &["Ljava/lang/String;"],
+        ),
+        Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+            "SHA-256",
+        ))])),
+    ) else {
+        panic!("getInstance should return a digest");
+    };
+    let content = program.allocate_filled_array(
+        "[B".to_owned(),
+        b"abc"
+            .iter()
+            .map(|b| DexValue::Int(i32::from(*b)))
+            .collect(),
+    );
+    let inner = program.allocate_object("Ljava/io/ByteArrayInputStream;".to_owned());
+    program.invoke_builtin_method(
+        &test_method("Ljava/io/ByteArrayInputStream;", "<init>", "V", &["[B"]),
+        Some(&test_invocation(vec![inner.clone(), content])),
+    );
+    let stream = program.allocate_object("Ljava/security/DigestInputStream;".to_owned());
+    program.invoke_builtin_method(
+        &test_method(
+            "Ljava/security/DigestInputStream;",
+            "<init>",
+            "V",
+            &["Ljava/io/InputStream;", "Ljava/security/MessageDigest;"],
+        ),
+        Some(&test_invocation(vec![
+            stream.clone(),
+            inner,
+            digest.clone(),
+        ])),
+    );
+    let buffer = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 8]);
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/security/DigestInputStream;",
+                "read",
+                "I",
+                &["[B", "I", "I"]
+            ),
+            Some(&test_invocation(vec![
+                stream.clone(),
+                buffer.clone(),
+                DexValue::Int(0),
+                DexValue::Int(8),
+            ])),
+        ),
+        Some(DexExecutionResult::Int(3))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/security/DigestInputStream;",
+                "read",
+                "I",
+                &["[B", "I", "I"]
+            ),
+            Some(&test_invocation(vec![
+                stream,
+                buffer,
+                DexValue::Int(0),
+                DexValue::Int(8),
+            ])),
+        ),
+        Some(DexExecutionResult::Int(-1))
+    );
+    let Some(DexExecutionResult::Value(result)) = program.invoke_builtin_method(
+        &test_method("Ljava/security/MessageDigest;", "digest", "[B", &[]),
+        Some(&test_invocation(vec![digest])),
+    ) else {
+        panic!("digest should return a byte array");
+    };
+    let bytes: Vec<i32> = program
+        .array_to_vec(&result)
+        .expect("digest array")
+        .iter()
+        .take(4)
+        .map(|value| match value {
+            DexValue::Int(byte) => *byte & 0xff,
+            _ => -1,
+        })
+        .collect();
+    assert_eq!(bytes, [0xba, 0x78, 0x16, 0xbf]);
 }

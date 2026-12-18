@@ -199,6 +199,32 @@ pub(crate) trait FrameworkVm {
         label: &str,
         depth: usize,
     ) -> Result<DexValue>;
+    fn dispatch_object_method(
+        &self,
+        receiver: &DexValue,
+        method_name: &str,
+        proto: crate::dex::DexProto,
+        arguments: Vec<DexValue>,
+        label: &str,
+        depth: usize,
+    ) -> Result<DexExecutionResult>;
+    fn record_guest_stream_read(&self, stream_key: &str, buffer: &DexValue, count: i32);
+    fn take_finished_guest_stream(&self, stream_key: &str) -> Option<Vec<u8>>;
+    fn discard_guest_stream(&self, stream_key: &str);
+    fn append_parked_guest_stream_read(
+        &self,
+        execution: &mut DexParkedExecution,
+        method: DexMethodId,
+        invocation: DexInvocation,
+        stream_key: String,
+        buffer: DexValue,
+    );
+    fn append_parked_digest_update(
+        &self,
+        execution: &mut DexParkedExecution,
+        digest: DexValue,
+        range: Option<(DexValue, DexValue)>,
+    );
     fn invoke_virtual_to_string(
         &self,
         receiver: &DexValue,

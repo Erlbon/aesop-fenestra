@@ -5,8 +5,8 @@ use crate::framework::java::io::impls::filter_output_stream_out_field;
 use crate::framework::java::net::socket_io;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkRegistry, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE,
-    ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkRegistry, InstanceFieldSpec,
+    MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
 
 // cite: libcore Closeable.java#Closeable
@@ -236,7 +236,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         new_instance: None,
         enum_constants: &[],
         static_fields: &[],
-        instance_fields: &[],
+        instance_fields: &[InstanceFieldSpec {
+            name: "in",
+            type_descriptor: "Ljava/io/InputStream;",
+            default: filter_input_stream_in_default,
+            writable: true,
+        }],
         methods: &[],
     },
     FrameworkClassSpec {
@@ -711,6 +716,13 @@ fn print_stream_write(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn filter_input_stream_in_default(
+    _ctx: &FrameworkFieldContext<'_>,
+    _receiver: &DexValue,
+) -> Option<DexValue> {
+    Some(DexValue::Null)
 }
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

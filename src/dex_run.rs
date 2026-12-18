@@ -4785,9 +4785,40 @@ impl DexProgram {
                     self.abort_class_initialization(class_descriptor);
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
-                | ParkedRuntimeAction::InvokeBuiltinVoid { .. } => {}
+                | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
+                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+                ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
+                    self.runtime.discard_guest_stream(stream_key);
+                }
             }
             return Ok(DexExecutionResult::Throw(exception));
+        }
+        if let ParkedRuntimeAction::DigestUpdateAfterRead { digest, range } = action {
+            return self.finish_digest_read(digest, range.as_ref(), &invocation_result, depth);
+        }
+        if let ParkedRuntimeAction::ResumeGuestStreamRead {
+            method,
+            invocation,
+            stream_key,
+            buffer,
+        } = action
+        {
+            let count = match &invocation_result {
+                DexInvocationResult::RawValue(pending) => pending.as_int(),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                WinedroidError::new("parked stream read did not receive an int result")
+            })?;
+            self.record_guest_stream_chunk(stream_key, buffer, count);
+            return self
+                .invoke_builtin_method(method, Some(invocation))
+                .ok_or_else(|| {
+                    WinedroidError::new(format!(
+                        "parked builtin invocation target is missing\nmethod: {}",
+                        method.display_signature()
+                    ))
+                });
         }
         if !matches!(invocation_result, DexInvocationResult::Void) {
             self.abort_parked_runtime_action(action);
@@ -4831,6 +4862,10 @@ impl DexProgram {
                             method.display_signature()
                         ))
                     }),
+                ParkedRuntimeAction::DigestUpdateAfterRead { .. }
+                | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(WinedroidError::new(
+                    "parked stream read needs the read result",
+                )),
             }
         })();
         if result.is_err() {
@@ -4848,8 +4883,82 @@ impl DexProgram {
                 self.abort_class_initialization(class_descriptor);
             }
             ParkedRuntimeAction::InvokeExactVoid { .. }
-            | ParkedRuntimeAction::InvokeBuiltinVoid { .. } => {}
+            | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
+            | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+            ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
+                self.runtime.discard_guest_stream(stream_key);
+            }
         }
+    }
+
+    fn record_guest_stream_chunk(&self, stream_key: &str, buffer: &DexValue, count: i32) {
+        let Ok(length) = usize::try_from(count) else {
+            self.runtime.record_guest_stream_read(stream_key, None);
+            return;
+        };
+        let chunk = self
+            .runtime
+            .heap
+            .borrow()
+            .array_entries
+            .get_by_value(buffer)
+            .map(|array| {
+                array
+                    .to_dex_values()
+                    .iter()
+                    .take(length)
+                    .map(|value| match value {
+                        DexValue::Int(byte) => *byte as u8,
+                        _ => 0,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.runtime
+            .record_guest_stream_read(stream_key, Some(chunk));
+    }
+
+    // cite: libcore DigestInputStream.java#read
+    fn finish_digest_read(
+        &self,
+        digest: &DexValue,
+        range: Option<&(DexValue, DexValue)>,
+        read_result: &DexInvocationResult,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        let count = match read_result {
+            DexInvocationResult::RawValue(pending) => pending.as_int(),
+            _ => None,
+        }
+        .ok_or_else(|| WinedroidError::new("parked digest read did not receive an int result"))?;
+        match range {
+            Some((buffer, offset)) if count > 0 => drop(self.dispatch_object_value_method(
+                digest,
+                "update",
+                dex::DexProto {
+                    shorty: "VLII".to_owned(),
+                    return_type: "V".to_owned(),
+                    parameters: vec!["[B".to_owned(), "I".to_owned(), "I".to_owned()],
+                },
+                vec![buffer.clone(), offset.clone(), DexValue::Int(count)],
+                "DigestInputStream.read",
+                depth + 1,
+            )?),
+            None if count != -1 => drop(self.dispatch_object_value_method(
+                digest,
+                "update",
+                dex::DexProto {
+                    shorty: "VB".to_owned(),
+                    return_type: "V".to_owned(),
+                    parameters: vec!["B".to_owned()],
+                },
+                vec![DexValue::Int(i32::from(count as u8 as i8))],
+                "DigestInputStream.read",
+                depth + 1,
+            )?),
+            _ => {}
+        }
+        Ok(DexExecutionResult::Int(count))
     }
 
     fn dispatch_object_void_method(
@@ -4987,6 +5096,54 @@ impl DexProgram {
                 )))
             }
         }
+    }
+
+    fn dispatch_object_method(
+        &self,
+        receiver: &DexValue,
+        method_name: &str,
+        proto: dex::DexProto,
+        arguments: Vec<DexValue>,
+        context: &str,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        let Some(class_descriptor) = value_class_descriptor(receiver) else {
+            return Err(WinedroidError::new(format!(
+                "{context} requires an object-backed receiver\nargument: {receiver}"
+            )));
+        };
+        let method = DexMethodId {
+            class_descriptor: class_descriptor.to_owned(),
+            name: method_name.to_owned(),
+            proto,
+        };
+        let mut initial_arguments = Vec::with_capacity(arguments.len() + 1);
+        initial_arguments.push(receiver.clone());
+        initial_arguments.extend(arguments);
+        if let Some(resolved) =
+            self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+        {
+            return self.execute_method(None, &resolved, Some(&initial_arguments), depth + 1);
+        }
+        let invocation = DexInvocation {
+            kind: dex_interpreter::DexInvokeKind::Virtual,
+            method_index: 0,
+            range: false,
+            argument_registers: smallvec::SmallVec::new(),
+            arguments: smallvec::SmallVec::from_vec(initial_arguments),
+        };
+        if let Some(result) =
+            self.invoke_registered_framework_method(&method, Some(&invocation), depth + 1, None)?
+        {
+            return Ok(result);
+        }
+        self.invoke_builtin_method_in_hierarchy_at_depth(&method, &invocation, depth + 1, None)?
+            .ok_or_else(|| {
+                WinedroidError::new(format!(
+                    "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: adapter method dispatch",
+                    method.proto.descriptor()
+                ))
+            })
     }
 
     fn describe_uncaught_throw(&self, exception: &DexValue) -> String {
@@ -5787,6 +5944,10 @@ fn frame_virtual_call_may_dispatch_guest_dex(method: &DexMethodId) -> bool {
                 | "Ljava/lang/Comparable;"
                 | "Ljava/util/Comparator;"
                 | "Ljava/lang/Runnable;"
+                | "Ljava/io/InputStream;"
+                | "Ljava/io/OutputStream;"
+                | "Ljava/io/Reader;"
+                | "Ljava/io/Writer;"
                 | "Ljava/util/concurrent/locks/Lock;"
                 | "Landroid/app/Activity;"
         )
