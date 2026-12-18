@@ -2508,6 +2508,22 @@ impl dyn FrameworkVm + '_ {
         Some(i32::from(right > left && bottom > top))
     }
 
+    // cite: frameworks-base Canvas.java#clipRect
+    pub(crate) fn canvas_clip_rect(&self, invocation: &DexInvocation) -> Option<i32> {
+        if invocation.arguments.len() != 5 {
+            return None;
+        }
+
+        let mut arguments = invocation.arguments.clone();
+        arguments.push(DexValue::Reference(std::rc::Rc::from(
+            "Landroid/graphics/Region$Op;.INTERSECT",
+        )));
+        self.canvas_clip_rect_region_op(&DexInvocation {
+            arguments,
+            ..invocation.clone()
+        })
+    }
+
     pub(crate) fn canvas_clip_path(&self, invocation: &DexInvocation) -> Option<i32> {
         if invocation.arguments.len() != 2 {
             return None;

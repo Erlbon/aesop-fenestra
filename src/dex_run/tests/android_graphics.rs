@@ -5682,3 +5682,46 @@ fn builtin_bitmap_drawable_get_padding_is_missing_for_nine_patch_chunks() {
         );
     }
 }
+
+// cite: frameworks-base Canvas.java#clipRect
+#[test]
+fn builtin_canvas_clip_rect_without_op_records_an_intersect_clip() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = DexValue::Object(DexObjectRef {
+        id: 401,
+        class_descriptor: std::rc::Rc::from("Landroid/graphics/Canvas;"),
+    });
+    let clip_rect = DexMethodId {
+        class_descriptor: "Landroid/graphics/Canvas;".to_owned(),
+        name: "clipRect".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "ZFFFF".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: vec!["F".to_owned(); 4],
+        },
+    };
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &clip_rect,
+            Some(&test_invocation(vec![
+                canvas.clone(),
+                DexValue::Float(0.0),
+                DexValue::Float(10.0),
+                DexValue::Float(20.0),
+                DexValue::Float(30.0),
+            ]))
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.runtime.framework.graphics.borrow().canvas_draw_ops[&map_identity_key(&canvas)],
+        vec![CanvasDrawOp::ClipRect {
+            left: 0.0,
+            top: 10.0,
+            right: 20.0,
+            bottom: 30.0,
+            op: DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Region$Op;.INTERSECT")),
+        }]
+    );
+}

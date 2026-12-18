@@ -123,6 +123,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(FFFFLandroid/graphics/Region$Op;)Z",
                 handler: clip_rect_region_op,
             },
+            // cite: frameworks-base Canvas.java#clipRect
+            MethodSpec {
+                name: "clipRect",
+                proto: "(FFFF)Z",
+                handler: clip_rect,
+            },
             // cite: frameworks-base Canvas.java#clipPath
             MethodSpec {
                 name: "clipPath",
@@ -389,6 +395,16 @@ fn clip_rect_region_op(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(call
         .vm()
         .canvas_clip_rect_region_op(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn clip_rect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .canvas_clip_rect(invocation)
         .map(DexExecutionResult::Int))
 }
 
