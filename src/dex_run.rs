@@ -181,11 +181,17 @@ pub(crate) struct ServiceBindReport {
     pub(crate) transact: Option<crate::framework::android::os::binder_proxy::HostTransactReply>,
 }
 
+pub(crate) struct HostTransact<'a> {
+    pub(crate) code: i32,
+    pub(crate) parcel_script: Option<&'a str>,
+    pub(crate) client_package: Option<&'a str>,
+}
+
 // cite: frameworks-base ComputerEngine.java#queryIntentServicesInternal
 pub(crate) fn bind_service_by_action(
     prefix: &crate::prefix::WinedroidPrefix,
     action: &str,
-    transact_code: Option<i32>,
+    transact: Option<&HostTransact<'_>>,
 ) -> Result<Option<ServiceBindReport>> {
     let installed = crate::install::list_installed(prefix)?;
     let mut matched = None;
@@ -208,7 +214,9 @@ pub(crate) fn bind_service_by_action(
 
     let mut client = DexProgram::with_resource_table_and_config(
         Vec::new(),
-        None,
+        transact
+            .and_then(|request| request.client_package)
+            .map(str::to_owned),
         None,
         None,
         None,
@@ -227,26 +235,25 @@ pub(crate) fn bind_service_by_action(
         &service_name,
         action,
     )?;
-    let transact = match (&outcome, transact_code) {
+    let reply = match (&outcome, transact) {
         (
             ServiceBindOutcome::Bound {
                 binder,
                 interface_descriptor,
                 ..
             },
-            Some(code),
+            Some(request),
         ) => {
-            let mut data = crate::framework::state::ParcelData::default();
-            if let Some(descriptor) = interface_descriptor {
-                crate::framework::android::os::parcel::write_interface_token_header(
-                    &mut data, descriptor,
-                );
-            }
+            let data = crate::parcel_script::build_parcel(
+                &*client,
+                interface_descriptor.as_deref(),
+                request.parcel_script.unwrap_or("token"),
+            )?;
             crate::framework::android::os::binder_proxy::transact_from_host(
                 &*client,
                 &*service_vm,
                 binder,
-                code,
+                request.code,
                 &data,
             )?
         }
@@ -256,7 +263,7 @@ pub(crate) fn bind_service_by_action(
         package: artifact.package_name.clone(),
         service: service_name,
         outcome,
-        transact,
+        transact: reply,
     }))
 }
 

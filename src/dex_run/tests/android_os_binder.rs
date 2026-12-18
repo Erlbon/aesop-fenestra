@@ -1255,3 +1255,29 @@ fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder
     assert_eq!(reply.reply_size, 4);
     std::fs::remove_dir_all(&root).ok();
 }
+
+// cite: GmsCore SafeParcelWriter.java#beginObjectHeader, writeHeader
+// cite: GmsCore SafeParcelReader.java#readHeader
+#[test]
+fn parcel_script_writes_safe_parcelable_with_gmscore_field_headers() {
+    let client = DexProgram::new(Vec::new()).into_shared();
+    let mut parcel = crate::parcel_script::build_parcel(
+        &*client,
+        Some(DESCRIPTOR),
+        "token,int:7,safe[1=int:6;4=string:ab]",
+    )
+    .expect("script");
+    parcel.set_position(0);
+    assert_eq!(parcel.read_i32(), 0x8000_0000_u32 as i32);
+    assert_eq!(parcel.read_i32(), -1);
+    assert_eq!(parcel.read_i32(), 0x5359_5354);
+    assert_eq!(parcel.read_string().as_deref(), Some(DESCRIPTOR));
+    assert_eq!(parcel.read_i32(), 7);
+    assert_eq!(parcel.read_i32(), 0xFFFF_4F45_u32 as i32);
+    assert_eq!(parcel.read_i32(), 24);
+    assert_eq!(parcel.read_i32(), 4 << 16 | 1);
+    assert_eq!(parcel.read_i32(), 6);
+    assert_eq!(parcel.read_i32(), 12 << 16 | 4);
+    assert_eq!(parcel.read_string().as_deref(), Some("ab"));
+    assert_eq!(parcel.available(), 0);
+}

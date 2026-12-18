@@ -171,6 +171,22 @@ impl DexRunInvocationHandler<'_> {
             }
         }
 
+        if android_os_ibinder_method(method) {
+            if let Some(result) = self.invoke_receiver_dispatched_method(method, invocation)? {
+                return Ok(result);
+            }
+            // cite: art interpreter_common.h#DoInvoke, FindMethodToCall
+            if let Some(receiver_descriptor) = receiver_dispatch_descriptor(invocation) {
+                if let Some(result) = self.program.invoke_builtin_method_from_class_hierarchy(
+                    receiver_descriptor,
+                    method,
+                    invocation,
+                )? {
+                    return Ok(invocation_result_from_execution(result));
+                }
+            }
+        }
+
         if java_collection_interface_method(method) {
             if let Some(result) = self.invoke_receiver_dispatched_method(method, invocation)? {
                 return Ok(result);
