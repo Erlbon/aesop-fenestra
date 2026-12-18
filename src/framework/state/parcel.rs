@@ -293,10 +293,12 @@ impl ParcelData {
 pub(crate) struct BinderState {
     pub(crate) owner: DexValue,
     pub(crate) descriptor: Option<Rc<str>>,
+    pub(crate) host_callback: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct ParcelState {
+    pub(crate) host_inbox: Vec<(i32, ParcelData)>,
     pub(crate) parcels: ObjectMap<ParcelData>,
     pub(crate) binders: ObjectMap<BinderState>,
     pub(crate) local_binders: HashMap<u64, DexValue>,

@@ -114,6 +114,20 @@ pub(crate) fn transact_from_host(
     }))
 }
 
+// cite: frameworks-base android_util_Binder.cpp#android_os_BinderProxy_transact
+pub(crate) fn transact_handle_from_host(
+    client: &dyn FrameworkVm,
+    handle: i32,
+    code: i32,
+    data: &ParcelData,
+) -> Result<Option<HostTransactReply>> {
+    let hub = client.framework().parcel.borrow().hub.clone();
+    let Some((server, binder)) = hub.endpoint(handle) else {
+        return Ok(None);
+    };
+    transact_from_host(client, &*server, &binder, code, data)
+}
+
 pub(crate) fn proxy_handle(call: &FrameworkCall<'_>, value: &DexValue) -> Option<i32> {
     if call.value_class_descriptor(value) != Some(PROXY) {
         return None;

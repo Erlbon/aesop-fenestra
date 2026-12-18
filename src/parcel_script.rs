@@ -15,9 +15,16 @@ pub(crate) fn build_parcel(
     let mut data = ParcelData::default();
     for item in split_items(script) {
         match item.split_once(':').unwrap_or((item, "")) {
-            ("token", "") => {
-                let descriptor = interface_descriptor.ok_or_else(|| {
-                    WinedroidError::new("parcel item `token` needs a binder with an interface descriptor")
+            ("token", explicit) => {
+                let descriptor = if explicit.is_empty() {
+                    interface_descriptor
+                } else {
+                    Some(explicit)
+                }
+                .ok_or_else(|| {
+                    WinedroidError::new(
+                        "parcel item `token` needs a binder with an interface descriptor or `token:<descriptor>`",
+                    )
                 })?;
                 write_interface_token_header(&mut data, descriptor);
             }
@@ -67,6 +74,7 @@ fn write_local_binder(
         BinderState {
             owner: DexValue::Null,
             descriptor: (!descriptor.is_empty()).then(|| descriptor.into()),
+            host_callback: true,
         },
     );
     state.local_binders.insert(cookie, binder);

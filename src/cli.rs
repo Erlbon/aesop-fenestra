@@ -328,6 +328,26 @@ fn run_list(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     Ok(())
 }
 
+fn print_host_transact(
+    code: i32,
+    reply: Option<crate::framework::android::os::binder_proxy::HostTransactReply>,
+) {
+    let Some(reply) = reply else {
+        println!("transact {code}: not run (missing primitive or no binder, see summary)");
+        return;
+    };
+    println!(
+        "transact {code}: handled={} reply bytes={}",
+        reply.handled, reply.reply_size
+    );
+    if let Some((exception_code, message)) = reply.exception {
+        println!(
+            "transact {code}: exception code {exception_code}: {}",
+            message.as_deref().unwrap_or("no message")
+        );
+    }
+}
+
 fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let transact_code = take_option(&mut args, "--transact")?
         .map(|code| {
@@ -337,6 +357,17 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         .transpose()?;
     let parcel_script = take_option(&mut args, "--parcel")?;
     let client_package = take_option(&mut args, "--as")?;
+    let then = take_option(&mut args, "--then")?
+        .map(|value| {
+            let (code, script) = value
+                .split_once(':')
+                .ok_or_else(|| WinedroidError::new("--then expects <code>:<parcel script>"))?;
+            let code = code.parse::<i32>().map_err(|_| {
+                WinedroidError::new(format!("--then code `{code}` is not an integer"))
+            })?;
+            Ok::<_, WinedroidError>((code, script.to_owned()))
+        })
+        .transpose()?;
     let [action] = args.as_slice() else {
         return Err(WinedroidError::new(format!(
             "bind-service expects exactly one intent action\n\n{}",
@@ -350,6 +381,7 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     };
     let prefix = WinedroidPrefix::default()?;
     let transact = transact_code.map(|code| dex_run::HostTransact {
+        then: then.as_ref().map(|(code, script)| (*code, script.as_str())),
         code,
         parcel_script: parcel_script.as_deref(),
         client_package: client_package.as_deref(),
@@ -381,21 +413,27 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         }
     }
     if let Some(code) = transact_code {
-        match report.transact {
-            None => println!("transact {code}: not run (missing primitive, see summary)"),
-            Some(reply) => {
-                println!(
-                    "transact {code}: handled={} reply bytes={}",
-                    reply.handled, reply.reply_size
-                );
-                if let Some((exception_code, message)) = reply.exception {
-                    println!(
-                        "transact {code}: exception code {exception_code}: {}",
-                        message.as_deref().unwrap_or("no message")
-                    );
-                }
-            }
-        }
+        print_host_transact(code, report.transact);
+    }
+    for (code, parcel) in &report.callbacks {
+        let words: Vec<String> = parcel
+            .as_bytes()
+            .chunks(4)
+            .map(|word| {
+                word.iter()
+                    .rev()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect()
+            })
+            .collect();
+        println!(
+            "callback to host binder: code {code}, {} bytes: {}",
+            parcel.size(),
+            words.join(" ")
+        );
+    }
+    if let Some((code, _)) = then {
+        print_host_transact(code, report.then);
     }
     Ok(())
 }
@@ -524,7 +562,7 @@ fn usage(program: &OsStr) -> String {
         "install <apk>",
         "list [--json]",
         "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
-        "bind-service [--transact code [--parcel script] [--as package]] <intent-action>",
+        "bind-service [--transact code [--parcel script] [--as package] [--then code:script]] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",
