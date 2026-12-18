@@ -6400,6 +6400,8 @@ pub(crate) fn is_supported_set_class(class_descriptor: &str) -> bool {
             | "Ljava/util/LinkedHashSet;"
             | "Ljava/util/TreeSet;"
             | "Ljava/util/concurrent/CopyOnWriteArraySet;"
+            | "Ljava/util/EnumSet;"
+            | "Ljava/util/RegularEnumSet;"
             | "Ls/e;"
     )
 }
