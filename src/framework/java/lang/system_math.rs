@@ -337,6 +337,19 @@ fn system_get_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    // cite: frameworks-base ActivityThread.java#handleBindApplication
+    if let Some(DexValue::String(key)) = invocation.arguments.first() {
+        if key.as_ref() == "java.io.tmpdir" {
+            let vm = call.vm();
+            if let Some(path) =
+                vm.ensure_private_storage_directory(vm.default_private_storage(), "cache")
+            {
+                return Ok(Some(DexExecutionResult::Value(DexValue::String(
+                    std::rc::Rc::from(path),
+                ))));
+            }
+        }
+    }
     Ok(java_text::system_get_property(invocation).map(DexExecutionResult::Value))
 }
 

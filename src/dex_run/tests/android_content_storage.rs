@@ -2547,3 +2547,39 @@ fn builtin_intent_set_action_and_set_data_and_type_accept_null_as_zero() {
         Some(DexExecutionResult::Value(intent))
     );
 }
+
+#[test]
+fn system_get_property_tmpdir_is_the_application_cache_directory() {
+    // cite: frameworks-base ActivityThread.java#handleBindApplication
+    let app_dir = test_app_data_dir("system_tmpdir");
+    let data_dir = app_dir.join("apps/com.example/data");
+    let shared_dir = app_dir.join("storage");
+    fs::create_dir_all(&data_dir).expect("data dir should be created");
+    fs::create_dir_all(&shared_dir).expect("shared dir should be created");
+    let program =
+        DexProgram::with_guest_filesystem(Vec::new(), "com.example", data_dir, shared_dir)
+            .expect("program should load guest filesystem");
+    let get_property = DexMethodId {
+        class_descriptor: "Ljava/lang/System;".to_owned(),
+        name: "getProperty".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &get_property,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                "java.io.tmpdir"
+            ))]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("/data/user/0/com.example/cache")
+        )))
+    );
+
+    fs::remove_dir_all(app_dir).ok();
+}
