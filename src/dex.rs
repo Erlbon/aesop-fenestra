@@ -125,14 +125,40 @@ impl DexFile {
 
         let directory_offset = class_def.annotations_offset as usize;
         let class_annotations_offset = read_u32(&self.data, directory_offset)? as usize;
-        if class_annotations_offset == 0 {
+        self.read_annotation_set(class_annotations_offset)
+    }
+
+    // cite: art dex_file_structs.h#AnnotationsDirectoryItem, FieldAnnotationsItem
+    pub fn field_annotations(
+        &self,
+        class_def: &DexClassDef,
+        field_index: u32,
+    ) -> Result<Vec<DexAnnotation>> {
+        if class_def.annotations_offset == 0 {
             return Ok(Vec::new());
         }
 
-        let entry_count = read_u32(&self.data, class_annotations_offset)? as usize;
+        let directory_offset = class_def.annotations_offset as usize;
+        let fields_size = read_u32(&self.data, directory_offset + 4)? as usize;
+        for entry in 0..fields_size {
+            let entry_offset = directory_offset + 16 + entry * 8;
+            if read_u32(&self.data, entry_offset)? == field_index {
+                let set_offset = read_u32(&self.data, entry_offset + 4)? as usize;
+                return self.read_annotation_set(set_offset);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    fn read_annotation_set(&self, set_offset: usize) -> Result<Vec<DexAnnotation>> {
+        if set_offset == 0 {
+            return Ok(Vec::new());
+        }
+
+        let entry_count = read_u32(&self.data, set_offset)? as usize;
         let mut annotations = Vec::with_capacity(entry_count);
         for entry_index in 0..entry_count {
-            let entry_offset = class_annotations_offset
+            let entry_offset = set_offset
                 .checked_add(4 + entry_index * 4)
                 .ok_or_else(|| WinedroidError::new("annotation set entry offset overflow"))?;
             let annotation_offset = read_u32(&self.data, entry_offset)? as usize;
@@ -2543,6 +2569,122 @@ mod tests {
         data[string_data_off] = descriptor.len() as u8;
         data[string_data_off + 1..string_data_off + 1 + descriptor.len()]
             .copy_from_slice(descriptor.as_bytes());
+
+        data
+    }
+
+    // cite: art dex_file_structs.h#AnnotationsDirectoryItem, FieldAnnotationsItem
+    #[test]
+    fn parses_runtime_field_annotation_for_the_annotated_field_only() {
+        let file =
+            parse_dex_file("classes.dex", minimal_annotated_field_dex()).expect("DEX should parse");
+        let class_def = file
+            .find_class("Lcom/example/Test;")
+            .expect("class should exist");
+
+        let annotated = file
+            .field_annotations(class_def, 1)
+            .expect("annotations should parse");
+        assert_eq!(annotated.len(), 1);
+        assert_eq!(annotated[0].visibility, DEX_VISIBILITY_RUNTIME);
+        assert_eq!(annotated[0].type_descriptor, "Lcom/example/Name;");
+        assert!(file
+            .field_annotations(class_def, 0)
+            .expect("annotations should parse")
+            .is_empty());
+    }
+
+    fn minimal_annotated_field_dex() -> Vec<u8> {
+        let header_size = DEX_HEADER_SIZE as usize;
+        let string_ids_off = header_size;
+        let type_ids_off = string_ids_off + STRING_ID_SIZE * 5;
+        let field_ids_off = type_ids_off + TYPE_ID_SIZE * 3;
+        let class_defs_off = field_ids_off + FIELD_ID_SIZE * 2;
+        let data_off = class_defs_off + CLASS_DEF_SIZE;
+        let mut data = vec![0; data_off];
+        let strings = [
+            "Lcom/example/Test;",
+            "I",
+            "staticValue",
+            "value",
+            "Lcom/example/Name;",
+        ];
+        let mut string_offsets = Vec::new();
+
+        for value in strings {
+            string_offsets.push(data.len() as u32);
+            write_uleb128(&mut data, value.len() as u32);
+            data.extend_from_slice(value.as_bytes());
+            data.push(0);
+        }
+
+        let class_data_off = data.len() as u32;
+        write_uleb128(&mut data, 1);
+        write_uleb128(&mut data, 1);
+        write_uleb128(&mut data, 0);
+        write_uleb128(&mut data, 0);
+        write_uleb128(&mut data, 0);
+        write_uleb128(&mut data, 0x0009);
+        write_uleb128(&mut data, 1);
+        write_uleb128(&mut data, 0x0002);
+
+        let annotation_item_off = data.len() as u32;
+        data.push(DEX_VISIBILITY_RUNTIME);
+        write_uleb128(&mut data, 2);
+        write_uleb128(&mut data, 0);
+
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        let annotation_set_off = data.len() as u32;
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&annotation_item_off.to_le_bytes());
+
+        let annotations_directory_off = data.len() as u32;
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&annotation_set_off.to_le_bytes());
+
+        let file_size = data.len() as u32;
+        data[0..8].copy_from_slice(b"dex\n035\0");
+        write_u32(&mut data, 32, file_size);
+        write_u32(&mut data, 36, DEX_HEADER_SIZE);
+        write_u32(&mut data, 40, DEX_ENDIAN_CONSTANT);
+        write_u32(&mut data, 56, 5);
+        write_u32(&mut data, 60, string_ids_off as u32);
+        write_u32(&mut data, 64, 3);
+        write_u32(&mut data, 68, type_ids_off as u32);
+        write_u32(&mut data, 80, 2);
+        write_u32(&mut data, 84, field_ids_off as u32);
+        write_u32(&mut data, 96, 1);
+        write_u32(&mut data, 100, class_defs_off as u32);
+        write_u32(&mut data, 104, file_size - data_off as u32);
+        write_u32(&mut data, 108, data_off as u32);
+
+        for (index, offset) in string_offsets.iter().enumerate() {
+            write_u32(&mut data, string_ids_off + index * STRING_ID_SIZE, *offset);
+        }
+
+        write_u32(&mut data, type_ids_off, 0);
+        write_u32(&mut data, type_ids_off + TYPE_ID_SIZE, 1);
+        write_u32(&mut data, type_ids_off + TYPE_ID_SIZE * 2, 4);
+
+        write_u16(&mut data, field_ids_off, 0);
+        write_u16(&mut data, field_ids_off + 2, 1);
+        write_u32(&mut data, field_ids_off + 4, 2);
+
+        write_u16(&mut data, field_ids_off + FIELD_ID_SIZE, 0);
+        write_u16(&mut data, field_ids_off + FIELD_ID_SIZE + 2, 1);
+        write_u32(&mut data, field_ids_off + FIELD_ID_SIZE + 4, 3);
+
+        write_u32(&mut data, class_defs_off, 0);
+        write_u32(&mut data, class_defs_off + 4, 1);
+        write_u32(&mut data, class_defs_off + 8, u32::MAX);
+        write_u32(&mut data, class_defs_off + 20, annotations_directory_off);
+        write_u32(&mut data, class_defs_off + 24, class_data_off);
 
         data
     }

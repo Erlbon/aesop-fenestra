@@ -1345,3 +1345,112 @@ fn parcel_script_writes_scope_array_as_typed_array_of_safe_parcelables() {
     assert_eq!(parcel.available(), 0);
     assert_eq!(body_size as usize, parcel.size() - 8);
 }
+
+const MESSENGER: &str = "Landroid/os/Messenger;";
+const MESSAGE: &str = "Landroid/os/Message;";
+const HANDLER_SUBCLASS: &str = "Ltest/MsgHandler;";
+
+fn message_handler_dex() -> Vec<u8> {
+    build_dex(&TestClass {
+        descriptor: HANDLER_SUBCLASS,
+        superclass: "Landroid/os/Handler;",
+        static_fields: &[("ran", "I")],
+        methods: vec![TestMethod {
+            name: "handleMessage",
+            return_type: "V",
+            parameters: &[MESSAGE],
+            constructor: false,
+            registers: 4,
+            code: vec![Op::Const4(0, 7), Op::Sput(0, "ran"), Op::ReturnVoid],
+        }],
+    })
+}
+
+// cite: frameworks-base Messenger.java#Messenger, getBinder, send
+// cite: frameworks-base Handler.java#MessengerImpl.send
+#[test]
+fn messenger_built_from_a_local_messenger_binder_delivers_to_the_handler() {
+    let dex_file = crate::dex::parse_dex_file("message_handler.dex", message_handler_dex())
+        .expect("handler dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let handler = program.allocate_object(HANDLER_SUBCLASS.to_owned());
+    let owner = program.allocate_object(MESSENGER.to_owned());
+    invoke(
+        &program,
+        MESSENGER,
+        "<init>",
+        "V",
+        &["Landroid/os/Handler;"],
+        vec![owner.clone(), handler],
+    );
+    let DexExecutionResult::Value(binder) =
+        invoke(&program, MESSENGER, "getBinder", IBINDER, &[], vec![owner])
+    else {
+        panic!("getBinder should return the target binder");
+    };
+
+    let client = program.allocate_object(MESSENGER.to_owned());
+    invoke(
+        &program,
+        MESSENGER,
+        "<init>",
+        "V",
+        &[IBINDER],
+        vec![client.clone(), binder],
+    );
+    let message = program.allocate_object(MESSAGE.to_owned());
+    invoke(
+        &program,
+        MESSENGER,
+        "send",
+        "V",
+        &[MESSAGE],
+        vec![client, message],
+    );
+
+    assert_eq!(
+        program.read_static_field(&crate::dex::DexFieldId {
+            class_descriptor: HANDLER_SUBCLASS.to_owned(),
+            name: "ran".to_owned(),
+            type_descriptor: "I".to_owned(),
+        }),
+        Some(DexValue::Int(7))
+    );
+}
+
+// cite: frameworks-base Message.java#setData
+#[test]
+fn message_set_data_stores_the_bundle_that_obtain_copy_carries() {
+    let program = DexProgram::new(Vec::new());
+    let message = program.allocate_object("Landroid/os/Message;".to_owned());
+    let bundle = program.allocate_object("Landroid/os/Bundle;".to_owned());
+    let result = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "setData",
+        "V",
+        &["Landroid/os/Bundle;"],
+        vec![message.clone(), bundle.clone()],
+    );
+    assert!(matches!(result, DexExecutionResult::Void));
+
+    let DexExecutionResult::Value(copy) = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "obtain",
+        "Landroid/os/Message;",
+        &["Landroid/os/Message;"],
+        vec![message],
+    ) else {
+        panic!("Message.obtain(Message) should return a copy");
+    };
+    let data_field = DexFieldId {
+        class_descriptor: "Landroid/os/Message;".to_owned(),
+        type_descriptor: "Landroid/os/Bundle;".to_owned(),
+        name: "data".to_owned(),
+    };
+    assert_eq!(
+        program.read_stored_instance_field(&copy, &data_field),
+        Some(bundle)
+    );
+}

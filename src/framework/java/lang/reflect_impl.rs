@@ -780,6 +780,44 @@ impl dyn FrameworkVm + '_ {
         })
     }
 
+    // cite: libcore Field.java#getAnnotation, isAnnotationPresent
+    // cite: art dex_file_annotations.cc#GetAnnotationForField
+    pub(crate) fn field_get_annotation(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+        let field = reflect_field_reference(&invocation.arguments[0])?.field;
+        let annotation_descriptor =
+            class_reference_descriptor_from_value(&invocation.arguments[1])?;
+        let Some(loaded_class) = self.load_class(&field.class_descriptor) else {
+            return Some(DexValue::Null);
+        };
+        let dex_file = &self.dex_files()[loaded_class.dex_file_index];
+        let class_def = &loaded_class.class_def;
+        let encoded = class_def
+            .static_fields
+            .iter()
+            .chain(&class_def.instance_fields)
+            .find(|encoded| {
+                dex_file
+                    .field(encoded.field_index)
+                    .is_ok_and(|candidate| candidate.name == field.name)
+            });
+        let Some(encoded) = encoded else {
+            return Some(DexValue::Null);
+        };
+        let annotations = dex_file
+            .field_annotations(class_def, encoded.field_index)
+            .ok()?;
+        match annotations.into_iter().find(|annotation| {
+            annotation.visibility == DEX_VISIBILITY_RUNTIME
+                && annotation.type_descriptor == annotation_descriptor
+        }) {
+            Some(annotation) => self.annotation_instance(&annotation),
+            None => Some(DexValue::Null),
+        }
+    }
+
     // cite: libcore Class.java#getAnnotation
     fn annotation_type_is_inherited(&self, annotation_descriptor: &str) -> bool {
         self.declared_runtime_annotation(annotation_descriptor, "Ljava/lang/annotation/Inherited;")
