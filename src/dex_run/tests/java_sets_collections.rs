@@ -2089,3 +2089,59 @@ fn libcore_uuid_object_constructor_formats_canonical_string_and_equality() {
         Some(DexExecutionResult::Int(expected_hash))
     );
 }
+
+// cite: libcore EnumSet.java#noneOf, of
+#[test]
+fn enum_set_of_and_none_of_build_sets_that_behave_as_sets() {
+    let program = DexProgram::new(Vec::new());
+    let of = test_method(
+        "Ljava/util/EnumSet;",
+        "of",
+        "Ljava/util/EnumSet;",
+        &["Ljava/lang/Enum;"],
+    );
+    let none_of = test_method(
+        "Ljava/util/EnumSet;",
+        "noneOf",
+        "Ljava/util/EnumSet;",
+        &["Ljava/lang/Class;"],
+    );
+    let size = test_method("Ljava/util/Set;", "size", "I", &[]);
+    let contains = test_method("Ljava/util/Set;", "contains", "Z", &["Ljava/lang/Object;"]);
+    let add = test_method("Ljava/util/Set;", "add", "Z", &["Ljava/lang/Object;"]);
+    let first = DexValue::Reference(std::rc::Rc::from("first"));
+    let second = DexValue::Reference(std::rc::Rc::from("second"));
+
+    let Some(DexExecutionResult::Value(set)) =
+        program.invoke_builtin_method(&of, Some(&test_invocation(vec![first.clone()])))
+    else {
+        panic!("EnumSet.of should return a set");
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set.clone()]))),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&contains, Some(&test_invocation(vec![set.clone(), first]))),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&add, Some(&test_invocation(vec![set.clone(), second]))),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set]))),
+        Some(DexExecutionResult::Int(2))
+    );
+
+    let class = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/E;"));
+    let Some(DexExecutionResult::Value(empty)) =
+        program.invoke_builtin_method(&none_of, Some(&test_invocation(vec![class])))
+    else {
+        panic!("EnumSet.noneOf should return a set");
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&size, Some(&test_invocation(vec![empty]))),
+        Some(DexExecutionResult::Int(0))
+    );
+}

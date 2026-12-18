@@ -1631,6 +1631,28 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: HASH_SET_METHODS,
     },
     FrameworkClassSpec {
+        descriptor: "Ljava/util/EnumSet;",
+        superclass: Some("Ljava/util/AbstractSet;"),
+        interfaces: &["Ljava/lang/Cloneable;", "Ljava/io/Serializable;"],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: ENUM_SET_METHODS,
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/RegularEnumSet;",
+        superclass: Some("Ljava/util/EnumSet;"),
+        interfaces: &[],
+        modifiers: 0,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: HASH_SET_METHODS,
+    },
+    FrameworkClassSpec {
         descriptor: "Ljava/util/TreeSet;",
         superclass: Some("Ljava/util/AbstractSet;"),
         interfaces: &[
@@ -2104,6 +2126,42 @@ fn collection_add_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .add_all_collection_values(invocation, call.depth())?;
     Ok(Some(DexExecutionResult::Int(changed)))
+}
+
+// cite: libcore EnumSet.java#noneOf, of
+const ENUM_SET_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "noneOf",
+        proto: "(Ljava/lang/Class;)Ljava/util/EnumSet;",
+        handler: enum_set_none_of,
+    },
+    MethodSpec {
+        name: "of",
+        proto: "(Ljava/lang/Enum;)Ljava/util/EnumSet;",
+        handler: enum_set_of,
+    },
+];
+
+fn enum_set_none_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let set = call.alloc_object("Ljava/util/RegularEnumSet;");
+    let key = call.value_identity_key(&set);
+    call.collections_mut().list_entries.insert(key, Vec::new());
+    Ok(Some(DexExecutionResult::Value(set)))
+}
+
+fn enum_set_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(element) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    if matches!(element, DexValue::Null) {
+        return Ok(None);
+    }
+    let set = call.alloc_object("Ljava/util/RegularEnumSet;");
+    let key = call.value_identity_key(&set);
+    call.collections_mut()
+        .list_entries
+        .insert(key, vec![element]);
+    Ok(Some(DexExecutionResult::Value(set)))
 }
 
 fn init_empty_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
