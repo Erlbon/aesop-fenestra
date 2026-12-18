@@ -265,6 +265,7 @@ pub struct Service {
     pub exported: Option<bool>,
     pub enabled: Option<bool>,
     pub meta_data: Vec<MetaDataEntry>,
+    pub actions: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -468,6 +469,25 @@ fn handle_start_element(
         {
             *in_intent_filter = true;
         }
+        "intent-filter"
+            if current_service.is_some()
+                && path_is(element_stack, &["manifest", "application", "service"]) =>
+        {
+            *in_intent_filter = true;
+        }
+        "action"
+            if *in_intent_filter
+                && path_is(
+                    element_stack,
+                    &["manifest", "application", "service", "intent-filter"],
+                ) =>
+        {
+            if let (Some(service), Some(action_name)) =
+                (current_service.as_mut(), text_attribute(element, "name"))
+            {
+                service.actions.push(action_name);
+            }
+        }
         "action" if *in_intent_filter && path_ends_in_intent_filter(element_stack) => {
             read_action(current_activity, element);
         }
@@ -637,6 +657,7 @@ fn read_service(manifest: &AndroidManifest, element: &XmlStartElement) -> Option
         exported: bool_attribute(element, "exported"),
         enabled: bool_attribute(element, "enabled"),
         meta_data: Vec::new(),
+        actions: Vec::new(),
     })
 }
 
@@ -809,6 +830,9 @@ fn path_ends_in_intent_filter(element_stack: &[(String, Option<String>)]) -> boo
     ) || path_is(
         element_stack,
         &["manifest", "application", "activity-alias", "intent-filter"],
+    ) || path_is(
+        element_stack,
+        &["manifest", "application", "service", "intent-filter"],
     )
 }
 
@@ -1515,6 +1539,13 @@ mod tests {
                 ],
             ),
             end("meta-data"),
+            start("intent-filter", vec![]),
+            start(
+                "action",
+                vec![text_attr("name", "com.example.game.DISCOVER")],
+            ),
+            end("action"),
+            end("intent-filter"),
             end("service"),
             start(
                 "activity",
@@ -1550,6 +1581,7 @@ mod tests {
         assert_eq!(parsed.services.len(), 1);
         assert_eq!(parsed.services[0].name, "com.example.game.DiscoveryService");
         assert_eq!(parsed.services[0].meta_data.len(), 1);
+        assert_eq!(parsed.services[0].actions, ["com.example.game.DISCOVER"]);
         assert!(parsed.activities[0].requests_landscape());
     }
 
