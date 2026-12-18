@@ -48,6 +48,16 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         handler: character_to_lower_case,
     },
     MethodSpec {
+        name: "toUpperCase",
+        proto: "(C)C",
+        handler: character_to_upper_case,
+    },
+    MethodSpec {
+        name: "isUpperCase",
+        proto: "(C)Z",
+        handler: character_is_upper_case,
+    },
+    MethodSpec {
         name: "isWhitespace",
         proto: "(C)Z",
         handler: character_is_whitespace,
@@ -119,6 +129,23 @@ fn character_to_lower_case(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Int(simple_lower_case(code_unit))))
+}
+
+// cite: libcore Character.java#toUpperCase
+fn character_to_upper_case(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(code_unit) = single_int_argument(call) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(simple_upper_case(code_unit))))
+}
+
+// cite: libcore Character.java#isUpperCase
+fn character_is_upper_case(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(code_unit) = single_int_argument(call) else {
+        return Ok(None);
+    };
+    let is_upper = scalar_value(code_unit).is_some_and(char::is_uppercase);
+    Ok(Some(DexExecutionResult::Int(i32::from(is_upper))))
 }
 
 // cite: libcore Character.java#toUpperCase

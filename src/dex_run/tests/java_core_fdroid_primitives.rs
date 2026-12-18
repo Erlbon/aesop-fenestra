@@ -100,6 +100,55 @@ fn libcore_character_to_lower_case_uses_the_simple_case_mapping() {
 }
 
 #[test]
+fn libcore_character_upper_case_uses_the_simple_case_mapping() {
+    // cite: libcore Character.java#toUpperCase, isUpperCase
+    let program = DexProgram::new(Vec::new());
+    let to_upper = test_method("Ljava/lang/Character;", "toUpperCase", "C", &["C"]);
+    let is_upper = test_method("Ljava/lang/Character;", "isUpperCase", "Z", &["C"]);
+    let expected = [
+        ('a' as i32, 'A' as i32, 0),
+        ('Z' as i32, 'Z' as i32, 1),
+        ('5' as i32, '5' as i32, 0),
+        (0x00e9, 0x00c9, 0),
+        (0x00c9, 0x00c9, 1),
+        (0x00df, 0x00df, 0),
+        (0xd800, 0xd800, 0),
+    ];
+    for (code_unit, upper, is_upper_case) in expected {
+        assert_eq!(
+            invoke_int(&program, &to_upper, vec![DexValue::Int(code_unit)]),
+            Some(upper),
+            "toUpperCase({code_unit:#x})"
+        );
+        assert_eq!(
+            invoke_int(&program, &is_upper, vec![DexValue::Int(code_unit)]),
+            Some(is_upper_case),
+            "isUpperCase({code_unit:#x})"
+        );
+    }
+}
+
+#[test]
+fn libcore_string_value_of_boolean_is_true_or_false() {
+    // cite: libcore String.java#valueOf
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Ljava/lang/String;",
+        "valueOf",
+        "Ljava/lang/String;",
+        &["Z"],
+    );
+    assert_eq!(
+        invoke_value(&program, &method, vec![DexValue::Int(1)]),
+        Some(string_value("true"))
+    );
+    assert_eq!(
+        invoke_value(&program, &method, vec![DexValue::Int(0)]),
+        Some(string_value("false"))
+    );
+}
+
+#[test]
 fn libcore_string_region_matches_follows_the_javadoc_bounds() {
     // cite: libcore String.java#regionMatches
     let program = DexProgram::new(Vec::new());

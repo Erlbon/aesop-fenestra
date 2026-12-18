@@ -62,6 +62,11 @@ const STRING_METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "valueOf",
+        proto: "(Z)Ljava/lang/String;",
+        handler: string_value_of_boolean,
+    },
+    MethodSpec {
+        name: "valueOf",
         proto: "(C)Ljava/lang/String;",
         handler: string_value_of_char,
     },
@@ -646,6 +651,17 @@ fn string_value_of_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
         .string_value_of_object(&invocation.arguments[0], call.depth() + 1)?;
     Ok(Some(DexExecutionResult::Value(DexValue::String(
         std::rc::Rc::from(value),
+    ))))
+}
+
+// cite: libcore String.java#valueOf
+fn string_value_of_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    let text = if *value != 0 { "true" } else { "false" };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        std::rc::Rc::from(text),
     ))))
 }
 
