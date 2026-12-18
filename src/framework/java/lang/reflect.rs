@@ -232,7 +232,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getAnnotation",
                 proto: "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;",
-                handler: return_null,
+                handler: field_get_annotation,
+            },
+            // cite: libcore AccessibleObject.java#isAnnotationPresent
+            MethodSpec {
+                name: "isAnnotationPresent",
+                proto: "(Ljava/lang/Class;)Z",
+                handler: field_is_annotation_present,
             },
             MethodSpec {
                 name: "setAccessible",
@@ -489,6 +495,28 @@ fn field_is_synthetic(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     Ok(reflection::reflect_field_is_synthetic(invocation).map(DexExecutionResult::Int))
+}
+
+fn field_get_annotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .field_get_annotation(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn field_is_annotation_present(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .field_get_annotation(invocation)
+        .map(|annotation| {
+            DexExecutionResult::Int(i32::from(!matches!(annotation, DexValue::Null)))
+        }))
 }
 
 fn field_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -130,6 +130,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/os/Message;)Landroid/os/Message;",
                 handler: message_obtain_copy,
             },
+            // cite: frameworks-base Message.java#setData
+            MethodSpec {
+                name: "setData",
+                proto: "(Landroid/os/Bundle;)V",
+                handler: message_set_data,
+            },
             // cite: frameworks-base Message.java#sendToTarget
             MethodSpec {
                 name: "sendToTarget",
@@ -478,6 +484,20 @@ fn message_obtain_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         }
     }
     Ok(Some(DexExecutionResult::Value(copy)))
+}
+
+fn message_set_data(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([message, data]) = call.args() else {
+        return Ok(None);
+    };
+    let (message, data) = (message.clone(), data.clone());
+    let field = crate::dex::DexFieldId {
+        class_descriptor: "Landroid/os/Message;".to_owned(),
+        name: "data".to_owned(),
+        type_descriptor: "Landroid/os/Bundle;".to_owned(),
+    };
+    call.write_field(&message, &field, data);
+    Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base Message.java#sendToTarget

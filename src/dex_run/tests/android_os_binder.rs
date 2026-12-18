@@ -1345,3 +1345,40 @@ fn parcel_script_writes_scope_array_as_typed_array_of_safe_parcelables() {
     assert_eq!(parcel.available(), 0);
     assert_eq!(body_size as usize, parcel.size() - 8);
 }
+
+// cite: frameworks-base Message.java#setData
+#[test]
+fn message_set_data_stores_the_bundle_that_obtain_copy_carries() {
+    let program = DexProgram::new(Vec::new());
+    let message = program.allocate_object("Landroid/os/Message;".to_owned());
+    let bundle = program.allocate_object("Landroid/os/Bundle;".to_owned());
+    let result = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "setData",
+        "V",
+        &["Landroid/os/Bundle;"],
+        vec![message.clone(), bundle.clone()],
+    );
+    assert!(matches!(result, DexExecutionResult::Void));
+
+    let DexExecutionResult::Value(copy) = invoke(
+        &program,
+        "Landroid/os/Message;",
+        "obtain",
+        "Landroid/os/Message;",
+        &["Landroid/os/Message;"],
+        vec![message],
+    ) else {
+        panic!("Message.obtain(Message) should return a copy");
+    };
+    let data_field = DexFieldId {
+        class_descriptor: "Landroid/os/Message;".to_owned(),
+        type_descriptor: "Landroid/os/Bundle;".to_owned(),
+        name: "data".to_owned(),
+    };
+    assert_eq!(
+        program.read_stored_instance_field(&copy, &data_field),
+        Some(bundle)
+    );
+}
