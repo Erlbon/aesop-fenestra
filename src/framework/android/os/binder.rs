@@ -121,9 +121,14 @@ fn store(call: &FrameworkCall<'_>, owner: DexValue, descriptor: Option<Rc<str>>)
     let Some(binder) = call.arg(0) else {
         return;
     };
-    call.parcel_mut()
-        .binders
-        .insert_value(binder, BinderState { owner, descriptor });
+    call.parcel_mut().binders.insert_value(
+        binder,
+        BinderState {
+            owner,
+            descriptor,
+            host_callback: false,
+        },
+    );
 }
 
 // cite: frameworks-base Binder.java#Binder
@@ -240,14 +245,27 @@ fn rewind(call: &FrameworkCall<'_>, parcel: &DexValue) {
 
 // cite: frameworks-base Binder.java#onTransact
 fn on_transact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([_, DexValue::Int(code), _, reply, _]) = call.args() else {
+    let Some([binder, DexValue::Int(code), data, reply, _]) = call.args() else {
         return Ok(None);
     };
     if *code == DUMP_TRANSACTION || *code == SHELL_COMMAND_TRANSACTION {
         return Ok(None);
     }
     if *code != INTERFACE_TRANSACTION {
-        return Ok(Some(DexExecutionResult::Int(0)));
+        let received = {
+            let state = call.parcel();
+            state
+                .binders
+                .get_value(binder)
+                .is_some_and(|binder| binder.host_callback)
+                .then(|| state.parcels.get_value(data).cloned())
+                .flatten()
+        };
+        let handled = received.is_some();
+        if let Some(received) = received {
+            call.parcel_mut().host_inbox.push((*code, received));
+        }
+        return Ok(Some(DexExecutionResult::Int(i32::from(handled))));
     }
     let reply = reply.clone();
     let descriptor = descriptor_of(call).map(|text| text.to_string());

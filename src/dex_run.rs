@@ -179,9 +179,12 @@ pub(crate) struct ServiceBindReport {
     pub(crate) service: String,
     pub(crate) outcome: ServiceBindOutcome,
     pub(crate) transact: Option<crate::framework::android::os::binder_proxy::HostTransactReply>,
+    pub(crate) then: Option<crate::framework::android::os::binder_proxy::HostTransactReply>,
+    pub(crate) callbacks: Vec<(i32, crate::framework::state::ParcelData)>,
 }
 
 pub(crate) struct HostTransact<'a> {
+    pub(crate) then: Option<(i32, &'a str)>,
     pub(crate) code: i32,
     pub(crate) parcel_script: Option<&'a str>,
     pub(crate) client_package: Option<&'a str>,
@@ -259,12 +262,59 @@ pub(crate) fn bind_service_by_action(
         }
         _ => None,
     };
+    let then = match (transact.and_then(|request| request.then), &reply) {
+        (Some((code, script)), Some(_)) => {
+            let handle = client
+                .framework()
+                .parcel
+                .borrow()
+                .host_inbox
+                .iter()
+                .find_map(|(inbox_code, parcel)| {
+                    (*inbox_code == POST_INIT_COMPLETE_CODE)
+                        .then(|| post_init_complete_binder_handle(parcel))
+                        .flatten()
+                });
+            match handle {
+                Some(handle) => {
+                    let data = crate::parcel_script::build_parcel(&*client, None, script)?;
+                    crate::framework::android::os::binder_proxy::transact_handle_from_host(
+                        &*client, handle, code, &data,
+                    )?
+                }
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    let callbacks = std::mem::take(&mut client.framework().parcel.borrow_mut().host_inbox);
     Ok(Some(ServiceBindReport {
         package: artifact.package_name.clone(),
         service: service_name,
         outcome,
         transact: reply,
+        then,
+        callbacks,
     }))
+}
+
+// cite: GmsCore IGmsCallbacks.aidl#onPostInitComplete
+const POST_INIT_COMPLETE_CODE: i32 = 1;
+
+// cite: GmsCore IGmsCallbacks.aidl#onPostInitComplete
+// cite: frameworks-native Parcel.cpp#readInterfaceToken
+fn post_init_complete_binder_handle(callback: &crate::framework::state::ParcelData) -> Option<i32> {
+    let mut parcel = callback.clone();
+    parcel.set_position(0);
+    for _ in 0..3 {
+        parcel.read_i32();
+    }
+    parcel.read_string()?;
+    parcel.read_i32();
+    match parcel.read_strong_binder()? {
+        crate::framework::state::StrongBinder::Handle(handle) => Some(handle),
+        _ => None,
+    }
 }
 
 impl DexActivityRuntime {

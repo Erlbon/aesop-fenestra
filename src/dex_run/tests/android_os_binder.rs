@@ -1281,3 +1281,41 @@ fn parcel_script_writes_safe_parcelable_with_gmscore_field_headers() {
     assert_eq!(parcel.read_string().as_deref(), Some("ab"));
     assert_eq!(parcel.available(), 0);
 }
+
+// cite: frameworks-base Binder.java#onTransact, execTransact
+// cite: GmsCore IGmsCallbacks.aidl#onPostInitComplete
+#[test]
+fn host_callback_binder_records_incoming_transaction_and_reports_it_handled() {
+    let client = DexProgram::new(Vec::new()).into_shared();
+    let mut parcel = crate::parcel_script::build_parcel(&*client, None, "binder:test.ICallback")
+        .expect("script");
+    parcel.set_position(0);
+    let Some(crate::framework::state::StrongBinder::Local(cookie)) = parcel.read_strong_binder()
+    else {
+        panic!("script did not write a local binder");
+    };
+    let binder = client
+        .framework()
+        .parcel
+        .borrow()
+        .local_binders
+        .get(&cookie)
+        .cloned()
+        .expect("local binder registered");
+    let mut data = ParcelData::default();
+    data.write_i32(42);
+
+    let reply = crate::framework::android::os::binder_proxy::transact_from_host(
+        &*client, &*client, &binder, 7, &data,
+    )
+    .expect("transact")
+    .expect("reply");
+
+    assert!(reply.handled);
+    let inbox = &client.framework().parcel.borrow().host_inbox;
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].0, 7);
+    let mut received = inbox[0].1.clone();
+    received.set_position(0);
+    assert_eq!(received.read_i32(), 42);
+}

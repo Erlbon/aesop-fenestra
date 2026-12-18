@@ -5,6 +5,7 @@ pub(in crate::dex_run) fn android_os_ibinder_method(method: &DexMethodId) -> boo
         && matches!(
             (method.name.as_str(), method.proto.descriptor().as_str()),
             ("transact", "(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z")
+                | ("getInterfaceDescriptor", "()Ljava/lang/String;")
                 | (
                     "queryLocalInterface",
                     "(Ljava/lang/String;)Landroid/os/IInterface;"
