@@ -143,6 +143,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Class;",
                 handler: get_declaring_class,
             },
+            // cite: libcore Class.java#getEnclosingClass
+            MethodSpec {
+                name: "getEnclosingClass",
+                proto: "()Ljava/lang/Class;",
+                handler: get_enclosing_class,
+            },
             MethodSpec {
                 name: "getDeclaredClasses",
                 proto: "()[Ljava/lang/Class;",
@@ -465,6 +471,16 @@ fn get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(call
         .vm()
         .class_get_declaring_class(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_enclosing_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_enclosing_class(invocation)
         .map(DexExecutionResult::Value))
 }
 

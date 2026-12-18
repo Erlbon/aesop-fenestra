@@ -238,6 +238,7 @@ pub(crate) fn bind_service_by_action(
         &service_name,
         action,
     )?;
+    pump_service_vm(&*service_vm)?;
     let reply = match (&outcome, transact) {
         (
             ServiceBindOutcome::Bound {
@@ -262,6 +263,7 @@ pub(crate) fn bind_service_by_action(
         }
         _ => None,
     };
+    pump_service_vm(&*service_vm)?;
     let then = match (transact.and_then(|request| request.then), &reply) {
         (Some((code, script)), Some(_)) => {
             let handle = client
@@ -287,6 +289,7 @@ pub(crate) fn bind_service_by_action(
         }
         _ => None,
     };
+    pump_service_vm(&*service_vm)?;
     let callbacks = std::mem::take(&mut client.framework().parcel.borrow_mut().host_inbox);
     Ok(Some(ServiceBindReport {
         package: artifact.package_name.clone(),
@@ -296,6 +299,21 @@ pub(crate) fn bind_service_by_action(
         then,
         callbacks,
     }))
+}
+
+const HOST_PUMP_ROUNDS: usize = 16;
+
+// cite: frameworks-base ActivityThread.java#handleBindService
+// cite: frameworks-base Looper.java#loop
+fn pump_service_vm(service_vm: &dyn crate::framework::vm::FrameworkVm) -> Result<()> {
+    for _ in 0..HOST_PUMP_ROUNDS {
+        let threads = service_vm.pump_pending_threads(0)?;
+        let tasks = service_vm.dispatch_pending_main_loop(0, 0, 0)?;
+        if !threads && tasks == 0 {
+            break;
+        }
+    }
+    Ok(())
 }
 
 // cite: GmsCore IGmsCallbacks.aidl#onPostInitComplete

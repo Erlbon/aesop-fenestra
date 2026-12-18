@@ -37,7 +37,7 @@ pub(crate) fn build_parcel(
             }
             _ => {
                 return Err(WinedroidError::new(format!(
-                    "unknown parcel item `{item}` (token, binder:<descriptor>, int:<n>, string:<text>, null-string, safe[<id>=int|bool|string:<value>;...])"
+                    "unknown parcel item `{item}` (token, binder:<descriptor>, int:<n>, string:<text>, null-string, safe[<id>=int|bool|string|scopes:<value>;...])"
                 )))
             }
         }
@@ -100,9 +100,17 @@ fn write_safe_parcelable(data: &mut ParcelData, fields: &str) -> Result<()> {
         match typed.split_once(':') {
             Some(("int" | "bool", value)) => data.write_i32(parse_int(value)?),
             Some(("string", value)) => data.write_string(Some(value)),
+            Some(("scopes", uris)) => {
+                let uris: Vec<&str> = uris.split('|').filter(|uri| !uri.is_empty()).collect();
+                data.write_i32(i32::try_from(uris.len()).unwrap_or(i32::MAX));
+                for uri in uris {
+                    data.write_i32(1);
+                    write_safe_parcelable(data, &format!("1=int:1;2=string:{uri}"))?;
+                }
+            }
             _ => {
                 return Err(WinedroidError::new(format!(
-                    "safe field value `{typed}` is not int:<n>, bool:<0|1> or string:<text>"
+                    "safe field value `{typed}` is not int:<n>, bool:<0|1>, string:<text> or scopes:<uri>|<uri>"
                 )))
             }
         }
