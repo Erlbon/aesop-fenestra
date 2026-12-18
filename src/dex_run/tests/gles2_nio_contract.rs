@@ -1718,3 +1718,16 @@ fn image_decoder_decode_bitmap_decodes_byte_buffer_source() {
         Some(DexExecutionResult::Int(2))
     );
 }
+
+#[test]
+fn encoded_argb_png_round_trips_the_pixels_drawn_by_scaled_bitmaps() {
+    // cite: frameworks-base Bitmap.java#createScaledBitmap
+    let argb = vec![0xffff_0000, 0xff00_00ff, 0x8000_ff00, 0xff12_3456];
+    let png = crate::framework::android::graphics::bitmap::encode_argb_png(2, 2, &argb)
+        .expect("png bytes");
+    let (width, height, decoded) =
+        crate::framework::android::graphics::bitmap::decode_encoded_bitmap_argb(&png)
+            .expect("decoded pixels");
+    assert_eq!((width, height), (2, 2));
+    assert_eq!(decoded, argb);
+}
