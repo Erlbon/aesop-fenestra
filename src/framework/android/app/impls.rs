@@ -4130,11 +4130,14 @@ fn runtime_canvas_op_snapshot(
             depth,
         ),
         CanvasDrawOp::RenderNode { render_node } => {
-            let ops = graphics
+            let mut ops = graphics
                 .render_node_draw_ops
                 .get_value(render_node)
                 .map(|ops| runtime_canvas_ops_from_slice(runtime, graphics, ops, depth + 1))
                 .unwrap_or_default();
+            if let Some(outline_clip) = runtime_render_node_outline_clip(runtime, render_node) {
+                ops.insert(0, outline_clip);
+            }
 
             // cite: frameworks-base RenderNode.java#setPosition, setAlpha, setScaleX, setScaleY, setClipToBounds
             Some(DexRuntimeCanvasOp::RenderNode {
@@ -4180,6 +4183,28 @@ fn runtime_canvas_op_snapshot(
             })
         }
     }
+}
+
+// cite: frameworks-base RenderNode.java#setClipToOutline, setOutline
+// cite: frameworks-base Outline.java#setRoundRect, canClip
+fn runtime_render_node_outline_clip(
+    runtime: &dyn FrameworkVm,
+    render_node: &DexValue,
+) -> Option<DexRuntimeCanvasOp> {
+    if rt_int_field!(runtime, render_node, &render_node_clip_to_outline_field())? == 0 {
+        return None;
+    }
+    let outline = runtime.read_stored_instance_field(render_node, &render_node_outline_field())?;
+    let edge =
+        |name: &str| rt_int_field!(runtime, &outline, &outline_field(name, &DexValue::Int(0)));
+
+    Some(DexRuntimeCanvasOp::ClipRect {
+        left: edge("roundRectLeft")? as f32,
+        top: edge("roundRectTop")? as f32,
+        right: edge("roundRectRight")? as f32,
+        bottom: edge("roundRectBottom")? as f32,
+        op: DexRuntimeCanvasClipOp::Intersect,
+    })
 }
 
 fn runtime_canvas_clip_op_snapshot(op: &DexValue) -> DexRuntimeCanvasClipOp {

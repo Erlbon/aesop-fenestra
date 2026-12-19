@@ -5725,3 +5725,81 @@ fn builtin_canvas_clip_rect_without_op_records_an_intersect_clip() {
         }]
     );
 }
+
+// cite: frameworks-base RenderNode.java#setClipToOutline, setOutline
+// cite: frameworks-base Outline.java#setRoundRect
+#[test]
+fn view_snapshot_clips_a_render_node_to_its_round_rect_outline() {
+    let program = DexProgram::new(Vec::new());
+    let root_canvas = DexValue::Object(DexObjectRef {
+        id: 501,
+        class_descriptor: std::rc::Rc::from("Landroid/graphics/RecordingCanvas;"),
+    });
+    let render_node = DexValue::Object(DexObjectRef {
+        id: 502,
+        class_descriptor: std::rc::Rc::from("Landroid/graphics/RenderNode;"),
+    });
+    let outline = DexValue::Object(DexObjectRef {
+        id: 503,
+        class_descriptor: std::rc::Rc::from("Landroid/graphics/Outline;"),
+    });
+    for (name, value) in [
+        ("roundRectLeft", 0),
+        ("roundRectTop", 0),
+        ("roundRectRight", 420),
+        ("roundRectBottom", 0),
+    ] {
+        assert!(program.write_stored_instance_field(
+            &outline,
+            &outline_field(name, &DexValue::Int(value)),
+            DexValue::Int(value),
+        ));
+    }
+    assert!(program.write_stored_instance_field(
+        &render_node,
+        &render_node_outline_field(),
+        outline,
+    ));
+    assert!(program.write_stored_instance_field(
+        &render_node,
+        &render_node_clip_to_outline_field(),
+        DexValue::Int(1),
+    ));
+    {
+        let mut runtime = program.runtime.framework.graphics.borrow_mut();
+        runtime
+            .render_node_draw_ops
+            .insert(map_identity_key(&render_node), Vec::new());
+        runtime.canvas_draw_ops.insert(
+            map_identity_key(&root_canvas),
+            vec![CanvasDrawOp::RenderNode {
+                render_node: render_node.clone(),
+            }],
+        );
+        runtime.runtime_canvas_frames.push(RuntimeCanvasFrame {
+            x: 0,
+            y: 0,
+            root_view_key: "object:root".to_owned(),
+            class_descriptor: "Landroid/view/View;".to_owned(),
+            width: 420,
+            height: 760,
+            canvas_key: map_identity_key(&root_canvas),
+        });
+    }
+
+    let snapshot = program.fw().view_snapshot();
+    let DexRuntimeCanvasOp::RenderNode { ops, .. } = &snapshot.runtime_canvas_frames[0].ops[0]
+    else {
+        panic!("the frame should start with the render node");
+    };
+    assert_eq!(
+        ops,
+        &vec![DexRuntimeCanvasOp::ClipRect {
+            left: 0.0,
+            top: 0.0,
+            right: 420.0,
+            bottom: 0.0,
+            op: DexRuntimeCanvasClipOp::Intersect,
+        }]
+    );
+}
