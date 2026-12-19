@@ -125,6 +125,11 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
         proto: "([JI)[J",
         handler: arrays_copy_of_long,
     },
+    MethodSpec {
+        name: "copyOf",
+        proto: "([FI)[F",
+        handler: arrays_copy_of_float,
+    },
     // cite: libcore Arrays.java#toString
     MethodSpec {
         name: "toString",
@@ -552,6 +557,24 @@ fn arrays_copy_of_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         .vm()
         .arrays_copy_of_char(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Arrays.java#copyOf
+fn arrays_copy_of_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([array, DexValue::Int(new_length)]) = call.args() else {
+        return Ok(None);
+    };
+    let Ok(new_len) = usize::try_from(*new_length) else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NegativeArraySizeException;"),
+        )));
+    };
+    let Some(mut values) = call.vm().array_to_vec(array) else {
+        return Ok(None);
+    };
+    values.resize(new_len, DexValue::Float(0.0));
+    let result = call.vm().allocate_filled_array("[F".to_owned(), values);
+    Ok(Some(DexExecutionResult::Value(result)))
 }
 
 fn arrays_copy_of_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
