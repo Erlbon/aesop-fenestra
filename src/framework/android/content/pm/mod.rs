@@ -302,10 +302,6 @@ fn get_component_enabled_setting(
     Ok(Some(DexExecutionResult::Int(state)))
 }
 
-fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(0)))
-}
-
 fn check_permission(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
