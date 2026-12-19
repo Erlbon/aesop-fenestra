@@ -169,7 +169,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "myLooper",
                 proto: "()Landroid/os/Looper;",
-                handler: main_looper,
+                handler: my_looper,
             },
             MethodSpec {
                 name: "getThread",
@@ -793,6 +793,15 @@ fn main_looper(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Landroid/os/Looper;:main"),
     ))))
+}
+
+fn my_looper(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    // cite: frameworks-base Looper.java#myLooper, sThreadLocal
+    let main_thread = DexValue::Reference(Rc::from("Ljava/lang/Thread;:main"));
+    if call.vm().current_guest_thread() != main_thread {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    main_looper(call)
 }
 
 fn get_thread(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

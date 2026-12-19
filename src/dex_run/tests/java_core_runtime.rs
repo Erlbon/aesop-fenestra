@@ -2712,6 +2712,30 @@ fn builtin_looper_get_main_looper_returns_bootstrap_reference() {
     }
 }
 
+// cite: frameworks-base Looper.java#myLooper, sThreadLocal
+#[test]
+fn builtin_looper_my_looper_is_null_on_a_thread_without_a_looper() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Landroid/os/Looper;".to_owned(),
+        name: "myLooper".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Landroid/os/Looper;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let worker = DexValue::Object(DexObjectRef {
+        id: 778,
+        class_descriptor: std::rc::Rc::from("Ljava/lang/Thread;"),
+    });
+
+    let result =
+        program.with_current_guest_thread(worker, || program.invoke_builtin_method(&method, None));
+
+    assert_eq!(result, Some(DexExecutionResult::Value(DexValue::Null)));
+}
+
 #[test]
 fn builtin_looper_get_thread_returns_main_thread_reference() {
     let program = DexProgram::new(Vec::new());
@@ -4099,7 +4123,44 @@ fn package_manager_system_available_features_is_an_array_consistent_with_has_sys
     else {
         panic!("features array expected");
     };
-    assert_eq!(program.array_len(&features), Some(0));
+    assert_eq!(program.array_len(&features), Some(1));
+    let info = program.array_get(&features, 0).expect("feature info");
+    let name_field = DexFieldId {
+        class_descriptor: "Landroid/content/pm/FeatureInfo;".to_owned(),
+        name: "name".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+    };
+    assert_eq!(
+        FrameworkVm::read_stored_instance_field(&program, &info, &name_field),
+        Some(DexValue::String(std::rc::Rc::from(
+            "android.hardware.touchscreen"
+        )))
+    );
+
+    let has_feature = test_method(
+        "Landroid/content/pm/PackageManager;",
+        "hasSystemFeature",
+        "Z",
+        &["Ljava/lang/String;"],
+    );
+    let manager = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/content/pm/PackageManager;.bootstrap",
+    ));
+    for (feature, expected) in [
+        ("android.hardware.touchscreen", 1),
+        ("android.hardware.camera", 0),
+    ] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &has_feature,
+                Some(&test_invocation(vec![
+                    manager.clone(),
+                    DexValue::String(std::rc::Rc::from(feature))
+                ]))
+            ),
+            Some(DexExecutionResult::Int(expected))
+        );
+    }
 }
 
 #[test]

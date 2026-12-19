@@ -1371,7 +1371,15 @@ fn builtin_context_package_manager_reports_no_features() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_feature, None),
+        program.invoke_builtin_method(
+            &has_feature,
+            Some(&test_invocation(vec![
+                DexValue::Reference(std::rc::Rc::from(
+                    "Landroid/content/pm/PackageManager;.bootstrap"
+                )),
+                DexValue::String(std::rc::Rc::from("android.hardware.camera")),
+            ]))
+        ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(

@@ -2,16 +2,16 @@ use crate::framework::prelude::*;
 
 // cite: libcore Pattern.java#compile
 thread_local! {
-    static REGEX_CACHE: std::cell::RefCell<std::collections::HashMap<String, Option<std::rc::Rc<regex::Regex>>>> =
+    static REGEX_CACHE: std::cell::RefCell<std::collections::HashMap<String, Option<std::rc::Rc<fancy_regex::Regex>>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn cached_regex(pattern: &str) -> Option<std::rc::Rc<regex::Regex>> {
+fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
     REGEX_CACHE.with(|cache| {
         if let Some(entry) = cache.borrow().get(pattern) {
             return entry.clone();
         }
-        let compiled = regex::Regex::new(pattern).ok().map(std::rc::Rc::new);
+        let compiled = fancy_regex::Regex::new(pattern).ok().map(std::rc::Rc::new);
         cache
             .borrow_mut()
             .insert(pattern.to_owned(), compiled.clone());
@@ -388,12 +388,13 @@ impl dyn FrameworkVm + '_ {
         let (found, offset) = match (anchoring, transparent) {
             (true, false) => {
                 let regex = cached_regex(&format!("^(?:{pattern})"))?;
-                (regex.captures(&input[from..to]), from)
+                (regex.captures(&input[from..to]).ok()?, from)
             }
             (false, true) if to == input.len() => {
                 let regex = cached_regex(&pattern)?;
                 let captures = regex
-                    .captures_at(&input, from)
+                    .captures_from_pos(&input, from)
+                    .ok()?
                     .filter(|captures| captures.get(0).is_some_and(|m| m.start() == from));
                 (captures, 0)
             }
@@ -490,7 +491,7 @@ impl dyn FrameworkVm + '_ {
         search_start: usize,
     ) -> Option<i32> {
         let regex = cached_regex(&pattern)?;
-        let captures = regex.captures_at(&input, search_start);
+        let captures = regex.captures_from_pos(&input, search_start).ok()?;
 
         let Some(captures) = captures else {
             self.write_regex_matcher_no_match(&matcher_key, input.len())?;
@@ -511,7 +512,7 @@ impl dyn FrameworkVm + '_ {
         let (pattern, input, _search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
         let anchored_pattern = format!("^(?:{pattern})$");
         let regex = cached_regex(&anchored_pattern)?;
-        let captures = regex.captures(&input);
+        let captures = regex.captures(&input).ok()?;
 
         let Some(captures) = captures else {
             self.write_regex_matcher_no_match(&matcher_key, 0)?;
@@ -3715,7 +3716,9 @@ pub(crate) fn regex_matcher_group_key(invocation: &DexInvocation) -> Option<(Str
     }
 }
 
-pub(crate) fn regex_capture_groups(captures: &regex::Captures<'_>) -> Vec<Option<RegexMatchRange>> {
+pub(crate) fn regex_capture_groups(
+    captures: &fancy_regex::Captures<'_>,
+) -> Vec<Option<RegexMatchRange>> {
     let mut groups = Vec::new();
 
     for index in 0..captures.len() {

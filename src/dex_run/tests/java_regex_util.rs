@@ -598,3 +598,75 @@ fn matcher_region_looking_at_with_default_and_kotlin_match_at_bounds() {
     region(1, 5);
     assert_eq!(looking_at(), DexExecutionResult::Int(0));
 }
+
+// cite: libcore Pattern.java#compile, Matcher.java#replaceAll
+#[test]
+fn pattern_supports_lookbehind_and_backreferences() {
+    let program = DexProgram::new(Vec::new());
+    let replace_with = |pattern: &str, input: &str, replacement: &str| {
+        let compile = DexMethodId {
+            class_descriptor: "Ljava/util/regex/Pattern;".to_owned(),
+            name: "compile".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "LL".to_owned(),
+                return_type: "Ljava/util/regex/Pattern;".to_owned(),
+                parameters: vec!["Ljava/lang/String;".to_owned()],
+            },
+        };
+        let matcher = DexMethodId {
+            class_descriptor: "Ljava/util/regex/Pattern;".to_owned(),
+            name: "matcher".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "LL".to_owned(),
+                return_type: "Ljava/util/regex/Matcher;".to_owned(),
+                parameters: vec!["Ljava/lang/CharSequence;".to_owned()],
+            },
+        };
+        let replace_all = DexMethodId {
+            class_descriptor: "Ljava/util/regex/Matcher;".to_owned(),
+            name: "replaceAll".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "LL".to_owned(),
+                return_type: "Ljava/lang/String;".to_owned(),
+                parameters: vec!["Ljava/lang/String;".to_owned()],
+            },
+        };
+        let Some(DexExecutionResult::Value(pattern)) = program.invoke_builtin_method(
+            &compile,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                pattern,
+            ))])),
+        ) else {
+            panic!("Pattern.compile should accept {pattern}");
+        };
+        let Some(DexExecutionResult::Value(matcher)) = program.invoke_builtin_method(
+            &matcher,
+            Some(&test_invocation(vec![
+                pattern,
+                DexValue::String(std::rc::Rc::from(input)),
+            ])),
+        ) else {
+            panic!("Pattern.matcher should return a Matcher");
+        };
+        program.invoke_builtin_method(
+            &replace_all,
+            Some(&test_invocation(vec![
+                matcher,
+                DexValue::String(std::rc::Rc::from(replacement)),
+            ])),
+        )
+    };
+
+    assert_eq!(
+        replace_with("(?<!</p>|ul>|</li>)\n", "a\n<ul>\n</p>\nb", "<br>\n"),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("a<br>\n<ul>\n</p>\nb")
+        )))
+    );
+    assert_eq!(
+        replace_with("(\\w)\\1", "aabcc", "$1"),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("abc")
+        )))
+    );
+}
