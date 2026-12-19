@@ -6233,7 +6233,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             return Ok(DexStaticFieldReadResult::Value(value));
         }
 
-        if let Some(value) = bootstrap_static_field(&field) {
+        if let Some(value) = FrameworkVm::bootstrap_static_field(self.program, &field) {
             trace_static_field_read(self.depth, &access, &field, &value, "bootstrap");
             return Ok(DexStaticFieldReadResult::Value(value));
         }

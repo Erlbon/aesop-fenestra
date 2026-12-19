@@ -18,9 +18,24 @@ use signature::new_signature;
 const GET_SIGNATURES: i32 = 0x0000_0040;
 const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
-    ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
+    StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
 };
+
+// cite: frameworks-base FeatureInfo.java#name
+const DEVICE_FEATURES: &[&str] = &["android.hardware.touchscreen"];
+
+fn default_null(_ctx: &FrameworkFieldContext<'_>, _obj: &DexValue) -> Option<DexValue> {
+    Some(DexValue::Null)
+}
+
+fn feature_info_name_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/content/pm/FeatureInfo;".to_owned(),
+        name: "name".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+    }
+}
 
 pub(crate) use info::{build_application_info, build_provider_info};
 
@@ -83,7 +98,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "hasSystemFeature",
                 proto: "(Ljava/lang/String;)Z",
-                handler: return_zero,
+                handler: has_system_feature,
             },
             MethodSpec {
                 name: "getSystemAvailableFeatures",
@@ -194,6 +209,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
     FrameworkClassSpec {
+        descriptor: "Landroid/content/pm/FeatureInfo;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[InstanceFieldSpec {
+            name: "name",
+            type_descriptor: "Ljava/lang/String;",
+            default: default_null,
+            writable: true,
+        }],
+        methods: &[],
+    },
+    FrameworkClassSpec {
         descriptor: "Landroid/content/pm/PackageManager$NameNotFoundException;",
         superclass: Some("Landroid/util/AndroidException;"),
         interfaces: &[],
@@ -269,10 +300,6 @@ fn get_component_enabled_setting(
         .copied()
         .unwrap_or(0);
     Ok(Some(DexExecutionResult::Int(state)))
-}
-
-fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(0)))
 }
 
 fn check_permission(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -566,10 +593,29 @@ fn query_empty_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 fn get_system_available_features(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    let features = call
-        .vm()
-        .allocate_filled_array("[Landroid/content/pm/FeatureInfo;".to_owned(), Vec::new());
+    let infos = DEVICE_FEATURES
+        .iter()
+        .map(|name| {
+            let info = call.alloc_object("Landroid/content/pm/FeatureInfo;");
+            call.write_field(
+                &info,
+                &feature_info_name_field(),
+                DexValue::String(Rc::from(*name)),
+            );
+            info
+        })
+        .collect();
+    let features = call.alloc_filled_array("[Landroid/content/pm/FeatureInfo;", infos);
     Ok(Some(DexExecutionResult::Value(features)))
+}
+
+// cite: frameworks-base PackageManager.java#hasSystemFeature
+fn has_system_feature(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::String(name)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let available = DEVICE_FEATURES.contains(&name.as_ref());
+    Ok(Some(DexExecutionResult::Int(i32::from(available))))
 }
 
 // cite: frameworks-base PackageManager.java#getApplicationLabel
