@@ -2837,3 +2837,37 @@ fn collections_reverse_reverses_list_entries_in_place() {
         Some(&vec![DexValue::Int(3), DexValue::Int(2), DexValue::Int(1)])
     );
 }
+
+// cite: libcore Arrays.java#copyOf
+#[test]
+fn builtin_arrays_copy_of_float_resizes_and_keeps_float_values() {
+    let program = DexProgram::new(Vec::new());
+    let copy_of = DexMethodId {
+        class_descriptor: "Ljava/util/Arrays;".to_owned(),
+        name: "copyOf".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLI".to_owned(),
+            return_type: "[F".to_owned(),
+            parameters: vec!["[F".to_owned(), "I".to_owned()],
+        },
+    };
+    let array = program.allocate_filled_array(
+        "[F".to_owned(),
+        vec![DexValue::Float(1.5), DexValue::Float(-2.0)],
+    );
+
+    let Some(DexExecutionResult::Value(grown)) = program.invoke_builtin_method(
+        &copy_of,
+        Some(&test_invocation(vec![array, DexValue::Int(3)])),
+    ) else {
+        panic!("Arrays.copyOf should return a grown float array");
+    };
+
+    assert_eq!(program.array_len(&grown), Some(3));
+    let element = |index| match program.array_get(&grown, index) {
+        Some(DexValue::Float(value)) => value,
+        Some(DexValue::Int(bits)) => f32::from_bits(bits as u32),
+        other => panic!("unexpected element {other:?}"),
+    };
+    assert_eq!((element(0), element(1), element(2)), (1.5, -2.0, 0.0));
+}
