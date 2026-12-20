@@ -1051,6 +1051,56 @@ fn get_package_info_answers_other_installed_packages_with_version_and_signature(
     std::fs::remove_dir_all(&directory).ok();
 }
 
+// cite: frameworks-base PackageManager.java#getInstalledPackages
+// cite: frameworks-base PackageInfo.java#packageName, versionCode
+#[test]
+fn get_installed_packages_lists_every_installed_package() {
+    let directory = std::env::temp_dir().join(format!("winedroid-pm-list-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    program.installed_packages = vec![
+        installed_package("com.example.other", "7", b"certificate-one", &directory),
+        installed_package("com.example.third", "8", b"certificate-two", &directory),
+    ];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+
+    let list = value_of(invoke(
+        &program,
+        PACKAGE_MANAGER,
+        "getInstalledPackages",
+        "Ljava/util/List;",
+        &["I"],
+        vec![manager, DexValue::Int(0)],
+    ));
+    let list_call =
+        |name: &str, return_type: &str, parameters: &[&str], arguments: Vec<DexValue>| {
+            invoke(
+                &program,
+                "Ljava/util/List;",
+                name,
+                return_type,
+                parameters,
+                arguments,
+            )
+        };
+    assert_eq!(int_of(list_call("size", "I", &[], vec![list.clone()])), 2);
+    let second = value_of(list_call(
+        "get",
+        "Ljava/lang/Object;",
+        &["I"],
+        vec![list, DexValue::Int(1)],
+    ));
+    assert_eq!(
+        info_field(&program, &second, "packageName", STRING),
+        DexValue::String(Rc::from("com.example.third"))
+    );
+    assert_eq!(
+        info_field(&program, &second, "versionCode", "I"),
+        DexValue::Int(8)
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 // cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNING_CERTIFICATES, NameNotFoundException
 #[test]
 fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {
