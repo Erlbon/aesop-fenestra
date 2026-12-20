@@ -46,6 +46,11 @@ const MATH_METHODS: &[MethodSpec] = &[
         handler: math_max_double,
     },
     MethodSpec {
+        name: "min",
+        proto: "(DD)D",
+        handler: math_min_double,
+    },
+    MethodSpec {
         name: "atan2",
         proto: "(DD)D",
         handler: math_atan2_double,
@@ -477,6 +482,14 @@ fn math_max_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         return Ok(None);
     };
     Ok(java_primitives::math_max_double(invocation)
+        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
+}
+
+fn math_min_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(java_primitives::math_min_double(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
 }
 

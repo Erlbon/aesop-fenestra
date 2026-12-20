@@ -1,4 +1,5 @@
 pub(crate) mod info;
+pub(crate) mod installer;
 mod meta_data;
 pub(crate) mod signature;
 
@@ -99,6 +100,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "hasSystemFeature",
                 proto: "(Ljava/lang/String;)Z",
                 handler: has_system_feature,
+            },
+            MethodSpec {
+                name: "getPackageInstaller",
+                proto: "()Landroid/content/pm/PackageInstaller;",
+                handler: installer::get_package_installer,
             },
             MethodSpec {
                 name: "getSystemAvailableFeatures",

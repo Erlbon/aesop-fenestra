@@ -187,6 +187,7 @@ pub(crate) trait FrameworkVm {
     );
     fn post_main_thread_invalidate_options_menu(&self, activity: DexValue);
     fn post_main_thread_start_thread(&self, thread: DexValue);
+    fn post_main_thread_broadcast(&self, intent: DexValue);
     fn pump_pending_threads(&self, depth: usize) -> Result<bool>;
     fn dispatch_pending_main_loop(&self, width: u32, height: u32, depth: usize) -> Result<usize>;
     fn activity_run_on_ui_thread(&self, invocation: &DexInvocation, depth: usize) -> Result<()>;

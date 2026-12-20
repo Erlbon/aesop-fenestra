@@ -13,6 +13,9 @@ pub(crate) struct AppState {
     pub(crate) activity_lifecycle_callbacks: HashMap<String, Vec<DexValue>>,
     pub(crate) component_callbacks: HashMap<String, Vec<DexValue>>,
     pub(crate) intent_filter_actions: HashMap<String, Vec<String>>,
+    pub(crate) registered_receivers: Vec<RegisteredReceiver>,
+    pub(crate) installer_sessions: HashMap<i32, InstallerSession>,
+    pub(crate) next_installer_session_id: i32,
     pub(crate) fragment_managers: HashMap<String, FragmentManagerState>,
     pub(crate) open_fragment_transactions: HashMap<String, FragmentTransactionDraft>,
     pub(crate) content_layouts: Vec<i32>,
@@ -45,6 +48,18 @@ pub(crate) struct AppState {
     pub(crate) shutdown_executors: HashSet<String>,
     pub(crate) remote_callback_lists: HashMap<String, RemoteCallbackListEntry>,
     pub(crate) component_enabled_settings: HashMap<String, i32>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RegisteredReceiver {
+    pub(crate) receiver_key: String,
+    pub(crate) receiver: DexValue,
+    pub(crate) filter_key: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InstallerSession {
+    pub(crate) staged_guest_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -106,6 +121,9 @@ impl AppState {
             activity_lifecycle_callbacks: HashMap::new(),
             component_callbacks: HashMap::new(),
             intent_filter_actions: HashMap::new(),
+            registered_receivers: Vec::new(),
+            installer_sessions: HashMap::new(),
+            next_installer_session_id: 1,
             fragment_managers: HashMap::new(),
             open_fragment_transactions: HashMap::new(),
             content_layouts: Vec::new(),

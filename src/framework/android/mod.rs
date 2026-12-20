@@ -34,6 +34,8 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     app::fragment::CLASSES,
     app::notification::CLASSES,
     app::pending_intent::CLASSES,
+    app::pending_intent::INTENT_SENDER_CLASSES,
+    content::pm::installer::CLASSES,
     app::job::job_info::CLASSES,
     app::job::job_scheduler::CLASSES,
     app::job::job_service::CLASSES,

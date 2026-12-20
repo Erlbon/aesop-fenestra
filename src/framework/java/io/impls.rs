@@ -214,6 +214,15 @@ impl dyn FrameworkVm + '_ {
         let append = matches!(invocation.arguments.get(2), Some(DexValue::Int(flag)) if *flag != 0);
 
         let guest_path = file_path_from_value(self, &invocation.arguments[1])?;
+        self.open_file_output_stream_at(&invocation.arguments[0], guest_path, append)
+    }
+
+    pub(crate) fn open_file_output_stream_at(
+        &self,
+        stream: &DexValue,
+        guest_path: String,
+        append: bool,
+    ) -> Option<DexExecutionResult> {
         let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
         {
             Ok(path) => path,
@@ -238,7 +247,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         self.write_stored_instance_field(
-            &invocation.arguments[0],
+            stream,
             &file_output_stream_path_field(),
             DexValue::String(std::rc::Rc::from(guest_path)),
         )

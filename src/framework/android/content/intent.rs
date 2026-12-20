@@ -115,6 +115,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/util/ArrayList;",
                 handler: get_array_list_extra,
             },
+            // cite: frameworks-base Intent.java#getStringArrayListExtra
+            MethodSpec {
+                name: "getStringArrayListExtra",
+                proto: "(Ljava/lang/String;)Ljava/util/ArrayList;",
+                handler: get_array_list_extra,
+            },
+            // cite: frameworks-base Intent.java#getParcelableExtra
+            MethodSpec {
+                name: "getParcelableExtra",
+                proto: "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+                handler: get_parcelable_extra,
+            },
             // cite: frameworks-base Intent.java#getData, setData
             MethodSpec {
                 name: "getData",
@@ -689,9 +701,7 @@ fn put_string_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     let name_arg = name_arg.clone();
     let val = val.clone();
     if let Some(name) = intent_extra_key(call, &name_arg) {
-        let bundle = ensure_intent_extras_bundle(call, &intent);
-        let key = (call.value_identity_key(&bundle), name);
-        call.collections_mut().bundle_entries.insert(key, val);
+        put_string_extra_value(call, &intent, name, val);
     }
     Ok(Some(DexExecutionResult::Value(intent)))
 }
@@ -705,12 +715,34 @@ fn put_int_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     let name_arg = name_arg.clone();
     let v = *v;
     if let Some(name) = intent_extra_key(call, &name_arg) {
-        let bundle = ensure_intent_extras_bundle(call, &intent);
-        let key = (call.value_identity_key(&bundle), name);
-        let boxed = DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Integer;:{v}")));
-        call.collections_mut().bundle_entries.insert(key, boxed);
+        put_int_extra_value(call, &intent, name, v);
     }
     Ok(Some(DexExecutionResult::Value(intent)))
+}
+
+// cite: frameworks-base Intent.java#putExtra
+pub(crate) fn put_int_extra_value(
+    call: &mut FrameworkCall<'_>,
+    intent: &DexValue,
+    name: String,
+    value: i32,
+) {
+    let bundle = ensure_intent_extras_bundle(call, intent);
+    let key = (call.value_identity_key(&bundle), name);
+    let boxed = DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Integer;:{value}")));
+    call.collections_mut().bundle_entries.insert(key, boxed);
+}
+
+// cite: frameworks-base Intent.java#putExtra
+pub(crate) fn put_string_extra_value(
+    call: &mut FrameworkCall<'_>,
+    intent: &DexValue,
+    name: String,
+    value: DexValue,
+) {
+    let bundle = ensure_intent_extras_bundle(call, intent);
+    let key = (call.value_identity_key(&bundle), name);
+    call.collections_mut().bundle_entries.insert(key, value);
 }
 
 // cite: frameworks-base Intent.java#putExtra
@@ -846,7 +878,20 @@ fn get_serializable_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     Ok(Some(DexExecutionResult::Value(value)))
 }
 
-// cite: frameworks-base Intent.java#getIntegerArrayListExtra
+// cite: frameworks-base Intent.java#getParcelableExtra
+// cite: frameworks-base BaseBundle.java#getParcelable
+fn get_parcelable_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, name_arg, _class]) = call.args() else {
+        return Ok(None);
+    };
+    let value = match read_intent_extra(call, intent, name_arg) {
+        Some(v @ (DexValue::Object(_) | DexValue::Reference(_))) => v,
+        _ => DexValue::Null,
+    };
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
+// cite: frameworks-base Intent.java#getIntegerArrayListExtra, getStringArrayListExtra
 fn get_array_list_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([intent, name_arg]) = call.args() else {
         return Ok(None);

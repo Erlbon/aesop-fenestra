@@ -598,6 +598,26 @@ pub(crate) fn math_max_double(invocation: &DexInvocation) -> Option<i64> {
     Some(value.to_bits() as i64)
 }
 
+pub(crate) fn math_min_double(invocation: &DexInvocation) -> Option<i64> {
+    let (left, right) = double_pair_arguments(invocation)?;
+
+    let value = if left.is_nan() || right.is_nan() {
+        f64::NAN
+    } else if left == right {
+        if left == 0.0 && (left.is_sign_negative() || right.is_sign_negative()) {
+            -0.0
+        } else {
+            left
+        }
+    } else if left < right {
+        left
+    } else {
+        right
+    };
+
+    Some(value.to_bits() as i64)
+}
+
 pub(crate) fn math_round_float(invocation: &DexInvocation) -> Option<i32> {
     if invocation.arguments.len() != 1 {
         return None;

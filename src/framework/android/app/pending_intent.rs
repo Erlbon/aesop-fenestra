@@ -98,8 +98,55 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Ljava/lang/String;",
             handler: get_package_name,
         },
+        // cite: frameworks-base PendingIntent.java#getIntentSender
+        MethodSpec {
+            name: "getIntentSender",
+            proto: "()Landroid/content/IntentSender;",
+            handler: get_intent_sender,
+        },
     ],
 }];
+
+// cite: frameworks-base IntentSender.java#IntentSender, mTarget
+pub(crate) const INTENT_SENDER_CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
+    descriptor: "Landroid/content/IntentSender;",
+    superclass: Some("Ljava/lang/Object;"),
+    interfaces: &["Landroid/os/Parcelable;"],
+    modifiers: ACC_PUBLIC | ACC_FINAL,
+    new_instance: None,
+    enum_constants: &[],
+    static_fields: &[],
+    instance_fields: &[],
+    methods: &[],
+}];
+
+pub(crate) fn intent_sender_target_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/content/IntentSender;".to_owned(),
+        name: "mTarget".to_owned(),
+        type_descriptor: "Landroid/app/PendingIntent;".to_owned(),
+    }
+}
+
+pub(crate) fn pending_intent_intent(
+    call: &FrameworkCall<'_>,
+    pending: &DexValue,
+) -> Option<DexValue> {
+    call.read_field(
+        pending,
+        &pending_intent_field("mIntent", "Landroid/content/Intent;"),
+    )
+}
+
+// cite: frameworks-base PendingIntent.java#getIntentSender
+fn get_intent_sender(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(pending) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let sender = call.alloc_object("Landroid/content/IntentSender;");
+    call.write_field(&sender, &intent_sender_target_field(), pending);
+    Ok(Some(DexExecutionResult::Value(sender)))
+}
 
 fn pending_intent_field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {

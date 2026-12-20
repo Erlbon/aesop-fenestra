@@ -1052,6 +1052,9 @@ pub(crate) enum MainThreadTask {
     StartThread {
         thread: DexValue,
     },
+    Broadcast {
+        intent: DexValue,
+    },
 }
 
 fn handler_post_dispatch_order(left: &HandlerPost, right: &HandlerPost) -> std::cmp::Ordering {
