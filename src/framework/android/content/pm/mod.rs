@@ -12,6 +12,7 @@ use crate::framework::android::content::intent::{
     component_name_class_field, component_name_package_field,
 };
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
+use crate::install::InstalledPackageArtifact;
 
 use signature::new_signature;
 
@@ -181,6 +182,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getPackageInfo",
                 proto: "(Ljava/lang/String;Landroid/content/pm/PackageManager$PackageInfoFlags;)Landroid/content/pm/PackageInfo;",
                 handler: get_package_info,
+            },
+            // cite: frameworks-base PackageManager.java#getInstalledPackages
+            MethodSpec {
+                name: "getInstalledPackages",
+                proto: "(I)Ljava/util/List;",
+                handler: get_installed_packages,
             },
             // cite: frameworks-base PackageManager.java#getPackagesForUid
             MethodSpec {
@@ -473,7 +480,9 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         return Ok(Some(DexExecutionResult::Throw(ex)));
     };
     let is_own_package = call.vm().package_name() == Some(pkg_name.as_str());
-    let installed = call.vm().installed_package(&pkg_name).cloned();
+    let installed = installed_packages_now(call)
+        .into_iter()
+        .find(|artifact| artifact.package_name == pkg_name);
     if !is_own_package && installed.is_none() {
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
@@ -490,11 +499,6 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     }
 
     let info = call.alloc_object("Landroid/content/pm/PackageInfo;");
-    let package_info_field = |name: &str, type_descriptor: &str| DexFieldId {
-        class_descriptor: "Landroid/content/pm/PackageInfo;".to_owned(),
-        name: name.to_owned(),
-        type_descriptor: type_descriptor.to_owned(),
-    };
     let app_info = if is_own_package {
         build_application_info(call.vm(), true)
     } else {
@@ -505,17 +509,69 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         &package_info_field("applicationInfo", "Landroid/content/pm/ApplicationInfo;"),
         app_info,
     );
-    let Some(installed) = installed else {
-        return Ok(Some(DexExecutionResult::Value(info)));
+    if let Some(installed) = installed {
+        write_installed_package_info(call, &info, &installed, flags)?;
+    }
+    Ok(Some(DexExecutionResult::Value(info)))
+}
+
+fn package_info_field(name: &str, type_descriptor: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/content/pm/PackageInfo;".to_owned(),
+        name: name.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+    }
+}
+
+fn installed_packages_now(call: &mut FrameworkCall<'_>) -> Vec<InstalledPackageArtifact> {
+    let session_installed = call.app().session_installed_packages.clone();
+    let mut packages: Vec<InstalledPackageArtifact> = call
+        .vm()
+        .installed_packages()
+        .iter()
+        .filter(|artifact| {
+            !session_installed
+                .iter()
+                .any(|fresh| fresh.package_name == artifact.package_name)
+        })
+        .cloned()
+        .collect();
+    packages.extend(session_installed);
+    packages
+}
+
+// cite: frameworks-base PackageManager.java#getInstalledPackages
+fn get_installed_packages(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(flags)) = call.arg(1) else {
+        return Ok(None);
     };
+    let flags = *flags;
+    let mut infos = Vec::new();
+    for installed in installed_packages_now(call) {
+        let info = call.alloc_object("Landroid/content/pm/PackageInfo;");
+        write_installed_package_info(call, &info, &installed, flags)?;
+        infos.push(info);
+    }
+    let list = call.alloc_object("Ljava/util/ArrayList;");
+    let key = call.value_identity_key(&list);
+    call.collections_mut().list_entries.insert(key, infos);
+    Ok(Some(DexExecutionResult::Value(list)))
+}
+
+fn write_installed_package_info(
+    call: &mut FrameworkCall<'_>,
+    info: &DexValue,
+    installed: &InstalledPackageArtifact,
+    flags: i32,
+) -> Result<()> {
     call.write_field(
-        &info,
+        info,
         &package_info_field("packageName", "Ljava/lang/String;"),
         DexValue::String(Rc::from(installed.package_name.as_str())),
     );
     if let Some(version_name) = &installed.version_name {
         call.write_field(
-            &info,
+            info,
             &package_info_field("versionName", "Ljava/lang/String;"),
             DexValue::String(Rc::from(version_name.as_str())),
         );
@@ -526,12 +582,12 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .and_then(|text| text.parse::<i64>().ok())
     {
         call.write_field(
-            &info,
+            info,
             &package_info_field("versionCode", "I"),
             DexValue::Int(version_code as i32),
         );
         call.write_field(
-            &info,
+            info,
             &package_info_field("versionCodeMajor", "I"),
             DexValue::Int((version_code >> 32) as i32),
         );
@@ -543,13 +599,13 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
             let signatures =
                 call.alloc_filled_array("[Landroid/content/pm/Signature;", vec![signature]);
             call.write_field(
-                &info,
+                info,
                 &package_info_field("signatures", "[Landroid/content/pm/Signature;"),
                 signatures,
             );
         }
     }
-    Ok(Some(DexExecutionResult::Value(info)))
+    Ok(())
 }
 
 // cite: frameworks-base PackageManager.java#getPackagesForUid

@@ -463,11 +463,23 @@ fn session_commit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
                 Ok(bytes) => bytes,
                 Err(exception) => return Ok(Some(DexExecutionResult::Throw(exception))),
             };
-            let installed = WinedroidPrefix::default()
-                .and_then(|prefix| install::install_apk_bytes(&prefix, &bytes));
+            let installed = WinedroidPrefix::default().and_then(|prefix| {
+                let app = install::install_apk_bytes(&prefix, &bytes)?;
+                let artifacts = install::list_installed(&prefix)?;
+                Ok((app, artifacts))
+            });
             discard_staged_file(call, &path);
             match installed {
-                Ok(app) => InstallOutcome::Installed(app.package_name),
+                Ok((app, artifacts)) => {
+                    let installed_now = &mut call.app_mut().session_installed_packages;
+                    installed_now.retain(|artifact| artifact.package_name != app.package_name);
+                    installed_now.extend(
+                        artifacts
+                            .into_iter()
+                            .filter(|artifact| artifact.package_name == app.package_name),
+                    );
+                    InstallOutcome::Installed(app.package_name)
+                }
                 Err(error) => InstallOutcome::Failed {
                     status: STATUS_FAILURE,
                     message: error.to_string(),
