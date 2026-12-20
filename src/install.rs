@@ -122,6 +122,17 @@ pub fn install_apk(
     })
 }
 
+pub fn install_apk_bytes(prefix: &WinedroidPrefix, apk_bytes: &[u8]) -> Result<InstalledApp> {
+    let staging_dir = prefix.root().join("install-staging");
+    fs::create_dir_all(&staging_dir)?;
+    let staged = staging_dir.join("session.apk");
+    fs::write(&staged, apk_bytes)?;
+    let installed = crate::inspect::inspect_apk(&staged)
+        .and_then(|report| install_apk(prefix, &staged, &report));
+    fs::remove_file(&staged)?;
+    installed
+}
+
 impl InstalledApp {
     pub fn load(prefix: &WinedroidPrefix, package_name: &str) -> Result<Self> {
         let layout = AppLayout::new(prefix, package_name)?;

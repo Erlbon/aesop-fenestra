@@ -208,18 +208,28 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "unregisterReceiver",
                 proto: "(Landroid/content/BroadcastReceiver;)V",
-                handler: noop_void,
+                handler: super::broadcast::unregister_receiver,
             },
             // cite: frameworks-base Context.java#registerReceiver
             MethodSpec {
                 name: "registerReceiver",
                 proto: "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;",
-                handler: return_null,
+                handler: super::broadcast::register_receiver,
+            },
+            MethodSpec {
+                name: "registerReceiver",
+                proto: "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;",
+                handler: super::broadcast::register_receiver,
             },
             MethodSpec {
                 name: "registerReceiver",
                 proto: "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;Ljava/lang/String;Landroid/os/Handler;)Landroid/content/Intent;",
-                handler: return_null,
+                handler: super::broadcast::register_receiver,
+            },
+            MethodSpec {
+                name: "registerReceiver",
+                proto: "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;Ljava/lang/String;Landroid/os/Handler;I)Landroid/content/Intent;",
+                handler: super::broadcast::register_receiver,
             },
             // cite: frameworks-base Context.java#getSharedPreferences
             MethodSpec {
@@ -429,10 +439,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
-fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Void))
-}
-
 fn dialog_interface_dismiss(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -449,10 +455,6 @@ fn dialog_interface_cancel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     call.vm()
         .dialog_cancel_runtime_view(invocation, call.depth())?;
     Ok(Some(DexExecutionResult::Void))
-}
-
-fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn set_theme(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

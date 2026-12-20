@@ -3643,6 +3643,9 @@ impl DexProgram {
             MainThreadTask::StartThread { thread } => {
                 self.run_started_thread(&thread, depth)?;
             }
+            MainThreadTask::Broadcast { intent } => {
+                self.fw().dispatch_broadcast(&intent, depth)?;
+            }
         }
 
         Ok(())

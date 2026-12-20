@@ -4311,3 +4311,221 @@ fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
         .collect();
     assert_eq!(bytes, [0xba, 0x78, 0x16, 0xbf]);
 }
+
+// cite: libcore Math.java#min
+#[test]
+fn builtin_math_min_double_matches_java_behavior() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/Math;".to_owned(),
+        name: "min".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "DDD".to_owned(),
+            return_type: "D".to_owned(),
+            parameters: vec!["D".to_owned(), "D".to_owned()],
+        },
+    };
+    let min = |left: f64, right: f64| {
+        let (left, right) = (left.to_bits() as i64, right.to_bits() as i64);
+        let Some(DexExecutionResult::Value(DexValue::Long(bits))) = program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![
+                DexValue::Long(left),
+                DexValue::Long(left),
+                DexValue::Long(right),
+                DexValue::Long(right),
+            ])),
+        ) else {
+            panic!("Math.min(double, double) did not return a double");
+        };
+        f64::from_bits(bits as u64)
+    };
+
+    assert_eq!(min(0.5, 1.0), 0.5);
+    assert!(min(0.0, -0.0).is_sign_negative());
+    assert!(min(f64::NAN, 1.0).is_nan());
+}
+
+// cite: frameworks-base PackageInstaller.java#createSession, openSession, commit
+// cite: frameworks-base PendingIntent.java#getIntentSender
+#[test]
+fn package_installer_commit_without_data_reports_invalid_failure_once() {
+    let program = DexProgram::new(Vec::new());
+    let call = |class: &str, name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
+        let method = DexMethodId {
+            class_descriptor: class.to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "L".to_owned(),
+                return_type: ret.to_owned(),
+                parameters: params.iter().map(|p| (*p).to_owned()).collect(),
+            },
+        };
+        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+    };
+    let installer = program.allocate_object("Landroid/content/pm/PackageInstaller;".to_owned());
+    let params_class = "Landroid/content/pm/PackageInstaller$SessionParams;";
+    let params = program.allocate_object(params_class.to_owned());
+    call(
+        params_class,
+        "<init>",
+        "V",
+        &["I"],
+        vec![params.clone(), DexValue::Int(1)],
+    );
+
+    let Some(DexExecutionResult::Int(session_id)) = call(
+        "Landroid/content/pm/PackageInstaller;",
+        "createSession",
+        "I",
+        &[params_class],
+        vec![installer.clone(), params],
+    ) else {
+        panic!("createSession should return a session id");
+    };
+    let Some(DexExecutionResult::Value(session)) = call(
+        "Landroid/content/pm/PackageInstaller;",
+        "openSession",
+        "Landroid/content/pm/PackageInstaller$Session;",
+        &["I"],
+        vec![installer, DexValue::Int(session_id)],
+    ) else {
+        panic!("openSession should return the session");
+    };
+
+    let context = program.allocate_object("Landroid/content/Context;".to_owned());
+    let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
+    let Some(DexExecutionResult::Value(pending)) = call(
+        "Landroid/app/PendingIntent;",
+        "getBroadcast",
+        "Landroid/app/PendingIntent;",
+        &[
+            "Landroid/content/Context;",
+            "I",
+            "Landroid/content/Intent;",
+            "I",
+        ],
+        vec![context, DexValue::Int(1), intent.clone(), DexValue::Int(0)],
+    ) else {
+        panic!("getBroadcast should return a PendingIntent");
+    };
+    let Some(DexExecutionResult::Value(sender)) = call(
+        "Landroid/app/PendingIntent;",
+        "getIntentSender",
+        "Landroid/content/IntentSender;",
+        &[],
+        vec![pending],
+    ) else {
+        panic!("getIntentSender should return an IntentSender");
+    };
+
+    let commit = |session: &DexValue, sender: &DexValue| {
+        call(
+            "Landroid/content/pm/PackageInstaller$Session;",
+            "commit",
+            "V",
+            &["Landroid/content/IntentSender;"],
+            vec![session.clone(), sender.clone()],
+        )
+    };
+    assert_eq!(commit(&session, &sender), Some(DexExecutionResult::Void));
+    assert_eq!(
+        call(
+            "Landroid/content/Intent;",
+            "getIntExtra",
+            "I",
+            &["Ljava/lang/String;", "I"],
+            vec![
+                intent,
+                DexValue::String(std::rc::Rc::from("android.content.pm.extra.STATUS")),
+                DexValue::Int(-99),
+            ],
+        ),
+        Some(DexExecutionResult::Int(4))
+    );
+    assert!(matches!(
+        commit(&session, &sender),
+        Some(DexExecutionResult::Throw(_))
+    ));
+}
+
+// cite: frameworks-base ContextImpl.java#registerReceiver, unregisterReceiver
+#[test]
+fn unregister_receiver_removes_the_registration_and_rejects_an_unknown_receiver() {
+    let program = DexProgram::new(Vec::new());
+    let call = |name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
+        let method = DexMethodId {
+            class_descriptor: "Landroid/content/Context;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "L".to_owned(),
+                return_type: ret.to_owned(),
+                parameters: params.iter().map(|p| (*p).to_owned()).collect(),
+            },
+        };
+        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+    };
+    let context = program.allocate_object("Landroid/content/Context;".to_owned());
+    let receiver = program.allocate_object("Landroid/content/BroadcastReceiver;".to_owned());
+    let filter = program.allocate_object("Landroid/content/IntentFilter;".to_owned());
+    let receiver_class = "Landroid/content/BroadcastReceiver;";
+
+    assert_eq!(
+        call(
+            "registerReceiver",
+            "Landroid/content/Intent;",
+            &[receiver_class, "Landroid/content/IntentFilter;"],
+            vec![context.clone(), receiver.clone(), filter],
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    let unregister = || {
+        call(
+            "unregisterReceiver",
+            "V",
+            &[receiver_class],
+            vec![context.clone(), receiver.clone()],
+        )
+    };
+    assert_eq!(unregister(), Some(DexExecutionResult::Void));
+    assert!(matches!(unregister(), Some(DexExecutionResult::Throw(_))));
+}
+
+// cite: frameworks-base Intent.java#getParcelableExtra, getStringArrayListExtra
+#[test]
+fn intent_without_extras_returns_null_for_parcelable_and_string_list_extras() {
+    let program = DexProgram::new(Vec::new());
+    let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
+    let name = DexValue::String(std::rc::Rc::from("android.intent.extra.INTENT"));
+    let call = |method: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
+        let method = DexMethodId {
+            class_descriptor: "Landroid/content/Intent;".to_owned(),
+            name: method.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "L".to_owned(),
+                return_type: ret.to_owned(),
+                parameters: params.iter().map(|p| (*p).to_owned()).collect(),
+            },
+        };
+        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+    };
+
+    assert_eq!(
+        call(
+            "getParcelableExtra",
+            "Ljava/lang/Object;",
+            &["Ljava/lang/String;", "Ljava/lang/Class;"],
+            vec![intent.clone(), name.clone(), DexValue::Null],
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        call(
+            "getStringArrayListExtra",
+            "Ljava/util/ArrayList;",
+            &["Ljava/lang/String;"],
+            vec![intent, name],
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+}

@@ -1040,50 +1040,6 @@ fn builtin_context_component_callbacks_are_tracked_by_context() {
 }
 
 #[test]
-fn builtin_context_unregister_receiver_returns_void() {
-    let program = DexProgram::new(Vec::new());
-    let unregister = DexMethodId {
-        class_descriptor: "Landroid/content/Context;".to_owned(),
-        name: "unregisterReceiver".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Landroid/content/BroadcastReceiver;".to_owned()],
-        },
-    };
-    let register = DexMethodId {
-        class_descriptor: "Landroid/content/Context;".to_owned(),
-        name: "registerReceiver".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Landroid/content/Intent;".to_owned(),
-            parameters: vec![
-                "Landroid/content/BroadcastReceiver;".to_owned(),
-                "Landroid/content/IntentFilter;".to_owned(),
-            ],
-        },
-    };
-    let unregister_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("context")),
-        DexValue::Null,
-    ]);
-    let register_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("context")),
-        DexValue::Reference(std::rc::Rc::from("receiver")),
-        DexValue::Reference(std::rc::Rc::from("filter")),
-    ]);
-
-    assert_eq!(
-        program.invoke_builtin_method(&unregister, Some(&unregister_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&register, Some(&register_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-}
-
-#[test]
 fn builtin_intent_filter_constructor_returns_void() {
     let program = DexProgram::new(Vec::new());
     let constructor = DexMethodId {

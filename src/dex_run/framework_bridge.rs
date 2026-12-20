@@ -810,6 +810,11 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             .post_main_thread_task(super::runtime::MainThreadTask::StartThread { thread });
     }
 
+    fn post_main_thread_broadcast(&self, intent: DexValue) {
+        self.runtime
+            .post_main_thread_task(super::runtime::MainThreadTask::Broadcast { intent });
+    }
+
     fn pump_pending_threads(&self, depth: usize) -> Result<bool> {
         self.pump_pending_started_threads(depth)
     }
