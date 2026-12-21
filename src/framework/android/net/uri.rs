@@ -2,9 +2,11 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::net::uri_parts::encode_uri_component;
+use crate::framework::android::view::impls::helpers::uri_string_field;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
 
-// cite: frameworks-base Uri.java#Uri, parse, getScheme, getSchemeSpecificPart, getQuery, getFragment, getHost, getAuthority, getPath, getLastPathSegment, getPathSegments, getQueryParameterNames, getQueryParameters, getQueryParameter, toString
+// cite: frameworks-base Uri.java#Uri, parse, fromParts, getScheme, getSchemeSpecificPart, getQuery, getFragment, getHost, getAuthority, getPath, getLastPathSegment, getPathSegments, getQueryParameterNames, getQueryParameters, getQueryParameter, toString
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: "Landroid/net/Uri;",
     superclass: Some("Ljava/lang/Object;"),
@@ -19,6 +21,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "parse",
             proto: "(Ljava/lang/String;)Landroid/net/Uri;",
             handler: parse,
+        },
+        MethodSpec {
+            name: "fromParts",
+            proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;",
+            handler: from_parts,
         },
         MethodSpec {
             name: "buildUpon",
@@ -101,6 +108,32 @@ fn parse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .vm()
         .parse_uri(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: frameworks-base Uri.java#fromParts, OpaqueUri, toString
+fn from_parts(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(scheme), Some(specific_part), Some(fragment)) = (
+        call.arg(0).cloned(),
+        call.arg(1).cloned(),
+        call.arg(2).cloned(),
+    ) else {
+        return Ok(None);
+    };
+    let (Some(scheme), Some(specific_part)) = (
+        call.vm().string_text(&scheme),
+        call.vm().string_text(&specific_part),
+    ) else {
+        let exception = call.alloc_object("Ljava/lang/NullPointerException;");
+        return Ok(Some(DexExecutionResult::Throw(exception)));
+    };
+    let mut text = format!("{scheme}:{}", encode_uri_component(&specific_part));
+    if let Some(fragment) = call.vm().string_text(&fragment) {
+        text.push('#');
+        text.push_str(&encode_uri_component(&fragment));
+    }
+    let uri = call.alloc_object("Landroid/net/Uri;");
+    call.write_field(&uri, &uri_string_field(), DexValue::String(Rc::from(text)));
+    Ok(Some(DexExecutionResult::Value(uri)))
 }
 
 fn get_component(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

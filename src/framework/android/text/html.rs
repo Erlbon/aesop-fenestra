@@ -23,8 +23,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Ljava/lang/String;I)Landroid/text/Spanned;",
             handler: from_html,
         },
+        MethodSpec {
+            name: "fromHtml",
+            proto: "(Ljava/lang/String;ILandroid/text/Html$ImageGetter;Landroid/text/Html$TagHandler;)Landroid/text/Spanned;",
+            handler: from_html_with_callbacks,
+        },
     ],
 }];
+
+// cite: frameworks-base Html.java#fromHtml, ImageGetter, TagHandler
+fn from_html_with_callbacks(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, _, image_getter, tag_handler]) = call.args() else {
+        return Ok(None);
+    };
+    if !matches!(image_getter, DexValue::Null) || !matches!(tag_handler, DexValue::Null) {
+        return Ok(None);
+    }
+    from_html(call)
+}
 
 // cite: frameworks-base Html.java#fromHtml
 fn from_html(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -40,3 +40,16 @@ pub(crate) fn split_uri(text: &str) -> UriParts<'_> {
         opaque,
     }
 }
+
+// cite: frameworks-base Uri.java#encode, isAllowed
+pub(crate) fn encode_uri_component(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"_-!.~'()*".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}

@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::intent_data_uri_field;
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -73,6 +74,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "putExtra",
                 proto: "(Ljava/lang/String;Ljava/io/Serializable;)Landroid/content/Intent;",
                 handler: put_object_extra,
+            },
+            // cite: frameworks-base Intent.java#putExtra
+            MethodSpec {
+                name: "putExtra",
+                proto: "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
+                handler: put_object_extra,
+            },
+            // cite: frameworks-base Intent.java#setType
+            MethodSpec {
+                name: "setType",
+                proto: "(Ljava/lang/String;)Landroid/content/Intent;",
+                handler: set_type,
             },
             MethodSpec {
                 name: "getStringExtra",
@@ -973,6 +986,27 @@ fn set_data_and_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .vm()
         .set_intent_data_and_type(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn set_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, mime_type]) = call.args() else {
+        return Ok(None);
+    };
+    let (intent, mime_type) = (intent.clone(), mime_type.clone());
+    if !matches!(mime_type, DexValue::String(_) | DexValue::Null) {
+        return Ok(None);
+    }
+    call.write_field(&intent, &intent_data_uri_field(), DexValue::Null);
+    call.write_field(
+        &intent,
+        &DexFieldId {
+            class_descriptor: "Landroid/content/Intent;".to_owned(),
+            type_descriptor: "Ljava/lang/String;".to_owned(),
+            name: "mType".to_owned(),
+        },
+        mime_type,
+    );
+    Ok(Some(DexExecutionResult::Value(intent)))
 }
 
 fn get_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

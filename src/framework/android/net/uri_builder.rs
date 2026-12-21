@@ -3,13 +3,13 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::android::net::uri_parts::split_uri;
+use crate::framework::android::net::uri_parts::{encode_uri_component, split_uri};
 use crate::framework::android::view::impls::helpers::uri_string_field;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 const BUILDER: &str = "Landroid/net/Uri$Builder;";
 
-// cite: frameworks-base Uri.java#Builder, buildUpon, appendEncodedPath, build
+// cite: frameworks-base Uri.java#Builder, buildUpon, appendEncodedPath, appendPath, build
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: BUILDER,
     superclass: Some("Ljava/lang/Object;"),
@@ -29,6 +29,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "appendEncodedPath",
             proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
             handler: append_encoded_path,
+        },
+        MethodSpec {
+            name: "appendPath",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: append_path,
         },
         MethodSpec {
             name: "build",
@@ -78,11 +83,28 @@ fn init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
 
 // cite: frameworks-base Uri.java#appendEncodedSegment
 fn append_encoded_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    append_segment(call, false)
+}
+
+// cite: frameworks-base Uri.java#appendPath, encode
+fn append_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    append_segment(call, true)
+}
+
+fn append_segment(
+    call: &mut FrameworkCall<'_>,
+    encode: bool,
+) -> Result<Option<DexExecutionResult>> {
     let (Some(builder), Some(segment)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
         return Ok(None);
     };
     let Some(segment) = call.vm().string_text(&segment) else {
         return Ok(None);
+    };
+    let segment = if encode {
+        encode_uri_component(&segment)
+    } else {
+        segment
     };
     let path = match read_component(call, &builder, "path") {
         None => format!("/{segment}"),

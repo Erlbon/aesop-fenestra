@@ -134,7 +134,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (year, m as u32, d as u32)
 }
 
-fn format_epoch_millis(pattern: &str, millis: i64) -> String {
+pub(crate) fn format_epoch_millis(pattern: &str, millis: i64) -> String {
     const SHORT_MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -212,7 +212,7 @@ fn format_epoch_millis(pattern: &str, millis: i64) -> String {
             let count = i - start;
             match ch {
                 'y' => {
-                    if count <= 2 {
+                    if count == 2 {
                         out.push_str(&format!("{:02}", year.rem_euclid(100)));
                     } else {
                         out.push_str(&format!("{year:0width$}", width = count));
