@@ -2588,3 +2588,32 @@ fn system_set_property_returns_the_previous_value_and_is_read_back() {
         Some(DexExecutionResult::Value(text("two")))
     );
 }
+
+// cite: libcore Executors.java#unconfigurableExecutorService
+#[test]
+fn unconfigurable_executor_service_returns_the_executor_and_rejects_null() {
+    let program = DexProgram::new(Vec::new());
+    let service = "Ljava/util/concurrent/ExecutorService;";
+    let executors = "Ljava/util/concurrent/Executors;";
+    let Some(DexExecutionResult::Value(executor)) = program.invoke_builtin_method(
+        &test_method(executors, "newSingleThreadExecutor", service, &[]),
+        Some(&test_invocation(vec![])),
+    ) else {
+        panic!("newSingleThreadExecutor should return an executor");
+    };
+    let wrap = test_method(
+        executors,
+        "unconfigurableExecutorService",
+        service,
+        &[service],
+    );
+
+    assert_eq!(
+        program.invoke_builtin_method(&wrap, Some(&test_invocation(vec![executor.clone()]))),
+        Some(DexExecutionResult::Value(executor))
+    );
+    assert!(matches!(
+        program.invoke_builtin_method(&wrap, Some(&test_invocation(vec![DexValue::Null]))),
+        Some(DexExecutionResult::Throw(_))
+    ));
+}
