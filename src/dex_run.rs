@@ -3329,7 +3329,13 @@ impl DexProgram {
                 parameters: Vec::new(),
             },
         };
-        let Some(resolved) = self.resolve_exact_method(&method)? else {
+        // cite: frameworks-base Instrumentation.java#callApplicationOnCreate
+        let resolved = if method_name == "<init>" {
+            self.resolve_exact_method(&method)?
+        } else {
+            self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+        };
+        let Some(resolved) = resolved else {
             return Ok(());
         };
         let result = self.execute_method(None, &resolved, Some(arguments), depth)?;

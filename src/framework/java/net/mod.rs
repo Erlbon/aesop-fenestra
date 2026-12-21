@@ -213,6 +213,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    FrameworkClassSpec {
+        descriptor: "Ljava/net/IDN;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: libcore IDN.java#toASCII
+            MethodSpec {
+                name: "toASCII",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: idn_to_ascii,
+            },
+            MethodSpec {
+                name: "toASCII",
+                proto: "(Ljava/lang/String;I)Ljava/lang/String;",
+                handler: idn_to_ascii,
+            },
+        ],
+    },
 ];
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -800,6 +823,19 @@ fn url_encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
         url_encode_form(value),
     )))))
+}
+
+// cite: libcore IDN.java#toASCII
+fn idn_to_ascii(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::String(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    if !value.is_ascii() {
+        return Ok(None);
+    }
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        value.clone(),
+    ))))
 }
 
 fn host_http_get(

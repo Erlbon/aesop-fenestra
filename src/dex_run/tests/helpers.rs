@@ -849,24 +849,44 @@ pub(super) fn write_test_u32(data: &mut [u8], offset: usize, value: u32) {
 // cite: art dex_file_structs.h#AnnotationsDirectoryItem, AnnotationSetItem, AnnotationItem
 // cite: art dex_file.h#kDexVisibilityRuntime, kDexAnnotationString
 pub(super) fn minimal_annotated_class_dex() -> Vec<u8> {
+    annotated_dex(false)
+}
+
+// cite: art dex_file_structs.h#AnnotationsDirectoryItem, MethodAnnotationsItem, ProtoId, MethodId, ClassDataItem
+pub(super) fn minimal_annotated_method_dex() -> Vec<u8> {
+    annotated_dex(true)
+}
+
+fn annotated_dex(annotate_method: bool) -> Vec<u8> {
     const DEX_HEADER_SIZE: usize = 0x70;
     const DEX_HEADER_SIZE_U32: u32 = 0x70;
     const DEX_ENDIAN_CONSTANT: u32 = 0x1234_5678;
     const STRING_ID_SIZE: usize = 4;
     const TYPE_ID_SIZE: usize = 4;
+    const PROTO_ID_SIZE: usize = 12;
+    const METHOD_ID_SIZE: usize = 8;
     const CLASS_DEF_SIZE: usize = 32;
     const DEX_VISIBILITY_RUNTIME: u8 = 0x01;
     const DEX_ANNOTATION_STRING: u8 = 0x17;
+    const ACC_PUBLIC_NATIVE: u32 = 0x101;
 
+    let mut strings = vec!["Lcom/example/Test;", "Lcom/example/Name;", "value", "hello"];
+    let mut type_count = 2;
+    let (proto_count, method_count) = if annotate_method { (1, 1) } else { (0, 0) };
+    if annotate_method {
+        strings.extend(["V", "tagged"]);
+        type_count = 3;
+    }
     let string_ids_off = DEX_HEADER_SIZE;
-    let type_ids_off = string_ids_off + STRING_ID_SIZE * 4;
-    let class_defs_off = type_ids_off + TYPE_ID_SIZE * 2;
+    let type_ids_off = string_ids_off + STRING_ID_SIZE * strings.len();
+    let proto_ids_off = type_ids_off + TYPE_ID_SIZE * type_count;
+    let method_ids_off = proto_ids_off + PROTO_ID_SIZE * proto_count;
+    let class_defs_off = method_ids_off + METHOD_ID_SIZE * method_count;
     let data_off = class_defs_off + CLASS_DEF_SIZE;
     let mut data = vec![0; data_off];
-    let strings = ["Lcom/example/Test;", "Lcom/example/Name;", "value", "hello"];
     let mut string_offsets = Vec::new();
 
-    for value in strings {
+    for value in &strings {
         string_offsets.push(data.len() as u32);
         write_test_uleb128(&mut data, value.len() as u32);
         data.extend_from_slice(value.as_bytes());
@@ -888,21 +908,38 @@ pub(super) fn minimal_annotated_class_dex() -> Vec<u8> {
     data.extend_from_slice(&1u32.to_le_bytes());
     data.extend_from_slice(&annotation_item_off.to_le_bytes());
 
+    let class_data_off = data.len() as u32;
+    if annotate_method {
+        for field in [0, 0, 1, 0, 0, ACC_PUBLIC_NATIVE, 0] {
+            write_test_uleb128(&mut data, field);
+        }
+    }
+
     let annotations_directory_off = data.len() as u32;
-    data.extend_from_slice(&annotation_set_off.to_le_bytes());
-    data.extend_from_slice(&0u32.to_le_bytes());
-    data.extend_from_slice(&0u32.to_le_bytes());
-    data.extend_from_slice(&0u32.to_le_bytes());
+    if annotate_method {
+        for field in [0, 0, 1, 0, 0, annotation_set_off] {
+            data.extend_from_slice(&u32::to_le_bytes(field));
+        }
+    } else {
+        data.extend_from_slice(&annotation_set_off.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+    }
 
     let file_size = data.len() as u32;
     data[0..8].copy_from_slice(b"dex\n035\0");
     write_test_u32(&mut data, 32, file_size);
     write_test_u32(&mut data, 36, DEX_HEADER_SIZE_U32);
     write_test_u32(&mut data, 40, DEX_ENDIAN_CONSTANT);
-    write_test_u32(&mut data, 56, 4);
+    write_test_u32(&mut data, 56, strings.len() as u32);
     write_test_u32(&mut data, 60, string_ids_off as u32);
-    write_test_u32(&mut data, 64, 2);
+    write_test_u32(&mut data, 64, type_count as u32);
     write_test_u32(&mut data, 68, type_ids_off as u32);
+    write_test_u32(&mut data, 72, proto_count as u32);
+    write_test_u32(&mut data, 76, proto_ids_off as u32);
+    write_test_u32(&mut data, 88, method_count as u32);
+    write_test_u32(&mut data, 92, method_ids_off as u32);
     write_test_u32(&mut data, 96, 1);
     write_test_u32(&mut data, 100, class_defs_off as u32);
     write_test_u32(&mut data, 104, file_size - data_off as u32);
@@ -914,6 +951,17 @@ pub(super) fn minimal_annotated_class_dex() -> Vec<u8> {
 
     write_test_u32(&mut data, type_ids_off, 0);
     write_test_u32(&mut data, type_ids_off + TYPE_ID_SIZE, 1);
+
+    if annotate_method {
+        write_test_u32(&mut data, type_ids_off + TYPE_ID_SIZE * 2, 4);
+        write_test_u32(&mut data, proto_ids_off, 4);
+        write_test_u32(&mut data, proto_ids_off + 4, 2);
+        write_test_u32(&mut data, proto_ids_off + 8, 0);
+        write_test_u16(&mut data, method_ids_off, 0);
+        write_test_u16(&mut data, method_ids_off + 2, 0);
+        write_test_u32(&mut data, method_ids_off + 4, 5);
+        write_test_u32(&mut data, class_defs_off + 24, class_data_off);
+    }
 
     write_test_u32(&mut data, class_defs_off, 0);
     write_test_u32(&mut data, class_defs_off + 4, JAVA_ACC_PUBLIC);

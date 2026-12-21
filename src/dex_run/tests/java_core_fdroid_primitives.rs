@@ -980,3 +980,24 @@ fn frameworks_base_date_utils_relative_time_span_in_utc() {
     }
     assert_eq!(call(other_year, DAY, 0x1 | 0x10), None);
 }
+
+#[test]
+fn libcore_idn_to_ascii_passes_ascii_hosts_and_leaves_unicode_missing() {
+    // cite: libcore IDN.java#toASCII
+    let program = DexProgram::new(Vec::new());
+    let to_ascii = test_method(
+        "Ljava/net/IDN;",
+        "toASCII",
+        "Ljava/lang/String;",
+        &["Ljava/lang/String;"],
+    );
+
+    assert_eq!(
+        invoke_value(&program, &to_ascii, vec![string_value("duckduckgo.com")]),
+        Some(string_value("duckduckgo.com"))
+    );
+    assert_eq!(
+        invoke_value(&program, &to_ascii, vec![string_value("bücher.example")]),
+        None
+    );
+}

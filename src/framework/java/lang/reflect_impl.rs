@@ -818,6 +818,113 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    fn reflected_method_site(&self, method: &DexValue) -> Option<(usize, u32)> {
+        let (class_descriptor, method_name, proto_key) = reflect_method_parts(method)?;
+        let loaded_class = self.load_class(class_descriptor)?;
+        let dex_file = &self.dex_files()[loaded_class.dex_file_index];
+        let class_def = &loaded_class.class_def;
+        class_def
+            .direct_methods
+            .iter()
+            .chain(&class_def.virtual_methods)
+            .find(|encoded| {
+                dex_file
+                    .method(encoded.method_index)
+                    .is_ok_and(|candidate| {
+                        candidate.name == method_name
+                            && reflect_proto_key(&candidate.proto) == proto_key
+                    })
+            })
+            .map(|encoded| (loaded_class.dex_file_index, encoded.method_index))
+    }
+
+    // cite: libcore Method.java#getAnnotation, isAnnotationPresent
+    // cite: art dex_file_annotations.cc#GetAnnotationForMethod
+    pub(crate) fn method_get_annotation(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+        let (class_descriptor, _, _) = reflect_method_parts(&invocation.arguments[0])?;
+        let annotation_descriptor =
+            class_reference_descriptor_from_value(&invocation.arguments[1])?;
+        let Some(loaded_class) = self.load_class(class_descriptor) else {
+            return Some(DexValue::Null);
+        };
+        let Some((dex_file_index, method_index)) =
+            self.reflected_method_site(&invocation.arguments[0])
+        else {
+            return Some(DexValue::Null);
+        };
+        let annotations = self.dex_files()[dex_file_index]
+            .method_annotations(&loaded_class.class_def, method_index)
+            .ok()?;
+        match annotations.into_iter().find(|annotation| {
+            annotation.visibility == DEX_VISIBILITY_RUNTIME
+                && annotation.type_descriptor == annotation_descriptor
+        }) {
+            Some(annotation) => self.annotation_instance(&annotation),
+            None => Some(DexValue::Null),
+        }
+    }
+
+    // cite: libcore Method.java#getParameterAnnotations
+    // cite: art dex_file_annotations.cc#GetParameterAnnotations
+    pub(crate) fn method_get_parameter_annotations(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+        let (class_descriptor, _, key) = reflect_method_parts(&invocation.arguments[0])?;
+        let (parameters, _) = parse_reflect_proto_key(key)?;
+        let loaded_class = self.load_class(class_descriptor)?;
+        let (dex_file_index, method_index) =
+            self.reflected_method_site(&invocation.arguments[0])?;
+        let declared = self.dex_files()[dex_file_index]
+            .method_parameter_annotations(&loaded_class.class_def, method_index)
+            .ok()?;
+        let mut per_parameter = Vec::with_capacity(parameters.len());
+        for index in 0..parameters.len() {
+            let mut instances = Vec::new();
+            for annotation in declared
+                .as_ref()
+                .and_then(|lists| lists.get(index))
+                .into_iter()
+                .flatten()
+                .filter(|annotation| annotation.visibility == DEX_VISIBILITY_RUNTIME)
+            {
+                instances.push(self.annotation_instance(annotation)?);
+            }
+            per_parameter.push(
+                self.allocate_filled_array(
+                    "[Ljava/lang/annotation/Annotation;".to_owned(),
+                    instances,
+                ),
+            );
+        }
+        Some(self.allocate_filled_array(
+            "[[Ljava/lang/annotation/Annotation;".to_owned(),
+            per_parameter,
+        ))
+    }
+
+    // cite: libcore Method.java#getGenericParameterTypes, getGenericReturnType
+    // cite: art dex_file_annotations.cc#GetSignatureAnnotationForMethod
+    pub(crate) fn method_has_generic_signature(&self, method: &DexValue) -> Option<bool> {
+        let (class_descriptor, _, _) = reflect_method_parts(method)?;
+        let loaded_class = self.load_class(class_descriptor)?;
+        let (dex_file_index, method_index) = self.reflected_method_site(method)?;
+        let annotations = self.dex_files()[dex_file_index]
+            .method_annotations(&loaded_class.class_def, method_index)
+            .ok()?;
+        Some(
+            annotations
+                .iter()
+                .any(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;"),
+        )
+    }
+
     // cite: libcore Class.java#getAnnotation
     fn annotation_type_is_inherited(&self, annotation_descriptor: &str) -> bool {
         self.declared_runtime_annotation(annotation_descriptor, "Ljava/lang/annotation/Inherited;")
