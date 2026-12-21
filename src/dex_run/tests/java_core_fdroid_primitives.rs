@@ -829,8 +829,9 @@ fn frameworks_base_intent_set_type_clears_the_data() {
 }
 
 #[test]
-fn frameworks_base_date_utils_relative_time_span_long_style_in_utc() {
+fn frameworks_base_date_utils_relative_time_span_in_utc() {
     // cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString
+    // cite: cldr dateFields.json#en day-short, hour-short, minute-short, second-short, week-short
     // cite: frameworks-base DateUtils.java#getRelativeTimeSpanString
     let program = DexProgram::new(Vec::new());
     let method = test_method(
@@ -889,5 +890,19 @@ fn frameworks_base_date_utils_relative_time_span_long_style_in_utc() {
         call(other_year, DAY, SHOW_DATE_ABBREV),
         Some(string_value("Nov 12, 2024"))
     );
-    assert_eq!(call(now - 5_000, 0, 0x40000), None);
+    const ABBREV_RELATIVE: i32 = 0x40000;
+    let short_cases = [
+        (now - 5_000, 0, "5 sec. ago"),
+        (now + 42 * MINUTE, 0, "In 42 min."),
+        (now - 3 * HOUR, 0, "3 hr. ago"),
+        (now - 3 * DAY, DAY, "3 days ago"),
+        (now - 2 * 7 * DAY, 7 * DAY, "2 wk. ago"),
+    ];
+    for (time, min_resolution, expected) in short_cases {
+        assert_eq!(
+            call(time, min_resolution, ABBREV_RELATIVE),
+            Some(string_value(expected))
+        );
+    }
+    assert_eq!(call(other_year, DAY, 0x1 | 0x10), None);
 }

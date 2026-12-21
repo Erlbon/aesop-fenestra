@@ -68,7 +68,7 @@ fn relative_time_span(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     )
 }
 
-// cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString, dayDistance
+// cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString, dayDistance, Style, SHORT
 // cite: frameworks-base DateUtilsBridge.java#toSkeleton
 fn relative_time_span_text(
     time: i64,
@@ -80,13 +80,17 @@ fn relative_time_span_text(
     let past = now >= time;
     let short_style = flags & (FORMAT_ABBREV_RELATIVE | FORMAT_ABBREV_ALL) != 0;
     let relative = |count: i64, unit: &str| {
-        if short_style {
-            return None;
-        }
-        let noun = if count == 1 {
-            unit.to_owned()
-        } else {
-            format!("{unit}s")
+        let abbreviation = match unit {
+            "second" => Some("sec."),
+            "minute" => Some("min."),
+            "hour" => Some("hr."),
+            "week" => Some("wk."),
+            _ => None,
+        };
+        let noun = match abbreviation {
+            Some(abbreviation) if short_style => abbreviation.to_owned(),
+            _ if count == 1 => unit.to_owned(),
+            _ => format!("{unit}s"),
         };
         Some(if past {
             format!("{count} {noun} ago")
