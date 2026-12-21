@@ -80,11 +80,16 @@ impl DexProgram {
             method.name.as_str(),
             proto.as_str(),
         );
-        let Some(handler) = declared.or(receiver_override) else {
-            return Ok(None);
-        };
         let mut call = FrameworkCall::new(self, method, invocation, depth, caller_class);
-        handler(&mut call)
+        if let Some(handler) = declared {
+            if let Some(result) = handler(&mut call)? {
+                return Ok(Some(result));
+            }
+        }
+        match receiver_override {
+            Some(handler) => handler(&mut call),
+            None => Ok(None),
+        }
     }
 }
 

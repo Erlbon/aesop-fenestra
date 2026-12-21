@@ -1140,3 +1140,36 @@ fn collection_contains_on_a_hash_set_uses_the_guest_equals_method() {
         Some(DexExecutionResult::Int(1))
     );
 }
+
+// cite: libcore AbstractMap.java#SimpleImmutableEntry
+#[test]
+fn simple_immutable_entry_answers_map_entry_key_and_value() {
+    let program = DexProgram::new(Vec::new());
+    let object = "Ljava/lang/Object;";
+    let entry = program.allocate_object("Ljava/util/AbstractMap$SimpleImmutableEntry;".to_owned());
+    let key = DexValue::String(std::rc::Rc::from("key"));
+    let value = DexValue::String(std::rc::Rc::from("value"));
+    program.invoke_builtin_method(
+        &test_method(
+            "Ljava/util/AbstractMap$SimpleImmutableEntry;",
+            "<init>",
+            "V",
+            &[object, object],
+        ),
+        Some(&test_invocation(vec![
+            entry.clone(),
+            key.clone(),
+            value.clone(),
+        ])),
+    );
+
+    for (name, expected) in [("getKey", key), ("getValue", value)] {
+        assert_eq!(
+            program.invoke_builtin_method(
+                &test_method("Ljava/util/Map$Entry;", name, object, &[]),
+                Some(&test_invocation(vec![entry.clone()])),
+            ),
+            Some(DexExecutionResult::Value(expected))
+        );
+    }
+}
