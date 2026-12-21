@@ -231,6 +231,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: is_interface,
             },
+            // cite: libcore Class.java#getTypeParameters
+            MethodSpec {
+                name: "getTypeParameters",
+                proto: "()[Ljava/lang/reflect/TypeVariable;",
+                handler: get_type_parameters,
+            },
             // cite: libcore Class.java#isSynthetic, isAnnotation
             MethodSpec {
                 name: "isSynthetic",
@@ -629,6 +635,16 @@ fn is_synthetic(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
         .vm()
         .class_is_synthetic(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn get_type_parameters(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_type_parameters(invocation)
+        .map(DexExecutionResult::Value))
 }
 
 fn is_annotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
