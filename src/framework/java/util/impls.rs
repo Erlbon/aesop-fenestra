@@ -3135,6 +3135,26 @@ impl dyn FrameworkVm + '_ {
         Some(i32::from(position > 0))
     }
 
+    pub(crate) fn iterator_next_index(&self, invocation: Option<&DexInvocation>) -> Option<i32> {
+        let invocation = invocation?;
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+        let DexValue::Reference(reference) = &invocation.arguments[0] else {
+            return None;
+        };
+        let iterator_key = iterator_storage_key(reference)?;
+        let position = self
+            .framework()
+            .collections
+            .borrow()
+            .iterator_positions
+            .get(iterator_key)
+            .copied()
+            .unwrap_or(0);
+        i32::try_from(position).ok()
+    }
+
     pub(crate) fn iterator_previous(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;

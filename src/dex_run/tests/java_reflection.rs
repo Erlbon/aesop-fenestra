@@ -1542,6 +1542,42 @@ fn builtin_class_is_interface_reads_dex_and_bootstrap_flags() {
 }
 
 #[test]
+fn builtin_class_is_synthetic_and_annotation_read_dex_flags_and_leave_unknown_classes_missing() {
+    // cite: libcore Class.java#isSynthetic, isAnnotation
+    let dex_file = crate::dex::parse_dex_file("classes.dex", minimal_interface_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    for name in ["isSynthetic", "isAnnotation"] {
+        let method = DexMethodId {
+            class_descriptor: "Ljava/lang/Class;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "Z".to_owned(),
+                return_type: "Z".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        let class_invocation = |descriptor: &str| {
+            test_invocation(vec![DexValue::Reference(std::rc::Rc::from(format!(
+                "Ljava/lang/Class;:{descriptor}"
+            )))])
+        };
+        assert_eq!(
+            program.invoke_builtin_method(&method, Some(&class_invocation("Lcom/example/Test;"))),
+            Some(DexExecutionResult::Int(0))
+        );
+        assert_eq!(
+            program.invoke_builtin_method(&method, Some(&class_invocation("Lcom/example/Marker;"))),
+            Some(DexExecutionResult::Int(0))
+        );
+        assert_eq!(
+            program.invoke_builtin_method(&method, Some(&class_invocation("Ljava/util/List;"))),
+            None
+        );
+    }
+}
+
+#[test]
 fn builtin_class_get_annotation_returns_null_for_absent_annotation() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
