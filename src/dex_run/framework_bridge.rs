@@ -1,6 +1,6 @@
 use crate::config::DisplaySize;
 use crate::dex::{DexFieldId, DexMethodId};
-use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
 use std::rc::Rc;
@@ -59,11 +59,28 @@ impl DexProgram {
         }
 
         let proto = method.proto.descriptor();
-        let Some(handler) = FrameworkRegistry::global().method(
+        let registry = FrameworkRegistry::global();
+        // cite: art interpreter_common.h#FindMethodToCall
+        let receiver_override = invocation
+            .filter(|invocation| {
+                matches!(
+                    invocation.kind,
+                    DexInvokeKind::Virtual | DexInvokeKind::Interface
+                )
+            })
+            .and_then(|invocation| invocation.arguments.first())
+            .and_then(value_class_descriptor)
+            .filter(|receiver| *receiver != method.class_descriptor)
+            .and_then(|receiver| {
+                registry.resolve_method_owner(receiver, method.name.as_str(), proto.as_str())
+            })
+            .map(|(_, handler)| handler);
+        let declared = registry.method(
             method.class_descriptor.as_str(),
             method.name.as_str(),
             proto.as_str(),
-        ) else {
+        );
+        let Some(handler) = declared.or(receiver_override) else {
             return Ok(None);
         };
         let mut call = FrameworkCall::new(self, method, invocation, depth, caller_class);

@@ -52,6 +52,37 @@ fn split_items(script: &str) -> impl Iterator<Item = &str> {
         .filter(|item| !item.is_empty())
 }
 
+fn split_fields(fields: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for (index, character) in fields.char_indices() {
+        match character {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ';' if depth == 0 => {
+                parts.push(&fields[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&fields[start..]);
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
+// cite: frameworks-base Account.java#writeToParcel
+fn write_account(data: &mut ParcelData, value: &str) -> Result<()> {
+    let (name, account_type) = value
+        .split_once('|')
+        .ok_or_else(|| WinedroidError::new(format!("account `{value}` is not <name>|<type>")))?;
+    data.write_string(Some(name));
+    data.write_string(Some(account_type));
+    data.write_string(None);
+    Ok(())
+}
+
 fn parse_int(value: &str) -> Result<i32> {
     value
         .parse()
@@ -87,7 +118,7 @@ fn write_safe_parcelable(data: &mut ParcelData, fields: &str) -> Result<()> {
     let size_at = data.position();
     data.write_i32(0);
     let body_start = data.position();
-    for field in fields.split(';').filter(|field| !field.is_empty()) {
+    for field in split_fields(fields) {
         let (id, typed) = field.split_once('=').ok_or_else(|| {
             WinedroidError::new(format!("safe field `{field}` is not id=type:value"))
         })?;
@@ -98,6 +129,10 @@ fn write_safe_parcelable(data: &mut ParcelData, fields: &str) -> Result<()> {
         data.write_i32(0);
         let value_start = data.position();
         match typed.split_once(':') {
+            _ if typed.starts_with("safe[") && typed.ends_with(']') => {
+                write_safe_parcelable(data, &typed["safe[".len()..typed.len() - 1])?;
+            }
+            Some(("account", value)) => write_account(data, value)?,
             Some(("int" | "bool", value)) => data.write_i32(parse_int(value)?),
             Some(("string", value)) => data.write_string(Some(value)),
             Some(("scopes", uris)) => {
@@ -110,7 +145,7 @@ fn write_safe_parcelable(data: &mut ParcelData, fields: &str) -> Result<()> {
             }
             _ => {
                 return Err(WinedroidError::new(format!(
-                    "safe field value `{typed}` is not int:<n>, bool:<0|1>, string:<text> or scopes:<uri>|<uri>"
+                    "safe field value `{typed}` is not int:<n>, bool:<0|1>, string:<text>, scopes:<uri>|<uri>, account:<name>|<type> or safe[...]"
                 )))
             }
         }

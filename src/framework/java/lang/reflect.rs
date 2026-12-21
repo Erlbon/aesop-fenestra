@@ -451,10 +451,7 @@ fn field_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .reflect_field_get(invocation)
-        .map(DexExecutionResult::Value))
+    call.vm().reflect_field_get(invocation, call.depth())
 }
 
 // cite: libcore Field.java#set

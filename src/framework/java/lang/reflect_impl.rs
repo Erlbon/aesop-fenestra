@@ -2056,15 +2056,42 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
-    pub(crate) fn reflect_field_get(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn reflect_field_get(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 2 {
-            return None;
+            return Ok(None);
         }
 
-        let field = reflect_field_reference(&invocation.arguments[0])?;
-        let value = self.reflect_field_read_value(&field, &invocation.arguments[1])?;
+        let Some(field) = reflect_field_reference(&invocation.arguments[0]) else {
+            return Ok(None);
+        };
+        if field
+            .access_flags
+            .is_some_and(|flags| flags & DEX_ACC_STATIC != 0)
+        {
+            // cite: art java_lang_reflect_Field.cc#GetFieldValue
+            match self.ensure_class_initialized(&field.field.class_descriptor, depth + 1)? {
+                ClassInitializationResult::Complete => {}
+                ClassInitializationResult::Throw(exception) => {
+                    return Ok(Some(DexExecutionResult::Throw(exception)));
+                }
+                ClassInitializationResult::Parked(execution) => {
+                    self.discard_parked_execution(&execution);
+                    return Err(WinedroidError::new(format!(
+                        "Field.get could not finish initializing the declaring class\nfield: {}",
+                        field.field.display_signature()
+                    )));
+                }
+            }
+        }
+        let Some(value) = self.reflect_field_read_value(&field, &invocation.arguments[1]) else {
+            return Ok(None);
+        };
 
-        box_reflected_field_value(&field.field, value)
+        Ok(box_reflected_field_value(&field.field, value).map(DexExecutionResult::Value))
     }
 
     // cite: libcore Field.java#set
@@ -2815,7 +2842,14 @@ pub(crate) fn reflect_bootstrap_field(
         });
     }
 
-    None
+    // cite: libcore Class.java#getDeclaredField
+    let type_descriptor = crate::framework::FrameworkRegistry::global()
+        .static_field_type(class_descriptor, field_name)?;
+    Some(DexFieldId {
+        class_descriptor: class_descriptor.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: field_name.to_owned(),
+    })
 }
 
 pub(crate) fn modifier_has_flag(invocation: &DexInvocation, flag: u32) -> Option<i32> {
