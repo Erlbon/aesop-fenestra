@@ -632,3 +632,277 @@ fn libcore_string_code_point_at_combines_surrogate_pairs() {
     assert_eq!(at("😀x", 0), Some(0x1f600));
     assert_eq!(at("😀x", 2), Some('x' as i32));
 }
+
+#[test]
+fn frameworks_base_formatter_file_size_uses_si_units_and_aosp_rounding() {
+    // cite: frameworks-base Formatter.java#formatFileSize, formatShortFileSize, roundBytes
+    let program = DexProgram::new(Vec::new());
+    let context = program.allocate_object("Landroid/content/Context;".to_owned());
+    let params = &["Landroid/content/Context;", "J"];
+    let format = test_method(
+        "Landroid/text/format/Formatter;",
+        "formatFileSize",
+        "Ljava/lang/String;",
+        params,
+    );
+    let format_short = test_method(
+        "Landroid/text/format/Formatter;",
+        "formatShortFileSize",
+        "Ljava/lang/String;",
+        params,
+    );
+    let call = |method: &DexMethodId, context: &DexValue, size: i64| {
+        invoke_value(
+            &program,
+            method,
+            vec![context.clone(), DexValue::Long(size), DexValue::Long(size)],
+        )
+    };
+    let cases = [
+        (0, "0 B"),
+        (900, "900 B"),
+        (901, "0.90 kB"),
+        (1_500, "1.50 kB"),
+        (25_000_000, "25.00 MB"),
+        (114_513_511, "115 MB"),
+    ];
+    for (size, expected) in cases {
+        assert_eq!(
+            call(&format, &context, size),
+            Some(string_value(expected)),
+            "formatFileSize({size})"
+        );
+    }
+    assert_eq!(
+        call(&format_short, &context, 1_500),
+        Some(string_value("1.5 kB"))
+    );
+    assert_eq!(
+        call(&format, &DexValue::Null, 1_500),
+        Some(string_value(""))
+    );
+}
+
+#[test]
+fn frameworks_base_uri_from_parts_and_append_path_encode_unreserved_only() {
+    // cite: frameworks-base Uri.java#fromParts, appendPath, encode
+    let program = DexProgram::new(Vec::new());
+    let from_parts = test_method(
+        "Landroid/net/Uri;",
+        "fromParts",
+        "Landroid/net/Uri;",
+        &[
+            "Ljava/lang/String;",
+            "Ljava/lang/String;",
+            "Ljava/lang/String;",
+        ],
+    );
+    let to_string = test_method("Landroid/net/Uri;", "toString", "Ljava/lang/String;", &[]);
+    let text_of = |uri: DexValue| invoke_value(&program, &to_string, vec![uri]);
+
+    let package = invoke_value(
+        &program,
+        &from_parts,
+        vec![
+            string_value("package"),
+            string_value("com.example.app"),
+            DexValue::Null,
+        ],
+    )
+    .expect("fromParts");
+    assert_eq!(
+        text_of(package),
+        Some(string_value("package:com.example.app"))
+    );
+    let escaped = invoke_value(
+        &program,
+        &from_parts,
+        vec![
+            string_value("mailto"),
+            string_value("a b#c"),
+            string_value("f g"),
+        ],
+    )
+    .expect("fromParts");
+    assert_eq!(
+        text_of(escaped),
+        Some(string_value("mailto:a%20b%23c#f%20g"))
+    );
+
+    let parse = test_method(
+        "Landroid/net/Uri;",
+        "parse",
+        "Landroid/net/Uri;",
+        &["Ljava/lang/String;"],
+    );
+    let build_upon = test_method(
+        "Landroid/net/Uri;",
+        "buildUpon",
+        "Landroid/net/Uri$Builder;",
+        &[],
+    );
+    let append_path = test_method(
+        "Landroid/net/Uri$Builder;",
+        "appendPath",
+        "Landroid/net/Uri$Builder;",
+        &["Ljava/lang/String;"],
+    );
+    let build = test_method(
+        "Landroid/net/Uri$Builder;",
+        "build",
+        "Landroid/net/Uri;",
+        &[],
+    );
+    let base = invoke_value(
+        &program,
+        &parse,
+        vec![string_value("https://f-droid.org/repo")],
+    )
+    .expect("parse");
+    let builder = invoke_value(&program, &build_upon, vec![base]).expect("buildUpon");
+    let builder = invoke_value(&program, &append_path, vec![builder, string_value("a b/c")])
+        .expect("appendPath");
+    let built = invoke_value(&program, &build, vec![builder]).expect("build");
+    assert_eq!(
+        text_of(built),
+        Some(string_value("https://f-droid.org/repo/a%20b%2Fc"))
+    );
+}
+
+#[test]
+fn frameworks_base_intent_set_type_clears_the_data() {
+    // cite: frameworks-base Intent.java#setType, setData, getData, getType
+    let program = DexProgram::new(Vec::new());
+    let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
+    let parse = test_method(
+        "Landroid/net/Uri;",
+        "parse",
+        "Landroid/net/Uri;",
+        &["Ljava/lang/String;"],
+    );
+    let set_data = test_method(
+        "Landroid/content/Intent;",
+        "setData",
+        "Landroid/content/Intent;",
+        &["Landroid/net/Uri;"],
+    );
+    let set_type = test_method(
+        "Landroid/content/Intent;",
+        "setType",
+        "Landroid/content/Intent;",
+        &["Ljava/lang/String;"],
+    );
+    let get_data = test_method(
+        "Landroid/content/Intent;",
+        "getData",
+        "Landroid/net/Uri;",
+        &[],
+    );
+    let get_type = test_method(
+        "Landroid/content/Intent;",
+        "getType",
+        "Ljava/lang/String;",
+        &[],
+    );
+
+    let uri =
+        invoke_value(&program, &parse, vec![string_value("package:com.example")]).expect("parse");
+    invoke_value(&program, &set_data, vec![intent.clone(), uri]).expect("setData");
+    assert_ne!(
+        invoke_value(&program, &get_data, vec![intent.clone()]),
+        Some(DexValue::Null)
+    );
+    let returned = invoke_value(
+        &program,
+        &set_type,
+        vec![intent.clone(), string_value("text/plain")],
+    );
+    assert_eq!(returned, Some(intent.clone()));
+    assert_eq!(
+        invoke_value(&program, &get_data, vec![intent.clone()]),
+        Some(DexValue::Null)
+    );
+    assert_eq!(
+        invoke_value(&program, &get_type, vec![intent]),
+        Some(string_value("text/plain"))
+    );
+}
+
+#[test]
+fn frameworks_base_date_utils_relative_time_span_in_utc() {
+    // cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString
+    // cite: cldr dateFields.json#en day-short, hour-short, minute-short, second-short, week-short
+    // cite: frameworks-base DateUtils.java#getRelativeTimeSpanString
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Landroid/text/format/DateUtils;",
+        "getRelativeTimeSpanString",
+        "Ljava/lang/CharSequence;",
+        &["J", "J", "J", "I"],
+    );
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    const SHOW_DATE_ABBREV: i32 = 0x10 | 0x10000;
+    let now = 1_766_000_000_000_i64;
+    let call = |time: i64, min_resolution: i64, flags: i32| {
+        invoke_value(
+            &program,
+            &method,
+            vec![
+                DexValue::Long(time),
+                DexValue::Long(time),
+                DexValue::Long(now),
+                DexValue::Long(now),
+                DexValue::Long(min_resolution),
+                DexValue::Long(min_resolution),
+                DexValue::Int(flags),
+            ],
+        )
+    };
+    let cases = [
+        (now - 5_000, 0, "5 seconds ago"),
+        (now - MINUTE, 0, "1 minute ago"),
+        (now + 42 * MINUTE, 0, "In 42 minutes"),
+        (now - 3 * HOUR, 0, "3 hours ago"),
+        (now - 3 * DAY, DAY, "3 days ago"),
+        (now - DAY, DAY, "Yesterday"),
+        (now + DAY, DAY, "Tomorrow"),
+        (now, DAY, "Today"),
+        (now - 2 * 7 * DAY, 7 * DAY, "2 weeks ago"),
+    ];
+    for (time, min_resolution, expected) in cases {
+        assert_eq!(
+            call(time, min_resolution, SHOW_DATE_ABBREV),
+            Some(string_value(expected)),
+            "time {} min {}",
+            now - time,
+            min_resolution
+        );
+    }
+    let same_year = now - 30 * DAY;
+    assert_eq!(
+        call(same_year, DAY, SHOW_DATE_ABBREV),
+        Some(string_value("Nov 17"))
+    );
+    let other_year = now - 400 * DAY;
+    assert_eq!(
+        call(other_year, DAY, SHOW_DATE_ABBREV),
+        Some(string_value("Nov 12, 2024"))
+    );
+    const ABBREV_RELATIVE: i32 = 0x40000;
+    let short_cases = [
+        (now - 5_000, 0, "5 sec. ago"),
+        (now + 42 * MINUTE, 0, "In 42 min."),
+        (now - 3 * HOUR, 0, "3 hr. ago"),
+        (now - 3 * DAY, DAY, "3 days ago"),
+        (now - 2 * 7 * DAY, 7 * DAY, "2 wk. ago"),
+    ];
+    for (time, min_resolution, expected) in short_cases {
+        assert_eq!(
+            call(time, min_resolution, ABBREV_RELATIVE),
+            Some(string_value(expected))
+        );
+    }
+    assert_eq!(call(other_year, DAY, 0x1 | 0x10), None);
+}
