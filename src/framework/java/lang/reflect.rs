@@ -95,6 +95,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()[Ljava/lang/annotation/Annotation;",
                 handler: get_annotations,
             },
+            // cite: libcore AccessibleObject.java#getAnnotation, isAnnotationPresent
+            MethodSpec {
+                name: "getAnnotation",
+                proto: "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;",
+                handler: accessible_object_get_annotation,
+            },
+            MethodSpec {
+                name: "isAnnotationPresent",
+                proto: "(Ljava/lang/Class;)Z",
+                handler: accessible_object_is_annotation_present,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -165,6 +176,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getParameterTypes",
                 proto: "()[Ljava/lang/Class;",
                 handler: method_get_parameter_types,
+            },
+            // cite: libcore Method.java#getGenericParameterTypes, getGenericReturnType, getParameterAnnotations
+            MethodSpec {
+                name: "getGenericParameterTypes",
+                proto: "()[Ljava/lang/reflect/Type;",
+                handler: method_get_generic_parameter_types,
+            },
+            MethodSpec {
+                name: "getGenericReturnType",
+                proto: "()Ljava/lang/reflect/Type;",
+                handler: method_get_generic_return_type,
+            },
+            MethodSpec {
+                name: "getParameterAnnotations",
+                proto: "()[[Ljava/lang/annotation/Annotation;",
+                handler: method_get_parameter_annotations,
             },
             MethodSpec {
                 name: "getModifiers",
@@ -410,6 +437,56 @@ fn method_get_parameter_types(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         .map(DexExecutionResult::Value))
 }
 
+fn method_get_generic_parameter_types(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if call
+        .vm()
+        .method_has_generic_signature(&invocation.arguments[0])
+        != Some(false)
+    {
+        return Ok(None);
+    }
+    Ok(call
+        .vm()
+        .reflect_method_get_parameter_types(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn method_get_generic_return_type(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if call
+        .vm()
+        .method_has_generic_signature(&invocation.arguments[0])
+        != Some(false)
+    {
+        return Ok(None);
+    }
+    Ok(call
+        .vm()
+        .reflect_method_get_return_type(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn method_get_parameter_annotations(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .method_get_parameter_annotations(invocation)
+        .map(DexExecutionResult::Value))
+}
+
 fn method_get_modifiers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -492,6 +569,33 @@ fn field_is_synthetic(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     Ok(reflection::reflect_field_is_synthetic(invocation).map(DexExecutionResult::Int))
+}
+
+fn accessible_object_annotation(call: &mut FrameworkCall<'_>) -> Option<DexValue> {
+    let invocation = call.invocation()?;
+    match invocation.arguments.first()? {
+        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/reflect/Method;:") => {
+            call.vm().method_get_annotation(invocation)
+        }
+        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/reflect/Field;:") => {
+            call.vm().field_get_annotation(invocation)
+        }
+        _ => None,
+    }
+}
+
+fn accessible_object_get_annotation(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(accessible_object_annotation(call).map(DexExecutionResult::Value))
+}
+
+fn accessible_object_is_annotation_present(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(accessible_object_annotation(call).map(|annotation| {
+        DexExecutionResult::Int(i32::from(!matches!(annotation, DexValue::Null)))
+    }))
 }
 
 fn field_get_annotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

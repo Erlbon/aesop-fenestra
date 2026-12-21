@@ -2478,6 +2478,45 @@ fn class_get_annotation_returns_runtime_annotation_and_element_value() {
     );
 }
 
+// cite: libcore AccessibleObject.java#isAnnotationPresent
+// cite: art dex_file_annotations.cc#GetAnnotationForMethod
+#[test]
+fn accessible_object_is_annotation_present_reads_method_annotations() {
+    let file = crate::dex::parse_dex_file("classes.dex", minimal_annotated_method_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![file]);
+    let is_present = DexMethodId {
+        class_descriptor: "Ljava/lang/reflect/AccessibleObject;".to_owned(),
+        name: "isAnnotationPresent".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "ZL".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: vec!["Ljava/lang/Class;".to_owned()],
+        },
+    };
+    let method = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/reflect/Method;:Lcom/example/Test;:tagged:()V",
+    ));
+    let present = |annotation: &str| {
+        program.invoke_builtin_method(
+            &is_present,
+            Some(&test_invocation(vec![
+                method.clone(),
+                DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{annotation}"))),
+            ])),
+        )
+    };
+
+    assert_eq!(
+        present("Lcom/example/Name;"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        present("Lcom/example/Other;"),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
 // cite: libcore Class.java#getAnnotation
 #[test]
 fn class_get_annotation_returns_null_when_annotation_absent() {

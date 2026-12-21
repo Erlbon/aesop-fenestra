@@ -150,6 +150,62 @@ impl DexFile {
         Ok(Vec::new())
     }
 
+    // cite: art dex_file_structs.h#AnnotationsDirectoryItem, MethodAnnotationsItem
+    pub fn method_annotations(
+        &self,
+        class_def: &DexClassDef,
+        method_index: u32,
+    ) -> Result<Vec<DexAnnotation>> {
+        if class_def.annotations_offset == 0 {
+            return Ok(Vec::new());
+        }
+
+        let directory_offset = class_def.annotations_offset as usize;
+        let fields_size = read_u32(&self.data, directory_offset + 4)? as usize;
+        let methods_size = read_u32(&self.data, directory_offset + 8)? as usize;
+        let methods_offset = directory_offset + 16 + fields_size * 8;
+        for entry in 0..methods_size {
+            let entry_offset = methods_offset + entry * 8;
+            if read_u32(&self.data, entry_offset)? == method_index {
+                let set_offset = read_u32(&self.data, entry_offset + 4)? as usize;
+                return self.read_annotation_set(set_offset);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    // cite: art dex_file_structs.h#AnnotationsDirectoryItem, ParameterAnnotationsItem, AnnotationSetRefList
+    pub fn method_parameter_annotations(
+        &self,
+        class_def: &DexClassDef,
+        method_index: u32,
+    ) -> Result<Option<Vec<Vec<DexAnnotation>>>> {
+        if class_def.annotations_offset == 0 {
+            return Ok(None);
+        }
+
+        let directory_offset = class_def.annotations_offset as usize;
+        let fields_size = read_u32(&self.data, directory_offset + 4)? as usize;
+        let methods_size = read_u32(&self.data, directory_offset + 8)? as usize;
+        let parameters_size = read_u32(&self.data, directory_offset + 12)? as usize;
+        let parameters_offset = directory_offset + 16 + (fields_size + methods_size) * 8;
+        for entry in 0..parameters_size {
+            let entry_offset = parameters_offset + entry * 8;
+            if read_u32(&self.data, entry_offset)? != method_index {
+                continue;
+            }
+            let list_offset = read_u32(&self.data, entry_offset + 4)? as usize;
+            let parameter_count = read_u32(&self.data, list_offset)? as usize;
+            let mut parameters = Vec::with_capacity(parameter_count);
+            for parameter in 0..parameter_count {
+                let set_offset = read_u32(&self.data, list_offset + 4 + parameter * 4)? as usize;
+                parameters.push(self.read_annotation_set(set_offset)?);
+            }
+            return Ok(Some(parameters));
+        }
+        Ok(None)
+    }
+
     fn read_annotation_set(&self, set_offset: usize) -> Result<Vec<DexAnnotation>> {
         if set_offset == 0 {
             return Ok(Vec::new());
