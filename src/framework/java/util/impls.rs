@@ -417,14 +417,6 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn map_storage_entry_key(&self, value: &DexValue) -> String {
-        if let Some(class_key) = self.class_backed_storage_key(value) {
-            return class_key;
-        }
-
-        if let Some(value_key) = self.class_and_value_storage_key(value) {
-            return value_key;
-        }
-
         // cite: libcore String.java#hashCode, equals
         if !matches!(value, DexValue::String(_))
             && value_class_descriptor(value) == Some("Ljava/lang/String;")
@@ -435,51 +427,6 @@ impl dyn FrameworkVm + '_ {
         }
 
         map_identity_key(value)
-    }
-
-    fn class_backed_storage_key(&self, value: &DexValue) -> Option<String> {
-        let descriptor = value_class_descriptor(value)?;
-        let fields = self.raw_fields_of_value(value)?;
-        for (field, field_value) in fields {
-            let Some(rest) = field.strip_prefix(descriptor) else {
-                continue;
-            };
-            if rest == ".a:Ljava/lang/Class;" {
-                if let DexValue::Reference(class_reference) = field_value {
-                    if class_reference.starts_with("Ljava/lang/Class;:") {
-                        return Some(format!("{descriptor}:class-backed:{class_reference}"));
-                    }
-                }
-                return None;
-            }
-        }
-        None
-    }
-
-    fn class_and_value_storage_key(&self, value: &DexValue) -> Option<String> {
-        let descriptor = value_class_descriptor(value)?;
-        let mut class_part = None;
-        let mut value_part = None;
-
-        if let Some(fields) = self.raw_fields_of_value(value) {
-            for (field, field_value) in fields {
-                let Some(rest) = field.strip_prefix(descriptor) else {
-                    continue;
-                };
-                if rest.starts_with(".a:") {
-                    class_part = Some(field_value);
-                } else if rest.starts_with(".b:") {
-                    value_part = Some(field_value);
-                }
-            }
-        }
-
-        let class_part = self.class_backed_storage_key(&class_part?)?;
-        let value_part = self.map_storage_entry_key(&value_part?);
-
-        Some(format!(
-            "{descriptor}:class-and-value-backed:{class_part}:{value_part}"
-        ))
     }
 
     pub(crate) fn initialize_hash_map_from_map(&self, invocation: &DexInvocation) -> Option<()> {

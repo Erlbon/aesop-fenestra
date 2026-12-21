@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
 #[test]
@@ -151,91 +152,6 @@ fn runtime_object_equals_compares_managed_map_entries() {
 }
 
 #[test]
-fn builtin_map_matches_class_backed_wrapper_keys_by_class_reference() {
-    let program = DexProgram::new(Vec::new());
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let put = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let contains_key = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "containsKey".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let map = DexValue::Reference(std::rc::Rc::from("map"));
-    let stored_key = program.allocate_object("Lgp;".to_owned());
-    let lookup_key = program.allocate_object("Lgp;".to_owned());
-    let other_key = program.allocate_object("Lgp;".to_owned());
-    let class_field = DexFieldId {
-        class_descriptor: "Lgp;".to_owned(),
-        type_descriptor: "Ljava/lang/Class;".to_owned(),
-        name: "a".to_owned(),
-    };
-    let class_reference = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lnq0;"));
-    let other_class_reference = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lother;"));
-    let value = DexValue::Reference(std::rc::Rc::from("value"));
-
-    assert!(program.write_stored_instance_field(
-        &stored_key,
-        &class_field,
-        class_reference.clone()
-    ));
-    assert!(program.write_stored_instance_field(&lookup_key, &class_field, class_reference));
-    assert!(program.write_stored_instance_field(&other_key, &class_field, other_class_reference));
-
-    assert_eq!(
-        program.invoke_builtin_method(
-            &put,
-            Some(&test_invocation(vec![
-                map.clone(),
-                stored_key,
-                value.clone()
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &get,
-            Some(&test_invocation(vec![map.clone(), lookup_key.clone()])),
-        ),
-        Some(DexExecutionResult::Value(value))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &contains_key,
-            Some(&test_invocation(vec![map.clone(), lookup_key])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![map, other_key]))),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-}
-
-#[test]
 fn builtin_hash_map_contains_value_uses_equals_and_null() {
     // cite: libcore HashMap.java#containsValue
     let program = DexProgram::new(Vec::new());
@@ -281,119 +197,6 @@ fn builtin_hash_map_contains_value_uses_equals_and_null() {
             &contains_value,
             Some(&test_invocation(vec![empty, DexValue::Null]))
         ),
-        Some(DexExecutionResult::Int(0))
-    );
-}
-
-#[test]
-fn builtin_map_matches_class_and_value_wrapper_keys() {
-    let program = DexProgram::new(Vec::new());
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let put = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let contains_key = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "containsKey".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let class_field = DexFieldId {
-        class_descriptor: "Lgp;".to_owned(),
-        type_descriptor: "Ljava/lang/Class;".to_owned(),
-        name: "a".to_owned(),
-    };
-    let wrapper_class_field = DexFieldId {
-        class_descriptor: "Lyb;".to_owned(),
-        type_descriptor: "Lgp;".to_owned(),
-        name: "a".to_owned(),
-    };
-    let wrapper_value_field = DexFieldId {
-        class_descriptor: "Lyb;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "b".to_owned(),
-    };
-    let map = DexValue::Reference(std::rc::Rc::from("map"));
-    let stored_class = program.allocate_object("Lgp;".to_owned());
-    let lookup_class = program.allocate_object("Lgp;".to_owned());
-    let other_class = program.allocate_object("Lgp;".to_owned());
-    let stored_key = program.allocate_object("Lyb;".to_owned());
-    let lookup_key = program.allocate_object("Lyb;".to_owned());
-    let other_key = program.allocate_object("Lyb;".to_owned());
-    let class_reference = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lgi2;"));
-    let other_class_reference = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lother;"));
-    let route_key = DexValue::String(std::rc::Rc::from("nq0@route"));
-    let value = DexValue::Reference(std::rc::Rc::from("value"));
-
-    assert!(program.write_stored_instance_field(
-        &stored_class,
-        &class_field,
-        class_reference.clone()
-    ));
-    assert!(program.write_stored_instance_field(&lookup_class, &class_field, class_reference));
-    assert!(program.write_stored_instance_field(&other_class, &class_field, other_class_reference));
-    assert!(program.write_stored_instance_field(&stored_key, &wrapper_class_field, stored_class));
-    assert!(program.write_stored_instance_field(
-        &stored_key,
-        &wrapper_value_field,
-        route_key.clone()
-    ));
-    assert!(program.write_stored_instance_field(&lookup_key, &wrapper_class_field, lookup_class));
-    assert!(program.write_stored_instance_field(
-        &lookup_key,
-        &wrapper_value_field,
-        route_key.clone()
-    ));
-    assert!(program.write_stored_instance_field(&other_key, &wrapper_class_field, other_class));
-    assert!(program.write_stored_instance_field(&other_key, &wrapper_value_field, route_key));
-
-    assert_eq!(
-        program.invoke_builtin_method(
-            &put,
-            Some(&test_invocation(vec![
-                map.clone(),
-                stored_key,
-                value.clone()
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &get,
-            Some(&test_invocation(vec![map.clone(), lookup_key.clone()])),
-        ),
-        Some(DexExecutionResult::Value(value))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &contains_key,
-            Some(&test_invocation(vec![map.clone(), lookup_key])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&contains_key, Some(&test_invocation(vec![map, other_key]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1206,5 +1009,81 @@ fn builtin_hash_map_put_if_absent_get_or_default_and_replace_follow_map_contract
             Some(DexExecutionResult::Value(second)),
             "{class}: replace stored the new value"
         );
+    }
+}
+
+// cite: libcore HashMap.java#getNode, putVal
+// cite: libcore Object.java#equals
+#[test]
+fn builtin_map_matches_guest_keys_by_their_equals_method_only() {
+    let init = || TestMethod {
+        name: "<init>",
+        return_type: "V",
+        parameters: &[],
+        constructor: true,
+        registers: 1,
+        code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+    };
+    let always_equal = TestClass {
+        descriptor: "Ltest/AlwaysEqual;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![
+            init(),
+            TestMethod {
+                name: "equals",
+                return_type: "Z",
+                parameters: &["Ljava/lang/Object;"],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::Const4(0, 1), Op::Return(0)],
+            },
+        ],
+    };
+    let identity = TestClass {
+        descriptor: "Ltest/Identity;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![init()],
+    };
+    let dex_file = crate::dex::parse_dex_file("always_equal.dex", build_dex(&always_equal))
+        .expect("always equal dex should parse");
+    let identity_file = crate::dex::parse_dex_file("identity.dex", build_dex(&identity))
+        .expect("identity dex should parse");
+    let program = DexProgram::new(vec![dex_file, identity_file]);
+    let map = DexValue::Reference(std::rc::Rc::from("map"));
+    let value = DexValue::Reference(std::rc::Rc::from("value"));
+    let method = |name: &str, shorty: &str, return_type: &str, parameters: &[&str]| DexMethodId {
+        class_descriptor: "Ljava/util/Map;".to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: shorty.to_owned(),
+            return_type: return_type.to_owned(),
+            parameters: parameters.iter().map(|text| (*text).to_owned()).collect(),
+        },
+    };
+    let object = "Ljava/lang/Object;";
+    let put = method("put", "LLL", object, &[object, object]);
+    let get = method("get", "LL", object, &[object]);
+
+    for (class, expected) in [
+        (
+            "Ltest/AlwaysEqual;",
+            DexExecutionResult::Value(value.clone()),
+        ),
+        ("Ltest/Identity;", DexExecutionResult::Value(DexValue::Null)),
+    ] {
+        let stored = program.allocate_object(class.to_owned());
+        let lookup = program.allocate_object(class.to_owned());
+        program.invoke_builtin_method(
+            &put,
+            Some(&test_invocation(vec![map.clone(), stored, value.clone()])),
+        );
+        assert_eq!(
+            program.invoke_builtin_method(&get, Some(&test_invocation(vec![map.clone(), lookup]))),
+            Some(expected)
+        );
+        let clear = method("clear", "V", "V", &[]);
+        program.invoke_builtin_method(&clear, Some(&test_invocation(vec![map.clone()])));
     }
 }
