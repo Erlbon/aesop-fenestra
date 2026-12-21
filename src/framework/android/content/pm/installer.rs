@@ -7,6 +7,9 @@ use crate::framework::android::app::pending_intent::{
     intent_sender_target_field, pending_intent_intent,
 };
 use crate::framework::android::content::intent::{put_int_extra_value, put_string_extra_value};
+use crate::framework::android::view::impls::helpers::{
+    intent_action_field, intent_data_uri_field, uri_string_field,
+};
 use crate::framework::state::{InstallerSession, EMPTY_LIST_REFERENCE};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
@@ -501,6 +504,8 @@ fn session_commit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     );
     match outcome {
         InstallOutcome::Installed(package_name) => {
+            let added = package_added_intent(call, &package_name);
+            call.vm().post_main_thread_broadcast(added);
             put_int_extra_value(
                 call,
                 &intent,
@@ -531,6 +536,25 @@ fn session_commit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     }
     call.vm().post_main_thread_broadcast(intent);
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Intent.java#ACTION_PACKAGE_ADDED
+// cite: frameworks-base Uri.java#fromParts
+fn package_added_intent(call: &mut FrameworkCall<'_>, package_name: &str) -> DexValue {
+    let intent = call.alloc_object("Landroid/content/Intent;");
+    call.write_field(
+        &intent,
+        &intent_action_field(),
+        DexValue::String(Rc::from("android.intent.action.PACKAGE_ADDED")),
+    );
+    let uri = call.alloc_object("Landroid/net/Uri;");
+    call.write_field(
+        &uri,
+        &uri_string_field(),
+        DexValue::String(Rc::from(format!("package:{package_name}").as_str())),
+    );
+    call.write_field(&intent, &intent_data_uri_field(), uri);
+    intent
 }
 
 fn discard_staged_file(call: &FrameworkCall<'_>, guest_path: &str) {

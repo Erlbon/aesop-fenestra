@@ -234,6 +234,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)V",
                 handler: filter_add_action,
             },
+            // cite: frameworks-base IntentFilter.java#addDataScheme
+            MethodSpec {
+                name: "addDataScheme",
+                proto: "(Ljava/lang/String;)V",
+                handler: filter_add_data_scheme,
+            },
             // cite: frameworks-base IntentFilter.java#countActions
             MethodSpec {
                 name: "countActions",
@@ -996,6 +1002,16 @@ fn filter_add_action(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     Ok(call
         .vm()
         .add_intent_filter_action(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn filter_add_data_scheme(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .add_intent_filter_data_scheme(invocation)
         .map(|()| DexExecutionResult::Void))
 }
 

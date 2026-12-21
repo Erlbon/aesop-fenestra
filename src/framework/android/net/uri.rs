@@ -4,7 +4,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
 
-// cite: frameworks-base Uri.java#Uri, parse, getScheme, getQuery, getFragment, getHost, getAuthority, getPath, getLastPathSegment, getPathSegments, getQueryParameterNames, getQueryParameters, getQueryParameter, toString
+// cite: frameworks-base Uri.java#Uri, parse, getScheme, getSchemeSpecificPart, getQuery, getFragment, getHost, getAuthority, getPath, getLastPathSegment, getPathSegments, getQueryParameterNames, getQueryParameters, getQueryParameter, toString
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: "Landroid/net/Uri;",
     superclass: Some("Ljava/lang/Object;"),
@@ -27,6 +27,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
         MethodSpec {
             name: "getScheme",
+            proto: "()Ljava/lang/String;",
+            handler: get_component,
+        },
+        MethodSpec {
+            name: "getSchemeSpecificPart",
             proto: "()Ljava/lang/String;",
             handler: get_component,
         },
@@ -104,6 +109,7 @@ fn get_component(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     };
     let component = match call.method().name.as_str() {
         "getScheme" => "scheme",
+        "getSchemeSpecificPart" => "schemeSpecificPart",
         "getQuery" => "query",
         "getFragment" => "fragment",
         "getHost" => "host",
