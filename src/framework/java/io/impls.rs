@@ -582,6 +582,22 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/io/File;".to_owned(), files))
     }
 
+    // cite: libcore File.java#list
+    pub(crate) fn file_list_names(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let guest_path = file_path_from_value(self, invocation.arguments.first()?)?;
+        let Some(path) = self.resolved_guest_path(&guest_path, ExternalStorageAccess::Read) else {
+            return Some(DexValue::Null);
+        };
+        let Ok(entries) = path.read_dir_names() else {
+            return Some(DexValue::Null);
+        };
+        let names = entries
+            .into_iter()
+            .map(|name| DexValue::String(std::rc::Rc::from(name)))
+            .collect();
+        Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), names))
+    }
+
     pub(crate) fn file_last_modified(&self, invocation: &DexInvocation) -> Option<i64> {
         let path =
             self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Read);

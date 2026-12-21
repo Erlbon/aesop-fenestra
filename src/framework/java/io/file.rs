@@ -124,6 +124,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
         // cite: libcore File.java#listFiles, lastModified, length, delete, createNewFile, renameTo, canRead, canWrite
         MethodSpec {
+            name: "list",
+            proto: "()[Ljava/lang/String;",
+            handler: list_names,
+        },
+        MethodSpec {
             name: "listFiles",
             proto: "()[Ljava/io/File;",
             handler: list_files,
@@ -321,6 +326,16 @@ fn list_files(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(call
         .vm()
         .file_list_files(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn list_names(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .file_list_names(invocation)
         .map(DexExecutionResult::Value))
 }
 

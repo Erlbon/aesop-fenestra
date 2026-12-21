@@ -200,6 +200,35 @@ impl dyn FrameworkVm + '_ {
         ))
     }
 
+    // cite: frameworks-base ContextImpl.java#deleteFile, makeFilename, getFilesDir
+    pub(crate) fn context_delete_file(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexExecutionResult> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+        let context = context_receiver(invocation)?;
+        let DexValue::String(name) = &invocation.arguments[1] else {
+            return None;
+        };
+        if name.contains('/') {
+            return Some(DexExecutionResult::Throw(
+                self.allocate_object("Ljava/lang/IllegalArgumentException;".to_owned()),
+            ));
+        }
+        let directory = self.ensure_context_private_directory(context, "files")?;
+        let file = DexValue::Reference(std::rc::Rc::from(format!(
+            "Ljava/io/File;:{directory}/{name}"
+        )));
+        let delete_invocation = DexInvocation {
+            arguments: smallvec::smallvec![file],
+            ..invocation.clone()
+        };
+        self.file_delete(&delete_invocation)
+            .map(DexExecutionResult::Int)
+    }
+
     pub(crate) fn context_database_path_file(
         &self,
         invocation: &DexInvocation,

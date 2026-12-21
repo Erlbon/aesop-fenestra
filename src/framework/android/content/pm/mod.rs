@@ -9,8 +9,10 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::content::intent::{
-    component_name_class_field, component_name_package_field,
+    allocate_component_name, component_name_class_field, component_name_package_field,
+    intent_component_field, intent_flags_field, intent_package_field,
 };
+use crate::framework::android::view::impls::helpers::intent_action_field;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::install::InstalledPackageArtifact;
 
@@ -19,6 +21,8 @@ use signature::new_signature;
 // cite: frameworks-base PackageManager.java#GET_SIGNATURES, GET_SIGNING_CERTIFICATES
 const GET_SIGNATURES: i32 = 0x0000_0040;
 const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
+const INTENT_ACTION_MAIN: &str = "android.intent.action.MAIN";
+const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
     StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
@@ -200,6 +204,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getInstallerPackageName",
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",
                 handler: return_null,
+            },
+            // cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
+            MethodSpec {
+                name: "getLaunchIntentForPackage",
+                proto: "(Ljava/lang/String;)Landroid/content/Intent;",
+                handler: get_launch_intent_for_package,
             },
             // cite: frameworks-base PackageManager.java#setComponentEnabledSetting
             MethodSpec {
@@ -538,6 +548,47 @@ fn installed_packages_now(call: &mut FrameworkCall<'_>) -> Vec<InstalledPackageA
         .collect();
     packages.extend(session_installed);
     packages
+}
+
+// cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
+// cite: frameworks-base Intent.java#ACTION_MAIN, FLAG_ACTIVITY_NEW_TASK
+fn get_launch_intent_for_package(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(name_arg) = call.arg(1) else {
+        return Ok(None);
+    };
+    let Some(package_name) = call.vm().string_text(name_arg) else {
+        return Ok(None);
+    };
+    if call.vm().package_name() == Some(package_name.as_str()) {
+        return Ok(None);
+    }
+    let Some(installed) = installed_packages_now(call)
+        .into_iter()
+        .find(|artifact| artifact.package_name == package_name)
+    else {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    };
+    let intent = call.alloc_object("Landroid/content/Intent;");
+    call.write_field(
+        &intent,
+        &intent_action_field(),
+        DexValue::String(Rc::from(INTENT_ACTION_MAIN)),
+    );
+    call.write_field(
+        &intent,
+        &intent_package_field(),
+        DexValue::String(Rc::from(package_name.as_str())),
+    );
+    call.write_field(
+        &intent,
+        &intent_flags_field(),
+        DexValue::Int(FLAG_ACTIVITY_NEW_TASK),
+    );
+    let component = allocate_component_name(call.vm(), &package_name, &installed.launch_activity);
+    call.write_field(&intent, &intent_component_field(), component);
+    Ok(Some(DexExecutionResult::Value(intent)))
 }
 
 // cite: frameworks-base PackageManager.java#getInstalledPackages

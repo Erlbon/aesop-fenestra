@@ -126,6 +126,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/io/File;",
                 handler: get_cache_dir,
             },
+            // cite: frameworks-base ContextImpl.java#deleteFile
+            MethodSpec {
+                name: "deleteFile",
+                proto: "(Ljava/lang/String;)Z",
+                handler: delete_file,
+            },
             // cite: frameworks-base Context.java#getFilesDir
             MethodSpec {
                 name: "getFilesDir",
@@ -600,6 +606,13 @@ fn is_credential_protected_storage(
         .vm()
         .context_is_private_storage(context, PrivateStorageKind::CredentialProtected)
         .map(DexExecutionResult::Int))
+}
+
+fn delete_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call.vm().context_delete_file(invocation))
 }
 
 fn get_database_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

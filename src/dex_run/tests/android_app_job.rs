@@ -1101,6 +1101,69 @@ fn get_installed_packages_lists_every_installed_package() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
+// cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
+// cite: frameworks-base Intent.java#ACTION_MAIN, FLAG_ACTIVITY_NEW_TASK
+#[test]
+fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
+    let directory =
+        std::env::temp_dir().join(format!("winedroid-pm-launch-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    let mut installed = installed_package("com.example.other", "7", b"c", &directory);
+    installed.launch_activity = "com.example.other.Main".to_owned();
+    program.installed_packages = vec![installed];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+    let launch_intent = |name: &str| {
+        value_of(invoke(
+            &program,
+            PACKAGE_MANAGER,
+            "getLaunchIntentForPackage",
+            "Landroid/content/Intent;",
+            &[STRING],
+            vec![manager.clone(), DexValue::String(Rc::from(name))],
+        ))
+    };
+
+    assert_eq!(launch_intent("com.example.absent"), DexValue::Null);
+
+    let intent = launch_intent("com.example.other");
+    let intent_call = |name: &str, return_type: &str| {
+        invoke(
+            &program,
+            "Landroid/content/Intent;",
+            name,
+            return_type,
+            &[],
+            vec![intent.clone()],
+        )
+    };
+    assert_eq!(
+        value_of(intent_call("getAction", STRING)),
+        DexValue::String(Rc::from("android.intent.action.MAIN"))
+    );
+    assert_eq!(
+        value_of(intent_call("getPackage", STRING)),
+        DexValue::String(Rc::from("com.example.other"))
+    );
+    assert_eq!(int_of(intent_call("getFlags", "I")), 0x1000_0000);
+    let component = value_of(intent_call(
+        "getComponent",
+        "Landroid/content/ComponentName;",
+    ));
+    assert_eq!(
+        value_of(invoke(
+            &program,
+            "Landroid/content/ComponentName;",
+            "getClassName",
+            STRING,
+            &[],
+            vec![component],
+        )),
+        DexValue::String(Rc::from("com.example.other.Main"))
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 // cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNING_CERTIFICATES, NameNotFoundException
 #[test]
 fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {

@@ -35,6 +35,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Landroid/os/Bundle;)V",
             handler: activity_on_create,
         },
+        // cite: frameworks-base Activity.java#onNewIntent
+        MethodSpec {
+            name: "onNewIntent",
+            proto: "(Landroid/content/Intent;)V",
+            handler: noop_void,
+        },
         MethodSpec {
             name: "onStart",
             proto: "()V",
