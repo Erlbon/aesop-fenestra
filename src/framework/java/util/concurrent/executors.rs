@@ -435,6 +435,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ScheduledExecutorService;",
                 handler: new_single_thread_scheduled_executor,
             },
+            // cite: libcore Executors.java#unconfigurableExecutorService, DelegatedExecutorService
+            MethodSpec {
+                name: "unconfigurableExecutorService",
+                proto: "(Ljava/util/concurrent/ExecutorService;)Ljava/util/concurrent/ExecutorService;",
+                handler: unconfigurable_executor_service,
+            },
             // cite: libcore Executors.java#defaultThreadFactory
             MethodSpec {
                 name: "defaultThreadFactory",
@@ -635,6 +641,21 @@ fn new_single_thread_scheduled_executor(
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.single"),
     ))))
+}
+
+// cite: libcore Executors.java#unconfigurableExecutorService, DelegatedExecutorService
+fn unconfigurable_executor_service(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(executor) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    if matches!(executor, DexValue::Null) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Value(executor)))
 }
 
 fn future_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
