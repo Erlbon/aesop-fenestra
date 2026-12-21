@@ -1482,3 +1482,141 @@ fn account_manager_get_returns_the_same_manager_for_every_context() {
         Some("Landroid/accounts/AccountManager;")
     );
 }
+
+// cite: frameworks-base Account.java#Account, CREATOR
+// cite: frameworks-base Parcel.java#writeString
+#[test]
+fn account_creator_reads_name_type_and_access_id_through_the_creator_interface() {
+    let program = DexProgram::new(Vec::new());
+    let parcel = new_parcel(&program);
+    for value in [
+        Some("alice@example.invalid"),
+        Some("org.example.test"),
+        None,
+    ] {
+        call(
+            &program,
+            &parcel,
+            "writeString",
+            "V",
+            &[STRING],
+            vec![value.map_or(DexValue::Null, text)],
+        );
+    }
+    set_position(&program, &parcel, 0);
+    let creator = FrameworkVm::bootstrap_static_field(
+        &program,
+        &crate::dex::DexFieldId {
+            class_descriptor: "Landroid/accounts/Account;".to_owned(),
+            name: "CREATOR".to_owned(),
+            type_descriptor: "Landroid/os/Parcelable$Creator;".to_owned(),
+        },
+    )
+    .expect("Account.CREATOR");
+
+    let DexExecutionResult::Value(account) = invoke(
+        &program,
+        "Landroid/os/Parcelable$Creator;",
+        "createFromParcel",
+        "Ljava/lang/Object;",
+        &[PARCEL],
+        vec![creator, parcel],
+    ) else {
+        panic!("createFromParcel should return an account");
+    };
+
+    let field = |name: &str| {
+        program.read_stored_instance_field(
+            &account,
+            &crate::dex::DexFieldId {
+                class_descriptor: "Landroid/accounts/Account;".to_owned(),
+                name: name.to_owned(),
+                type_descriptor: STRING.to_owned(),
+            },
+        )
+    };
+    assert_eq!(field("name"), Some(text("alice@example.invalid")));
+    assert_eq!(field("type"), Some(text("org.example.test")));
+    assert_eq!(field("accessId"), Some(DexValue::Null));
+}
+
+// cite: frameworks-base AccountManager.java#getAccountsByType
+#[test]
+fn account_manager_without_an_account_store_lists_no_accounts() {
+    let program = DexProgram::new(Vec::new());
+    let manager = program.allocate_object("Landroid/accounts/AccountManager;".to_owned());
+    let DexExecutionResult::Value(accounts) = invoke(
+        &program,
+        "Landroid/accounts/AccountManager;",
+        "getAccountsByType",
+        "[Landroid/accounts/Account;",
+        &[STRING],
+        vec![manager, text("org.example.test")],
+    ) else {
+        panic!("getAccountsByType should return an array");
+    };
+    assert_eq!(FrameworkVm::array_len(&program, &accounts), Some(0));
+}
+
+// cite: GmsCore SafeParcelWriter.java#writeParcelable
+// cite: frameworks-base Account.java#writeToParcel
+#[test]
+fn parcel_script_nests_safe_parcelable_and_account_inside_a_field() {
+    let client = DexProgram::new(Vec::new()).into_shared();
+    let mut parcel = crate::parcel_script::build_parcel(
+        &*client,
+        None,
+        "safe[1=int:1;2=safe[1=int:2;2=account:a|t;3=int:0]]",
+    )
+    .expect("script");
+    parcel.set_position(0);
+    assert_eq!(parcel.read_i32(), 0xFFFF_4F45_u32 as i32);
+    parcel.read_i32();
+    assert_eq!(parcel.read_i32(), 4 << 16 | 1);
+    assert_eq!(parcel.read_i32(), 1);
+    let nested_header = parcel.read_i32();
+    assert_eq!(nested_header & 0xFFFF, 2);
+    assert_eq!(nested_header >> 16, parcel.available() as i32);
+    assert_eq!(parcel.read_i32(), 0xFFFF_4F45_u32 as i32);
+    parcel.read_i32();
+    assert_eq!(parcel.read_i32(), 4 << 16 | 1);
+    assert_eq!(parcel.read_i32(), 2);
+    parcel.read_i32();
+    assert_eq!(parcel.read_string().as_deref(), Some("a"));
+    assert_eq!(parcel.read_string().as_deref(), Some("t"));
+    assert_eq!(parcel.read_string(), None);
+}
+
+// cite: libcore Class.java#getDeclaredField
+// cite: art java_lang_reflect_Field.cc#GetFieldValue
+#[test]
+fn reflection_reads_the_creator_static_field_of_a_framework_parcelable() {
+    let program = DexProgram::new(Vec::new());
+    let account_class =
+        DexValue::Reference(Rc::from("Ljava/lang/Class;:Landroid/accounts/Account;"));
+    let DexExecutionResult::Value(field) = invoke(
+        &program,
+        "Ljava/lang/Class;",
+        "getDeclaredField",
+        "Ljava/lang/reflect/Field;",
+        &[STRING],
+        vec![account_class, text("CREATOR")],
+    ) else {
+        panic!("getDeclaredField should return a field");
+    };
+
+    let DexExecutionResult::Value(creator) = invoke(
+        &program,
+        "Ljava/lang/reflect/Field;",
+        "get",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;"],
+        vec![field, DexValue::Null],
+    ) else {
+        panic!("Field.get should return the creator");
+    };
+    assert_eq!(
+        value_class_descriptor(&creator),
+        Some("Landroid/accounts/Account$1;")
+    );
+}

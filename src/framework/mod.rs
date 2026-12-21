@@ -281,6 +281,17 @@ impl FrameworkRegistry {
             .copied()
     }
 
+    pub(crate) fn static_field_type(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+    ) -> Option<&'static str> {
+        self.static_fields
+            .keys()
+            .find(|(class, field, _)| *class == class_descriptor && *field == name)
+            .map(|(_, _, type_descriptor)| *type_descriptor)
+    }
+
     #[inline]
     pub(crate) fn instance_field(
         &self,
