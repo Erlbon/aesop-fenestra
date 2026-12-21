@@ -242,6 +242,10 @@ impl dyn FrameworkVm + '_ {
 
         let value = match component {
             "scheme" => scheme.map(str::to_owned),
+            "schemeSpecificPart" => {
+                let (_, rest) = text.split_once(':')?;
+                Some(rest.split('#').next().unwrap_or(rest).to_owned())
+            }
             "query" => query.map(str::to_owned),
             "fragment" => fragment.map(str::to_owned),
             "authority" | "host" => authority.map(str::to_owned),
@@ -440,6 +444,27 @@ impl dyn FrameworkVm + '_ {
             .entry(filter_key)
             .or_default()
             .push(action.clone().to_string());
+
+        Some(())
+    }
+
+    pub(crate) fn add_intent_filter_data_scheme(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let filter_key = map_identity_key(&invocation.arguments[0]);
+        let DexValue::String(scheme) = &invocation.arguments[1] else {
+            return None;
+        };
+
+        self.framework()
+            .app
+            .borrow_mut()
+            .intent_filter_data_schemes
+            .entry(filter_key)
+            .or_default()
+            .push(scheme.to_string());
 
         Some(())
     }

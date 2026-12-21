@@ -2106,6 +2106,15 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
             std::rc::Rc::from("top")
         )))
     );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &component("getSchemeSpecificPart", "Ljava/lang/String;"),
+            Some(&test_invocation(vec![uri.clone()]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("//host/notes/edit?noteId=1&noteColor=-657931")
+        )))
+    );
 
     let get_query_parameter = DexMethodId {
         class_descriptor: "Landroid/net/Uri;".to_owned(),
