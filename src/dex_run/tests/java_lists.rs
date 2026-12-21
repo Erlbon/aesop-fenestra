@@ -105,6 +105,20 @@ fn builtin_list_iterator_at_supports_previous_and_next() {
     };
     let iterator_invocation = test_invocation(vec![iterator]);
 
+    // cite: libcore ArrayList.java#nextIndex
+    let next_index = DexMethodId {
+        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
+        name: "nextIndex".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "I".to_owned(),
+            return_type: "I".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&next_index, Some(&iterator_invocation)),
+        Some(DexExecutionResult::Int(2))
+    );
     assert_eq!(
         program.invoke_builtin_method(&has_previous, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(1))
@@ -112,6 +126,10 @@ fn builtin_list_iterator_at_supports_previous_and_next() {
     assert_eq!(
         program.invoke_builtin_method(&previous, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(second))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&next_index, Some(&iterator_invocation)),
+        Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
         program.invoke_builtin_method(&previous, Some(&iterator_invocation)),

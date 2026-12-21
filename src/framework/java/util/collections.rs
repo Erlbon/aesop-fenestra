@@ -39,6 +39,12 @@ const LIST_ITERATOR_METHODS: &[MethodSpec] = &[
         proto: "()Z",
         handler: iterator_has_previous,
     },
+    // cite: libcore ArrayList.java#nextIndex
+    MethodSpec {
+        name: "nextIndex",
+        proto: "()I",
+        handler: iterator_next_index,
+    },
     MethodSpec {
         name: "previous",
         proto: "()Ljava/lang/Object;",
@@ -1827,6 +1833,13 @@ fn iterator_has_previous(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     Ok(call
         .vm()
         .iterator_has_previous(call.invocation())
+        .map(DexExecutionResult::Int))
+}
+
+fn iterator_next_index(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .vm()
+        .iterator_next_index(call.invocation())
         .map(DexExecutionResult::Int))
 }
 

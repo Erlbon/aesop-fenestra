@@ -231,6 +231,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: is_interface,
             },
+            // cite: libcore Class.java#isSynthetic, isAnnotation
+            MethodSpec {
+                name: "isSynthetic",
+                proto: "()Z",
+                handler: is_synthetic,
+            },
+            MethodSpec {
+                name: "isAnnotation",
+                proto: "()Z",
+                handler: is_annotation,
+            },
             MethodSpec {
                 name: "isInstance",
                 proto: "(Ljava/lang/Object;)Z",
@@ -607,6 +618,26 @@ fn is_interface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(call
         .vm()
         .class_is_interface(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn is_synthetic(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_is_synthetic(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn is_annotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_is_annotation(invocation)
         .map(DexExecutionResult::Int))
 }
 

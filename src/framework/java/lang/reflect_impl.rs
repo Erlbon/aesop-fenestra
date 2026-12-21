@@ -928,6 +928,23 @@ impl dyn FrameworkVm + '_ {
         Some(i32::from(is_interface))
     }
 
+    // cite: libcore Class.java#isSynthetic, isAnnotation, getModifiers
+    pub(crate) fn class_is_synthetic(&self, invocation: &DexInvocation) -> Option<i32> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let loaded_class = self.load_class(descriptor)?;
+        Some(i32::from(
+            loaded_class.class_def.access_flags & JAVA_ACC_SYNTHETIC != 0,
+        ))
+    }
+
+    pub(crate) fn class_is_annotation(&self, invocation: &DexInvocation) -> Option<i32> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let loaded_class = self.load_class(descriptor)?;
+        Some(i32::from(
+            loaded_class.class_def.access_flags & JAVA_ACC_ANNOTATION != 0,
+        ))
+    }
+
     // cite: libcore Class.java#isEnum (getSuperclass() == Enum.class)
     pub(crate) fn class_is_enum(&self, invocation: &DexInvocation) -> Option<i32> {
         let descriptor = class_reference_descriptor(invocation)?;
@@ -1927,6 +1944,7 @@ pub(crate) fn reflect_method_reference(value: &DexValue) -> Option<(&str, &str)>
 }
 
 const JAVA_ACC_ENUM: u32 = 0x4000;
+const JAVA_ACC_ANNOTATION: u32 = 0x2000;
 const REFLECT_ACC_PUBLIC: u32 = 0x0001;
 const REFLECT_ACC_STATIC: u32 = 0x0008;
 
