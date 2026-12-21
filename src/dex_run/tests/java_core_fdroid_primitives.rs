@@ -770,6 +770,80 @@ fn frameworks_base_uri_from_parts_and_append_path_encode_unreserved_only() {
 }
 
 #[test]
+fn frameworks_base_intent_create_chooser_wraps_the_target_with_permission_flags() {
+    // cite: frameworks-base Intent.java#createChooser, ACTION_CHOOSER, EXTRA_INTENT, EXTRA_TITLE
+    let program = DexProgram::new(Vec::new());
+    let target = program.allocate_object("Landroid/content/Intent;".to_owned());
+    let set_flags = test_method(
+        "Landroid/content/Intent;",
+        "setFlags",
+        "Landroid/content/Intent;",
+        &["I"],
+    );
+    invoke_value(
+        &program,
+        &set_flags,
+        vec![target.clone(), DexValue::Int(0x1000_0001)],
+    )
+    .expect("setFlags");
+    let create_chooser = test_method(
+        "Landroid/content/Intent;",
+        "createChooser",
+        "Landroid/content/Intent;",
+        &["Landroid/content/Intent;", "Ljava/lang/CharSequence;"],
+    );
+    let chooser = invoke_value(
+        &program,
+        &create_chooser,
+        vec![target.clone(), string_value("Share with")],
+    )
+    .expect("createChooser");
+
+    let call = |name: &str, return_type: &str, parameters: &[&str], arguments: Vec<DexValue>| {
+        let method = test_method("Landroid/content/Intent;", name, return_type, parameters);
+        invoke_value(&program, &method, arguments).expect(name)
+    };
+    assert_eq!(
+        call(
+            "getAction",
+            "Ljava/lang/String;",
+            &[],
+            vec![chooser.clone()]
+        ),
+        string_value("android.intent.action.CHOOSER")
+    );
+    let get_flags = test_method("Landroid/content/Intent;", "getFlags", "I", &[]);
+    assert_eq!(
+        invoke_int(&program, &get_flags, vec![chooser.clone()]),
+        Some(1)
+    );
+    assert_eq!(
+        call(
+            "getParcelableExtra",
+            "Ljava/lang/Object;",
+            &["Ljava/lang/String;", "Ljava/lang/Class;"],
+            vec![
+                chooser.clone(),
+                string_value("android.intent.extra.INTENT"),
+                DexValue::Reference(std::rc::Rc::from(
+                    "Ljava/lang/Class;:Landroid/content/Intent;"
+                )),
+            ]
+        ),
+        target
+    );
+    assert_eq!(
+        call(
+            "getStringExtra",
+            "Ljava/lang/String;",
+            &["Ljava/lang/String;"],
+            vec![chooser, string_value("android.intent.extra.TITLE")]
+        ),
+        string_value("Share with")
+    );
+}
+
+#[test]
 fn frameworks_base_intent_set_type_clears_the_data() {
     // cite: frameworks-base Intent.java#setType, setData, getData, getType
     let program = DexProgram::new(Vec::new());

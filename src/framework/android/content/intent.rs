@@ -1,7 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::android::view::impls::helpers::intent_data_uri_field;
+use crate::framework::android::view::impls::helpers::{intent_action_field, intent_data_uri_field};
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -80,6 +80,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "putExtra",
                 proto: "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
                 handler: put_object_extra,
+            },
+            // cite: frameworks-base Intent.java#createChooser
+            MethodSpec {
+                name: "createChooser",
+                proto: "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+                handler: create_chooser,
             },
             // cite: frameworks-base Intent.java#setType
             MethodSpec {
@@ -468,13 +474,58 @@ pub(crate) fn allocate_component_name(
     component
 }
 
-fn intent_flags_field() -> DexFieldId {
+pub(crate) fn intent_flags_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         name: "mFlags".to_owned(),
         type_descriptor: "I".to_owned(),
     }
 }
+
+// cite: frameworks-base Intent.java#createChooser, ACTION_CHOOSER, EXTRA_INTENT, EXTRA_TITLE
+fn create_chooser(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([target, title]) = call.args() else {
+        return Ok(None);
+    };
+    let target = target.clone();
+    let title = title.clone();
+    let chooser = call.alloc_object("Landroid/content/Intent;");
+    call.write_field(
+        &chooser,
+        &intent_action_field(),
+        DexValue::String(std::rc::Rc::from("android.intent.action.CHOOSER")),
+    );
+    put_string_extra_value(
+        call,
+        &chooser,
+        "android.intent.extra.INTENT".to_owned(),
+        target.clone(),
+    );
+    if !matches!(title, DexValue::Null) {
+        put_string_extra_value(
+            call,
+            &chooser,
+            "android.intent.extra.TITLE".to_owned(),
+            title,
+        );
+    }
+    let target_flags = match call.read_field(&target, &intent_flags_field()) {
+        Some(DexValue::Int(flags)) => flags,
+        _ => 0,
+    };
+    let permission_flags = target_flags & INTENT_URI_PERMISSION_FLAGS;
+    if permission_flags != 0 {
+        call.write_field(
+            &chooser,
+            &intent_flags_field(),
+            DexValue::Int(permission_flags),
+        );
+    }
+    Ok(Some(DexExecutionResult::Value(chooser)))
+}
+
+// cite: frameworks-base Intent.java#FLAG_GRANT_READ_URI_PERMISSION, FLAG_GRANT_WRITE_URI_PERMISSION, FLAG_GRANT_PERSISTABLE_URI_PERMISSION, FLAG_GRANT_PREFIX_URI_PERMISSION
+const INTENT_URI_PERMISSION_FLAGS: i32 = 0x1 | 0x2 | 0x40 | 0x80;
 
 // cite: frameworks-base Intent.java#getFlags
 fn intent_get_flags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -617,7 +668,7 @@ fn intent_extras_field() -> DexFieldId {
     }
 }
 
-fn intent_package_field() -> DexFieldId {
+pub(crate) fn intent_package_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         name: "mPackage".to_owned(),

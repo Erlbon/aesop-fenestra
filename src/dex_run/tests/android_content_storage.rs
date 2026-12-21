@@ -194,6 +194,71 @@ fn context_impl_get_files_dir_returns_android_guest_path() {
 }
 
 #[test]
+fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
+    // cite: frameworks-base ContextImpl.java#deleteFile, makeFilename
+    // cite: libcore File.java#list
+    let app_dir = test_app_data_dir("context_delete_file");
+    let data_dir = app_dir.join("apps/com.example/data");
+    let shared_dir = app_dir.join("storage");
+    fs::create_dir_all(data_dir.join("files")).expect("files dir should be created");
+    fs::create_dir_all(&shared_dir).expect("shared dir should be created");
+    fs::write(data_dir.join("files/keep.txt"), b"k").unwrap();
+    fs::write(data_dir.join("files/drop.txt"), b"d").unwrap();
+    let program =
+        DexProgram::with_guest_filesystem(Vec::new(), "com.example", data_dir.clone(), shared_dir)
+            .expect("program should load guest filesystem");
+    let context = DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;.bootstrap"));
+    let delete_file = DexMethodId {
+        class_descriptor: "Landroid/content/Context;".to_owned(),
+        name: "deleteFile".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "ZL".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+    let call = |name: &str| {
+        program.invoke_builtin_method(
+            &delete_file,
+            Some(&test_invocation(vec![
+                context.clone(),
+                DexValue::String(std::rc::Rc::from(name)),
+            ])),
+        )
+    };
+
+    assert_eq!(call("drop.txt"), Some(DexExecutionResult::Int(1)));
+    assert_eq!(call("drop.txt"), Some(DexExecutionResult::Int(0)));
+    assert!(!data_dir.join("files/drop.txt").exists());
+    assert!(data_dir.join("files/keep.txt").exists());
+    assert!(matches!(
+        call("sub/keep.txt"),
+        Some(DexExecutionResult::Throw(_))
+    ));
+
+    let list = DexMethodId {
+        class_descriptor: "Ljava/io/File;".to_owned(),
+        name: "list".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "[Ljava/lang/String;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let Some(DexExecutionResult::Value(names)) = program.invoke_builtin_method(
+        &list,
+        Some(&test_invocation(vec![DexValue::Reference(
+            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files"),
+        )])),
+    ) else {
+        panic!("File.list should return an array");
+    };
+    assert_eq!(FrameworkVm::array_len(&program, &names), Some(1));
+
+    fs::remove_dir_all(app_dir).ok();
+}
+
+#[test]
 fn package_manager_check_permission_matches_package_name_and_grant_state() {
     // cite: frameworks-base ApplicationPackageManager.java#checkPermission
     // cite: frameworks-base PermissionManager.java#checkPackageNamePermission
