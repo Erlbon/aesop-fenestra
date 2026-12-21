@@ -1164,6 +1164,42 @@ fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
+// cite: frameworks-base Instrumentation.java#execStartActivity
+// cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
+#[test]
+fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
+    let directory = std::env::temp_dir().join(format!("winedroid-pm-start-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    program.package_name = Some("com.example.own".to_owned());
+    let mut installed = installed_package("com.example.other", "7", b"c", &directory);
+    installed.launch_activity = "com.example.other.Main".to_owned();
+    program.installed_packages = vec![installed];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+    let intent = value_of(invoke(
+        &program,
+        PACKAGE_MANAGER,
+        "getLaunchIntentForPackage",
+        "Landroid/content/Intent;",
+        &[STRING],
+        vec![manager, DexValue::String(Rc::from("com.example.other"))],
+    ));
+    let activity = program.allocate_object("Lcom/example/own/Main;".to_owned());
+
+    program
+        .fw()
+        .start_activity_from_intent(&test_invocation(vec![activity, intent]), 0)
+        .expect("startActivity for an installed package should enqueue a launch");
+
+    assert_eq!(
+        program.take_host_actions(),
+        vec![DexHostAction::LaunchPackage {
+            package_name: "com.example.other".to_owned()
+        }]
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
 // cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNING_CERTIFICATES, NameNotFoundException
 #[test]
 fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {

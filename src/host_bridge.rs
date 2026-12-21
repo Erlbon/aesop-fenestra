@@ -23,7 +23,36 @@ pub fn run_host_actions(actions: &[DexHostAction]) -> Result<()> {
 fn run_host_action(action: &DexHostAction) -> Result<()> {
     match action {
         DexHostAction::OpenBrowser { url } => open_browser_url(url),
+        DexHostAction::LaunchPackage { package_name } => launch_package(package_name),
     }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn launch_package(package_name: &str) -> Result<()> {
+    let executable = env::current_exe().map_err(|error| {
+        WinedroidError::with_source(
+            format!("cannot locate winedroid to launch a package\npackage: {package_name}"),
+            error,
+        )
+    })?;
+    Command::new(executable)
+        .arg("launch")
+        .arg(package_name)
+        .spawn()
+        .map(drop)
+        .map_err(|error| {
+            WinedroidError::with_source(
+                format!("failed to launch package\npackage: {package_name}"),
+                error,
+            )
+        })
+}
+
+#[cfg(target_os = "emscripten")]
+fn launch_package(package_name: &str) -> Result<()> {
+    Err(WinedroidError::new(format!(
+        "launching another package is not available in the web build\npackage: {package_name}"
+    )))
 }
 
 #[cfg(not(target_os = "emscripten"))]
