@@ -2556,3 +2556,35 @@ fn system_get_property_tmpdir_is_the_application_cache_directory() {
 
     fs::remove_dir_all(app_dir).ok();
 }
+
+// cite: libcore System.java#setProperty, getProperty
+#[test]
+fn system_set_property_returns_the_previous_value_and_is_read_back() {
+    let program = DexProgram::new(Vec::new());
+    let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
+    let set = |value: &str| {
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/lang/System;",
+                "setProperty",
+                "Ljava/lang/String;",
+                &["Ljava/lang/String;", "Ljava/lang/String;"],
+            ),
+            Some(&test_invocation(vec![text("example.key"), text(value)])),
+        )
+    };
+    assert_eq!(set("one"), Some(DexExecutionResult::Value(DexValue::Null)));
+    assert_eq!(set("two"), Some(DexExecutionResult::Value(text("one"))));
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/lang/System;",
+                "getProperty",
+                "Ljava/lang/String;",
+                &["Ljava/lang/String;"],
+            ),
+            Some(&test_invocation(vec![text("example.key")])),
+        ),
+        Some(DexExecutionResult::Value(text("two")))
+    );
+}

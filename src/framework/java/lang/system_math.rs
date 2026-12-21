@@ -245,6 +245,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: system_get_property,
             },
             MethodSpec {
+                name: "setProperty",
+                proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                handler: system_set_property,
+            },
+            MethodSpec {
                 name: "arraycopy",
                 proto: "(Ljava/lang/Object;ILjava/lang/Object;II)V",
                 handler: system_arraycopy,
@@ -349,6 +354,14 @@ fn system_get_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
+    // cite: libcore System.java#getProperty
+    if let Some(DexValue::String(key)) = invocation.arguments.first() {
+        if let Some(value) = call.app().system_properties.get(key.as_ref()) {
+            return Ok(Some(DexExecutionResult::Value(DexValue::String(
+                std::rc::Rc::from(value.as_str()),
+            ))));
+        }
+    }
     // cite: frameworks-base ActivityThread.java#handleBindApplication
     if let Some(DexValue::String(key)) = invocation.arguments.first() {
         if key.as_ref() == "java.io.tmpdir" {
@@ -363,6 +376,26 @@ fn system_get_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         }
     }
     Ok(java_text::system_get_property(invocation).map(DexExecutionResult::Value))
+}
+
+// cite: libcore System.java#setProperty, checkKey
+fn system_set_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(DexValue::String(key)), Some(DexValue::String(value))) = (call.arg(0), call.arg(1))
+    else {
+        return Ok(None);
+    };
+    if key.is_empty() {
+        return Ok(None);
+    }
+    let previous = call
+        .app_mut()
+        .system_properties
+        .insert(key.to_string(), value.to_string());
+    Ok(Some(DexExecutionResult::Value(
+        previous.map_or(DexValue::Null, |text| {
+            DexValue::String(std::rc::Rc::from(text))
+        }),
+    )))
 }
 
 fn system_arraycopy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
