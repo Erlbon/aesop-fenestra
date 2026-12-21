@@ -1,3 +1,6 @@
+use crate::framework::android::content::intent::{
+    component_name_package_field, intent_component_field,
+};
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -364,11 +367,40 @@ impl dyn FrameworkVm + '_ {
         class_reference_descriptor_from_value(&target_class).map(ToOwned::to_owned)
     }
 
+    // cite: frameworks-base Instrumentation.java#execStartActivity
+    fn start_activity_other_package(&self, invocation: &DexInvocation) -> Option<String> {
+        let intent = invocation.arguments.get(1)?;
+        let component = self.read_stored_instance_field(intent, &intent_component_field())?;
+        let Some(DexValue::String(package)) =
+            self.read_stored_instance_field(&component, &component_name_package_field())
+        else {
+            return None;
+        };
+        if self.package_name() == Some(&*package) {
+            return None;
+        }
+        let session_installed = self.framework().app.borrow();
+        let installed = self
+            .installed_packages()
+            .iter()
+            .chain(session_installed.session_installed_packages.iter())
+            .any(|artifact| artifact.package_name == *package);
+        installed.then(|| package.to_string())
+    }
+
     pub(crate) fn start_activity_from_intent(
         &self,
         invocation: &DexInvocation,
         depth: usize,
     ) -> Result<()> {
+        if let Some(package_name) = self.start_activity_other_package(invocation) {
+            self.framework()
+                .app
+                .borrow_mut()
+                .host_actions
+                .push(DexHostAction::LaunchPackage { package_name });
+            return Ok(());
+        }
         if let Some(target) = self.start_activity_target_class(invocation) {
             let launch_intent = invocation.arguments.get(1).cloned();
             self.start_activity_on_create(&target, launch_intent, depth + 1)?;

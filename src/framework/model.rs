@@ -23,6 +23,7 @@ pub struct DexUiPumpResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DexHostAction {
     OpenBrowser { url: String },
+    LaunchPackage { package_name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
