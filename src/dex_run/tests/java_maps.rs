@@ -1087,3 +1087,56 @@ fn builtin_map_matches_guest_keys_by_their_equals_method_only() {
         program.invoke_builtin_method(&clear, Some(&test_invocation(vec![map.clone()])));
     }
 }
+
+// cite: libcore AbstractCollection.java#contains
+// cite: libcore HashSet.java#contains
+#[test]
+fn collection_contains_on_a_hash_set_uses_the_guest_equals_method() {
+    let always_equal = TestClass {
+        descriptor: "Ltest/AlwaysEqual;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "equals",
+                return_type: "Z",
+                parameters: &["Ljava/lang/Object;"],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::Const4(0, 1), Op::Return(0)],
+            },
+        ],
+    };
+    let dex_file = crate::dex::parse_dex_file("always_equal.dex", build_dex(&always_equal))
+        .expect("always equal dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let object = "Ljava/lang/Object;";
+    let vm: &dyn crate::framework::vm::FrameworkVm = &program;
+    let set = program.allocate_object("Ljava/util/HashSet;".to_owned());
+    let stored = program.allocate_object("Ltest/AlwaysEqual;".to_owned());
+    let lookup = program.allocate_object("Ltest/AlwaysEqual;".to_owned());
+    vm.invoke_java_collection_equality_method(
+        &test_method("Ljava/util/HashSet;", "add", "Z", &[object]),
+        &test_invocation(vec![set.clone(), stored]),
+        0,
+    )
+    .expect("add");
+
+    assert_eq!(
+        vm.invoke_java_collection_equality_method(
+            &test_method("Ljava/util/Collection;", "contains", "Z", &[object]),
+            &test_invocation(vec![set, lookup]),
+            0,
+        )
+        .expect("contains"),
+        Some(DexExecutionResult::Int(1))
+    );
+}
