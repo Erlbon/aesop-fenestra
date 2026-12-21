@@ -6,6 +6,7 @@ pub(crate) mod impls;
 pub(crate) mod jar;
 pub(crate) mod map;
 pub(crate) mod misc;
+pub(crate) mod optional;
 pub(crate) mod regex;
 pub(crate) mod service_loader;
 pub(crate) mod stream;

@@ -1001,3 +1001,47 @@ fn libcore_idn_to_ascii_passes_ascii_hosts_and_leaves_unicode_missing() {
         None
     );
 }
+
+#[test]
+fn libcore_optional_of_nullable_wraps_and_reads_back_a_value() {
+    // cite: libcore Optional.java#ofNullable, isPresent, get, orElse
+    let program = DexProgram::new(Vec::new());
+    let optional = "Ljava/util/Optional;";
+    let object = "Ljava/lang/Object;";
+    let of_nullable = test_method(optional, "ofNullable", optional, &[object]);
+    let is_present = test_method(optional, "isPresent", "Z", &[]);
+    let get = test_method(optional, "get", object, &[]);
+    let or_else = test_method(optional, "orElse", object, &[object]);
+
+    let present = invoke_value(&program, &of_nullable, vec![string_value("on")]).expect("optional");
+    assert_eq!(
+        invoke_int(&program, &is_present, vec![present.clone()]),
+        Some(1)
+    );
+    assert_eq!(
+        invoke_value(&program, &get, vec![present.clone()]),
+        Some(string_value("on"))
+    );
+    assert_eq!(
+        invoke_value(&program, &or_else, vec![present, string_value("off")]),
+        Some(string_value("on"))
+    );
+
+    let absent = invoke_value(&program, &of_nullable, vec![DexValue::Null]).expect("optional");
+    assert_eq!(
+        invoke_int(&program, &is_present, vec![absent.clone()]),
+        Some(0)
+    );
+    assert_eq!(
+        invoke_value(
+            &program,
+            &or_else,
+            vec![absent.clone(), string_value("off")]
+        ),
+        Some(string_value("off"))
+    );
+    assert!(matches!(
+        program.invoke_builtin_method(&get, Some(&test_invocation(vec![absent]))),
+        Some(DexExecutionResult::Throw(_))
+    ));
+}
