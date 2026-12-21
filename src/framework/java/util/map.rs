@@ -1,7 +1,8 @@
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
+    ACC_PUBLIC, ACC_STATIC,
 };
 
 const MAP_ENTRY_METHODS: &[MethodSpec] = &[
@@ -830,6 +831,34 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: MAP_ENTRY_METHODS,
     },
+    // cite: libcore AbstractMap.java#SimpleImmutableEntry
+    FrameworkClassSpec {
+        descriptor: SIMPLE_IMMUTABLE_ENTRY,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/util/Map$Entry;", "Ljava/io/Serializable;"],
+        modifiers: ACC_PUBLIC | ACC_STATIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/Object;Ljava/lang/Object;)V",
+                handler: simple_immutable_entry_init,
+            },
+            MethodSpec {
+                name: "getKey",
+                proto: "()Ljava/lang/Object;",
+                handler: simple_immutable_entry_get_key,
+            },
+            MethodSpec {
+                name: "getValue",
+                proto: "()Ljava/lang/Object;",
+                handler: simple_immutable_entry_get_value,
+            },
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/util/AbstractMap;",
         superclass: Some("Ljava/lang/Object;"),
@@ -1003,6 +1032,52 @@ fn map_entry_get_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(call
         .vm()
         .map_entry_value(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+const SIMPLE_IMMUTABLE_ENTRY: &str = "Ljava/util/AbstractMap$SimpleImmutableEntry;";
+
+fn simple_immutable_entry_field(name: &str) -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: SIMPLE_IMMUTABLE_ENTRY.to_owned(),
+        type_descriptor: "Ljava/lang/Object;".to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+// cite: libcore AbstractMap.java#SimpleImmutableEntry
+fn simple_immutable_entry_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(entry), Some(key), Some(value)) = (
+        call.arg(0).cloned(),
+        call.arg(1).cloned(),
+        call.arg(2).cloned(),
+    ) else {
+        return Ok(None);
+    };
+    call.write_field(&entry, &simple_immutable_entry_field("key"), key);
+    call.write_field(&entry, &simple_immutable_entry_field("value"), value);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn simple_immutable_entry_get_key(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(entry) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    Ok(call
+        .read_field(&entry, &simple_immutable_entry_field("key"))
+        .map(DexExecutionResult::Value))
+}
+
+fn simple_immutable_entry_get_value(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(entry) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    Ok(call
+        .read_field(&entry, &simple_immutable_entry_field("value"))
         .map(DexExecutionResult::Value))
 }
 
