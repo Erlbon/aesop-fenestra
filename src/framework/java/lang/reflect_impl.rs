@@ -818,7 +818,7 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
-    fn reflected_method_site(&self, method: &DexValue) -> Option<(usize, u32)> {
+    pub(crate) fn reflected_method_site(&self, method: &DexValue) -> Option<(usize, u32)> {
         let (class_descriptor, method_name, proto_key) = reflect_method_parts(method)?;
         let loaded_class = self.load_class(class_descriptor)?;
         let dex_file = &self.dex_files()[loaded_class.dex_file_index];
@@ -1005,6 +1005,11 @@ impl dyn FrameworkVm + '_ {
             }
             // cite: art dex_file_annotations.cc#ProcessAnnotationValue (kEnum reads the static field)
             DexAnnotationValue::Enum(field) => {
+                // cite: art dex_file_annotations.cc#ProcessAnnotationValue
+                match self.ensure_class_initialized(&field.class_descriptor, 0) {
+                    Ok(ClassInitializationResult::Complete) => {}
+                    _ => return None,
+                }
                 self.enum_value_by_name(&field.class_descriptor, &field.name)
             }
             DexAnnotationValue::Annotation(_) | DexAnnotationValue::Unsupported { .. } => None,
@@ -1033,6 +1038,31 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or_else(|| is_bootstrap_interface_descriptor(descriptor));
 
         Some(i32::from(is_interface))
+    }
+
+    // cite: libcore Class.java#getTypeParameters, getGenericSignatureAnnotation
+    // cite: libcore GenericSignatureParser.java#parseForClass
+    pub(crate) fn class_get_type_parameters(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let loaded_class = self.load_class(descriptor)?;
+        let signature = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+            .ok()?
+            .into_iter()
+            .find(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;");
+        if let Some(annotation) = signature {
+            let parts = annotation.elements.into_iter().find_map(|element| {
+                match (element.name == "value", element.value) {
+                    (true, DexAnnotationValue::Array(parts)) => Some(parts),
+                    _ => None,
+                }
+            })?;
+            match parts.first()? {
+                DexAnnotationValue::String(first) if !first.starts_with('<') => {}
+                _ => return None,
+            }
+        }
+        Some(self.allocate_filled_array("[Ljava/lang/reflect/TypeVariable;".to_owned(), Vec::new()))
     }
 
     // cite: libcore Class.java#isSynthetic, isAnnotation, getModifiers
@@ -1393,6 +1423,16 @@ impl dyn FrameworkVm + '_ {
     ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 3 {
             return Ok(None);
+        }
+        if let Some(arguments) = self.reflect_method_argument_values(&invocation.arguments[2]) {
+            if let Some(result) = self.proxy_dispatch_reflected(
+                &invocation.arguments[0],
+                &invocation.arguments[1],
+                &arguments,
+                depth,
+            )? {
+                return Ok(Some(result));
+            }
         }
         let Some((class_descriptor, name, key)) = reflect_method_parts(&invocation.arguments[0])
         else {
@@ -1799,6 +1839,10 @@ impl dyn FrameworkVm + '_ {
         }
         visited.push(candidate.to_owned());
 
+        if let Some(matches) = self.proxy_class_matches_type(candidate, target) {
+            return matches;
+        }
+
         let Some(loaded_class) = self.load_class(candidate) else {
             return self.bootstrap_descriptor_matches_type(candidate, target, visited);
         };
@@ -1935,7 +1979,7 @@ fn class_new_instance_pretty_class(descriptor: &str) -> Result<String> {
     Ok(format!("java.lang.Class<{name}>"))
 }
 
-fn primitive_descriptor_to_java_name(descriptor: &str) -> Option<&'static str> {
+pub(crate) fn primitive_descriptor_to_java_name(descriptor: &str) -> Option<&'static str> {
     match descriptor {
         "Z" => Some("boolean"),
         "B" => Some("byte"),
@@ -2068,7 +2112,7 @@ pub(crate) fn reflect_method_parts(value: &DexValue) -> Option<(&str, &str, &str
 }
 
 // cite: art dex_file.h#Signature (the `(params)return` descriptor form)
-fn reflect_proto_key(proto: &crate::dex::DexProto) -> String {
+pub(crate) fn reflect_proto_key(proto: &crate::dex::DexProto) -> String {
     format!("({}){}", proto.parameters.concat(), proto.return_type)
 }
 
@@ -2241,7 +2285,7 @@ impl dyn FrameworkVm + '_ {
             .then_some(())
     }
 
-    fn unbox_reflected_field_value(
+    pub(crate) fn unbox_reflected_field_value(
         &self,
         field: &DexFieldId,
         value: &DexValue,

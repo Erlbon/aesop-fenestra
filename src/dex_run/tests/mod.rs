@@ -39,6 +39,7 @@ mod java_net_tls;
 mod java_nio_char_buffer;
 mod java_reflection;
 mod java_reflection_methods;
+mod java_reflection_proxy;
 mod java_regex_util;
 mod java_sets_collections;
 mod java_string_text;

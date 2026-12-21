@@ -190,3 +190,16 @@ fn class_get_enclosing_class_is_null_for_top_level_class() {
         Some(DexValue::Null)
     );
 }
+
+// cite: libcore Class.java#getTypeParameters, getGenericSignatureAnnotation
+#[test]
+fn class_get_type_parameters_is_empty_for_a_class_without_generic_signature() {
+    let program = contract_program();
+
+    let parameters = program
+        .fw()
+        .class_get_type_parameters(&test_invocation(vec![class_reference(CONTRACT)]))
+        .expect("type parameters");
+
+    assert_eq!(program.array_to_vec(&parameters), Some(Vec::new()));
+}

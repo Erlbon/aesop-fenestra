@@ -13,6 +13,7 @@ mod nio;
 mod object_map;
 mod ordered_entries;
 mod parcel;
+mod proxy;
 mod resources;
 mod storage;
 mod text;
@@ -36,6 +37,7 @@ pub(crate) use nio::*;
 pub(crate) use object_map::*;
 pub(crate) use ordered_entries::OrderedEntries;
 pub(crate) use parcel::*;
+pub(crate) use proxy::*;
 pub(crate) use resources::*;
 pub(crate) use storage::*;
 pub(crate) use text::*;
@@ -60,6 +62,7 @@ pub(crate) struct FrameworkState {
     pub(crate) gles: RefCell<GlesState>,
     pub(crate) audio: RefCell<AudioState>,
     pub(crate) parcel: RefCell<ParcelState>,
+    pub(crate) proxy: RefCell<ProxyState>,
 }
 
 impl FrameworkState {
@@ -82,6 +85,7 @@ impl FrameworkState {
             gles: RefCell::new(GlesState::new()),
             audio: RefCell::new(AudioState::new()),
             parcel: RefCell::new(ParcelState::default()),
+            proxy: RefCell::new(ProxyState::new()),
         }
     }
 }

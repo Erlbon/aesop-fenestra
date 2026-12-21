@@ -81,6 +81,13 @@ impl DexRunInvocationHandler<'_> {
             invocation.kind,
             DexInvokeKind::Static | DexInvokeKind::Direct
         );
+        if let Some(result) = self
+            .program
+            .fw()
+            .proxy_invoke_call(method, invocation, self.depth)?
+        {
+            return Ok(invocation_result_from_execution(result));
+        }
         let method_key = method_cache_key(self.current_dex_file_index, invocation.method_index);
         if direct_kind {
             let cached = self

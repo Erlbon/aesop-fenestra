@@ -313,6 +313,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: libcore UndeclaredThrowableException.java#UndeclaredThrowableException, getUndeclaredThrowable, getCause
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/reflect/UndeclaredThrowableException;",
+        superclass: Some("Ljava/lang/RuntimeException;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/InstantiationException;",
         superclass: Some("Ljava/lang/ReflectiveOperationException;"),
