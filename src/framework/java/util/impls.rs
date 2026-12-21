@@ -6194,7 +6194,8 @@ impl dyn FrameworkVm + '_ {
 
         if matches!(
             method.class_descriptor.as_str(),
-            "Ljava/util/List;"
+            "Ljava/util/Collection;"
+                | "Ljava/util/List;"
                 | "Ljava/util/AbstractList;"
                 | "Ljava/util/ArrayList;"
                 | "Ljava/util/concurrent/CopyOnWriteArrayList;"
