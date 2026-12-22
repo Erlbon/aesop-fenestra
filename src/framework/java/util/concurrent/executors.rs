@@ -435,6 +435,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ScheduledExecutorService;",
                 handler: new_single_thread_scheduled_executor,
             },
+            // cite: libcore Executors.java#newScheduledThreadPool
+            MethodSpec {
+                name: "newScheduledThreadPool",
+                proto: "(I)Ljava/util/concurrent/ScheduledExecutorService;",
+                handler: new_scheduled_thread_pool,
+            },
+            MethodSpec {
+                name: "newScheduledThreadPool",
+                proto: "(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ScheduledExecutorService;",
+                handler: new_scheduled_thread_pool,
+            },
             // cite: libcore Executors.java#unconfigurableExecutorService, DelegatedExecutorService
             MethodSpec {
                 name: "unconfigurableExecutorService",
@@ -640,6 +651,30 @@ fn new_single_thread_scheduled_executor(
 ) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.single"),
+    ))))
+}
+
+// cite: libcore Executors.java#newScheduledThreadPool
+// cite: libcore ThreadPoolExecutor.java#ThreadPoolExecutor
+fn new_scheduled_thread_pool(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(args) = call.args() else {
+        return Ok(None);
+    };
+    if !matches!(args.len(), 1 | 2) {
+        return Ok(None);
+    }
+    let DexValue::Int(core_pool_size) = args[0] else {
+        return Ok(None);
+    };
+    if core_pool_size < 0 {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        Rc::from(format!(
+            "Ljava/util/concurrent/ScheduledExecutorService;.scheduled/{core_pool_size}"
+        )),
     ))))
 }
 
