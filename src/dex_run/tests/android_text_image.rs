@@ -4475,3 +4475,89 @@ fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
     };
     assert!(ellipsis > 0);
 }
+
+// cite: frameworks-base StaticLayout.java#calculateEllipsis
+// cite: frameworks-base Layout.java#getEllipsisStart, getEllipsisCount
+#[test]
+fn builtin_static_layout_ellipsizes_start_and_middle_on_one_line() {
+    for (which, start_is_zero) in [("START", true), ("MIDDLE", false)] {
+        let program = DexProgram::new(Vec::new());
+        let call = |name: &str, args: Vec<DexValue>| {
+            let method = DexMethodId {
+                class_descriptor: "Landroid/text/Layout;".to_owned(),
+                name: name.to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: if args.len() == 1 { "I" } else { "II" }.to_owned(),
+                    return_type: "I".to_owned(),
+                    parameters: if args.len() == 1 {
+                        Vec::new()
+                    } else {
+                        vec!["I".to_owned()]
+                    },
+                },
+            };
+            program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        };
+        let layout = DexValue::Object(DexObjectRef {
+            id: 311,
+            class_descriptor: std::rc::Rc::from("Landroid/text/StaticLayout;"),
+        });
+        let paint = DexValue::Object(DexObjectRef {
+            id: 312,
+            class_descriptor: std::rc::Rc::from("Landroid/text/TextPaint;"),
+        });
+        let width = ui_text_width("aaaa bbbb", 20.0) as i32;
+        assert!(program.write_stored_instance_field(
+            &paint,
+            &paint_text_size_field(),
+            DexValue::Float(20.0)
+        ));
+        let text = "aaaa bbbb cccc dddd";
+        assert!(program.write_stored_instance_field(
+            &layout,
+            &text_layout_char_sequence_field("text"),
+            DexValue::String(std::rc::Rc::from(text)),
+        ));
+        assert!(program.write_stored_instance_field(&layout, &text_layout_paint_field(), paint));
+        for (field, value) in [("width", width), ("maxLines", 1)] {
+            assert!(program.write_stored_instance_field(
+                &layout,
+                &text_layout_int_field(field),
+                DexValue::Int(value)
+            ));
+        }
+        assert!(program.write_stored_instance_field(
+            &layout,
+            &boring_layout_int_field("ellipsizedWidth"),
+            DexValue::Int(width)
+        ));
+        assert!(program.write_stored_instance_field(
+            &layout,
+            &boring_layout_truncate_at_field(),
+            DexValue::Reference(std::rc::Rc::from(format!(
+                "Landroid/text/TextUtils$TruncateAt;.{which}"
+            ))),
+        ));
+
+        assert_eq!(
+            call("getLineCount", vec![layout.clone()]),
+            Some(DexExecutionResult::Int(1))
+        );
+        assert_eq!(
+            call("getLineEnd", vec![layout.clone(), DexValue::Int(0)]),
+            Some(DexExecutionResult::Int(text.len() as i32))
+        );
+        let Some(DexExecutionResult::Int(count)) =
+            call("getEllipsisCount", vec![layout.clone(), DexValue::Int(0)])
+        else {
+            panic!("getEllipsisCount should return an int");
+        };
+        let Some(DexExecutionResult::Int(start)) =
+            call("getEllipsisStart", vec![layout, DexValue::Int(0)])
+        else {
+            panic!("getEllipsisStart should return an int");
+        };
+        assert!(count > 0 && count < text.len() as i32);
+        assert_eq!(start == 0, start_is_zero);
+    }
+}
