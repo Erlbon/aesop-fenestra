@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::{core_impl as java_core, primitives_impl as java_primitives};
@@ -69,6 +70,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getDefaultUncaughtExceptionHandler",
                 proto: "()Ljava/lang/Thread$UncaughtExceptionHandler;",
                 handler: thread_get_default_uncaught_exception_handler,
+            },
+            MethodSpec {
+                name: "setDefaultUncaughtExceptionHandler",
+                proto: "(Ljava/lang/Thread$UncaughtExceptionHandler;)V",
+                handler: thread_set_default_uncaught_exception_handler,
             },
             // cite: libcore Thread.java#setUncaughtExceptionHandler
             MethodSpec {
@@ -230,12 +236,35 @@ fn thread_get_uncaught_exception_handler(
     )))
 }
 
+fn default_uncaught_exception_handler_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/lang/Thread;".to_owned(),
+        type_descriptor: "Ljava/lang/Thread$UncaughtExceptionHandler;".to_owned(),
+        name: "defaultUncaughtExceptionHandler".to_owned(),
+    }
+}
+
+// cite: libcore Thread.java#getDefaultUncaughtExceptionHandler, defaultUncaughtExceptionHandler
 fn thread_get_default_uncaught_exception_handler(
-    _call: &mut FrameworkCall<'_>,
+    call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(
-        java_core::thread_uncaught_exception_handler(),
-    )))
+    let handler = call
+        .vm()
+        .read_static_field(&default_uncaught_exception_handler_field())
+        .unwrap_or_else(java_core::thread_uncaught_exception_handler);
+    Ok(Some(DexExecutionResult::Value(handler)))
+}
+
+// cite: libcore Thread.java#setDefaultUncaughtExceptionHandler, defaultUncaughtExceptionHandler
+fn thread_set_default_uncaught_exception_handler(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(handler) = call.arg(0) else {
+        return Ok(None);
+    };
+    call.vm()
+        .write_static_field(&default_uncaught_exception_handler_field(), handler.clone());
+    Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: libcore Thread.java#start

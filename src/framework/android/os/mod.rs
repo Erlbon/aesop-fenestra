@@ -9,5 +9,6 @@ pub(crate) mod parcel;
 pub(crate) mod power;
 pub(crate) mod process;
 pub(crate) mod remote_callback_list;
+pub(crate) mod result_receiver;
 pub(crate) mod stat_fs;
 pub(crate) mod vibrator;
