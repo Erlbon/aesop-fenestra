@@ -292,6 +292,17 @@ impl FrameworkRegistry {
             .map(|(_, _, type_descriptor)| *type_descriptor)
     }
 
+    pub(crate) fn static_field_names(&self, class_descriptor: &str) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self
+            .static_fields
+            .keys()
+            .filter(|(class, _, _)| *class == class_descriptor)
+            .map(|(_, field, _)| *field)
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
     #[inline]
     pub(crate) fn instance_field(
         &self,

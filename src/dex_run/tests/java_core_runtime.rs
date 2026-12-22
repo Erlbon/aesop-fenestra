@@ -4662,3 +4662,185 @@ fn builtin_result_receiver_without_a_handler_calls_the_overriding_on_receive_res
         Some(DexValue::Int(7))
     );
 }
+
+// cite: libcore Unsafe.java#getUnsafe
+#[test]
+fn builtin_unsafe_get_unsafe_denies_application_callers() {
+    let program = DexProgram::new(Vec::new());
+    let method = test_method("Lsun/misc/Unsafe;", "getUnsafe", "Lsun/misc/Unsafe;", &[]);
+
+    let result = program.invoke_builtin_method(&method, Some(&test_invocation(Vec::new())));
+
+    let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = result else {
+        panic!("getUnsafe should throw, got {result:?}");
+    };
+    assert_eq!(
+        exception.class_descriptor.to_string(),
+        "Ljava/lang/SecurityException;"
+    );
+}
+
+// cite: libcore Class.java#getDeclaredFields
+// cite: libcore Unsafe.java#theUnsafe
+#[test]
+fn builtin_class_get_declared_fields_lists_framework_static_fields() {
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Ljava/lang/Class;",
+        "getDeclaredFields",
+        "[Ljava/lang/reflect/Field;",
+        &[],
+    );
+    let class = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lsun/misc/Unsafe;"));
+
+    let Some(DexExecutionResult::Value(array)) =
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![class])))
+    else {
+        panic!("getDeclaredFields should return an array");
+    };
+
+    assert_eq!(
+        program.array_to_vec(&array),
+        Some(vec![DexValue::Reference(std::rc::Rc::from(
+            "Ljava/lang/reflect/Field;:Lsun/misc/Unsafe;:theUnsafe"
+        ))])
+    );
+}
+
+const PRIVILEGED_ACTION_CLASS: &str = "Lwinedroid/tests/Action;";
+const PRIVILEGED_FAILING_CLASS: &str = "Lwinedroid/tests/FailingAction;";
+
+fn privileged_program() -> DexProgram {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    const OBJECT: &str = "Ljava/lang/Object;";
+    let succeeding = build_dex(&TestClass {
+        descriptor: PRIVILEGED_ACTION_CLASS,
+        superclass: OBJECT,
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "run",
+            return_type: OBJECT,
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: vec![Op::ConstString(0, "done"), Op::ReturnObject(0)],
+        }],
+    });
+    let failing = build_dex(&TestClass {
+        descriptor: PRIVILEGED_FAILING_CLASS,
+        superclass: OBJECT,
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "run",
+            return_type: OBJECT,
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: vec![
+                Op::ConstString(0, "not a number"),
+                Op::InvokeStatic {
+                    owner: "Ljava/lang/Integer;",
+                    name: "parseInt",
+                    return_type: "I",
+                    parameters: &["Ljava/lang/String;"],
+                    registers: &[0],
+                },
+                Op::MoveResult(1),
+                Op::ReturnObject(0),
+            ],
+        }],
+    });
+    DexProgram::new(vec![
+        crate::dex::parse_dex_file("ok.dex", succeeding).expect("dex"),
+        crate::dex::parse_dex_file("fail.dex", failing).expect("dex"),
+    ])
+}
+
+fn do_privileged(
+    program: &DexProgram,
+    action_type: &str,
+    class: &str,
+) -> Option<DexExecutionResult> {
+    let method = test_method(
+        "Ljava/security/AccessController;",
+        "doPrivileged",
+        "Ljava/lang/Object;",
+        &[action_type],
+    );
+    let action = program.allocate_object_descriptor(class);
+    program.invoke_builtin_method(&method, Some(&test_invocation(vec![action])))
+}
+
+// cite: libcore AccessController.java#doPrivileged
+#[test]
+fn builtin_access_controller_do_privileged_returns_the_action_result() {
+    let program = privileged_program();
+
+    for action_type in [
+        "Ljava/security/PrivilegedAction;",
+        "Ljava/security/PrivilegedExceptionAction;",
+    ] {
+        assert_eq!(
+            do_privileged(&program, action_type, PRIVILEGED_ACTION_CLASS),
+            Some(DexExecutionResult::Value(DexValue::String(
+                std::rc::Rc::from("done")
+            )))
+        );
+    }
+}
+
+// cite: libcore AccessController.java#doPrivileged
+// cite: libcore PrivilegedActionException.java#getException
+#[test]
+fn builtin_access_controller_wraps_an_exception_action_failure() {
+    let program = privileged_program();
+
+    let result = do_privileged(
+        &program,
+        "Ljava/security/PrivilegedExceptionAction;",
+        PRIVILEGED_FAILING_CLASS,
+    );
+
+    let Some(DexExecutionResult::Throw(wrapper)) = result else {
+        panic!("the failure should be thrown, got {result:?}");
+    };
+    assert_eq!(
+        value_class_descriptor(&wrapper),
+        Some("Ljava/security/PrivilegedActionException;")
+    );
+    let get_exception = test_method(
+        "Ljava/security/PrivilegedActionException;",
+        "getException",
+        "Ljava/lang/Exception;",
+        &[],
+    );
+    let Some(DexExecutionResult::Value(cause)) =
+        program.invoke_builtin_method(&get_exception, Some(&test_invocation(vec![wrapper])))
+    else {
+        panic!("getException should return the cause");
+    };
+    assert_eq!(
+        value_class_descriptor(&cause),
+        Some("Ljava/lang/NumberFormatException;")
+    );
+}
+
+// cite: libcore AccessController.java#doPrivileged
+#[test]
+fn builtin_access_controller_does_not_wrap_a_privileged_action_failure() {
+    let program = privileged_program();
+
+    let result = do_privileged(
+        &program,
+        "Ljava/security/PrivilegedAction;",
+        PRIVILEGED_FAILING_CLASS,
+    );
+
+    let Some(DexExecutionResult::Throw(exception)) = result else {
+        panic!("the failure should be thrown, got {result:?}");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/NumberFormatException;")
+    );
+}

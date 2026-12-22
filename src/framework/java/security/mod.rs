@@ -1,3 +1,4 @@
+pub(crate) mod access_controller;
 pub(crate) mod cert;
 pub(crate) mod code_signer;
 pub(crate) mod digest_input_stream;
