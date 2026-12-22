@@ -575,12 +575,23 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getMinimumWidth",
                 proto: "()I",
-                handler: get_dimension,
+                handler: get_minimum_size,
             },
             MethodSpec {
                 name: "getMinimumHeight",
                 proto: "()I",
-                handler: get_dimension,
+                handler: get_minimum_size,
+            },
+            // cite: frameworks-base View.java#getSuggestedMinimumWidth, getSuggestedMinimumHeight
+            MethodSpec {
+                name: "getSuggestedMinimumWidth",
+                proto: "()I",
+                handler: get_suggested_minimum_size,
+            },
+            MethodSpec {
+                name: "getSuggestedMinimumHeight",
+                proto: "()I",
+                handler: get_suggested_minimum_size,
             },
             MethodSpec {
                 name: "getLayoutDirection",
@@ -2162,6 +2173,42 @@ fn get_background(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .vm()
         .read_view_background(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn minimum_size_field(method_name: &str) -> DexFieldId {
+    if method_name.ends_with("Width") {
+        view_field("I", "minWidth")
+    } else {
+        view_field("I", "minHeight")
+    }
+}
+
+fn get_minimum_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let field = minimum_size_field(call.method().name.as_str());
+    Ok(call
+        .vm()
+        .read_view_int_field(invocation, &field, 0)
+        .map(DexExecutionResult::Int))
+}
+
+fn get_suggested_minimum_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    if !matches!(
+        call.vm().read_view_background(invocation),
+        Some(DexValue::Null)
+    ) {
+        return Ok(None);
+    }
+    let field = minimum_size_field(call.method().name.as_str());
+    Ok(call
+        .vm()
+        .read_view_int_field(invocation, &field, 0)
+        .map(DexExecutionResult::Int))
 }
 
 fn set_minimum_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
