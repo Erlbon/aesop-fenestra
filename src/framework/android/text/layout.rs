@@ -4,7 +4,7 @@ use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
-// cite: frameworks-base Layout.java#Layout, Alignment, DIR_LEFT_TO_RIGHT, isRtlCharAt, getLineCount, getDesiredWidth, getHeight, getLineStart, getLineEnd, getLineTop, getLineForOffset, getLineForVertical, getLineAscent, getLineDescent, getLineBaseline, getLineBottom, getLineLeft, getPrimaryHorizontal, getOffsetForHorizontal, getEllipsisCount, getTopPadding, getBottomPadding, getText, draw, getPaint
+// cite: frameworks-base Layout.java#Layout, Alignment, DIR_LEFT_TO_RIGHT, isRtlCharAt, getLineCount, getDesiredWidth, getHeight, getLineStart, getLineEnd, getLineTop, getLineForOffset, getLineForVertical, getLineAscent, getLineDescent, getLineBaseline, getLineBottom, getLineLeft, getPrimaryHorizontal, getOffsetForHorizontal, getEllipsisCount, getEllipsisStart, getTopPadding, getBottomPadding, getText, draw, getPaint
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Landroid/text/Layout;",
@@ -105,6 +105,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getEllipsisCount",
                 proto: "(I)I",
                 handler: get_ellipsis_count,
+            },
+            MethodSpec {
+                name: "getEllipsisStart",
+                proto: "(I)I",
+                handler: get_ellipsis_start,
             },
             MethodSpec {
                 name: "getTopPadding",
@@ -327,6 +332,16 @@ fn get_ellipsis_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     Ok(call
         .vm()
         .text_layout_get_ellipsis_count(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn get_ellipsis_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .text_layout_get_ellipsis_start(invocation)
         .map(DexExecutionResult::Int))
 }
 

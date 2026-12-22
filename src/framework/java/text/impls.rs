@@ -1743,6 +1743,18 @@ impl dyn FrameworkVm + '_ {
     }
 
     pub(crate) fn text_layout_get_ellipsis_count(&self, invocation: &DexInvocation) -> Option<i32> {
+        self.text_layout_line_ellipsis(invocation, |line| line.ellipsis_count)
+    }
+
+    pub(crate) fn text_layout_get_ellipsis_start(&self, invocation: &DexInvocation) -> Option<i32> {
+        self.text_layout_line_ellipsis(invocation, |line| line.ellipsis_start)
+    }
+
+    fn text_layout_line_ellipsis(
+        &self,
+        invocation: &DexInvocation,
+        pick: fn(&TextLayoutLine) -> i32,
+    ) -> Option<i32> {
         if invocation.arguments.len() != 2 {
             return None;
         }
@@ -1759,9 +1771,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let lines = self.text_layout_lines(&invocation.arguments[0])?;
-        lines
-            .get(usize::try_from(line).ok()?)
-            .map(|line| line.ellipsis_count)
+        lines.get(usize::try_from(line).ok()?).map(pick)
     }
 
     pub(crate) fn text_layout_get_height(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2000,7 +2010,7 @@ impl dyn FrameworkVm + '_ {
         i32::try_from(self.text_layout_lines(layout)?.len()).ok()
     }
 
-    // cite: frameworks-base StaticLayout.java#generate
+    // cite: frameworks-base StaticLayout.java#generate, calculateEllipsis
     // cite: frameworks-base Layout.java#getEllipsisStart, getEllipsisCount
     fn text_layout_lines(&self, layout: &DexValue) -> Option<Vec<TextLayoutLine>> {
         let text = self.text_layout_text(layout)?;
@@ -2015,12 +2025,22 @@ impl dyn FrameworkVm + '_ {
             .max(1) as usize;
         let ellipsized_width =
             int_field(boring_layout_int_field("ellipsizedWidth")).unwrap_or(width);
-        let ellipsize_end =
-            match self.read_stored_instance_field(layout, &boring_layout_truncate_at_field()) {
-                None | Some(DexValue::Null) | Some(DexValue::Int(0)) => false,
-                Some(DexValue::Reference(value)) if value.ends_with(".END") => true,
-                Some(_) => return None,
-            };
+        let ellipsize = match self
+            .read_stored_instance_field(layout, &boring_layout_truncate_at_field())
+        {
+            None | Some(DexValue::Null) | Some(DexValue::Int(0)) => TextLayoutEllipsize::None,
+            Some(DexValue::Reference(value)) if value.ends_with(".END") => TextLayoutEllipsize::End,
+            Some(DexValue::Reference(value)) if value.ends_with(".START") => {
+                TextLayoutEllipsize::Start
+            }
+            Some(DexValue::Reference(value)) if value.ends_with(".MIDDLE") => {
+                TextLayoutEllipsize::Middle
+            }
+            Some(DexValue::Reference(value)) if value.ends_with(".MARQUEE") => {
+                TextLayoutEllipsize::None
+            }
+            Some(_) => return None,
+        };
         let paint = self.read_stored_instance_field(layout, &text_layout_paint_field());
         let wraps = width > 0 && width < i32::MAX / 2 && paint.is_some();
         let measure = |start: usize, end: usize| -> Option<f32> {
@@ -2102,18 +2122,77 @@ impl dyn FrameworkVm + '_ {
 
         if lines.len() > max_lines {
             lines.truncate(max_lines);
-            if ellipsize_end {
+            let single_line = max_lines == 1;
+            if ellipsize == TextLayoutEllipsize::End
+                || (single_line && ellipsize != TextLayoutEllipsize::None)
+            {
                 let last = lines.last_mut()?;
                 let start = usize::try_from(last.start).ok()?;
-                let available = ellipsized_width as f32
-                    - self.text_layout_measure_desired_width("\u{2026}", paint.as_ref()?)?;
-                let mut keep = 0_usize;
-                while start + keep < units.len() && measure(start, start + keep + 1)? <= available {
-                    keep += 1;
-                }
+                let ellipsis_width =
+                    self.text_layout_measure_desired_width("\u{2026}", paint.as_ref()?)?;
+                let available = ellipsized_width as f32 - ellipsis_width;
                 last.end = i32::try_from(units.len()).ok()?;
-                last.ellipsis_start = i32::try_from(keep).ok()?;
-                last.ellipsis_count = last.end - last.start - last.ellipsis_start;
+                let len = units.len() - start;
+                let char_width = |index: usize| measure(start + index, start + index + 1);
+                match ellipsize {
+                    TextLayoutEllipsize::End => {
+                        let mut keep = 0_usize;
+                        while start + keep < units.len()
+                            && measure(start, start + keep + 1)? <= available
+                        {
+                            keep += 1;
+                        }
+                        last.ellipsis_start = i32::try_from(keep).ok()?;
+                        last.ellipsis_count = last.end - last.start - last.ellipsis_start;
+                    }
+                    TextLayoutEllipsize::Start => {
+                        let mut sum = 0.0_f32;
+                        let mut index = len;
+                        while index > 0 {
+                            let width = char_width(index - 1)?;
+                            if width + sum > available {
+                                while index < len && char_width(index)? == 0.0 {
+                                    index += 1;
+                                }
+                                break;
+                            }
+                            sum += width;
+                            index -= 1;
+                        }
+                        last.ellipsis_start = 0;
+                        last.ellipsis_count = i32::try_from(index).ok()?;
+                    }
+                    TextLayoutEllipsize::Middle => {
+                        let right_available = available / 2.0;
+                        let mut right_sum = 0.0_f32;
+                        let mut right = len;
+                        while right > 0 {
+                            let width = char_width(right - 1)?;
+                            if width + right_sum > right_available {
+                                while right < len && char_width(right)? == 0.0 {
+                                    right += 1;
+                                }
+                                break;
+                            }
+                            right_sum += width;
+                            right -= 1;
+                        }
+                        let left_available = available - right_sum;
+                        let mut left_sum = 0.0_f32;
+                        let mut left = 0_usize;
+                        while left < right {
+                            let width = char_width(left)?;
+                            if width + left_sum > left_available {
+                                break;
+                            }
+                            left_sum += width;
+                            left += 1;
+                        }
+                        last.ellipsis_start = i32::try_from(left).ok()?;
+                        last.ellipsis_count = i32::try_from(right - left).ok()?;
+                    }
+                    TextLayoutEllipsize::None => {}
+                }
             }
         }
         Some(lines)
@@ -4131,13 +4210,27 @@ struct TextLayoutLine {
     ellipsis_count: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextLayoutEllipsize {
+    None,
+    Start,
+    Middle,
+    End,
+}
+
 fn text_layout_line_visible_text(units: &[u16], line: &TextLayoutLine) -> String {
     let start = line.start as usize;
     let end = line.end as usize;
     let mut visible = Vec::new();
     if line.ellipsis_count > 0 {
-        visible.extend_from_slice(&units[start..start + line.ellipsis_start as usize]);
+        let ellipsis_from = start + line.ellipsis_start as usize;
+        let ellipsis_to = ellipsis_from + line.ellipsis_count as usize;
+        visible.extend_from_slice(&units[start..ellipsis_from]);
         visible.push(0x2026);
+        visible.extend_from_slice(&units[ellipsis_to..end]);
+        while matches!(visible.last(), Some(10 | 13)) {
+            visible.pop();
+        }
     } else {
         visible.extend_from_slice(&units[start..end]);
         while matches!(visible.last(), Some(10 | 13)) {
