@@ -1024,31 +1024,6 @@ impl dyn FrameworkVm + '_ {
         Some(i32::from(is_interface))
     }
 
-    // cite: libcore Class.java#getTypeParameters, getGenericSignatureAnnotation
-    // cite: libcore GenericSignatureParser.java#parseForClass
-    pub(crate) fn class_get_type_parameters(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let descriptor = class_reference_descriptor(invocation)?;
-        let loaded_class = self.load_class(descriptor)?;
-        let signature = self.dex_files()[loaded_class.dex_file_index]
-            .class_annotations(&loaded_class.class_def)
-            .ok()?
-            .into_iter()
-            .find(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;");
-        if let Some(annotation) = signature {
-            let parts = annotation.elements.into_iter().find_map(|element| {
-                match (element.name == "value", element.value) {
-                    (true, DexAnnotationValue::Array(parts)) => Some(parts),
-                    _ => None,
-                }
-            })?;
-            match parts.first()? {
-                DexAnnotationValue::String(first) if !first.starts_with('<') => {}
-                _ => return None,
-            }
-        }
-        Some(self.allocate_filled_array("[Ljava/lang/reflect/TypeVariable;".to_owned(), Vec::new()))
-    }
-
     // cite: libcore Class.java#isSynthetic, isAnnotation, getModifiers
     pub(crate) fn class_is_synthetic(&self, invocation: &DexInvocation) -> Option<i32> {
         let descriptor = class_reference_descriptor(invocation)?;

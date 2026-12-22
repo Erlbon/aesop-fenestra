@@ -13,6 +13,10 @@ const GENERIC_ARRAY_TYPE: &str = "Ljava/lang/reflect/GenericArrayType;";
 const PARAMETERIZED_TYPE_IMPL: &str = "Llibcore/reflect/ParameterizedTypeImpl;";
 const WILDCARD_TYPE_IMPL: &str = "Llibcore/reflect/WildcardTypeImpl;";
 const GENERIC_ARRAY_TYPE_IMPL: &str = "Llibcore/reflect/GenericArrayTypeImpl;";
+const TYPE_VARIABLE: &str = "Ljava/lang/reflect/TypeVariable;";
+const TYPE_VARIABLE_IMPL: &str = "Llibcore/reflect/TypeVariableImpl;";
+const GENERIC_DECLARATION: &str = "Ljava/lang/reflect/GenericDeclaration;";
+const STRING: &str = "Ljava/lang/String;";
 const TYPE: &str = "Ljava/lang/reflect/Type;";
 const CLASS: &str = "Ljava/lang/Class;";
 const TYPE_ARRAY: &str = "[Ljava/lang/reflect/Type;";
@@ -58,6 +62,59 @@ const GENERIC_ARRAY_METHODS: &[MethodSpec] = &[MethodSpec {
     handler: get_generic_component_type,
 }];
 
+// cite: libcore TypeVariable.java#getBounds, getGenericDeclaration, getName
+const TYPE_VARIABLE_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "getBounds",
+        proto: "()[Ljava/lang/reflect/Type;",
+        handler: get_bounds,
+    },
+    MethodSpec {
+        name: "getGenericDeclaration",
+        proto: "()Ljava/lang/reflect/GenericDeclaration;",
+        handler: get_generic_declaration,
+    },
+    MethodSpec {
+        name: "getName",
+        proto: "()Ljava/lang/String;",
+        handler: get_name,
+    },
+];
+
+// cite: libcore TypeVariableImpl.java#equals, hashCode, toString
+const TYPE_VARIABLE_IMPL_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "getBounds",
+        proto: "()[Ljava/lang/reflect/Type;",
+        handler: get_bounds,
+    },
+    MethodSpec {
+        name: "getGenericDeclaration",
+        proto: "()Ljava/lang/reflect/GenericDeclaration;",
+        handler: get_generic_declaration,
+    },
+    MethodSpec {
+        name: "getName",
+        proto: "()Ljava/lang/String;",
+        handler: get_name,
+    },
+    MethodSpec {
+        name: "equals",
+        proto: "(Ljava/lang/Object;)Z",
+        handler: type_variable_equals,
+    },
+    MethodSpec {
+        name: "hashCode",
+        proto: "()I",
+        handler: type_variable_hash_code,
+    },
+    MethodSpec {
+        name: "toString",
+        proto: "()Ljava/lang/String;",
+        handler: get_name,
+    },
+];
+
 // cite: libcore ParameterizedTypeImpl.java#ParameterizedTypeImpl
 // cite: libcore WildcardTypeImpl.java#WildcardTypeImpl
 // cite: libcore GenericArrayTypeImpl.java#GenericArrayTypeImpl
@@ -65,6 +122,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     interface(PARAMETERIZED_TYPE, PARAMETERIZED_METHODS),
     interface(WILDCARD_TYPE, WILDCARD_METHODS),
     interface(GENERIC_ARRAY_TYPE, GENERIC_ARRAY_METHODS),
+    interface(TYPE_VARIABLE, TYPE_VARIABLE_METHODS),
     implementation(
         PARAMETERIZED_TYPE_IMPL,
         &[PARAMETERIZED_TYPE],
@@ -75,6 +133,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         GENERIC_ARRAY_TYPE_IMPL,
         &[GENERIC_ARRAY_TYPE],
         GENERIC_ARRAY_METHODS,
+    ),
+    implementation(
+        TYPE_VARIABLE_IMPL,
+        &[TYPE_VARIABLE],
+        TYPE_VARIABLE_IMPL_METHODS,
     ),
 ];
 
@@ -185,10 +248,68 @@ fn get_generic_component_type(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
     read_type(call, GENERIC_ARRAY_TYPE_IMPL, "componentType")
 }
 
+// cite: libcore TypeVariableImpl.java#resolve, nextLayer
+// cite: libcore TypeVariableImpl.java#findFormalVar
+#[derive(Clone)]
+pub(crate) struct TypeVariableLayer {
+    pub(crate) variables: Vec<(String, DexValue)>,
+}
+
+// cite: libcore TypeVariable.java#getBounds
+fn get_bounds(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    read_type_array(call, TYPE_VARIABLE_IMPL, "bounds")
+}
+
+// cite: libcore TypeVariable.java#getGenericDeclaration
+fn get_generic_declaration(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(read_field(
+        call,
+        TYPE_VARIABLE_IMPL,
+        "genericDeclaration",
+        GENERIC_DECLARATION,
+    )
+    .map(DexExecutionResult::Value))
+}
+
+// cite: libcore TypeVariableImpl.java#getName, toString
+fn get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(read_field(call, TYPE_VARIABLE_IMPL, "name", STRING).map(DexExecutionResult::Value))
+}
+
+// cite: libcore TypeVariableImpl.java#equals
+fn type_variable_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Object(other)) = call.arg(1) else {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    };
+    if other.class_descriptor.to_string() != TYPE_VARIABLE_IMPL {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    }
+    let other = DexValue::Object(other.clone());
+    let same = [
+        ("name", STRING),
+        ("genericDeclaration", GENERIC_DECLARATION),
+    ]
+    .into_iter()
+    .all(|(name, type_descriptor)| {
+        let this = call.arg(0).and_then(|this| {
+            call.read_field(this, &field(TYPE_VARIABLE_IMPL, name, type_descriptor))
+        });
+        this.is_some()
+            && this == call.read_field(&other, &field(TYPE_VARIABLE_IMPL, name, type_descriptor))
+    });
+    Ok(Some(DexExecutionResult::Int(i32::from(same))))
+}
+
+// cite: libcore TypeVariableImpl.java#hashCode
+fn type_variable_hash_code(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(None)
+}
+
 struct SignatureParser<'a, 'vm> {
     vm: &'a (dyn FrameworkVm + 'vm),
     chars: Vec<char>,
     position: usize,
+    scope: Vec<TypeVariableLayer>,
 }
 
 impl SignatureParser<'_, '_> {
@@ -212,7 +333,8 @@ impl SignatureParser<'_, '_> {
     }
 
     // cite: libcore GenericSignatureParser.java#parseMethodTypeSignature, parseTypeSignature, parseReturnType
-    fn method_signature(&mut self) -> Option<(Vec<DexValue>, DexValue)> {
+    fn method_signature(&mut self, declaration: DexValue) -> Option<(Vec<DexValue>, DexValue)> {
+        self.formal_type_parameters(declaration)?;
         self.expect('(')?;
         let mut parameters = Vec::new();
         while self.symbol()? != ')' {
@@ -254,8 +376,85 @@ impl SignatureParser<'_, '_> {
                 );
                 Some(array)
             }
+            'T' => self.type_variable_signature(),
             _ => None,
         }
+    }
+
+    // cite: libcore GenericSignatureParser.java#parseOptFormalTypeParameters, parseFormalTypeParameter
+    fn formal_type_parameters(&mut self, declaration: DexValue) -> Option<()> {
+        self.scope.push(TypeVariableLayer {
+            variables: Vec::new(),
+        });
+        if self.symbol() != Some('<') {
+            return Some(());
+        }
+        self.position += 1;
+        while self.symbol()? != '>' {
+            let name = self.identifier()?;
+            self.expect(':')?;
+            let variable = self.vm.allocate_object(TYPE_VARIABLE_IMPL.to_owned());
+            self.write_type_variable(
+                &variable,
+                "name",
+                STRING,
+                DexValue::String(name.as_str().into()),
+            );
+            self.write_type_variable(
+                &variable,
+                "genericDeclaration",
+                GENERIC_DECLARATION,
+                declaration.clone(),
+            );
+            self.write_type_variable(&variable, "bounds", TYPE_ARRAY, self.type_array(Vec::new()));
+            self.scope
+                .last_mut()?
+                .variables
+                .push((name, variable.clone()));
+            let mut bounds = Vec::new();
+            if matches!(self.symbol()?, 'L' | '[' | 'T') {
+                bounds.push(self.field_type_signature()?);
+            }
+            while self.symbol()? == ':' {
+                self.position += 1;
+                bounds.push(self.field_type_signature()?);
+            }
+            self.write_type_variable(&variable, "bounds", TYPE_ARRAY, self.type_array(bounds));
+        }
+        self.expect('>')
+    }
+
+    fn write_type_variable(
+        &self,
+        variable: &DexValue,
+        name: &str,
+        type_descriptor: &str,
+        value: DexValue,
+    ) {
+        self.vm.write_stored_instance_field(
+            variable,
+            &field(TYPE_VARIABLE_IMPL, name, type_descriptor),
+            value,
+        );
+    }
+
+    fn type_array(&self, elements: Vec<DexValue>) -> DexValue {
+        self.vm
+            .allocate_filled_array(TYPE_ARRAY.to_owned(), elements)
+    }
+
+    // cite: libcore GenericSignatureParser.java#parseTypeVariableSignature
+    // cite: libcore TypeVariableImpl.java#resolve, findFormalVar
+    fn type_variable_signature(&mut self) -> Option<DexValue> {
+        self.expect('T')?;
+        let name = self.identifier()?;
+        self.expect(';')?;
+        self.scope
+            .iter()
+            .rev()
+            .flat_map(|layer| layer.variables.iter())
+            .find(|(candidate, _)| *candidate == name)
+            .map(|(_, variable)| variable.clone())
     }
 
     // cite: libcore GenericSignatureParser.java#parseClassTypeSignature
@@ -357,48 +556,128 @@ impl SignatureParser<'_, '_> {
     }
 }
 
+fn signature_annotation_text(annotations: Vec<DexAnnotation>) -> Option<Option<String>> {
+    let Some(signature) = annotations
+        .into_iter()
+        .find(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;")
+    else {
+        return Some(None);
+    };
+    let parts = signature.elements.into_iter().find_map(|element| {
+        match (element.name == "value", element.value) {
+            (true, DexAnnotationValue::Array(parts)) => Some(parts),
+            _ => None,
+        }
+    })?;
+    let mut text = String::new();
+    for part in parts {
+        let DexAnnotationValue::String(part) = part else {
+            return None;
+        };
+        text.push_str(&part);
+    }
+    Some(Some(text))
+}
+
 impl dyn FrameworkVm + '_ {
     // cite: libcore GenericSignatureParser.java#parseForMethod
     pub(crate) fn parse_generic_method_signature(
         &self,
         signature: &str,
+        declaration: &DexValue,
+        scope: Vec<TypeVariableLayer>,
     ) -> Option<(Vec<DexValue>, DexValue)> {
         let mut parser = SignatureParser {
             vm: self,
             chars: signature.chars().collect(),
             position: 0,
+            scope,
         };
-        parser.method_signature()
+        parser.method_signature(declaration.clone())
+    }
+
+    // cite: libcore GenericSignatureParser.java#parseForClass
+    pub(crate) fn parse_generic_class_type_parameters(
+        &self,
+        signature: &str,
+        declaration: &DexValue,
+        scope: Vec<TypeVariableLayer>,
+    ) -> Option<Vec<TypeVariableLayer>> {
+        let mut parser = SignatureParser {
+            vm: self,
+            chars: signature.chars().collect(),
+            position: 0,
+            scope,
+        };
+        parser.formal_type_parameters(declaration.clone())?;
+        Some(parser.scope)
     }
 
     // cite: art dex_file_annotations.cc#GetSignatureValue
-    pub(crate) fn method_signature_text(&self, method: &DexValue) -> Option<Option<String>> {
+    fn method_signature_text(&self, method: &DexValue) -> Option<Option<String>> {
         let (class_descriptor, _, _) = reflect_method_parts(method)?;
         let loaded_class = self.load_class(class_descriptor)?;
         let (dex_file_index, method_index) = self.reflected_method_site(method)?;
-        let annotations = self.dex_files()[dex_file_index]
-            .method_annotations(&loaded_class.class_def, method_index)
-            .ok()?;
-        let Some(signature) = annotations
-            .into_iter()
-            .find(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;")
-        else {
-            return Some(None);
-        };
-        let parts = signature.elements.into_iter().find_map(|element| {
-            match (element.name == "value", element.value) {
-                (true, DexAnnotationValue::Array(parts)) => Some(parts),
-                _ => None,
+        signature_annotation_text(
+            self.dex_files()[dex_file_index]
+                .method_annotations(&loaded_class.class_def, method_index)
+                .ok()?,
+        )
+    }
+
+    // cite: art dex_file_annotations.cc#GetSignatureValue
+    fn class_signature_text(&self, descriptor: &str) -> Option<Option<String>> {
+        let loaded_class = self.load_class(descriptor)?;
+        signature_annotation_text(
+            self.dex_files()[loaded_class.dex_file_index]
+                .class_annotations(&loaded_class.class_def)
+                .ok()?,
+        )
+    }
+
+    // cite: libcore TypeVariableImpl.java#nextLayer
+    fn class_type_variable_scope(&self, descriptor: &str) -> Option<Vec<TypeVariableLayer>> {
+        let mut scope = match self.class_declaring_class_value(descriptor) {
+            DexValue::Reference(declaring) => {
+                let outer = declaring.strip_prefix("Ljava/lang/Class;:")?;
+                self.class_type_variable_scope(outer)?
             }
-        })?;
-        let mut text = String::new();
-        for part in parts {
-            let DexAnnotationValue::String(part) = part else {
-                return None;
-            };
-            text.push_str(&part);
+            _ => Vec::new(),
+        };
+        if self.load_class(descriptor).is_none() {
+            return Some(scope);
         }
-        Some(Some(text))
+        let Some(signature) = self.class_signature_text(descriptor)? else {
+            scope.push(TypeVariableLayer {
+                variables: Vec::new(),
+            });
+            return Some(scope);
+        };
+        self.parse_generic_class_type_parameters(&signature, &class_value(descriptor), scope)
+    }
+
+    // cite: libcore Class.java#getTypeParameters, getGenericSignatureAnnotation
+    pub(crate) fn class_get_type_parameters(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        self.load_class(descriptor)?;
+        let variables = self
+            .class_type_variable_scope(descriptor)?
+            .pop()?
+            .variables
+            .into_iter()
+            .map(|(_, variable)| variable)
+            .collect();
+        Some(self.allocate_filled_array("[Ljava/lang/reflect/TypeVariable;".to_owned(), variables))
+    }
+
+    fn method_generic_types(
+        &self,
+        method: &DexValue,
+        signature: &str,
+    ) -> Option<(Vec<DexValue>, DexValue)> {
+        let (class_descriptor, _, _) = reflect_method_parts(method)?;
+        let scope = self.class_type_variable_scope(class_descriptor)?;
+        self.parse_generic_method_signature(signature, method, scope)
     }
 
     // cite: libcore Method.java#getGenericParameterTypes
@@ -410,7 +689,7 @@ impl dyn FrameworkVm + '_ {
         let Some(signature) = self.method_signature_text(method)? else {
             return self.reflect_method_get_parameter_types(invocation);
         };
-        let (parameters, _) = self.parse_generic_method_signature(&signature)?;
+        let (parameters, _) = self.method_generic_types(method, &signature)?;
         Some(self.allocate_filled_array(TYPE_ARRAY.to_owned(), parameters))
     }
 
@@ -423,7 +702,7 @@ impl dyn FrameworkVm + '_ {
         let Some(signature) = self.method_signature_text(method)? else {
             return self.reflect_method_get_return_type(invocation);
         };
-        let (_, return_type) = self.parse_generic_method_signature(&signature)?;
+        let (_, return_type) = self.method_generic_types(method, &signature)?;
         Some(return_type)
     }
 }
