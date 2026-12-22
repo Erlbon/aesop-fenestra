@@ -4844,3 +4844,51 @@ fn builtin_access_controller_does_not_wrap_a_privileged_action_failure() {
         Some("Ljava/lang/NumberFormatException;")
     );
 }
+
+// cite: frameworks-base FileObserver.java#ALL_EVENTS, MODIFY, MOVE_SELF
+#[test]
+fn builtin_file_observer_event_constants_match_inotify_masks() {
+    let read = |name: &str| match crate::framework::FrameworkRegistry::global().static_field(
+        "Landroid/os/FileObserver;",
+        name,
+        "I",
+    ) {
+        Some(crate::framework::StaticFieldValue::Int(value)) => Some(DexValue::Int(value)),
+        _ => None,
+    };
+
+    assert_eq!(read("MODIFY"), Some(DexValue::Int(0x2)));
+    assert_eq!(read("MOVE_SELF"), Some(DexValue::Int(0x800)));
+    assert_eq!(read("ALL_EVENTS"), Some(DexValue::Int(0xfff)));
+}
+
+// cite: frameworks-base FileObserver.java#FileObserver, startWatching, stopWatching
+#[test]
+fn builtin_file_observer_constructs_and_stops_but_start_watching_is_a_missing_primitive() {
+    let program = DexProgram::new(Vec::new());
+    let observer = program.allocate_object_descriptor("Landroid/os/FileObserver;");
+    let call = |name: &str, parameters: &[&str], arguments: Vec<DexValue>| {
+        program.invoke_builtin_method(
+            &test_method("Landroid/os/FileObserver;", name, "V", parameters),
+            Some(&test_invocation(arguments)),
+        )
+    };
+
+    assert_eq!(
+        call(
+            "<init>",
+            &["Ljava/lang/String;", "I"],
+            vec![
+                observer.clone(),
+                DexValue::String(std::rc::Rc::from("/data")),
+                DexValue::Int(0x2)
+            ]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        call("stopWatching", &[], vec![observer.clone()]),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(call("startWatching", &[], vec![observer]), None);
+}
