@@ -3837,3 +3837,76 @@ fn activity_recreate_marks_non_top_activity_deferred_without_popping_stack() {
     assert!(!app.activity_stack[1].needs_recreate);
     assert_eq!(app.activity_stack[1].receiver, settings_activity);
 }
+
+// cite: frameworks-base Paint.java#setARGB, getColor
+#[test]
+fn builtin_paint_set_argb_packs_the_color_and_alpha() {
+    let program = DexProgram::new(Vec::new());
+    let paint = program.allocate_object("Landroid/graphics/Paint;".to_owned());
+    let call = |class: &str, name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
+        program.invoke_builtin_method(
+            &test_method(class, name, ret, params),
+            Some(&test_invocation(args)),
+        )
+    };
+    assert_eq!(
+        call(
+            "Landroid/graphics/Paint;",
+            "setARGB",
+            "V",
+            &["I", "I", "I", "I"],
+            vec![
+                paint.clone(),
+                DexValue::Int(0x80),
+                DexValue::Int(0x11),
+                DexValue::Int(0x22),
+                DexValue::Int(0x33)
+            ],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        call(
+            "Landroid/graphics/Paint;",
+            "getColor",
+            "I",
+            &[],
+            vec![paint]
+        ),
+        Some(DexExecutionResult::Int(0x8011_2233_u32 as i32))
+    );
+}
+
+// cite: frameworks-base Display.java#getMetrics, DisplayMetrics.java#setToDefaults
+#[test]
+fn builtin_display_get_metrics_copies_the_system_metrics() {
+    let program = DexProgram::new(Vec::new());
+    let metrics = program.allocate_object("Landroid/util/DisplayMetrics;".to_owned());
+    let display = DexValue::Reference(std::rc::Rc::from("Landroid/view/Display;.bootstrap"));
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/view/Display;",
+                "getMetrics",
+                "V",
+                &["Landroid/util/DisplayMetrics;"]
+            ),
+            Some(&test_invocation(vec![display, metrics.clone()])),
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    let width = DexFieldId {
+        class_descriptor: "Landroid/util/DisplayMetrics;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "widthPixels".to_owned(),
+    };
+    let system = DexValue::Reference(std::rc::Rc::from("Landroid/util/DisplayMetrics;.bootstrap"));
+    assert_eq!(
+        program.read_stored_instance_field(&metrics, &width),
+        program.read_bootstrap_instance_field(&system, &width)
+    );
+    assert_ne!(
+        program.read_stored_instance_field(&metrics, &width),
+        Some(DexValue::Int(0))
+    );
+}

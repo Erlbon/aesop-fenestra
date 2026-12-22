@@ -3448,11 +3448,26 @@ impl dyn FrameworkVm + '_ {
             | DexValue::String(_) => return None,
         }
 
-        let value = self
-            .read_stored_instance_field(&invocation.arguments[0], &context_wrapper_base_field())
-            .unwrap_or(DexValue::Null);
+        if let Some(base) =
+            self.read_stored_instance_field(&invocation.arguments[0], &context_wrapper_base_field())
+        {
+            return Some(base);
+        }
 
-        Some(value)
+        // cite: frameworks-base Activity.java#attach
+        // cite: frameworks-base ContextWrapper.java#attachBaseContext, getBaseContext
+        let Some(base) = self.create_private_storage_context(
+            &invocation.arguments[0],
+            self.default_private_storage(),
+        ) else {
+            return Some(DexValue::Null);
+        };
+        self.write_stored_instance_field(
+            &invocation.arguments[0],
+            &context_wrapper_base_field(),
+            base.clone(),
+        );
+        Some(base)
     }
 }
 

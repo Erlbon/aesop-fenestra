@@ -3791,20 +3791,33 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
 
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &paint_color_field(),
-            DexValue::Int(color),
-        )
-        .then_some(())?;
+        self.paint_store_color(&invocation.arguments[0], color)
+    }
+
+    // cite: frameworks-base Paint.java#setARGB
+    pub(crate) fn paint_set_argb(&self, invocation: &DexInvocation) -> Option<()> {
+        let [paint, DexValue::Int(a), DexValue::Int(r), DexValue::Int(g), DexValue::Int(b)] =
+            invocation.arguments.as_slice()
+        else {
+            return None;
+        };
+        if !dex_value_is_object_like(paint) {
+            return None;
+        }
+        self.paint_store_color(paint, (a << 24) | (r << 16) | (g << 8) | b)
+    }
+
+    fn paint_store_color(&self, paint: &DexValue, color: i32) -> Option<()> {
+        self.write_stored_instance_field(paint, &paint_color_field(), DexValue::Int(color))
+            .then_some(())?;
 
         self.write_stored_instance_field(
-            &invocation.arguments[0],
+            paint,
             &paint_alpha_field(),
             DexValue::Int(((color as u32) >> 24) as i32),
         )
         .then_some(())?;
-        self.remove_stored_instance_field(&invocation.arguments[0], &paint_color_long_field());
+        self.remove_stored_instance_field(paint, &paint_color_long_field());
 
         Some(())
     }

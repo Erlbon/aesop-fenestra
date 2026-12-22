@@ -479,6 +479,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/graphics/Point;)V",
                 handler: display_get_size,
             },
+            // cite: frameworks-base Display.java#getMetrics, getRealMetrics
+            MethodSpec {
+                name: "getMetrics",
+                proto: "(Landroid/util/DisplayMetrics;)V",
+                handler: display_get_metrics,
+            },
+            MethodSpec {
+                name: "getRealMetrics",
+                proto: "(Landroid/util/DisplayMetrics;)V",
+                handler: display_get_metrics,
+            },
             MethodSpec {
                 name: "getWidth",
                 proto: "()I",
@@ -597,23 +608,26 @@ fn mutate_window_attributes(
 }
 
 fn window_request_feature(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(args) = call.args() else {
+    let Some([receiver, DexValue::Int(feature_id)]) = call.args() else {
         return Ok(None);
     };
-    let Some(receiver) = args.first() else {
-        return Ok(None);
-    };
-    let Some(DexValue::Int(feature_id)) = args.get(1) else {
-        return Ok(None);
-    };
+    let (receiver, feature_id) = (receiver.clone(), *feature_id);
+    Ok(Some(request_feature(call, &receiver, feature_id)))
+}
+
+pub(crate) fn request_feature(
+    call: &mut FrameworkCall<'_>,
+    window: &DexValue,
+    feature_id: i32,
+) -> DexExecutionResult {
     let field = window_features_field();
-    let existing = match call.read_field(receiver, &field) {
+    let existing = match call.read_field(window, &field) {
         Some(DexValue::Int(bits)) => bits,
         _ => (1 << 0) | (1 << 6),
     };
-    let flag = 1i32.checked_shl(*feature_id as u32).unwrap_or(0);
-    call.write_field(receiver, &field, DexValue::Int(existing | flag));
-    Ok(Some(DexExecutionResult::Int(1)))
+    let flag = 1i32.checked_shl(feature_id as u32).unwrap_or(0);
+    call.write_field(window, &field, DexValue::Int(existing | flag));
+    DexExecutionResult::Int(1)
 }
 
 fn window_has_feature(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1570,6 +1584,47 @@ fn display_get_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .vm()
         .display_write_size(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base DisplayInfo.java#getAppMetrics, getMetricsWithSize
+// cite: frameworks-base DisplayMetrics.java#setTo
+fn display_get_metrics(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const FIELDS: [(&str, &str); 14] = [
+        ("density", "F"),
+        ("scaledDensity", "F"),
+        ("noncompatDensity", "F"),
+        ("noncompatScaledDensity", "F"),
+        ("xdpi", "F"),
+        ("ydpi", "F"),
+        ("noncompatXdpi", "F"),
+        ("noncompatYdpi", "F"),
+        ("densityDpi", "I"),
+        ("noncompatDensityDpi", "I"),
+        ("widthPixels", "I"),
+        ("noncompatWidthPixels", "I"),
+        ("heightPixels", "I"),
+        ("noncompatHeightPixels", "I"),
+    ];
+    let Some([_, target]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(target) {
+        return Ok(None);
+    }
+    let target = target.clone();
+    let system = DexValue::Reference(Rc::from("Landroid/util/DisplayMetrics;.bootstrap"));
+    for (name, type_descriptor) in FIELDS {
+        let field = DexFieldId {
+            class_descriptor: "Landroid/util/DisplayMetrics;".to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
+            name: name.to_owned(),
+        };
+        let Some(value) = call.vm().read_bootstrap_instance_field(&system, &field) else {
+            return Ok(None);
+        };
+        call.write_field(&target, &field, value);
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn display_get_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
