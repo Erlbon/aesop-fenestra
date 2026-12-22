@@ -131,6 +131,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::date_utils::CLASSES,
     text::formatter::CLASSES,
     text::html::CLASSES,
+    text::html_converter::CLASSES,
     text::icu::CLASSES,
     text::text_utils::CLASSES,
     text::text_watcher::CLASSES,

@@ -16,6 +16,16 @@ pub(crate) struct TextState {
     pub(crate) big_decimal_values: HashMap<String, String>,
     pub(crate) big_integer_values: HashMap<String, String>,
     pub(crate) math_context_values: HashMap<String, MathContextRuntimeValue>,
+    pub(crate) html_converters: HashMap<String, HtmlConverterState>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HtmlConverterState {
+    pub(crate) builder: DexValue,
+    pub(crate) tag_handler: DexValue,
+    pub(crate) reader: DexValue,
+    pub(crate) flags: i32,
+    pub(crate) newline_margins: Vec<usize>,
 }
 
 impl TextState {
@@ -32,6 +42,7 @@ impl TextState {
             big_decimal_values: HashMap::new(),
             big_integer_values: HashMap::new(),
             math_context_values: HashMap::new(),
+            html_converters: HashMap::new(),
         }
     }
 }

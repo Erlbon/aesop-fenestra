@@ -4561,3 +4561,51 @@ fn builtin_static_layout_ellipsizes_start_and_middle_on_one_line() {
         assert_eq!(start == 0, start_is_zero);
     }
 }
+
+// cite: frameworks-base Html.java#characters, endBlockElement, handleBr
+#[test]
+fn builtin_html_from_html_with_tag_handler_builds_spannable_builder_text() {
+    let program = DexProgram::new(Vec::new());
+    let from_html = DexMethodId {
+        class_descriptor: "Landroid/text/Html;".to_owned(),
+        name: "fromHtml".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLILL".to_owned(),
+            return_type: "Landroid/text/Spanned;".to_owned(),
+            parameters: vec![
+                "Ljava/lang/String;".to_owned(),
+                "I".to_owned(),
+                "Landroid/text/Html$ImageGetter;".to_owned(),
+                "Landroid/text/Html$TagHandler;".to_owned(),
+            ],
+        },
+    };
+    let tag_handler = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Object;:handler"));
+    let Some(DexExecutionResult::Value(spanned)) = program.invoke_builtin_method(
+        &from_html,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("<p>Hi &amp;   <b>bye</b></p><br>x")),
+            DexValue::Int(63),
+            DexValue::Int(0),
+            tag_handler,
+        ])),
+    ) else {
+        panic!("fromHtml with a tag handler should return a Spanned");
+    };
+
+    let to_string = DexMethodId {
+        class_descriptor: "Landroid/text/SpannableStringBuilder;".to_owned(),
+        name: "toString".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    assert_eq!(
+        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![spanned]))),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("Hi & bye\n\nx")
+        )))
+    );
+}
