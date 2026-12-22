@@ -38,6 +38,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     nio::char_buffer::CLASSES,
     nio::charset_coding::CLASSES,
     security::CLASSES,
+    security::access_controller::CLASSES,
     security::cert::CLASSES,
     security::cert::factory::CLASSES,
     security::code_signer::CLASSES,

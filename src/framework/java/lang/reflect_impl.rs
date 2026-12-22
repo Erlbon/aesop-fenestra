@@ -642,7 +642,17 @@ impl dyn FrameworkVm + '_ {
             );
         }
 
-        Some(self.allocate_filled_array("[Ljava/lang/reflect/Field;".to_owned(), Vec::new()))
+        // cite: libcore Class.java#getDeclaredFields
+        let fields = crate::framework::FrameworkRegistry::global()
+            .static_field_names(descriptor)
+            .into_iter()
+            .map(|name| {
+                DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/lang/reflect/Field;:{descriptor}:{name}"
+                )))
+            })
+            .collect();
+        Some(self.allocate_filled_array("[Ljava/lang/reflect/Field;".to_owned(), fields))
     }
 
     pub(crate) fn class_get_declared_field(

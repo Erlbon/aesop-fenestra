@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
@@ -24,6 +24,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     }],
     instance_fields: &[],
     methods: &[
+        // cite: libcore Unsafe.java#getUnsafe
+        MethodSpec {
+            name: "getUnsafe",
+            proto: "()Lsun/misc/Unsafe;",
+            handler: get_unsafe,
+        },
         // cite: libcore Unsafe.java#objectFieldOffset, compareAndSwapObject, putObjectVolatile, getObjectVolatile, getAndSetObject, putOrderedObject, putObject, getObject
         MethodSpec {
             name: "objectFieldOffset",
@@ -163,6 +169,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
 
 fn the_unsafe(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(Rc::from("Lsun/misc/Unsafe;:theUnsafe")))
+}
+
+// cite: libcore Unsafe.java#getUnsafe
+fn get_unsafe(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let exception = call
+        .vm()
+        .allocate_generated_exception(DexGeneratedException {
+            class_descriptor: "Ljava/lang/SecurityException;".to_owned(),
+            detail_message: Some("Unsafe access denied".to_owned()),
+        });
+    Ok(Some(DexExecutionResult::Throw(exception)))
 }
 
 fn object_field_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
