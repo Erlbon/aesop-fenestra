@@ -25,6 +25,22 @@ const JAVA_ACC_ABSTRACT: u32 = 0x0400;
 // cite: libcore Constructor.java#Constructor
 // cite: libcore Modifier.java#Modifier
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    // cite: libcore Annotation.java#annotationType
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/annotation/Annotation;",
+        superclass: None,
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "annotationType",
+            proto: "()Ljava/lang/Class;",
+            handler: annotation_type,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/reflect/AnnotatedElement;",
         superclass: None,
@@ -374,11 +390,37 @@ fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
+// cite: libcore Annotation.java#annotationType
+fn annotation_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(annotation) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(call.value_class_descriptor(annotation).map(|descriptor| {
+        DexExecutionResult::Value(DexValue::Reference(Rc::from(format!(
+            "Ljava/lang/Class;:{descriptor}"
+        ))))
+    }))
+}
+
+// cite: libcore AccessibleObject.java#getAnnotations
 fn get_annotations(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(call.alloc_filled_array(
-        "[Ljava/lang/annotation/Annotation;",
-        Vec::new(),
-    ))))
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let annotations = match invocation.arguments.first() {
+        Some(DexValue::Reference(reference))
+            if reference.starts_with("Ljava/lang/reflect/Method;:") =>
+        {
+            call.vm().method_get_annotations(invocation)
+        }
+        Some(DexValue::Reference(reference))
+            if reference.starts_with("Ljava/lang/reflect/Field;:") =>
+        {
+            call.vm().field_get_annotations(invocation)
+        }
+        _ => None,
+    };
+    Ok(annotations.map(DexExecutionResult::Value))
 }
 
 fn constructor_get_parameter_types(
