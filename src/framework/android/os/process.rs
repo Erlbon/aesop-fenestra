@@ -32,6 +32,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: my_uid,
             },
+            // cite: frameworks-base Process.java#isIsolated, isIsolatedUid
+            MethodSpec {
+                name: "isIsolated",
+                proto: "()Z",
+                handler: is_isolated,
+            },
+            MethodSpec {
+                name: "isIsolated",
+                proto: "(I)Z",
+                handler: is_isolated_uid,
+            },
+            MethodSpec {
+                name: "isIsolatedUid",
+                proto: "(I)Z",
+                handler: is_isolated_uid,
+            },
             // cite: frameworks-base Process.java#myTid, getThreadPriority
             MethodSpec {
                 name: "myTid",
@@ -246,6 +262,26 @@ fn my_pid(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
 
 fn my_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(call.vm().process_uid())))
+}
+
+// cite: frameworks-base Process.java#isIsolated, isIsolatedUid, FIRST_ISOLATED_UID, LAST_ISOLATED_UID, FIRST_APP_ZYGOTE_ISOLATED_UID, LAST_APP_ZYGOTE_ISOLATED_UID
+// cite: frameworks-base UserHandle.java#getAppId, PER_USER_RANGE
+fn isolated_uid(uid: i32) -> i32 {
+    let app_id = uid % 100000;
+    i32::from((99000..=99999).contains(&app_id) || (90000..=98999).contains(&app_id))
+}
+
+fn is_isolated(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(isolated_uid(
+        call.vm().process_uid(),
+    ))))
+}
+
+fn is_isolated_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(uid)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(isolated_uid(*uid))))
 }
 
 fn get_vm_policy(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

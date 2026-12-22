@@ -117,6 +117,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     os::power::CLASSES,
     os::process::CLASSES,
     os::remote_callback_list::CLASSES,
+    os::result_receiver::CLASSES,
     os::stat_fs::CLASSES,
     os::vibrator::CLASSES,
     preference::CLASSES,

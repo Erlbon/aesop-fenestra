@@ -3,7 +3,8 @@ use std::rc::Rc;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
+    ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
 
 // cite: frameworks-base Cursor.java#Cursor, getCount, getColumnCount, getColumnName, getColumnIndex, getColumnIndexOrThrow, close, getString, getInt, getLong, isNull, moveToFirst, moveToNext
@@ -133,7 +134,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: frameworks-base DefaultDatabaseErrorHandler.java#DefaultDatabaseErrorHandler
+    FrameworkClassSpec {
+        descriptor: "Landroid/database/DefaultDatabaseErrorHandler;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Landroid/database/DatabaseErrorHandler;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: noop_init,
+        }],
+    },
 ];
+
+fn noop_init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn get_column_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {

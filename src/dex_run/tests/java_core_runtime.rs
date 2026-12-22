@@ -4529,3 +4529,136 @@ fn intent_without_extras_returns_null_for_parcelable_and_string_list_extras() {
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
+
+// cite: frameworks-base Process.java#isIsolatedUid, FIRST_ISOLATED_UID, LAST_ISOLATED_UID, FIRST_APP_ZYGOTE_ISOLATED_UID, LAST_APP_ZYGOTE_ISOLATED_UID
+// cite: frameworks-base UserHandle.java#getAppId, PER_USER_RANGE
+#[test]
+fn builtin_process_is_isolated_uid_covers_both_isolated_ranges_for_every_user() {
+    let program = DexProgram::new(Vec::new());
+    let is_isolated = |uid: i32| {
+        let method = test_method("Landroid/os/Process;", "isIsolated", "Z", &["I"]);
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(uid)])))
+    };
+
+    assert_eq!(is_isolated(99000), Some(DexExecutionResult::Int(1)));
+    assert_eq!(is_isolated(90000), Some(DexExecutionResult::Int(1)));
+    assert_eq!(is_isolated(199999), Some(DexExecutionResult::Int(1)));
+    assert_eq!(is_isolated(89999), Some(DexExecutionResult::Int(0)));
+    assert_eq!(is_isolated(10000), Some(DexExecutionResult::Int(0)));
+
+    let own = test_method("Landroid/os/Process;", "isIsolated", "Z", &[]);
+    assert_eq!(
+        program.invoke_builtin_method(&own, None),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+// cite: libcore Thread.java#setDefaultUncaughtExceptionHandler, getDefaultUncaughtExceptionHandler
+#[test]
+fn builtin_thread_default_uncaught_exception_handler_returns_the_one_that_was_set() {
+    let program = DexProgram::new(Vec::new());
+    let handler_type = "Ljava/lang/Thread$UncaughtExceptionHandler;";
+    let handler = DexValue::Reference(std::rc::Rc::from("Lfoo/Handler;:custom"));
+    let set = test_method(
+        "Ljava/lang/Thread;",
+        "setDefaultUncaughtExceptionHandler",
+        "V",
+        &[handler_type],
+    );
+    let get = test_method(
+        "Ljava/lang/Thread;",
+        "getDefaultUncaughtExceptionHandler",
+        handler_type,
+        &[],
+    );
+
+    assert_eq!(
+        program.invoke_builtin_method(&set, Some(&test_invocation(vec![handler.clone()]))),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&test_invocation(Vec::new()))),
+        Some(DexExecutionResult::Value(handler))
+    );
+}
+
+// cite: frameworks-base DefaultDatabaseErrorHandler.java#DefaultDatabaseErrorHandler
+#[test]
+fn builtin_default_database_error_handler_constructor_returns_void() {
+    let program = DexProgram::new(Vec::new());
+    let handler =
+        program.allocate_object_descriptor("Landroid/database/DefaultDatabaseErrorHandler;");
+    let init = test_method(
+        "Landroid/database/DefaultDatabaseErrorHandler;",
+        "<init>",
+        "V",
+        &[],
+    );
+
+    assert_eq!(
+        program.invoke_builtin_method(&init, Some(&test_invocation(vec![handler]))),
+        Some(DexExecutionResult::Void)
+    );
+}
+
+// cite: frameworks-base ResultReceiver.java#ResultReceiver, send, onReceiveResult
+#[test]
+fn builtin_result_receiver_without_a_handler_calls_the_overriding_on_receive_result() {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    const RECEIVER: &str = "Lwinedroid/tests/CodeReceiver;";
+    let bytes = build_dex(&TestClass {
+        descriptor: RECEIVER,
+        superclass: "Landroid/os/ResultReceiver;",
+        static_fields: &[("code", "I")],
+        methods: vec![TestMethod {
+            name: "onReceiveResult",
+            return_type: "V",
+            parameters: &["I", "Landroid/os/Bundle;"],
+            constructor: false,
+            registers: 4,
+            code: vec![Op::Sput(2, "code"), Op::ReturnVoid],
+        }],
+    });
+    let program = DexProgram::new(vec![
+        crate::dex::parse_dex_file("receiver.dex", bytes).expect("dex")
+    ]);
+    let receiver = program.allocate_object_descriptor(RECEIVER);
+    let init = test_method(
+        "Landroid/os/ResultReceiver;",
+        "<init>",
+        "V",
+        &["Landroid/os/Handler;"],
+    );
+    let send = test_method(
+        "Landroid/os/ResultReceiver;",
+        "send",
+        "V",
+        &["I", "Landroid/os/Bundle;"],
+    );
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &init,
+            Some(&test_invocation(vec![receiver.clone(), DexValue::Null]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    let sent = program.invoke_builtin_method(
+        &send,
+        Some(&test_invocation(vec![
+            receiver,
+            DexValue::Int(7),
+            DexValue::Null,
+        ])),
+    );
+
+    assert_eq!(sent, Some(DexExecutionResult::Void));
+    assert_eq!(
+        program.fw().read_static_field(&DexFieldId {
+            class_descriptor: RECEIVER.to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "code".to_owned(),
+        }),
+        Some(DexValue::Int(7))
+    );
+}
