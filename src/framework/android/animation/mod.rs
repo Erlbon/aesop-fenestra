@@ -64,7 +64,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "setInterpolator",
                 proto: "(Landroid/animation/TimeInterpolator;)V",
-                handler: noop_void,
+                handler: animator_set_interpolator,
             },
         ],
     },
@@ -93,6 +93,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setDuration",
                 proto: "(J)Landroid/animation/Animator;",
                 handler: animator_set_duration,
+            },
+            MethodSpec {
+                name: "getInterpolator",
+                proto: "()Landroid/animation/TimeInterpolator;",
+                handler: animator_get_interpolator,
             },
             MethodSpec {
                 name: "getDuration",
@@ -269,6 +274,43 @@ fn duration_field() -> DexFieldId {
         name: "mDuration".to_owned(),
         type_descriptor: "J".to_owned(),
     }
+}
+
+fn interpolator_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/animation/ValueAnimator;".to_owned(),
+        name: "mInterpolator".to_owned(),
+        type_descriptor: "Landroid/animation/TimeInterpolator;".to_owned(),
+    }
+}
+
+// cite: frameworks-base ValueAnimator.java#setInterpolator
+fn animator_set_interpolator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, interpolator]) = call.args() else {
+        return Ok(None);
+    };
+    let (receiver, interpolator) = (receiver.clone(), interpolator.clone());
+    call.write_field(&receiver, &interpolator_field(), interpolator);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ValueAnimator.java#getInterpolator, ValueAnimator
+// cite: frameworks-base ValueAnimator.java#sInterpolator
+fn animator_get_interpolator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let interpolator = match call.read_field(receiver, &interpolator_field()) {
+        Some(value) => value,
+        None => {
+            let receiver = receiver.clone();
+            let default =
+                call.alloc_object("Landroid/view/animation/AccelerateDecelerateInterpolator;");
+            call.write_field(&receiver, &interpolator_field(), default.clone());
+            default
+        }
+    };
+    Ok(Some(DexExecutionResult::Value(interpolator)))
 }
 
 fn target_field() -> DexFieldId {

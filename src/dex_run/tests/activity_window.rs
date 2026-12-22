@@ -3149,9 +3149,28 @@ fn resources_get_integer_animators_and_view_properties_match_aosp() {
             "getDuration",
             "J",
             vec![],
-            vec![anim],
+            vec![anim.clone()],
         ),
         Some(DexExecutionResult::Value(DexValue::Long(150)))
+    );
+    let Some(DexExecutionResult::Value(interpolator)) = invoke(
+        "Landroid/animation/ValueAnimator;",
+        "getInterpolator",
+        "Landroid/animation/TimeInterpolator;",
+        vec![],
+        vec![anim.clone()],
+    ) else {
+        panic!("getInterpolator should default to AccelerateDecelerateInterpolator");
+    };
+    assert_eq!(
+        invoke(
+            "Landroid/view/animation/AccelerateDecelerateInterpolator;",
+            "getInterpolation",
+            "F",
+            vec!["F"],
+            vec![interpolator, DexValue::Float(0.5)],
+        ),
+        Some(DexExecutionResult::Value(DexValue::Float(0.5)))
     );
 
     let sla = program.allocate_object("Landroid/animation/StateListAnimator;".to_owned());

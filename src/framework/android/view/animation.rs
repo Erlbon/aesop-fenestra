@@ -82,6 +82,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
     FrameworkClassSpec {
+        descriptor: "Landroid/view/animation/AccelerateDecelerateInterpolator;",
+        superclass: Some("Landroid/view/animation/BaseInterpolator;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base AccelerateDecelerateInterpolator.java#AccelerateDecelerateInterpolator, getInterpolation
+            MethodSpec {
+                name: "<init>",
+                proto: "()V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "getInterpolation",
+                proto: "(F)F",
+                handler: accelerate_decelerate_get_interpolation,
+            },
+        ],
+    },
+    FrameworkClassSpec {
         descriptor: "Landroid/view/animation/DecelerateInterpolator;",
         superclass: Some("Landroid/view/animation/BaseInterpolator;"),
         interfaces: &[],
@@ -146,6 +169,20 @@ fn linear_get_interpolation(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Float(input))))
+}
+
+// cite: frameworks-base AccelerateDecelerateInterpolator.java#getInterpolation
+fn accelerate_decelerate_get_interpolation(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_, input]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(input) = read_f32(input) else {
+        return Ok(None);
+    };
+    let result = (((input as f64 + 1.0) * std::f64::consts::PI).cos() / 2.0) as f32 + 0.5;
+    Ok(Some(DexExecutionResult::Value(DexValue::Float(result))))
 }
 
 // cite: frameworks-base DecelerateInterpolator.java#DecelerateInterpolator
