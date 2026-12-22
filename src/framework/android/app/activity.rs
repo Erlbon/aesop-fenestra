@@ -224,6 +224,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Landroid/view/Window;",
             handler: get_window,
         },
+        // cite: frameworks-base Activity.java#requestWindowFeature
+        MethodSpec {
+            name: "requestWindowFeature",
+            proto: "(I)Z",
+            handler: request_window_feature,
+        },
         // cite: frameworks-base Activity.java#getWindowManager
         MethodSpec {
             name: "getWindowManager",
@@ -554,6 +560,21 @@ fn get_window(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .vm()
         .activity_window(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: frameworks-base Activity.java#requestWindowFeature
+fn request_window_feature(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([activity, DexValue::Int(feature_id)]) = call.args() else {
+        return Ok(None);
+    };
+    let feature_id = *feature_id;
+    if !call.value_is_object_like(activity) {
+        return Ok(None);
+    }
+    let window = call.vm().ensure_activity_window_attached(activity);
+    Ok(Some(
+        crate::framework::android::view::window::request_feature(call, &window, feature_id),
+    ))
 }
 
 // cite: frameworks-base Activity.java#getWindowManager

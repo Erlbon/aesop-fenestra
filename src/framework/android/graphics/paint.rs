@@ -144,6 +144,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)V",
                 handler: set_color,
             },
+            // cite: frameworks-base Paint.java#setARGB
+            MethodSpec {
+                name: "setARGB",
+                proto: "(IIII)V",
+                handler: set_argb,
+            },
             // cite: frameworks-base Paint.java#setColor
             MethodSpec {
                 name: "setColor",
@@ -795,6 +801,16 @@ fn set_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     Ok(call
         .vm()
         .paint_set_color(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn set_argb(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .paint_set_argb(invocation)
         .map(|()| DexExecutionResult::Void))
 }
 
