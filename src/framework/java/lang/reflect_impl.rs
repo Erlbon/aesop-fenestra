@@ -909,22 +909,6 @@ impl dyn FrameworkVm + '_ {
         ))
     }
 
-    // cite: libcore Method.java#getGenericParameterTypes, getGenericReturnType
-    // cite: art dex_file_annotations.cc#GetSignatureAnnotationForMethod
-    pub(crate) fn method_has_generic_signature(&self, method: &DexValue) -> Option<bool> {
-        let (class_descriptor, _, _) = reflect_method_parts(method)?;
-        let loaded_class = self.load_class(class_descriptor)?;
-        let (dex_file_index, method_index) = self.reflected_method_site(method)?;
-        let annotations = self.dex_files()[dex_file_index]
-            .method_annotations(&loaded_class.class_def, method_index)
-            .ok()?;
-        Some(
-            annotations
-                .iter()
-                .any(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Signature;"),
-        )
-    }
-
     // cite: libcore Class.java#getAnnotation
     fn annotation_type_is_inherited(&self, annotation_descriptor: &str) -> bool {
         self.declared_runtime_annotation(annotation_descriptor, "Ljava/lang/annotation/Inherited;")
@@ -1139,7 +1123,16 @@ impl dyn FrameworkVm + '_ {
 
     // cite: art dex_file_annotations.cc#GetDeclaringClass
     pub(crate) fn class_get_declaring_class(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let descriptor = class_reference_descriptor(invocation)?;
+        self.class_declaring_class_of(class_reference_descriptor(invocation)?)
+    }
+
+    pub(crate) fn class_declaring_class_value(&self, descriptor: &str) -> DexValue {
+        self.class_declaring_class_of(descriptor)
+            .unwrap_or(DexValue::Null)
+    }
+
+    // cite: art dex_file_annotations.cc#GetDeclaringClass
+    fn class_declaring_class_of(&self, descriptor: &str) -> Option<DexValue> {
         let Some(loaded_class) = self.load_class(descriptor) else {
             return Some(DexValue::Null);
         };

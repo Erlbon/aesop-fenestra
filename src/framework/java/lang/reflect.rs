@@ -443,16 +443,9 @@ fn method_get_generic_parameter_types(
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    if call
-        .vm()
-        .method_has_generic_signature(&invocation.arguments[0])
-        != Some(false)
-    {
-        return Ok(None);
-    }
     Ok(call
         .vm()
-        .reflect_method_get_parameter_types(invocation)
+        .reflect_method_get_generic_parameter_types(invocation)
         .map(DexExecutionResult::Value))
 }
 
@@ -462,16 +455,9 @@ fn method_get_generic_return_type(
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    if call
-        .vm()
-        .method_has_generic_signature(&invocation.arguments[0])
-        != Some(false)
-    {
-        return Ok(None);
-    }
     Ok(call
         .vm()
-        .reflect_method_get_return_type(invocation)
+        .reflect_method_get_generic_return_type(invocation)
         .map(DexExecutionResult::Value))
 }
 
