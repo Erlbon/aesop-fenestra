@@ -3207,3 +3207,33 @@ fn builtin_atomic_reference_field_updater_treats_dex_zero_as_null() {
         Some(DexExecutionResult::Int(1))
     );
 }
+
+// cite: libcore Executors.java#newScheduledThreadPool
+// cite: libcore ThreadPoolExecutor.java#ThreadPoolExecutor
+#[test]
+fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative_sizes() {
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Ljava/util/concurrent/Executors;",
+        "newScheduledThreadPool",
+        "Ljava/util/concurrent/ScheduledExecutorService;",
+        &["I"],
+    );
+    let create = |size: i32| {
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(size)])))
+    };
+
+    assert_eq!(
+        create(0),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.scheduled/0")
+        )))
+    );
+    let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = create(-1) else {
+        panic!("a negative pool size should throw");
+    };
+    assert_eq!(
+        exception.class_descriptor.to_string(),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+}
