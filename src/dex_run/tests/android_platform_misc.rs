@@ -1633,3 +1633,279 @@ fn mime_type_map_has_mime_type_extension_and_reverse_lookup_round_trip() {
         )))
     );
 }
+
+fn lru_value(text: &str) -> DexValue {
+    DexValue::String(std::rc::Rc::from(text))
+}
+
+fn lru_call(
+    program: &DexProgram,
+    owner: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    let method = test_method(owner, name, return_type, parameters);
+    program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+}
+
+fn lru_new(program: &DexProgram, class: &str, max_size: i32) -> DexValue {
+    let cache = program.allocate_object_descriptor(class);
+    assert_eq!(
+        lru_call(
+            program,
+            "Landroid/util/LruCache;",
+            "<init>",
+            "V",
+            &["I"],
+            vec![cache.clone(), DexValue::Int(max_size)]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    cache
+}
+
+fn lru_op(
+    program: &DexProgram,
+    cache: &DexValue,
+    name: &str,
+    arguments: &[&str],
+) -> Option<DexExecutionResult> {
+    let parameters = vec!["Ljava/lang/Object;"; arguments.len()];
+    let mut all = vec![cache.clone()];
+    all.extend(arguments.iter().map(|text| lru_value(text)));
+    lru_call(
+        program,
+        "Landroid/util/LruCache;",
+        name,
+        "Ljava/lang/Object;",
+        &parameters,
+        all,
+    )
+}
+
+fn lru_int(program: &DexProgram, cache: &DexValue, name: &str) -> Option<DexExecutionResult> {
+    lru_call(
+        program,
+        "Landroid/util/LruCache;",
+        name,
+        "I",
+        &[],
+        vec![cache.clone()],
+    )
+}
+
+fn lru_is_null(result: Option<DexExecutionResult>) -> bool {
+    matches!(
+        result,
+        Some(DexExecutionResult::Value(DexValue::Null | DexValue::Int(0)))
+    )
+}
+
+// cite: frameworks-base LruCache.java#get, put, trimToSize, eldest
+// cite: libcore LinkedHashMap.java#afterNodeAccess
+#[test]
+fn builtin_lru_cache_evicts_the_least_recently_accessed_entry() {
+    let program = DexProgram::new(Vec::new());
+    let cache = lru_new(&program, "Landroid/util/LruCache;", 2);
+
+    assert!(lru_is_null(lru_op(&program, &cache, "put", &["a", "1"])));
+    assert!(lru_is_null(lru_op(&program, &cache, "put", &["b", "2"])));
+    assert_eq!(
+        lru_op(&program, &cache, "get", &["a"]),
+        Some(DexExecutionResult::Value(lru_value("1")))
+    );
+    assert!(lru_is_null(lru_op(&program, &cache, "put", &["c", "3"])));
+
+    assert!(lru_is_null(lru_op(&program, &cache, "get", &["b"])));
+    assert_eq!(
+        lru_op(&program, &cache, "get", &["c"]),
+        Some(DexExecutionResult::Value(lru_value("3")))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "size"),
+        Some(DexExecutionResult::Int(2))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "evictionCount"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "hitCount"),
+        Some(DexExecutionResult::Int(2))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "missCount"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "putCount"),
+        Some(DexExecutionResult::Int(3))
+    );
+}
+
+// cite: frameworks-base LruCache.java#put, remove
+#[test]
+fn builtin_lru_cache_put_returns_the_previous_value_and_remove_frees_its_size() {
+    let program = DexProgram::new(Vec::new());
+    let cache = lru_new(&program, "Landroid/util/LruCache;", 4);
+
+    assert!(lru_is_null(lru_op(&program, &cache, "put", &["a", "1"])));
+    assert_eq!(
+        lru_op(&program, &cache, "put", &["a", "2"]),
+        Some(DexExecutionResult::Value(lru_value("1")))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "size"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        lru_op(&program, &cache, "remove", &["a"]),
+        Some(DexExecutionResult::Value(lru_value("2")))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "size"),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+// cite: frameworks-base LruCache.java#LruCache, put, get
+#[test]
+fn builtin_lru_cache_rejects_a_non_positive_size_and_null_arguments() {
+    let program = DexProgram::new(Vec::new());
+    let rejected = program.allocate_object_descriptor("Landroid/util/LruCache;");
+    let init = lru_call(
+        &program,
+        "Landroid/util/LruCache;",
+        "<init>",
+        "V",
+        &["I"],
+        vec![rejected, DexValue::Int(0)],
+    );
+    let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = init else {
+        panic!("maxSize 0 should throw, got {init:?}");
+    };
+    assert_eq!(
+        exception.class_descriptor.to_string(),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+
+    let cache = lru_new(&program, "Landroid/util/LruCache;", 2);
+    let put = lru_call(
+        &program,
+        "Landroid/util/LruCache;",
+        "put",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+        vec![cache, lru_value("k"), DexValue::Null],
+    );
+    let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = put else {
+        panic!("a null value should throw, got {put:?}");
+    };
+    assert_eq!(
+        exception.class_descriptor.to_string(),
+        "Ljava/lang/NullPointerException;"
+    );
+}
+
+const SIZED_CACHE: &str = "Lwinedroid/tests/SizedCache;";
+
+fn sized_cache_program() -> DexProgram {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    const OBJECT: &str = "Ljava/lang/Object;";
+    let bytes = build_dex(&TestClass {
+        descriptor: SIZED_CACHE,
+        superclass: "Landroid/util/LruCache;",
+        static_fields: &[("evicted", "I"), ("removedKey", OBJECT)],
+        methods: vec![
+            TestMethod {
+                name: "sizeOf",
+                return_type: "I",
+                parameters: &[OBJECT, OBJECT],
+                constructor: false,
+                registers: 4,
+                code: vec![Op::Const4(0, 2), Op::Return(0)],
+            },
+            TestMethod {
+                name: "create",
+                return_type: OBJECT,
+                parameters: &[OBJECT],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::ConstString(0, "made"), Op::ReturnObject(0)],
+            },
+            TestMethod {
+                name: "entryRemoved",
+                return_type: "V",
+                parameters: &["Z", OBJECT, OBJECT, OBJECT],
+                constructor: false,
+                registers: 6,
+                code: vec![
+                    Op::Sput(2, "evicted"),
+                    Op::SputObject(3, "removedKey"),
+                    Op::ReturnVoid,
+                ],
+            },
+        ],
+    });
+    DexProgram::new(vec![
+        crate::dex::parse_dex_file("sized.dex", bytes).expect("dex")
+    ])
+}
+
+// cite: frameworks-base LruCache.java#put, trimToSize, safeSizeOf, entryRemoved, sizeOf
+#[test]
+fn builtin_lru_cache_uses_the_overriding_size_of_and_reports_evictions_to_entry_removed() {
+    let program = sized_cache_program();
+    let cache = lru_new(&program, SIZED_CACHE, 5);
+
+    lru_op(&program, &cache, "put", &["a", "1"]);
+    lru_op(&program, &cache, "put", &["b", "2"]);
+    lru_op(&program, &cache, "put", &["c", "3"]);
+
+    assert_eq!(
+        lru_int(&program, &cache, "size"),
+        Some(DexExecutionResult::Int(4))
+    );
+    let read = |name: &str, ty: &str| {
+        program.fw().read_static_field(&DexFieldId {
+            class_descriptor: SIZED_CACHE.to_owned(),
+            type_descriptor: ty.to_owned(),
+            name: name.to_owned(),
+        })
+    };
+    assert_eq!(read("evicted", "I"), Some(DexValue::Int(1)));
+    assert_eq!(
+        read("removedKey", "Ljava/lang/Object;"),
+        Some(lru_value("a"))
+    );
+}
+
+// cite: frameworks-base LruCache.java#get, create
+#[test]
+fn builtin_lru_cache_get_stores_the_value_returned_by_an_overriding_create() {
+    let program = sized_cache_program();
+    let cache = lru_new(&program, SIZED_CACHE, 5);
+
+    assert_eq!(
+        lru_op(&program, &cache, "get", &["k"]),
+        Some(DexExecutionResult::Value(lru_value("made")))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "createCount"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "size"),
+        Some(DexExecutionResult::Int(2))
+    );
+    assert_eq!(
+        lru_op(&program, &cache, "get", &["k"]),
+        Some(DexExecutionResult::Value(lru_value("made")))
+    );
+    assert_eq!(
+        lru_int(&program, &cache, "hitCount"),
+        Some(DexExecutionResult::Int(1))
+    );
+}

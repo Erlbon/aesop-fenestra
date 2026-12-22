@@ -4,6 +4,7 @@ pub(crate) mod close_guard;
 pub(crate) mod display_metrics;
 pub(crate) mod float_math;
 pub(crate) mod log;
+pub(crate) mod lru_cache;
 pub(crate) mod size;
 pub(crate) mod sparse_array;
 pub(crate) mod state_set;
