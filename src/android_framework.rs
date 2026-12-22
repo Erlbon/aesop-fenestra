@@ -150,8 +150,8 @@ pub(crate) fn framework_attr_dimension_px(attribute_id: u32) -> Option<i32> {
     }
 }
 
-// cite: frameworks-base colors_holo.xml#holo_blue_light, holo_blue_dark
-// cite: frameworks-base public-final.xml#holo_blue_light, holo_blue_dark
+// cite: frameworks-base colors_holo.xml#holo_blue_light, holo_blue_dark, holo_green_light, holo_green_dark, holo_red_light, holo_red_dark, holo_orange_light, holo_orange_dark, holo_purple, holo_blue_bright
+// cite: frameworks-base public-final.xml#holo_blue_light, holo_blue_dark, holo_green_light, holo_green_dark, holo_red_light, holo_red_dark, holo_orange_light, holo_orange_dark, holo_purple, holo_blue_bright
 pub(crate) fn color_resource(resource_id: u32) -> Option<u32> {
     match resource_id {
         0x0106_0000 => Some(0xffaa_aaaa),
@@ -162,6 +162,14 @@ pub(crate) fn color_resource(resource_id: u32) -> Option<u32> {
         0x0106_000f => Some(0xffff_ffff),
         0x0106_0012 => Some(0xff33_b5e5),
         0x0106_0013 => Some(0xff00_99cc),
+        0x0106_0014 => Some(0xff99_cc00),
+        0x0106_0015 => Some(0xff66_9900),
+        0x0106_0016 => Some(0xffff_4444),
+        0x0106_0017 => Some(0xffcc_0000),
+        0x0106_0018 => Some(0xffff_bb33),
+        0x0106_0019 => Some(0xffff_8800),
+        0x0106_001a => Some(0xffaa_66cc),
+        0x0106_001b => Some(0xff00_ddff),
         0x0106_001c => Some(0x0000_0000),
         _ => framework_system_color(resource_id),
     }
@@ -437,6 +445,13 @@ pub(crate) fn framework_drawable_vector(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_holo_accent_colors_from_colors_holo_xml() {
+        assert_eq!(color_resource(0x0106_0014), Some(0xff99_cc00));
+        assert_eq!(color_resource(0x0106_0019), Some(0xffff_8800));
+        assert_eq!(color_resource(0x0106_001b), Some(0xff00_ddff));
+    }
 
     #[test]
     fn resolves_android_35_system_tonal_colors() {

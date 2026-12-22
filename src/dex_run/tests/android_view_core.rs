@@ -7179,6 +7179,27 @@ fn builtin_view_set_minimum_width_and_height_store_values() {
         program.read_stored_instance_field(&view, &view_minimum_height_field()),
         Some(DexValue::Int(240))
     );
+
+    // cite: frameworks-base View.java#getMinimumWidth, getSuggestedMinimumWidth, getSuggestedMinimumHeight
+    for (name, expected) in [
+        ("getMinimumWidth", 420),
+        ("getSuggestedMinimumWidth", 420),
+        ("getSuggestedMinimumHeight", 240),
+    ] {
+        let getter = DexMethodId {
+            class_descriptor: "Landroid/view/View;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "I".to_owned(),
+                return_type: "I".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        assert_eq!(
+            program.invoke_builtin_method(&getter, Some(&test_invocation(vec![view.clone()]))),
+            Some(DexExecutionResult::Int(expected))
+        );
+    }
 }
 
 #[test]
