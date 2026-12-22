@@ -1,3 +1,4 @@
+use crate::binary_xml::XmlValue;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::prelude::*;
@@ -113,13 +114,33 @@ impl dyn FrameworkVm + '_ {
         let apk = self.cached_apk()?;
         let resource = self.resolve_resource_file(resource_id).ok()??;
         let events = apk.read_xml_events(&resource.path).ok()?;
-        let has_padding_element = events
-            .iter()
-            .any(|event| matches!(event, XmlEvent::Start(element) if element.name == "padding"));
-        if has_padding_element {
-            return None;
-        }
-        Some(NO_PADDING)
+        let padding_element = events.iter().find_map(|event| match event {
+            XmlEvent::Start(element) if element.name == "padding" => Some(element),
+            _ => None,
+        });
+        let Some(element) = padding_element else {
+            return Some(NO_PADDING);
+        };
+        let offset = |name: &str| -> Option<i32> {
+            match element.attribute(name).map(|attribute| &attribute.value) {
+                None => Some(0),
+                Some(XmlValue::Dimension(value)) => Some(
+                    crate::framework::android::view::impls::helpers::android_complex_dimension_to_pixel_offset(*value),
+                ),
+                Some(XmlValue::Reference(id)) => self
+                    .resolve_dimension_resource_px(*id)
+                    .ok()?
+                    .map(|pixels| pixels as i32),
+                Some(_) => None,
+            }
+        };
+        Some(DrawablePadding {
+            left: offset("left")?,
+            top: offset("top")?,
+            right: offset("right")?,
+            bottom: offset("bottom")?,
+            has_padding: true,
+        })
     }
 
     // cite: frameworks-base BitmapDrawable.java#BitmapDrawable
