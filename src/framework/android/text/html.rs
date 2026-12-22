@@ -1,3 +1,4 @@
+use super::html_converter;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
@@ -33,13 +34,20 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
 
 // cite: frameworks-base Html.java#fromHtml, ImageGetter, TagHandler
 fn from_html_with_callbacks(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([_, _, image_getter, tag_handler]) = call.args() else {
+    let Some([DexValue::String(html), DexValue::Int(flags), image_getter, tag_handler]) =
+        call.args()
+    else {
         return Ok(None);
     };
-    if !matches!(image_getter, DexValue::Null) || !matches!(tag_handler, DexValue::Null) {
+    let is_null = |value: &DexValue| matches!(value, DexValue::Null | DexValue::Int(0));
+    if !is_null(image_getter) {
         return Ok(None);
     }
-    from_html(call)
+    if is_null(tag_handler) {
+        return from_html(call);
+    }
+    html_converter::from_html_with_handlers(call, html, *flags, tag_handler)
+        .map(|builder| Some(DexExecutionResult::Value(builder)))
 }
 
 // cite: frameworks-base Html.java#fromHtml
@@ -85,21 +93,7 @@ fn html_to_text(html: &str) -> String {
                     _ => {}
                 }
             }
-            '&' => {
-                let mut entity = String::new();
-                while let Some(&next) = chars.peek() {
-                    if next == ';' {
-                        chars.next();
-                        break;
-                    }
-                    if entity.len() > 32 || next == '&' || next == '<' {
-                        break;
-                    }
-                    entity.push(next);
-                    chars.next();
-                }
-                out.push_str(&decode_html_entity(&entity));
-            }
+            '&' => out.push_str(&read_html_entity(&mut chars)),
             _ => out.push(ch),
         }
     }
@@ -121,6 +115,35 @@ fn html_to_text(html: &str) -> String {
     }
 
     result.trim().to_owned()
+}
+
+pub(super) fn decode_html_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '&' {
+            out.push_str(&read_html_entity(&mut chars));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn read_html_entity(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
+    let mut entity = String::new();
+    while let Some(&next) = chars.peek() {
+        if next == ';' {
+            chars.next();
+            break;
+        }
+        if entity.len() > 32 || next == '&' || next == '<' {
+            break;
+        }
+        entity.push(next);
+        chars.next();
+    }
+    decode_html_entity(&entity)
 }
 
 fn decode_html_entity(entity: &str) -> String {
