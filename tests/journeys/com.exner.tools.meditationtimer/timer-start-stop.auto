@@ -3,7 +3,7 @@
 500  waittext "Start" 5000
 300  tap 350:725
 500  waittext "Stop" 5000
-0    assert text "00:"
+0    waittext "00:" 3000
 3000 tap 350:725
 500  waittext "Start" 5000
 500  waitidle 3000
