@@ -9,8 +9,17 @@ fn class_value(descriptor: &str) -> DexValue {
     DexValue::Reference(Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
 }
 
+const TYPE_VARIABLE: &str = "Ljava/lang/reflect/TypeVariable;";
+const GENERIC_DECLARATION: &str = "Ljava/lang/reflect/GenericDeclaration;";
+
+fn method_value() -> DexValue {
+    DexValue::Reference(Rc::from("Ljava/lang/reflect/Method;:Lfoo/Owner;:run:()V"))
+}
+
 fn parse(program: &DexProgram, signature: &str) -> Option<(Vec<DexValue>, DexValue)> {
-    program.fw().parse_generic_method_signature(signature)
+    program
+        .fw()
+        .parse_generic_method_signature(signature, &method_value(), Vec::new())
 }
 
 fn invoke(
@@ -175,11 +184,137 @@ fn generic_method_signature_member_class_keeps_its_parameterized_owner() {
     );
 }
 
-// cite: libcore GenericSignatureParser.java#parseTypeVariableSignature, parseOptFormalTypeParameters
+// cite: libcore GenericSignatureParser.java#parseOptFormalTypeParameters, parseFormalTypeParameter, parseTypeVariableSignature
+// cite: libcore TypeVariableImpl.java#getBounds, getGenericDeclaration, getName
 #[test]
-fn generic_method_signature_with_a_type_variable_is_a_missing_primitive() {
+fn generic_method_signature_declares_and_references_a_type_variable() {
     let program = DexProgram::new(Vec::new());
 
-    assert_eq!(parse(&program, "()Ljava/util/List<TT;>;"), None);
-    assert_eq!(parse(&program, "<T:Ljava/lang/Object;>()TT;"), None);
+    let (parameters, return_type) =
+        parse(&program, "<T:Ljava/lang/Number;>(TT;)TT;").expect("signature");
+
+    assert_eq!(parameters[0], return_type);
+    assert_eq!(
+        invoke(
+            &program,
+            TYPE_VARIABLE,
+            "getName",
+            "Ljava/lang/String;",
+            &return_type
+        ),
+        DexValue::String(Rc::from("T"))
+    );
+    assert_eq!(
+        invoke(
+            &program,
+            TYPE_VARIABLE,
+            "getGenericDeclaration",
+            GENERIC_DECLARATION,
+            &return_type
+        ),
+        method_value()
+    );
+    let bounds = invoke(
+        &program,
+        TYPE_VARIABLE,
+        "getBounds",
+        TYPE_ARRAY,
+        &return_type,
+    );
+    assert_eq!(
+        elements(&program, &bounds),
+        vec![class_value("Ljava/lang/Number;")]
+    );
+}
+
+// cite: libcore GenericSignatureParser.java#parseFormalTypeParameter
+// cite: libcore TypeVariableImpl.java#getBounds
+#[test]
+fn generic_method_signature_type_variable_bound_may_refer_to_itself() {
+    let program = DexProgram::new(Vec::new());
+
+    let (_, return_type) =
+        parse(&program, "<T::Ljava/lang/Comparable<TT;>;>()TT;").expect("signature");
+
+    let bounds = invoke(
+        &program,
+        TYPE_VARIABLE,
+        "getBounds",
+        TYPE_ARRAY,
+        &return_type,
+    );
+    let comparable = elements(&program, &bounds)[0].clone();
+    assert_eq!(
+        raw_type(&program, &comparable),
+        class_value("Ljava/lang/Comparable;")
+    );
+    assert_eq!(type_arguments(&program, &comparable), vec![return_type]);
+}
+
+// cite: libcore TypeVariableImpl.java#resolve, findFormalVar
+// cite: libcore GenericSignatureParser.java#parseForClass
+#[test]
+fn generic_method_signature_resolves_a_class_type_variable_in_an_outer_scope() {
+    let program = DexProgram::new(Vec::new());
+    let class = class_value("Lfoo/Owner;");
+    let scope = program
+        .fw()
+        .parse_generic_class_type_parameters(
+            "<E:Ljava/lang/Object;>Ljava/lang/Object;",
+            &class,
+            Vec::new(),
+        )
+        .expect("class signature");
+    let class_variable = scope[0].variables[0].1.clone();
+
+    let (_, return_type) = program
+        .fw()
+        .parse_generic_method_signature("()Ljava/util/List<TE;>;", &method_value(), scope)
+        .expect("signature");
+
+    let resolved = type_arguments(&program, &return_type)[0].clone();
+    assert_eq!(resolved, class_variable);
+    assert_eq!(
+        invoke(
+            &program,
+            TYPE_VARIABLE,
+            "getGenericDeclaration",
+            GENERIC_DECLARATION,
+            &resolved
+        ),
+        class
+    );
+}
+
+// cite: libcore TypeVariableImpl.java#equals
+#[test]
+fn type_variable_equals_compares_name_and_declaration() {
+    let program = DexProgram::new(Vec::new());
+    let (_, first) = parse(&program, "<T:Ljava/lang/Object;>()TT;").expect("first");
+    let (_, same) = parse(&program, "<T:Ljava/lang/Object;>()TT;").expect("same");
+    let (_, other) = parse(&program, "<U:Ljava/lang/Object;>()TU;").expect("other");
+    let equals = |left: &DexValue, right: &DexValue| {
+        let method = test_method(
+            "Llibcore/reflect/TypeVariableImpl;",
+            "equals",
+            "Z",
+            &["Ljava/lang/Object;"],
+        );
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![left.clone(), right.clone()])),
+        )
+    };
+
+    assert_eq!(equals(&first, &same), Some(DexExecutionResult::Int(1)));
+    assert_eq!(equals(&first, &other), Some(DexExecutionResult::Int(0)));
+}
+
+// cite: libcore GenericSignatureParser.java#parseTypeVariableSignature
+// cite: libcore TypeVariableImpl.java#resolve
+#[test]
+fn generic_method_signature_with_an_undeclared_type_variable_is_a_missing_primitive() {
+    let program = DexProgram::new(Vec::new());
+
+    assert_eq!(parse(&program, "()Ljava/util/List<TX;>;"), None);
 }
