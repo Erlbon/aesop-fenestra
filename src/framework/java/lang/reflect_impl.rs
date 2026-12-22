@@ -796,11 +796,32 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() != 2 {
             return None;
         }
-        let field = reflect_field_reference(&invocation.arguments[0])?.field;
         let annotation_descriptor =
             class_reference_descriptor_from_value(&invocation.arguments[1])?;
+        let annotations = self.field_runtime_annotations(&invocation.arguments[0])?;
+        match annotations
+            .into_iter()
+            .find(|annotation| annotation.type_descriptor == annotation_descriptor)
+        {
+            Some(annotation) => self.annotation_instance(&annotation),
+            None => Some(DexValue::Null),
+        }
+    }
+
+    // cite: libcore Field.java#getAnnotations, getDeclaredAnnotations
+    // cite: art dex_file_annotations.cc#GetAnnotationsForField
+    pub(crate) fn field_get_annotations(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let [field] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        let annotations = self.field_runtime_annotations(field)?;
+        self.annotation_array(&annotations)
+    }
+
+    fn field_runtime_annotations(&self, field: &DexValue) -> Option<Vec<DexAnnotation>> {
+        let field = reflect_field_reference(field)?.field;
         let Some(loaded_class) = self.load_class(&field.class_descriptor) else {
-            return Some(DexValue::Null);
+            return Some(Vec::new());
         };
         let dex_file = &self.dex_files()[loaded_class.dex_file_index];
         let class_def = &loaded_class.class_def;
@@ -814,18 +835,12 @@ impl dyn FrameworkVm + '_ {
                     .is_ok_and(|candidate| candidate.name == field.name)
             });
         let Some(encoded) = encoded else {
-            return Some(DexValue::Null);
+            return Some(Vec::new());
         };
         let annotations = dex_file
             .field_annotations(class_def, encoded.field_index)
             .ok()?;
-        match annotations.into_iter().find(|annotation| {
-            annotation.visibility == DEX_VISIBILITY_RUNTIME
-                && annotation.type_descriptor == annotation_descriptor
-        }) {
-            Some(annotation) => self.annotation_instance(&annotation),
-            None => Some(DexValue::Null),
-        }
+        Some(runtime_visible(annotations))
     }
 
     pub(crate) fn reflected_method_site(&self, method: &DexValue) -> Option<(usize, u32)> {
@@ -854,27 +869,48 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() != 2 {
             return None;
         }
-        let (class_descriptor, _, _) = reflect_method_parts(&invocation.arguments[0])?;
         let annotation_descriptor =
             class_reference_descriptor_from_value(&invocation.arguments[1])?;
-        let Some(loaded_class) = self.load_class(class_descriptor) else {
-            return Some(DexValue::Null);
+        let annotations = self.method_runtime_annotations(&invocation.arguments[0])?;
+        match annotations
+            .into_iter()
+            .find(|annotation| annotation.type_descriptor == annotation_descriptor)
+        {
+            Some(annotation) => self.annotation_instance(&annotation),
+            None => Some(DexValue::Null),
+        }
+    }
+
+    // cite: libcore Method.java#getAnnotations, getDeclaredAnnotations
+    // cite: art dex_file_annotations.cc#GetAnnotationsForMethod
+    pub(crate) fn method_get_annotations(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let [method] = invocation.arguments.as_slice() else {
+            return None;
         };
-        let Some((dex_file_index, method_index)) =
-            self.reflected_method_site(&invocation.arguments[0])
-        else {
-            return Some(DexValue::Null);
+        let annotations = self.method_runtime_annotations(method)?;
+        self.annotation_array(&annotations)
+    }
+
+    fn method_runtime_annotations(&self, method: &DexValue) -> Option<Vec<DexAnnotation>> {
+        let (class_descriptor, _, _) = reflect_method_parts(method)?;
+        let Some(loaded_class) = self.load_class(class_descriptor) else {
+            return Some(Vec::new());
+        };
+        let Some((dex_file_index, method_index)) = self.reflected_method_site(method) else {
+            return Some(Vec::new());
         };
         let annotations = self.dex_files()[dex_file_index]
             .method_annotations(&loaded_class.class_def, method_index)
             .ok()?;
-        match annotations.into_iter().find(|annotation| {
-            annotation.visibility == DEX_VISIBILITY_RUNTIME
-                && annotation.type_descriptor == annotation_descriptor
-        }) {
-            Some(annotation) => self.annotation_instance(&annotation),
-            None => Some(DexValue::Null),
-        }
+        Some(runtime_visible(annotations))
+    }
+
+    fn annotation_array(&self, annotations: &[DexAnnotation]) -> Option<DexValue> {
+        let instances = annotations
+            .iter()
+            .map(|annotation| self.annotation_instance(annotation))
+            .collect::<Option<Vec<_>>>()?;
+        Some(self.allocate_filled_array("[Ljava/lang/annotation/Annotation;".to_owned(), instances))
     }
 
     // cite: libcore Method.java#getParameterAnnotations
@@ -2167,6 +2203,13 @@ pub(crate) fn class_get_field(invocation: &DexInvocation) -> Option<DexValue> {
         "Ljava/lang/reflect/Field;:{}:{}",
         field.class_descriptor, field.name
     ))))
+}
+
+fn runtime_visible(annotations: Vec<DexAnnotation>) -> Vec<DexAnnotation> {
+    annotations
+        .into_iter()
+        .filter(|annotation| annotation.visibility == DEX_VISIBILITY_RUNTIME)
+        .collect()
 }
 
 pub(crate) fn reflect_dex_field_value(field: &DexFieldId, access_flags: u32) -> DexValue {

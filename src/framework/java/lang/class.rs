@@ -202,6 +202,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: get_annotation,
             },
             MethodSpec {
+                name: "isAnnotationPresent",
+                proto: "(Ljava/lang/Class;)Z",
+                handler: is_annotation_present,
+            },
+            MethodSpec {
                 name: "isAnonymousClass",
                 proto: "()Z",
                 handler: return_zero,
@@ -594,6 +599,19 @@ fn get_annotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .vm()
         .class_get_annotation(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Class.java#isAnnotationPresent
+fn is_annotation_present(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_annotation(invocation)
+        .map(|annotation| {
+            DexExecutionResult::Int(i32::from(!matches!(annotation, DexValue::Null)))
+        }))
 }
 
 fn is_member_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

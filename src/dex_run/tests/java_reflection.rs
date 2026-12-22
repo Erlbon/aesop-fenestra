@@ -2340,20 +2340,9 @@ fn builtin_accessible_object_accessibility_methods_are_bootstrapped() {
         program.invoke_builtin_method(&set_accessible, Some(&set_accessible_invocation)),
         Some(DexExecutionResult::Void)
     );
-    let Some(DexExecutionResult::Value(annotations)) =
-        program.invoke_builtin_method(&get_annotations, Some(&test_invocation(vec![object])))
-    else {
-        panic!("AccessibleObject.getAnnotations should return an array");
-    };
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get(&map_identity_key(&annotations))
-            .map(RuntimeArray::len),
-        Some(0)
+        program.invoke_builtin_method(&get_annotations, Some(&test_invocation(vec![object]))),
+        None
     );
 }
 
@@ -2552,4 +2541,97 @@ fn enum_descriptor_matches_serializable_and_comparable() {
 
     assert!(program.descriptor_matches_type("Ljava/lang/Enum;", "Ljava/io/Serializable;"));
     assert!(program.descriptor_matches_type("Ljava/lang/Enum;", "Ljava/lang/Comparable;"));
+}
+
+// cite: libcore AccessibleObject.java#getAnnotations
+// cite: art dex_file_annotations.cc#GetAnnotationsForMethod
+#[test]
+fn accessible_object_get_annotations_returns_the_runtime_annotations_of_a_method() {
+    let file = crate::dex::parse_dex_file("classes.dex", minimal_annotated_method_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![file]);
+    let get_annotations = DexMethodId {
+        class_descriptor: "Ljava/lang/reflect/AccessibleObject;".to_owned(),
+        name: "getAnnotations".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "[Ljava/lang/annotation/Annotation;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let annotations_of = |method: &str| {
+        let result = program.invoke_builtin_method(
+            &get_annotations,
+            Some(&test_invocation(vec![DexValue::Reference(
+                std::rc::Rc::from(method),
+            )])),
+        );
+        let Some(DexExecutionResult::Value(array)) = result else {
+            panic!("getAnnotations should return an array, got {result:?}");
+        };
+        array
+    };
+
+    let tagged = annotations_of("Ljava/lang/reflect/Method;:Lcom/example/Test;:tagged:()V");
+    assert_eq!(program.fw().array_length(&tagged), Some(1));
+    let Some(DexValue::Object(annotation)) = program.fw().read_array_value(&tagged, 0) else {
+        panic!("the array should hold the annotation object");
+    };
+    assert_eq!(
+        annotation.class_descriptor.to_string(),
+        "Lcom/example/Name;"
+    );
+
+    let unknown = annotations_of("Ljava/lang/reflect/Method;:Lcom/example/Test;:missing:()V");
+    assert_eq!(program.fw().array_length(&unknown), Some(0));
+}
+
+// cite: libcore Annotation.java#annotationType
+// cite: libcore Class.java#isAnnotationPresent
+#[test]
+fn annotation_type_and_class_is_annotation_present_follow_the_runtime_annotation() {
+    let file = crate::dex::parse_dex_file("classes.dex", minimal_annotated_class_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![file]);
+    let class = |descriptor: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+    };
+    let is_present = test_method(
+        "Ljava/lang/Class;",
+        "isAnnotationPresent",
+        "Z",
+        &["Ljava/lang/Class;"],
+    );
+    let present = |annotation: &str| {
+        program.invoke_builtin_method(
+            &is_present,
+            Some(&test_invocation(vec![
+                class("Lcom/example/Test;"),
+                class(annotation),
+            ])),
+        )
+    };
+
+    assert_eq!(
+        present("Lcom/example/Name;"),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        present("Lcom/example/Other;"),
+        Some(DexExecutionResult::Int(0))
+    );
+
+    let annotation = program.allocate_object_descriptor("Lcom/example/Name;");
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/lang/annotation/Annotation;",
+                "annotationType",
+                "Ljava/lang/Class;",
+                &[]
+            ),
+            Some(&test_invocation(vec![annotation]))
+        ),
+        Some(DexExecutionResult::Value(class("Lcom/example/Name;")))
+    );
 }
