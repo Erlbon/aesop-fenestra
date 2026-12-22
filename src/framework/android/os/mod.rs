@@ -2,6 +2,7 @@ pub(crate) mod binder;
 pub(crate) mod binder_proxy;
 pub(crate) mod build;
 pub(crate) mod bundle;
+pub(crate) mod file_observer;
 pub(crate) mod handler;
 pub(crate) mod impls;
 pub(crate) mod locale_list;
