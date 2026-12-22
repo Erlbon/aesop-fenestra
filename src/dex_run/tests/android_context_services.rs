@@ -2623,3 +2623,30 @@ fn media_session_playback_state_remote_callback_list_and_file_to_string_contract
         )))
     );
 }
+
+// cite: frameworks-base Context.java#getSystemService, LOCATION_SERVICE
+// cite: frameworks-base SystemServiceRegistry.java#LOCATION_SERVICE, LocationManager
+#[test]
+fn frameworks_system_service_registry_returns_location_manager() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Landroid/content/Context;".to_owned(),
+        name: "getSystemService".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+    let invocation = test_invocation(vec![
+        DexValue::Reference(std::rc::Rc::from("context")),
+        DexValue::String(std::rc::Rc::from("location")),
+    ]);
+
+    assert_eq!(
+        program.invoke_builtin_method(&method, Some(&invocation)),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Landroid/location/LocationManager;:location")
+        )))
+    );
+}

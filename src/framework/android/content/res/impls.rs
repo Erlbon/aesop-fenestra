@@ -3328,8 +3328,8 @@ pub(crate) fn context_system_service_by_class(invocation: &DexInvocation) -> Opt
     ))))
 }
 
-// cite: frameworks-base SystemServiceRegistry.java#ACCESSIBILITY_SERVICE, AccessibilityManager, ACTIVITY_SERVICE, ActivityManager, APP_OPS_SERVICE, AppOpsManager, AUDIO_SERVICE, AudioManager, AUTOFILL_MANAGER_SERVICE, AutofillManager, CLIPBOARD_SERVICE, ClipboardManager, INPUT_METHOD_SERVICE, InputMethodManager, LAYOUT_INFLATER_SERVICE, LayoutInflater, NOTIFICATION_SERVICE, NotificationManager, SENSOR_SERVICE, SensorManager, UI_MODE_SERVICE, UiModeManager, VIBRATOR_MANAGER_SERVICE, VibratorManager, SystemVibratorManager, WINDOW_SERVICE, WindowManager, WindowManagerImpl
-// cite: frameworks-base Context.java#getSystemService, ACTIVITY_SERVICE, AUDIO_SERVICE, CONNECTIVITY_SERVICE, NOTIFICATION_SERVICE, SENSOR_SERVICE, TELEPHONY_SERVICE
+// cite: frameworks-base SystemServiceRegistry.java#ACCESSIBILITY_SERVICE, AccessibilityManager, ACTIVITY_SERVICE, ActivityManager, APP_OPS_SERVICE, AppOpsManager, AUDIO_SERVICE, AudioManager, AUTOFILL_MANAGER_SERVICE, AutofillManager, CLIPBOARD_SERVICE, ClipboardManager, INPUT_METHOD_SERVICE, InputMethodManager, LAYOUT_INFLATER_SERVICE, LayoutInflater, LOCATION_SERVICE, LocationManager, NOTIFICATION_SERVICE, NotificationManager, SENSOR_SERVICE, SensorManager, UI_MODE_SERVICE, UiModeManager, VIBRATOR_MANAGER_SERVICE, VibratorManager, SystemVibratorManager, WINDOW_SERVICE, WindowManager, WindowManagerImpl
+// cite: frameworks-base Context.java#getSystemService, ACTIVITY_SERVICE, AUDIO_SERVICE, CONNECTIVITY_SERVICE, LOCATION_SERVICE, NOTIFICATION_SERVICE, SENSOR_SERVICE, TELEPHONY_SERVICE
 fn system_service_runtime_descriptor(service_name: &str) -> Option<&'static str> {
     match service_name {
         "accessibility" => Some("Landroid/view/accessibility/AccessibilityManager;"),
@@ -3342,6 +3342,7 @@ fn system_service_runtime_descriptor(service_name: &str) -> Option<&'static str>
         "input_method" => Some("Landroid/view/inputmethod/InputMethodManager;"),
         "jobscheduler" => Some("Landroid/app/job/JobScheduler;"),
         "layout_inflater" => Some("Landroid/view/LayoutInflater;"),
+        "location" => Some("Landroid/location/LocationManager;"),
         "notification" => Some("Landroid/app/NotificationManager;"),
         "phone" => Some("Landroid/telephony/TelephonyManager;"),
         "power" => Some("Landroid/os/PowerManager;"),
@@ -3371,6 +3372,7 @@ pub(crate) fn system_service_name_for_class(class_descriptor: &str) -> Option<&'
         "Landroid/view/inputmethod/InputMethodManager;" => Some("input_method"),
         "Landroid/app/job/JobScheduler;" => Some("jobscheduler"),
         "Landroid/view/LayoutInflater;" => Some("layout_inflater"),
+        "Landroid/location/LocationManager;" => Some("location"),
         "Landroid/app/NotificationManager;" => Some("notification"),
         "Landroid/telephony/TelephonyManager;" => Some("phone"),
         "Landroid/os/PowerManager;" => Some("power"),
