@@ -3272,8 +3272,14 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: libcore Object.java#toString
+    // cite: libcore Enum.java#toString
     fn object_to_string_default(&self, value: &DexValue) -> Option<String> {
         let descriptor = value_class_descriptor(value)?;
+        if self.descriptor_matches_type(descriptor, "Ljava/lang/Enum;") {
+            if let Some(name) = self.enum_name_value(value) {
+                return Some(name);
+            }
+        }
         let key = map_identity_key(value);
 
         if matches!(

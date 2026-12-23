@@ -255,6 +255,128 @@ fn builtin_string_value_of_object_returns_null_string_or_object_text() {
     );
 }
 
+// cite: libcore Enum.java#toString
+// cite: libcore Object.java#toString
+// cite: libcore StringBuilder.java#append
+#[test]
+fn dex_string_builder_append_object_joins_enum_names_and_respects_a_dex_to_string() {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    const BUILDER: &str = "Ljava/lang/StringBuilder;";
+    const STRING: &str = "Ljava/lang/String;";
+    const ENUM: &str = "Ljava/lang/Enum;";
+    let joiner = TestClass {
+        descriptor: "Ltest/Joiner;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "join",
+            return_type: STRING,
+            parameters: &[BUILDER, "Ljava/lang/Object;"],
+            constructor: false,
+            registers: 3,
+            code: vec![
+                Op::InvokeVirtual {
+                    owner: BUILDER,
+                    name: "append",
+                    return_type: BUILDER,
+                    parameters: &["Ljava/lang/Object;"],
+                    registers: &[1, 2],
+                },
+                Op::InvokeVirtual {
+                    owner: BUILDER,
+                    name: "toString",
+                    return_type: STRING,
+                    parameters: &[],
+                    registers: &[1],
+                },
+                Op::MoveResultObject(0),
+                Op::ReturnObject(0),
+            ],
+        }],
+    };
+    let colour = TestClass {
+        descriptor: "Ltest/Colour;",
+        superclass: ENUM,
+        static_fields: &[],
+        methods: vec![],
+    };
+    let shade = TestClass {
+        descriptor: "Ltest/Shade;",
+        superclass: ENUM,
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "toString",
+            return_type: STRING,
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: vec![Op::ConstString(0, "dark grey"), Op::ReturnObject(0)],
+        }],
+    };
+    let program = DexProgram::new(
+        [joiner, colour, shade]
+            .iter()
+            .map(|class| crate::dex::parse_dex_file("joiner.dex", build_dex(class)).expect("dex"))
+            .collect(),
+    );
+    let enum_constant = |descriptor: &str, name: &str| {
+        let value = program.allocate_object(descriptor.to_owned());
+        assert_eq!(
+            program.invoke_builtin_method(
+                &test_method(ENUM, "<init>", "V", &[STRING, "I"]),
+                Some(&test_invocation(vec![
+                    value.clone(),
+                    DexValue::String(std::rc::Rc::from(name)),
+                    DexValue::Int(0),
+                ])),
+            ),
+            Some(DexExecutionResult::Void)
+        );
+        value
+    };
+    let context = DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;.bootstrap"));
+    let context_text = format!(
+        "android.content.Context@{:x}",
+        stable_hash_i32(&map_identity_key(&context)) as u32
+    );
+    let join = program
+        .resolve_exact_method(&test_method(
+            "Ltest/Joiner;",
+            "join",
+            STRING,
+            &[BUILDER, "Ljava/lang/Object;"],
+        ))
+        .expect("resolve join")
+        .expect("join exists");
+
+    for (value, expected) in [
+        (enum_constant("Ltest/Shade;", "DARK"), "dark grey"),
+        (context, context_text.as_str()),
+        (enum_constant("Ltest/Colour;", "RED"), "RED"),
+    ] {
+        let builder = program.allocate_object(BUILDER.to_owned());
+        assert_eq!(
+            program.invoke_builtin_method(
+                &test_method(BUILDER, "<init>", "V", &[]),
+                Some(&test_invocation(vec![builder.clone()])),
+            ),
+            Some(DexExecutionResult::Void)
+        );
+        let arguments = [
+            program.allocate_object("Ltest/Joiner;".to_owned()),
+            builder,
+            value,
+        ];
+
+        assert_eq!(
+            program
+                .execute_method(None, &join, Some(&arguments), 0)
+                .expect("join runs"),
+            DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(expected)))
+        );
+    }
+}
+
 #[test]
 fn builtin_string_format_formats_object_array_arguments() {
     let program = DexProgram::new(Vec::new());
