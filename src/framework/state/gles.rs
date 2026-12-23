@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -71,7 +72,34 @@ impl GlSurfaceViewState {
     }
 }
 
+pub(crate) struct SurfaceHolderState {
+    pub(crate) view: DexValue,
+    pub(crate) follows_attachment: bool,
+    pub(crate) callbacks: Vec<(DexValue, Option<(u32, u32)>)>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum SurfaceEvent {
+    Created,
+    Changed(u32, u32),
+    Destroyed,
+}
+
+// cite: frameworks-base SurfaceView.java#updateSurface
+pub(crate) fn surface_events(
+    told: Option<(u32, u32)>,
+    ready: Option<(u32, u32)>,
+) -> Vec<SurfaceEvent> {
+    match (told, ready) {
+        (None, Some((w, h))) => vec![SurfaceEvent::Created, SurfaceEvent::Changed(w, h)],
+        (Some(old), Some((w, h))) if old != (w, h) => vec![SurfaceEvent::Changed(w, h)],
+        (Some(_), None) => vec![SurfaceEvent::Destroyed],
+        _ => Vec::new(),
+    }
+}
+
 pub(crate) struct GlesState {
+    pub(crate) surface_holders: BTreeMap<String, SurfaceHolderState>,
     pub(crate) gl_surface_views: HashMap<String, GlSurfaceViewState>,
     pub(crate) active_surface_key: Option<String>,
     pub(crate) default_context: Gles2Context,
@@ -80,6 +108,7 @@ pub(crate) struct GlesState {
 impl GlesState {
     pub(crate) fn new() -> Self {
         Self {
+            surface_holders: BTreeMap::new(),
             gl_surface_views: HashMap::new(),
             active_surface_key: None,
             default_context: Gles2Context::new(0, 0),
@@ -117,5 +146,29 @@ impl GlesState {
             }
         }
         &mut self.default_context
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{surface_events, SurfaceEvent};
+
+    // cite: frameworks-base SurfaceView.java#updateSurface
+    #[test]
+    fn surface_is_created_once_then_changes_with_size_and_is_destroyed() {
+        assert_eq!(
+            surface_events(None, Some((4, 3))),
+            [SurfaceEvent::Created, SurfaceEvent::Changed(4, 3)]
+        );
+        assert!(surface_events(Some((4, 3)), Some((4, 3))).is_empty());
+        assert_eq!(
+            surface_events(Some((4, 3)), Some((8, 6))),
+            [SurfaceEvent::Changed(8, 6)]
+        );
+        assert_eq!(
+            surface_events(Some((4, 3)), None),
+            [SurfaceEvent::Destroyed]
+        );
+        assert!(surface_events(None, None).is_empty());
     }
 }

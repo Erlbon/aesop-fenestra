@@ -198,6 +198,12 @@ const STRING_METHODS: &[MethodSpec] = &[
         proto: "(I)I",
         handler: string_code_point_at,
     },
+    // cite: libcore String.java#codePointCount
+    MethodSpec {
+        name: "codePointCount",
+        proto: "(II)I",
+        handler: string_code_point_count,
+    },
     MethodSpec {
         name: "isEmpty",
         proto: "()Z",
@@ -1155,6 +1161,24 @@ fn string_code_point_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .vm()
         .character_code_point_at_char_sequence(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn string_code_point_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(value), Some(DexValue::Int(begin)), Some(DexValue::Int(end))) =
+        (call.arg(0), call.arg(1), call.arg(2))
+    else {
+        return Ok(None);
+    };
+    let (Ok(begin), Ok(end)) = (usize::try_from(*begin), usize::try_from(*end)) else {
+        return Ok(None);
+    };
+    let Some(text) = call.vm().string_text(value) else {
+        return Ok(None);
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    Ok(units.get(begin..end).map(|range| {
+        DexExecutionResult::Int(char::decode_utf16(range.iter().copied()).count() as i32)
+    }))
 }
 
 fn string_is_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

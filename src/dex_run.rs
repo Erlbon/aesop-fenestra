@@ -3610,6 +3610,8 @@ impl DexProgram {
                 }
             }
 
+            dispatched += self.pump_surface_holders(depth + 1)?;
+
             if !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work() {
                 pumped_gl_surfaces = true;
                 let gl_frames = self.pump_gl_surface_views(width, height, depth + 1)?;
@@ -4220,6 +4222,123 @@ impl DexProgram {
     }
 
     // cite: cts GLSurfaceViewCtsActivity.java#GLSurfaceView, onResume, onPause
+    // cite: frameworks-base SurfaceView.java#updateSurface, mRequestedFormat
+    // cite: frameworks-base SurfaceHolder.java#surfaceCreated, surfaceChanged, surfaceRedrawNeeded, surfaceDestroyed
+    fn pump_surface_holders(&self, depth: usize) -> Result<usize> {
+        const RGB_565: i32 = 4;
+        let holders: Vec<(String, DexValue, bool)> = self
+            .runtime
+            .framework
+            .gles
+            .borrow()
+            .surface_holders
+            .iter()
+            .filter(|(_, holder)| !holder.callbacks.is_empty())
+            .map(|(key, holder)| (key.clone(), holder.view.clone(), holder.follows_attachment))
+            .collect();
+        let mut dispatched = 0;
+        for (key, view, follows_attachment) in holders {
+            let fw = self.fw();
+            let width = fw.read_view_bound(&view, "right") - fw.read_view_bound(&view, "left");
+            let height = fw.read_view_bound(&view, "bottom") - fw.read_view_bound(&view, "top");
+            let ready = (width > 0
+                && height > 0
+                && fw.view_value_is_attached_to_window(&view)
+                && (follows_attachment || fw.view_value_is_shown(&view)))
+            .then_some((width as u32, height as u32));
+            let mut pending = Vec::new();
+            if let Some(holder) = self
+                .runtime
+                .framework
+                .gles
+                .borrow_mut()
+                .surface_holders
+                .get_mut(&key)
+            {
+                for (callback, told) in &mut holder.callbacks {
+                    for event in surface_events(*told, ready) {
+                        pending.push((callback.clone(), event));
+                    }
+                    *told = ready;
+                }
+            }
+            let holder = DexValue::Reference(format!("Landroid/view/SurfaceHolder;:{key}").into());
+            for (callback, event) in pending {
+                dispatched += 1;
+                match event {
+                    SurfaceEvent::Created => self.call_surface_callback(
+                        &callback,
+                        "surfaceCreated",
+                        &holder,
+                        &[],
+                        depth,
+                    )?,
+                    SurfaceEvent::Destroyed => self.call_surface_callback(
+                        &callback,
+                        "surfaceDestroyed",
+                        &holder,
+                        &[],
+                        depth,
+                    )?,
+                    SurfaceEvent::Changed(w, h) => {
+                        self.call_surface_callback(
+                            &callback,
+                            "surfaceChanged",
+                            &holder,
+                            &[RGB_565, w as i32, h as i32],
+                            depth,
+                        )?;
+                        let redraw = value_class_descriptor(&callback).is_some_and(|class| {
+                            self.descriptor_matches_type(
+                                class,
+                                "Landroid/view/SurfaceHolder$Callback2;",
+                            )
+                        });
+                        if redraw {
+                            self.call_surface_callback(
+                                &callback,
+                                "surfaceRedrawNeeded",
+                                &holder,
+                                &[],
+                                depth,
+                            )?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(dispatched)
+    }
+
+    fn call_surface_callback(
+        &self,
+        callback: &DexValue,
+        name: &str,
+        holder: &DexValue,
+        ints: &[i32],
+        depth: usize,
+    ) -> Result<()> {
+        let mut parameters = vec!["Landroid/view/SurfaceHolder;".to_owned()];
+        parameters.extend(ints.iter().map(|_| "I".to_owned()));
+        let proto = dex::DexProto {
+            shorty: format!("VL{}", "I".repeat(ints.len())),
+            return_type: "V".to_owned(),
+            parameters,
+        };
+        let mut arguments = vec![holder.clone()];
+        arguments.extend(ints.iter().map(|value| DexValue::Int(*value)));
+        match self.dispatch_object_method(callback, name, proto, arguments, name, depth)? {
+            DexExecutionResult::Void => Ok(()),
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                "SurfaceHolder.Callback.{name} threw {}",
+                self.describe_uncaught_throw(&exception)
+            ))),
+            _ => Err(FenestraError::new(format!(
+                "SurfaceHolder.Callback.{name} did not complete normally"
+            ))),
+        }
+    }
+
     fn pump_gl_surface_views(&self, width: u32, height: u32, depth: usize) -> Result<usize> {
         let keys: Vec<String> = {
             let gles = self.runtime.framework.gles.borrow();
