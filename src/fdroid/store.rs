@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
@@ -6,7 +7,7 @@ use serde_json::{Map, Value};
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use super::choose::{language, localized_text, DEFAULT_LOCALE};
+use super::choose::{language, languages, localized_text, DEFAULT_LOCALE};
 use super::entry::Entry;
 use super::{Failure, Progress};
 
@@ -34,6 +35,7 @@ const SCHEMA: &str = "
 
 pub(super) struct State {
     pub(super) timestamp: i64,
+    pub(super) max_age_days: u16,
     pub(super) repo: Value,
 }
 
@@ -52,6 +54,35 @@ impl Store {
             connection,
             path: path.to_owned(),
         })
+    }
+
+    pub(super) fn read(path: &Path) -> Result<(Self, State), Failure> {
+        let missing = || Failure::new("no_index", "the list of apps has not been downloaded yet");
+        if !path.exists() {
+            return Err(missing());
+        }
+        let store = Self::open(path)?;
+        store
+            .connection
+            .execute_batch("BEGIN")
+            .map_err(|error| failure(path, error))?;
+        let state = store.state()?.ok_or_else(missing)?;
+        Ok((store, state))
+    }
+
+    pub(super) fn package(&self, name: &str) -> Result<Option<Value>, Failure> {
+        read_package(&self.connection, name).map_err(|error| failure(&self.path, error))
+    }
+
+    pub(super) fn find(&self, query: &str, locale: &str) -> Result<Vec<String>, Failure> {
+        let query = fold(query);
+        let words: Vec<&str> = query.split_whitespace().collect();
+        let found = if words.is_empty() {
+            recently_updated(&self.connection)
+        } else {
+            matching(&self.connection, &words, locale)
+        };
+        found.map_err(|error| failure(&self.path, error))
     }
 
     pub(super) fn state(&self) -> Result<Option<State>, Failure> {
@@ -128,12 +159,17 @@ fn failure(path: &Path, error: rusqlite::Error) -> Failure {
 
 fn read_state(connection: &Connection) -> rusqlite::Result<Option<State>> {
     connection
-        .query_row("SELECT timestamp, repo FROM state", [], |row| {
-            Ok(State {
-                timestamp: row.get(0)?,
-                repo: json_column(row, 1)?,
-            })
-        })
+        .query_row(
+            "SELECT timestamp, max_age_days, repo FROM state",
+            [],
+            |row| {
+                Ok(State {
+                    timestamp: row.get(0)?,
+                    max_age_days: row.get(1)?,
+                    repo: json_column(row, 2)?,
+                })
+            },
+        )
         .optional()
 }
 
@@ -154,6 +190,56 @@ fn read_package(connection: &Connection, name: &str) -> rusqlite::Result<Option<
         .prepare_cached("SELECT json FROM package WHERE name = ?1")?
         .query_row([name], |row| json_column(row, 0))
         .optional()
+}
+
+fn recently_updated(connection: &Connection) -> rusqlite::Result<Vec<String>> {
+    connection
+        .prepare("SELECT name FROM package ORDER BY updated DESC, name")?
+        .query_map([], |row| row.get(0))?
+        .collect()
+}
+
+fn matching(
+    connection: &Connection,
+    words: &[&str],
+    locale: &str,
+) -> rusqlite::Result<Vec<String>> {
+    let phrase = words.join(" ");
+    let mut statement = connection.prepare(
+        "SELECT text.package, text.name, text.folded, package.updated
+         FROM text JOIN package ON package.name = text.package
+         WHERE text.language IN (?1, ?2, 'en')",
+    )?;
+    let mut rows = statement.query(languages(locale))?;
+    let mut places: HashMap<String, (u8, Reverse<i64>)> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let folded = row.get_ref(2)?.as_str()?;
+        if !words.iter().all(|word| folded.contains(word)) {
+            continue;
+        }
+        let rank = name_rank(row.get_ref(1)?.as_str()?, &phrase, words);
+        let place = (rank, Reverse(row.get(3)?));
+        let best = places.entry(row.get(0)?).or_insert(place);
+        *best = (*best).min(place);
+    }
+    let mut found: Vec<_> = places
+        .into_iter()
+        .map(|(name, place)| (place, name))
+        .collect();
+    found.sort_unstable();
+    Ok(found.into_iter().map(|(_, name)| name).collect())
+}
+
+fn name_rank(name: &str, phrase: &str, words: &[&str]) -> u8 {
+    if name == phrase {
+        0
+    } else if name.starts_with(phrase) {
+        1
+    } else if words.iter().all(|word| name.contains(word)) {
+        2
+    } else {
+        3
+    }
 }
 
 fn delete_package(connection: &Connection, name: &str) -> rusqlite::Result<()> {
@@ -213,7 +299,7 @@ fn json_column(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Value
     })
 }
 
-pub(super) fn fold(text: &str) -> String {
+fn fold(text: &str) -> String {
     text.nfkd()
         .filter(|character| !is_combining_mark(*character))
         .collect::<String>()

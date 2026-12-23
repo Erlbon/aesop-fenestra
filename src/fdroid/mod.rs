@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use crate::cli::take_option;
 use crate::error::{FenestraError, Result};
 use crate::prefix::FenestraPrefix;
 
@@ -17,8 +18,14 @@ mod refresh;
 mod store;
 #[cfg(test)]
 mod tests;
+mod view;
 
-const USAGE: &str = "usage: aesopfenestra fdroid refresh";
+use choose::DEFAULT_LOCALE;
+use view::View;
+
+pub(crate) const USAGE: &str =
+    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n]";
+const DEFAULT_LIMIT: usize = 50;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
@@ -43,7 +50,7 @@ impl Failure {
     }
 
     fn usage(message: &str) -> Self {
-        Self::new("usage", format!("{message}\n\n{USAGE}"))
+        Self::new("usage", format!("{message}, use: {USAGE}"))
     }
 }
 
@@ -137,21 +144,59 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
     }
 }
 
-fn answer(args: Vec<OsString>) -> std::result::Result<Value, Failure> {
-    let args: Vec<String> = args
+fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
+    let literal = split_literal(&mut args);
+    let locale = option(&mut args, "--locale")?.unwrap_or_else(|| DEFAULT_LOCALE.to_owned());
+    let limit = number(&mut args, "--limit", DEFAULT_LIMIT)?;
+    let offset = number(&mut args, "--offset", 0)?;
+    args.extend(literal);
+    let words: Vec<String> = args
         .into_iter()
         .map(OsString::into_string)
         .collect::<std::result::Result<_, _>>()
         .map_err(|_| Failure::usage("an argument is not valid UTF-8"))?;
-    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let prefix =
         FenestraPrefix::default().map_err(|error| Failure::new("usage", error.to_string()))?;
-    let folder = Folder::new(&prefix);
     let now = now_millis();
 
     match words.as_slice() {
-        ["refresh"] => refresh::refresh(&folder, &https::get, entry::SIGNER_SHA256, now),
+        ["refresh"] => refresh::refresh(
+            &Folder::new(&prefix),
+            &https::get,
+            entry::SIGNER_SHA256,
+            now,
+        ),
+        ["search", words @ ..] => {
+            View::open(&prefix, &locale, now)?.search(&words.join(" "), limit, offset)
+        }
         _ => Err(Failure::usage("unknown fdroid command")),
+    }
+}
+
+fn split_literal(args: &mut Vec<OsString>) -> Vec<OsString> {
+    let Some(position) = args.iter().position(|arg| arg == "--") else {
+        return Vec::new();
+    };
+    let literal = args.split_off(position + 1);
+    args.pop();
+    literal
+}
+
+fn option(args: &mut Vec<OsString>, name: &str) -> std::result::Result<Option<String>, Failure> {
+    take_option(args, name).map_err(|error| Failure::usage(&error.to_string()))
+}
+
+fn number(
+    args: &mut Vec<OsString>,
+    name: &str,
+    default: usize,
+) -> std::result::Result<usize, Failure> {
+    match option(args, name)? {
+        Some(value) => value
+            .parse()
+            .map_err(|_| Failure::usage(&format!("{name} is not a number"))),
+        None => Ok(default),
     }
 }
 

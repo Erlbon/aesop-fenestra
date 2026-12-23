@@ -237,7 +237,7 @@ fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
     args.len() != before
 }
 
-fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
+pub(crate) fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
     let Some(position) = args.iter().position(|arg| arg == OsStr::new(name)) else {
         return Ok(None);
     };
@@ -578,7 +578,7 @@ fn usage(program: &OsStr) -> String {
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",
         "clear-cache <package>",
-        "fdroid refresh",
+        fdroid::USAGE,
         "version [--json]",
         "<apk>",
     ];

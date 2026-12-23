@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -10,12 +9,17 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{RootCertStore, SignatureScheme};
 use serde_json::{json, Value};
 
-use crate::apk_signature::{expect_der, sha256_hex, DER_INTEGER, DER_SEQUENCE, DER_SET};
+use crate::apk_signature::{
+    expect_der, sha256_hex, signed_apk_bytes, DER_INTEGER, DER_SEQUENCE, DER_SET,
+};
 use crate::framework::android::util::base64::base64_encode;
 use crate::framework::state::provider;
+use crate::prefix::FenestraPrefix;
 
+use super::choose::{choose, version_code};
 use super::entry::{Entry, SIGNER_SHA256};
 use super::refresh::refresh;
+use super::view::View;
 use super::{https, Failure, Folder};
 
 const FDROID_ENTRY_JAR: &[u8] = include_bytes!("../dex_run/tests/fixtures/jar/entry.jar");
@@ -28,19 +32,57 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 const FIRST: i64 = 1_797_000_000_000;
 const SECOND: i64 = FIRST + DAY;
 
-struct TestFolder(Folder);
+struct TestFolder {
+    prefix: FenestraPrefix,
+    folder: Folder,
+}
 
 impl TestFolder {
     fn new() -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let root: PathBuf =
+        let root =
             std::env::temp_dir().join(format!("aesopfenestra-fdroid-{}-{id}", std::process::id()));
-        Self(Folder { root })
+        let prefix = FenestraPrefix::from_root(root);
+        let folder = Folder::new(&prefix);
+        Self { prefix, folder }
+    }
+
+    fn with_apps(apps: Value) -> Self {
+        let folder = Self::new();
+        let index = json!({
+            "repo": { "antiFeatures": { "NonFreeNet": { "name": { "nb-NO": "Ufri tjeneste" } } } },
+            "packages": apps,
+        });
+        Server::new(FIRST, &index, None)
+            .refresh(&folder, FIRST)
+            .unwrap();
+        folder
+    }
+
+    fn install(&self, name: &str, version_code: i64, signer: &[u8]) {
+        let app = self.prefix.app_dir(name).unwrap();
+        let apk = app.join("source.apk");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(&apk, signed_apk_bytes(signer)).unwrap();
+        let artifact = format!(
+            "version=2\npackage={name}\napp_version_name_json=\"installed\"\napp_version_code_json=\"{version_code}\"\nlaunch_activity=Main\nsource_apk={}\nsource_size=1\nsource_modified_unix_millis=1\nentry_count=1\n",
+            apk.display()
+        );
+        std::fs::write(app.join("package.artifact"), artifact).unwrap();
+    }
+
+    fn view<'a>(&self, locale: &'a str) -> View<'a> {
+        View::open(&self.prefix, locale, FIRST).unwrap()
+    }
+
+    fn search(&self, locale: &str, words: &str) -> Vec<String> {
+        let answer = self.view(locale).search(words, 50, 0).unwrap();
+        package_names(&answer["apps"])
     }
 
     fn rows(&self, query: &str) -> Vec<String> {
-        let connection = rusqlite::Connection::open(self.0.database()).unwrap();
+        let connection = rusqlite::Connection::open(self.folder.database()).unwrap();
         let mut statement = connection.prepare(query).unwrap();
         let rows = statement.query_map([], |row| row.get(0)).unwrap();
         rows.map(Result::unwrap).collect()
@@ -52,7 +94,7 @@ impl TestFolder {
     }
 
     fn staged_files(&self) -> usize {
-        std::fs::read_dir(self.0.staging())
+        std::fs::read_dir(self.folder.staging())
             .expect("staging exists")
             .count()
     }
@@ -60,8 +102,15 @@ impl TestFolder {
 
 impl Drop for TestFolder {
     fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0.root).ok();
+        std::fs::remove_dir_all(self.prefix.root()).ok();
     }
+}
+
+fn package_names(apps: &Value) -> Vec<String> {
+    let names = apps.as_array().unwrap().iter();
+    names
+        .map(|app| app["package"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -206,7 +255,7 @@ impl Server {
                 None => Err(Failure::new("gone", name)),
             }
         };
-        refresh(&folder.0, &fetch, &test_signer(), now)
+        refresh(&folder.folder, &fetch, &test_signer(), now)
     }
 }
 
@@ -426,10 +475,236 @@ fn second_writer_is_told_that_the_first_is_busy_decision_2653c() {
     let folder = TestFolder::new();
     let server = Server::new(FIRST, &first_index(), None);
 
-    let lock = folder.0.lock().unwrap();
+    let lock = folder.folder.lock().unwrap();
     assert_eq!(code(server.refresh(&folder, FIRST)), "busy");
     drop(lock);
     assert!(server.refresh(&folder, FIRST).is_ok());
+}
+
+fn version(code: i64, signer: &[u8], manifest: Value) -> Value {
+    let mut version = json!({
+        "file": { "name": format!("/{code}.apk"), "size": code * 1000, "sha256": sha256_hex(&code.to_le_bytes()) },
+        "manifest": {
+            "versionName": format!("v{code}"),
+            "versionCode": code,
+            "usesSdk": { "minSdkVersion": 21, "targetSdkVersion": 34 },
+            "signer": { "sha256": [sha256_hex(signer)] },
+        },
+    });
+    for (field, value) in manifest.as_object().unwrap() {
+        version["manifest"][field] = value.clone();
+    }
+    version
+}
+
+fn with_versions(mut package: Value, versions: &[Value]) -> Value {
+    for (key, version) in (0..).zip(versions) {
+        package["versions"][i32::to_string(&key)] = version.clone();
+    }
+    package
+}
+
+fn offered(versions: &[Value], installed: Option<&[u8]>) -> (Option<i64>, Vec<&'static str>) {
+    let package = with_versions(package("App", 1), versions);
+    let installed = installed.map(|signer| vec![sha256_hex(signer)]);
+    let choice = choose(&package, installed.as_deref());
+    (version_code(choice.version), choice.blocks)
+}
+
+#[test]
+fn version_offered_follows_fdroidclient_update_checker() {
+    let plain = |code| version(code, b"dev", json!({}));
+    let mut beta = plain(9);
+    beta["releaseChannels"] = json!(["Beta"]);
+    let two_signers = version(
+        8,
+        b"dev",
+        json!({ "signer": { "sha256": [sha256_hex(b"dev")], "hasMultipleSigners": true } }),
+    );
+    let too_new = version(7, b"dev", json!({ "usesSdk": { "minSdkVersion": 36 } }));
+    let too_old = version(6, b"dev", json!({ "maxSdkVersion": 34 }));
+    let arm = version(5, b"dev", json!({ "nativecode": ["arm64-v8a"] }));
+    let intel = version(
+        4,
+        b"dev",
+        json!({ "nativecode": ["armeabi-v7a", "x86_64"] }),
+    );
+
+    let all = [
+        plain(1),
+        beta.clone(),
+        two_signers,
+        too_new.clone(),
+        too_old,
+        arm.clone(),
+        intel,
+    ];
+    assert_eq!(offered(&all, None), (Some(4), vec![]));
+    assert_eq!(offered(&[arm], None), (Some(5), vec![]));
+    assert_eq!(offered(&[too_new], None), (Some(7), vec!["min_sdk"]));
+    assert_eq!(offered(&[beta], None), (Some(9), vec!["beta"]));
+    assert_eq!(offered(&[], None), (None, vec!["no_version"]));
+}
+
+#[test]
+fn version_offered_keeps_the_signer_of_the_installed_app_as_fdroidclient_does() {
+    let versions = [
+        version(3, b"F-Droid", json!({})),
+        version(2, b"dev", json!({})),
+    ];
+
+    assert_eq!(offered(&versions, None), (Some(3), vec![]));
+    assert_eq!(offered(&versions, Some(b"dev")), (Some(2), vec![]));
+    assert_eq!(
+        offered(&versions, Some(b"someone")),
+        (Some(3), vec!["other_signer"])
+    );
+
+    let mut preferring = with_versions(package("App", 1), &versions);
+    preferring["metadata"]["preferredSigner"] = json!(sha256_hex(b"dev"));
+    assert_eq!(version_code(choose(&preferring, None).version), Some(2));
+}
+
+#[test]
+fn search_without_words_gives_the_most_recently_updated_first_decision_4232a() {
+    let folder = TestFolder::with_apps(json!({
+        "org.example.old": package("Old", 10),
+        "org.example.new": package("New", 30),
+        "org.example.middle": package("Middle", 20),
+    }));
+
+    let answer = folder.view("en-US").search("", 2, 1).unwrap();
+    assert_eq!(answer["total"], 3);
+    assert_eq!(
+        package_names(&answer["apps"]),
+        ["org.example.middle", "org.example.old"]
+    );
+}
+
+#[test]
+fn search_puts_name_hits_first_and_reads_the_users_language_or_english_decision_2653c() {
+    let mut norwegian = package("Weather", 1);
+    norwegian["metadata"]["name"]["nb-NO"] = json!("Været på Ås");
+    norwegian["metadata"]["summary"]["de"] = json!("Das Wetter");
+    let mut german = package("ignored", 1);
+    german["metadata"]["name"] = json!({ "de": "Wetterfrosch" });
+    let folder = TestFolder::with_apps(json!({
+        "org.example.vaer": norwegian,
+        "org.example.frosch": german,
+        "org.example.summary": {
+            "metadata": { "name": { "en-US": "Sky" }, "summary": { "en-US": "Shows the weather" }, "lastUpdated": 9 },
+        },
+        "org.example.pro": package("Weather pro", 1),
+        "org.example.my": package("My weather", 1),
+    }));
+
+    assert_eq!(
+        folder.search("en-US", "WEATHER"),
+        [
+            "org.example.vaer",
+            "org.example.pro",
+            "org.example.my",
+            "org.example.summary"
+        ]
+    );
+    assert_eq!(folder.search("nb-NO", "ås været"), ["org.example.vaer"]);
+    assert_eq!(folder.search("nb-NO", "as"), ["org.example.vaer"]);
+    assert_eq!(folder.search("en-US", "wetter"), ["org.example.frosch"]);
+    assert_eq!(
+        folder.search("de-DE", "wetter"),
+        ["org.example.frosch", "org.example.vaer"]
+    );
+    assert_eq!(folder.search("en-US", "example.my"), ["org.example.my"]);
+    assert_eq!(folder.search("en-US", "100% _"), [""; 0]);
+}
+
+fn app_with_everything() -> Value {
+    let mut version = version(
+        53,
+        b"dev",
+        json!({
+            "nativecode": ["arm64-v8a"],
+            "usesPermission": [
+                { "name": "android.permission.INTERNET" },
+                { "name": "com.google.android.c2dm.permission.RECEIVE" },
+            ],
+        }),
+    );
+    version["antiFeatures"] = json!({ "NonFreeNet": { "en-US": "Uses a closed server" } });
+    version["whatsNew"] = json!({ "en-US": "Faster" });
+    let mut app = package("Calc", 5);
+    for (field, value) in [
+        ("license", json!("GPL-3.0-only")),
+        ("categories", json!(["Science & Education"])),
+        (
+            "description",
+            json!({ "en-US": "A <b>calculator</b>", "nb-NO": "En kalkulator" }),
+        ),
+        ("authorName", json!("Ada")),
+        ("webSite", json!("https://example.org")),
+        ("sourceCode", json!("file:///C:/Windows/System32/calc.exe")),
+        (
+            "screenshots",
+            json!({ "phone": { "en-US": [
+                { "name": "/org.example.calc/1.png", "sha256": sha256_hex(b"1") },
+                { "name": "/org.example.calc/2.png", "sha256": "../../evil" },
+            ] } }),
+        ),
+    ] {
+        app["metadata"][field] = value;
+    }
+    with_versions(app, &[version])
+}
+
+#[test]
+fn search_shows_apps_with_native_code_and_anti_features_decisions_4234a_4235a() {
+    let folder = TestFolder::with_apps(json!({ "org.example.calc": app_with_everything() }));
+    folder.install("org.example.calc", 52, b"dev");
+
+    assert_eq!(
+        folder.view("en-US").search("calc", 50, 0).unwrap(),
+        json!({
+            "index": { "timestamp": FIRST, "stale": false },
+            "total": 1,
+            "apps": [{
+                "package": "org.example.calc",
+                "label": "Calc",
+                "summary": "The Calc app",
+                "icon": null,
+                "version_name": "v53",
+                "version_code": 53,
+                "download_size": 53_000,
+                "updated": 5,
+                "license": "GPL-3.0-only",
+                "categories": ["Science & Education"],
+                "anti_features": ["NonFreeNet"],
+                "blocks": [],
+                "warnings": ["native_code"],
+                "google_services": "possible",
+                "installed_version_code": 52,
+                "update": true,
+            }],
+        })
+    );
+}
+
+#[test]
+fn reading_works_during_a_refresh_and_says_so_when_there_is_no_list_decision_2653c() {
+    let folder = TestFolder::new();
+    let open = |now| View::open(&folder.prefix, "en-US", now);
+    assert_eq!(code(open(FIRST)), "no_index");
+    Server::new(FIRST, &first_index(), None)
+        .refresh(&folder, FIRST)
+        .unwrap();
+
+    let writer = rusqlite::Connection::open(folder.folder.database()).unwrap();
+    writer
+        .execute_batch("BEGIN IMMEDIATE; DELETE FROM package; DELETE FROM text;")
+        .unwrap();
+    assert_eq!(folder.search("en-US", "two"), ["org.example.two"]);
+
+    let late = open(FIRST + 14 * DAY + 1).unwrap();
+    assert_eq!(late.search("", 1, 0).unwrap()["index"]["stale"], true);
 }
 
 fn response(head: &str, body: &[u8]) -> Result<Vec<u8>, &'static str> {
