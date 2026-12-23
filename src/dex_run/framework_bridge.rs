@@ -1235,7 +1235,7 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::display_size(self)
     }
 
-    fn config(&self) -> &crate::config::WinedroidConfig {
+    fn config(&self) -> &crate::config::FenestraConfig {
         &self.config
     }
 

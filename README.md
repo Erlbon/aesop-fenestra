@@ -1,83 +1,53 @@
+# Aesop Fenestra
 
+*This isn't the android you were looking for.*
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/icon/logo-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="assets/icon/logo-light.png">
-  <img alt="Fallback image description" src="assets/icon/logo-light.png">
-</picture>
+Aesop Fenestra runs Android apps on Windows, each in its own window. There is no
+emulator and no Android system to start: it opens the app's APK file and does
+the work Android would have done.
 
-<br />
-<br />
+The name is AOSP, the Android Open Source Project, said out loud, and
+*fenestra*, Latin for "window".
 
+**A changed version of WineDroid.** Aesop Fenestra is built on
+[WineDroid](https://github.com/sohzm/winedroid) by Soham Bharambe, and has been
+developed separately since 10 December 2026. The original runs on macOS, Linux
+and in the browser. This version is developed and tested on Windows 11 x64.
+Please report problems with it here, not to the original project.
 
-An experimental Android compatibility layer for macOS, Linux, and the browser.
-Inspired by Wine: run Android APKs without booting an Android OS.
+**Early development.** Some apps run, others start and then fail in places.
+Expect missing Android functions.
 
-**[Try the browser demo →](https://winedroid.soham.sh/demo/)**
+## Use it
 
-Written in Rust, WineDroid executes DEX bytecode, implements Android framework
-behavior, and renders app interfaces with Skia. Desktop builds include a
-Cranelift JIT. The WebAssembly build runs the same runtime and renderer in your
-browser, using the interpreter.
-
-**Very early development.** Some apps and workflows run; compatibility is
-limited. Expect missing APIs and broken apps.
-
-## What runs today
-
-The [AppDB](https://winedroid.soham.sh/appdb/) tracks app compatibility and
-screenshots.
-
-See the individual reports for what works and what doesn't, and the
-[rating definitions](https://winedroid.soham.sh/about.html#ratings).
-
-## Run locally
-
-Install a recent stable Rust toolchain and native C/C++ build tools. On macOS,
-use Xcode Command Line Tools. On Linux, also install `pkg-config` and the
-FreeType and Fontconfig development packages; running the desktop app requires
-an X11 or Wayland session.
-
-```sh
-git clone https://github.com/sohzm/winedroid.git
-cd winedroid
-cargo build --release --locked --bin winedroid
-./target/release/winedroid /path/to/app.apk
+```powershell
+aesopfenestra install C:\path\to\app.apk
+aesopfenestra list
+aesopfenestra launch org.example.app
+aesopfenestra uninstall org.example.app
 ```
 
-App data lives in `~/.winedroid/default`. Set `WINEDROID_PREFIX` to use another
-directory. See [usage](docs/usage.md) for package management, display settings,
-and profiling.
+`aesopfenestraw.exe` is the same program without a console window, for
+shortcuts.
 
-## Run in your browser
+App data lives in `%USERPROFILE%\.aesopfenestra\default`. Set
+`AESOP_FENESTRA_PREFIX` to use another folder. See [usage](docs/usage.md) for all
+commands, window sizes and settings.
 
-With Emscripten's `emcc` on your `PATH` and Python 3 installed:
+The signature inside an APK is read, not verified. Only install APKs from a
+source you trust.
 
-```sh
-rustup target add wasm32-unknown-emscripten
-scripts/build_web.sh
-python3 -m http.server 4173 --directory web
-```
+## Build it
 
-Open [localhost:4173](http://localhost:4173) and choose or drop an APK. App data
-is lost on reload. The browser build does not support Android native `.so`
-libraries or the Cranelift JIT.
+See [the Windows build guide](docs/windows-port.md) and
+[the architecture](docs/architecture.md). Read the
+[contributing guide](CONTRIBUTING.md) and the
+[agent instructions](AGENTS.md) before changing how apps run.
 
-## Contributing
+## Licence
 
-> [!NOTE]
-> Contributions are paused for now as the project is undergoing a refactor.
+[GPL-3.0-only](LICENSE), like the original. Third-party components keep their
+own licences; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Development is intermittent. Contributions and reproducible bug reports are
-welcome. Include the app version, host OS, steps to reproduce, and error output.
-
-Read the [contributing guide](CONTRIBUTING.md), [architecture](docs/architecture.md),
-and [agent instructions](AGENTS.md) before submitting a pull request or changing
-runtime behavior. Compatibility fixes should implement Android primitives that
-benefit other apps too. The validation gate is `scripts/validate.sh`; benchmark
-APK setup is described in `AGENTS.md`.
-
-## License
-
-[GPLv3 only](LICENSE). Third-party components retain their respective licenses;
-see [third-party notices](THIRD_PARTY_NOTICES.md).
+Android is a trademark of Google LLC. Aesop Fenestra is not made or endorsed by
+Google, the Android Open Source Project or the WineDroid project.

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use crate::framework::prelude::*;
 
 const SHARED_PREFERENCES_STORE_FILE: &str = "shared_prefs/store.tsv";
-const SHARED_PREFERENCES_STORE_HEADER: &str = "winedroid-shared-preferences-v2";
-const LEGACY_SHARED_PREFERENCES_STORE_HEADER: &str = "winedroid-shared-preferences-v1";
+const SHARED_PREFERENCES_STORE_HEADER: &str = "aesopfenestra-shared-preferences-v2";
+const LEGACY_SHARED_PREFERENCES_STORE_HEADER: &str = "aesopfenestra-shared-preferences-v1";
 
 enum SharedPreferencesStore {
     Guest(crate::guest_filesystem::ResolvedGuestPath),
@@ -82,14 +82,14 @@ impl dyn FrameworkVm + '_ {
             let contents = match store {
                 SharedPreferencesStore::Guest(path) => match path.read() {
                     Ok(bytes) => String::from_utf8(bytes).map_err(|error| {
-                        WinedroidError::with_source(
+                        FenestraError::with_source(
                             "SharedPreferences store is not valid UTF-8",
                             error,
                         )
                     })?,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                     Err(error) => {
-                        return Err(WinedroidError::with_source(
+                        return Err(FenestraError::with_source(
                             "failed to read SharedPreferences store",
                             error,
                         ));
@@ -101,7 +101,7 @@ impl dyn FrameworkVm + '_ {
                         continue;
                     }
                     fs::read_to_string(&path).map_err(|error| {
-                        WinedroidError::with_source(
+                        FenestraError::with_source(
                             format!(
                                 "failed to read SharedPreferences store `{}`",
                                 path.display()

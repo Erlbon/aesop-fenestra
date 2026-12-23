@@ -1194,7 +1194,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(view_descriptor) = value_class_descriptor(&view) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View.onAttachedToWindow dispatch requires an object-backed view\nview: {view}"
             )));
         };
@@ -1220,12 +1220,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "View.onAttachedToWindow did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "View.onAttachedToWindow did not complete normally",
                 ))
             }
@@ -1239,7 +1239,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View attach listener dispatch requires an object-backed listener\nlistener: {listener}"
             )));
         };
@@ -1256,7 +1256,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_attached_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View attach listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: View.OnAttachStateChangeListener dispatch"
             )));
         };
@@ -1267,12 +1267,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "View attach listener onViewAttachedToWindow did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "View attach listener onViewAttachedToWindow did not complete normally",
                 ))
             }
@@ -1308,10 +1308,10 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<usize> {
         let right = i32::try_from(width).map_err(|_| {
-            WinedroidError::new(format!("runtime View frame width exceeds i32: {width}"))
+            FenestraError::new(format!("runtime View frame width exceeds i32: {width}"))
         })?;
         let bottom = i32::try_from(height).map_err(|_| {
-            WinedroidError::new(format!("runtime View frame height exceeds i32: {height}"))
+            FenestraError::new(format!("runtime View frame height exceeds i32: {height}"))
         })?;
         let (roots, layout_views, request) = {
             self.framework().view.borrow_mut().window_visible_frame = Some((right, bottom));
@@ -1583,7 +1583,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "runtime View frame dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -2213,7 +2213,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "runtime View draw dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -2327,7 +2327,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => return Ok(true),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "runtime View method parked without a guest-thread scheduler\nclass: {class_descriptor}\nmethod: {}",
                     method.display_signature()
                 )));
@@ -2337,7 +2337,7 @@ impl dyn FrameworkVm + '_ {
             | DexExecutionResult::Throw(_) => {}
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "runtime View method returned a value\nclass: {class_descriptor}\nmethod: {}\nresult: {result}",
             method.display_signature()
         )))
@@ -2371,7 +2371,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<bool> {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver pre-draw listener dispatch requires an object-backed listener\nlistener: {listener}"
             )));
         };
@@ -2388,7 +2388,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_pre_draw_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver pre-draw listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: ViewTreeObserver.OnPreDrawListener dispatch"
             )));
         };
@@ -2401,12 +2401,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(value) => Ok(value != 0),
             DexExecutionResult::Void
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "ViewTreeObserver pre-draw listener onPreDraw did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "ViewTreeObserver pre-draw listener onPreDraw did not complete normally",
                 ))
             }
@@ -2439,7 +2439,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver draw listener dispatch requires an object-backed listener\nlistener: {listener}"
             )));
         };
@@ -2456,7 +2456,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_draw_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver draw listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: ViewTreeObserver.OnDrawListener dispatch"
             )));
         };
@@ -2469,12 +2469,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "ViewTreeObserver draw listener onDraw did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "ViewTreeObserver draw listener onDraw did not complete normally",
                 ))
             }
@@ -2487,7 +2487,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver global layout listener dispatch requires an object-backed listener\nlistener: {listener}"
             )));
         };
@@ -2506,7 +2506,7 @@ impl dyn FrameworkVm + '_ {
             &on_global_layout_method,
         )?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewTreeObserver global layout listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: ViewTreeObserver.OnGlobalLayoutListener dispatch"
             )));
         };
@@ -2519,12 +2519,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "ViewTreeObserver global layout listener onGlobalLayout did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "ViewTreeObserver global layout listener onGlobalLayout did not complete normally",
                 ))
             }

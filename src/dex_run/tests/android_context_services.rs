@@ -1246,7 +1246,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
 #[test]
 fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem() {
     let app_dir = std::env::temp_dir().join(format!(
-        "winedroid-media-muxer-test-{}-{}",
+        "aesopfenestra-media-muxer-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1964,7 +1964,7 @@ fn media_extractor_and_media_codec_aac_decode_roundtrip_on_muxed_m4a() {
     }
 
     let tmp_dir = std::env::temp_dir().join(format!(
-        "winedroid-p7-extractor-test-{}",
+        "aesopfenestra-p7-extractor-test-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&tmp_dir);

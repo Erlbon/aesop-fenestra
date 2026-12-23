@@ -16,22 +16,24 @@ fn has_required_ffmpeg_files(prefix: &Path) -> bool {
 }
 
 fn resolve_ffmpeg_prefix(target: &str) -> Option<PathBuf> {
-    if let Some(dir) = env::var_os("WINEDROID_FFMPEG_DIR") {
+    if let Some(dir) = env::var_os("AESOP_FENESTRA_FFMPEG_DIR") {
         let path = PathBuf::from(dir);
         if has_required_ffmpeg_files(&path) {
             return Some(path);
         }
         panic!(
-            "WINEDROID_FFMPEG_DIR={} is missing required FFmpeg headers or static archives (libavformat.a, libavcodec.a, libswresample.a, libavutil.a)",
+            "AESOP_FENESTRA_FFMPEG_DIR={} is missing required FFmpeg headers or static archives (libavformat.a, libavcodec.a, libswresample.a, libavutil.a)",
             path.display()
         );
     }
 
-    let cache_root = env::var_os("WINEDROID_FFMPEG_CACHE_DIR")
+    let cache_root = env::var_os("AESOP_FENESTRA_FFMPEG_CACHE_DIR")
         .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/winedroid-ffmpeg")))
         .or_else(|| {
-            env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cache/winedroid-ffmpeg"))
+            env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/aesopfenestra-ffmpeg"))
+        })
+        .or_else(|| {
+            env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cache/aesopfenestra-ffmpeg"))
         })?;
 
     let pointer = cache_root.join(format!("current-{target}"));
@@ -64,8 +66,8 @@ fn resolve_ffmpeg_prefix(target: &str) -> Option<PathBuf> {
 }
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=WINEDROID_FFMPEG_DIR");
-    println!("cargo:rerun-if-env-changed=WINEDROID_FFMPEG_CACHE_DIR");
+    println!("cargo:rerun-if-env-changed=AESOP_FENESTRA_FFMPEG_DIR");
+    println!("cargo:rerun-if-env-changed=AESOP_FENESTRA_FFMPEG_CACHE_DIR");
     println!("cargo:rerun-if-changed=src/media/ffmpeg_shim.c");
 
     if env::var_os("CARGO_FEATURE_MEDIA_FFMPEG").is_none() {
@@ -78,7 +80,7 @@ fn main() {
     let target = env::var("TARGET").expect("TARGET env var must be set");
     let Some(prefix) = resolve_ffmpeg_prefix(&target) else {
         panic!(
-            "static FFmpeg archives for `{target}` were not found; run `scripts/build_ffmpeg_static.sh` or set `WINEDROID_FFMPEG_DIR`"
+            "static FFmpeg archives for `{target}` were not found; run `scripts/build_ffmpeg_static.sh` or set `AESOP_FENESTRA_FFMPEG_DIR`"
         );
     };
 
@@ -101,7 +103,7 @@ fn main() {
         .include(&include_dir)
         .flag_if_supported("-std=c11")
         .warnings(true)
-        .compile("winedroid_ffmpeg_shim");
+        .compile("aesopfenestra_ffmpeg_shim");
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");

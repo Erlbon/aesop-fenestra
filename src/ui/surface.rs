@@ -443,7 +443,7 @@ pub struct ActivityImage {
     pub center_inside: bool,
 }
 
-pub const MISSING_FRAMEWORK_DRAWABLE_SOURCE: &str = "winedroid:missing-framework-drawable";
+pub const MISSING_FRAMEWORK_DRAWABLE_SOURCE: &str = "aesopfenestra:missing-framework-drawable";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivityOverlay {

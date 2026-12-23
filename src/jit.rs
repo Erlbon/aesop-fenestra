@@ -3756,7 +3756,7 @@ impl BackgroundObjectCompiler {
         let worker_ready = std::sync::Arc::clone(&ready_count);
         let worker_stop = std::sync::Arc::clone(&stop);
         let worker = std::thread::Builder::new()
-            .name("winedroid-jit".to_owned())
+            .name("aesopfenestra-jit".to_owned())
             .spawn(move || {
                 let mut compiler = BlobCompiler::new();
                 while let Ok(job) = job_rx.recv() {
@@ -3844,8 +3844,8 @@ fn aot_mode_hash() -> u64 {
     let opt = std::env::var("WD_JIT_OPT_LEVEL").unwrap_or_else(|_| "none".to_owned());
     mix(opt.as_bytes());
     mix(&[u8::from(std::env::var_os("WD_NO_INLINE").is_some())]);
-    let flat_jit = std::env::var_os("WINEDROID_DEX3OAT_JIT").is_some()
-        && std::env::var_os("WINEDROID_DEX3OAT_GRAPH").is_none();
+    let flat_jit = std::env::var_os("AESOP_FENESTRA_DEX3OAT_JIT").is_some()
+        && std::env::var_os("AESOP_FENESTRA_DEX3OAT_GRAPH").is_none();
     let graph_jit = !flat_jit;
     mix(&[u8::from(graph_jit)]);
     mix(&[u8::from(flat_jit)]);
@@ -11642,8 +11642,10 @@ mod tests {
     // cite: art oat_file.cc#OatFileBase::Setup
     #[test]
     fn aot_native_cache_roundtrip_loads_and_executes() {
-        let dir =
-            std::env::temp_dir().join(format!("winedroid_aot_roundtrip_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "aesopfenestra_aot_roundtrip_{}",
+            std::process::id()
+        ));
         let path = dir.join("test_native.wart");
         let _ = std::fs::remove_file(&path);
         let checksum = 0x1234_5678_9abc_def0u64;

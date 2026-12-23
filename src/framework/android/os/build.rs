@@ -16,18 +16,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "FINGERPRINT",
                 type_descriptor: "Ljava/lang/String;",
                 value: StaticFieldValue::Str(
-                    "winedroid/generic/generic:14/UNKNOWN/0:user/release-keys",
+                    "aesopfenestra/generic/generic:14/UNKNOWN/0:user/release-keys",
                 ),
             },
             StaticFieldSpec {
                 name: "MANUFACTURER",
                 type_descriptor: "Ljava/lang/String;",
-                value: StaticFieldValue::Str("winedroid"),
+                value: StaticFieldValue::Str("aesopfenestra"),
             },
             StaticFieldSpec {
                 name: "BRAND",
                 type_descriptor: "Ljava/lang/String;",
-                value: StaticFieldValue::Str("winedroid"),
+                value: StaticFieldValue::Str("aesopfenestra"),
             },
             StaticFieldSpec {
                 name: "MODEL",

@@ -1,7 +1,7 @@
 [target.wasm32-unknown-emscripten]
 rustflags = [
-    "-C", "link-arg=--js-library=web/library_winedroid.js",
-    "-C", "link-arg=-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_winedroid_web_launch,_winedroid_web_pointer_down,_winedroid_web_pointer_move,_winedroid_web_pointer_up,_winedroid_web_pointer_cancel,_winedroid_web_wheel,_winedroid_web_key,_winedroid_web_request_ui_dump,_winedroid_web_audio_set_sample_rate,_winedroid_web_audio_mix",
+    "-C", "link-arg=--js-library=web/library_aesopfenestra.js",
+    "-C", "link-arg=-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_aesopfenestra_web_launch,_aesopfenestra_web_pointer_down,_aesopfenestra_web_pointer_move,_aesopfenestra_web_pointer_up,_aesopfenestra_web_pointer_cancel,_aesopfenestra_web_wheel,_aesopfenestra_web_key,_aesopfenestra_web_request_ui_dump,_aesopfenestra_web_audio_set_sample_rate,_aesopfenestra_web_audio_mix",
     "-C", "link-arg=-sEXPORTED_RUNTIME_METHODS=FS",
     "-C", "link-arg=-sFORCE_FILESYSTEM=1",
     "-C", "link-arg=-sALLOW_MEMORY_GROWTH=1",

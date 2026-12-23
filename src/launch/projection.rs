@@ -6,7 +6,7 @@ use crate::activity_runtime::{
 use crate::android_framework;
 use crate::apk::CachedApk;
 use crate::dex_run;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::host_bridge;
 use crate::host_window;
 use crate::input::InputKey;
@@ -796,7 +796,7 @@ pub(super) fn register_layout_state(
     let mut visibilities = Vec::with_capacity(summary.view_visibilities.len());
     for visibility in &summary.view_visibilities {
         let view_id = i32::try_from(visibility.view_id).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "layout view visibility ID does not fit Android int\nview id: {}",
                     visibility.view_id
@@ -1403,7 +1403,7 @@ fn load_activity_image_resource_with_strict(
             });
         }
         if strict {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "framework drawable resource 0x{resource_id:08x} is not bundled with the app\nnext missing primitive: framework drawable resource loading"
             )));
         }
@@ -1411,7 +1411,7 @@ fn load_activity_image_resource_with_strict(
     }
 
     let apk = apk.ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "drawable resource 0x{resource_id:08x} cannot be loaded without an opened APK"
         ))
     })?;

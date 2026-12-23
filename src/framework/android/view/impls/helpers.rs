@@ -724,7 +724,7 @@ pub(crate) fn intent_target_class_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         type_descriptor: "Ljava/lang/Class;".to_owned(),
-        name: "winedroidTargetClass".to_owned(),
+        name: "aesopfenestraTargetClass".to_owned(),
     }
 }
 
@@ -732,7 +732,7 @@ pub(crate) fn intent_action_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "winedroidAction".to_owned(),
+        name: "aesopfenestraAction".to_owned(),
     }
 }
 
@@ -740,7 +740,7 @@ pub(crate) fn intent_data_uri_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         type_descriptor: "Landroid/net/Uri;".to_owned(),
-        name: "winedroidDataUri".to_owned(),
+        name: "aesopfenestraDataUri".to_owned(),
     }
 }
 
@@ -748,7 +748,7 @@ pub(crate) fn uri_string_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/net/Uri;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "winedroidUriString".to_owned(),
+        name: "aesopfenestraUriString".to_owned(),
     }
 }
 
@@ -1134,7 +1134,7 @@ pub(crate) fn text_view_text_argument_string(value: &DexValue) -> Result<String>
     match value {
         DexValue::String(value) => Ok(value.clone().to_string()),
         DexValue::Null | DexValue::Int(0) => Ok(String::new()),
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "TextView.setText only supports string-backed CharSequence values\nvalue: {other}\nnext missing primitive: CharSequence object text extraction"
         ))),
     }

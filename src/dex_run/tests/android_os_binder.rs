@@ -655,7 +655,7 @@ fn binder_proxy_carries_a_service_exception_in_the_reply_to_read_exception() {
 #[test]
 fn service_sees_the_calling_package_uid_only_during_the_transaction() {
     let directory =
-        std::env::temp_dir().join(format!("winedroid-binder-uid-{}", std::process::id()));
+        std::env::temp_dir().join(format!("aesopfenestra-binder-uid-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let (mut client, server, _binder, proxy) = linked_programs(uid_binder_dex(), UID_BINDER);
     let mut caller =
@@ -1112,7 +1112,8 @@ fn manifest_xml(package: &str, service: &str) -> Vec<u8> {
 // cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle
 #[test]
 fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_its_binder() {
-    let root = std::env::temp_dir().join(format!("winedroid-bind-service-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("aesopfenestra-bind-service-{}", std::process::id()));
     let client_dir = root.join("client");
     let service_dir = root.join("service");
     std::fs::create_dir_all(&client_dir).unwrap();
@@ -1197,7 +1198,8 @@ fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_it
 fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder() {
     use crate::framework::android::app::service::{bind_service_by_name, ServiceBindOutcome};
 
-    let root = std::env::temp_dir().join(format!("winedroid-bind-by-name-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("aesopfenestra-bind-by-name-{}", std::process::id()));
     let service_dir = root.join("service");
     std::fs::create_dir_all(service_dir.join("runtime").join("dex")).unwrap();
     std::fs::write(

@@ -221,7 +221,7 @@ struct NullAssertFrameShortcutHandler {
 
 impl DexInvocationHandler for NullAssertFrameShortcutHandler {
     fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-        Err(WinedroidError::new(
+        Err(FenestraError::new(
             "null-assert frame test unexpectedly materialized its invocation",
         ))
     }

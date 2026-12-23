@@ -1,4 +1,4 @@
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 pub const APP_USER_MODEL_ID_PREFIX: &str = "Roda.Android";
 
@@ -16,7 +16,7 @@ pub fn apply_app_user_model_id(package_name: &str) -> Result<()> {
         .collect();
     let result = unsafe { SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()) };
     if result < 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "failed to set the Windows app identity (HRESULT 0x{:08x})",
             result as u32
         )));

@@ -76,9 +76,9 @@ enum ShmOpenError {
 impl RegisteredVfs {
     fn new(directory: Directory, database_leaf: CString) -> Result<Self, String> {
         let sequence = VFS_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = CString::new(format!("winedroid-dirfd-{sequence}"))
+        let name = CString::new(format!("aesopfenestra-dirfd-{sequence}"))
             .map_err(|error| error.to_string())?;
-        let virtual_prefix = format!("/winedroid-dirfd-{sequence}/").into_bytes();
+        let virtual_prefix = format!("/aesopfenestra-dirfd-{sequence}/").into_bytes();
         let underlying = unsafe { ffi::sqlite3_vfs_find(ptr::null()) };
         if underlying.is_null() {
             return Err("SQLite has no default VFS".to_owned());
@@ -1380,7 +1380,7 @@ mod tests {
 
     #[test]
     fn capability_vfs_ofd_locks_conflict_with_external_posix_locks() {
-        if let Some(database_path) = std::env::var_os("WINEDROID_SQLITE_POSIX_LOCK_CHILD") {
+        if let Some(database_path) = std::env::var_os("AESOP_FENESTRA_SQLITE_POSIX_LOCK_CHILD") {
             let database = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -1425,7 +1425,7 @@ mod tests {
             )
             .arg("--nocapture")
             .env(
-                "WINEDROID_SQLITE_POSIX_LOCK_CHILD",
+                "AESOP_FENESTRA_SQLITE_POSIX_LOCK_CHILD",
                 fixture.database_directory.join("main.db"),
             )
             .status()
@@ -1474,11 +1474,11 @@ mod tests {
 
     #[test]
     fn capability_vfs_reports_busy_during_cross_process_shm_initialization() {
-        if let Some(shm_path) = std::env::var_os("WINEDROID_SQLITE_DMS_CHILD_SHM") {
+        if let Some(shm_path) = std::env::var_os("AESOP_FENESTRA_SQLITE_DMS_CHILD_SHM") {
             let ready_path =
-                PathBuf::from(std::env::var_os("WINEDROID_SQLITE_DMS_CHILD_READY").unwrap());
+                PathBuf::from(std::env::var_os("AESOP_FENESTRA_SQLITE_DMS_CHILD_READY").unwrap());
             let release_path =
-                PathBuf::from(std::env::var_os("WINEDROID_SQLITE_DMS_CHILD_RELEASE").unwrap());
+                PathBuf::from(std::env::var_os("AESOP_FENESTRA_SQLITE_DMS_CHILD_RELEASE").unwrap());
             let shm = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -1507,9 +1507,9 @@ mod tests {
                 "capability_sqlite::tests::capability_vfs_reports_busy_during_cross_process_shm_initialization",
             )
             .arg("--nocapture")
-            .env("WINEDROID_SQLITE_DMS_CHILD_SHM", &shm_path)
-            .env("WINEDROID_SQLITE_DMS_CHILD_READY", &ready_path)
-            .env("WINEDROID_SQLITE_DMS_CHILD_RELEASE", &release_path)
+            .env("AESOP_FENESTRA_SQLITE_DMS_CHILD_SHM", &shm_path)
+            .env("AESOP_FENESTRA_SQLITE_DMS_CHILD_READY", &ready_path)
+            .env("AESOP_FENESTRA_SQLITE_DMS_CHILD_RELEASE", &release_path)
             .spawn()
             .unwrap();
         for _ in 0..1_000 {
@@ -1600,7 +1600,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
-                "winedroid-sqlite-vfs-{name}-{}-{sequence}",
+                "aesopfenestra-sqlite-vfs-{name}-{}-{sequence}",
                 std::process::id()
             ));
             let database_directory = root.join("databases");

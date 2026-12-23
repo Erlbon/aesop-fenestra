@@ -8,8 +8,8 @@ OUT_DIR="$TEST_APPS_DIR/apks"
 GRADLE_VERSION="9.4.1"
 KEYSTORE_DIR="$TEST_APPS_DIR/.keystore"
 KEYSTORE_PATH="$KEYSTORE_DIR/test-release.jks"
-KEYSTORE_PASS="winedroid"
-KEY_ALIAS="winedroid-test"
+KEYSTORE_PASS="aesopfenestra"
+KEY_ALIAS="aesopfenestra-test"
 
 if [ -z "${ANDROID_HOME:-}" ]; then
   if [ -n "${ANDROID_SDK_ROOT:-}" ]; then

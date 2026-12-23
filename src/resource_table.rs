@@ -1,4 +1,4 @@
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -272,7 +272,7 @@ impl ResourceTable {
         }
 
         let global_strings = global_strings.ok_or_else(|| {
-            WinedroidError::new("resources.arsc is missing its global string pool")
+            FenestraError::new("resources.arsc is missing its global string pool")
         })?;
 
         Ok(Self {
@@ -383,7 +383,7 @@ impl ResourceTable {
             return Ok(None);
         };
         let ResourcePrimitive::String(value) = resource.value else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource 0x{resource_id:08x} is not string-backed"
             )));
         };
@@ -516,7 +516,7 @@ fn index_package(
     header: ChunkHeader,
 ) -> Result<IndexedPackage> {
     if header.header_size < 284 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource package header at offset {package_offset} is too small: {}",
             header.header_size
         )));
@@ -558,13 +558,13 @@ fn index_package(
 
         if child_header.chunk_type == RES_TABLE_TYPE_TYPE {
             if child_header.header_size < 20 {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "resource type header at offset {offset} is too small: {}",
                     child_header.header_size
                 )));
             }
             let type_id = *data.get(offset + 8).ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "resource type chunk at offset {offset} is truncated"
                 ))
             })?;
@@ -613,7 +613,7 @@ fn collect_id_names_in_type(
     names: &mut BTreeMap<u32, String>,
 ) -> Result<()> {
     if header.header_size < 20 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} is too small: {}",
             header.header_size
         )));
@@ -621,7 +621,7 @@ fn collect_id_names_in_type(
 
     let type_id = read_u8(data, type_offset + 8)?;
     if type_id == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} has invalid type id 0"
         )));
     }
@@ -645,7 +645,7 @@ fn collect_id_names_in_type(
         let entry_base = type_offset
             .checked_add(entries_start)
             .and_then(|value| value.checked_add(entry_offset as usize))
-            .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
         require_range(data, entry_base, 8, "resource entry")?;
         let key_index = read_u32(data, entry_base + 4)?;
         let key_name = key_strings.required(key_index)?;
@@ -673,7 +673,7 @@ fn read_package_name(data: &[u8], package_offset: usize) -> Result<String> {
     }
 
     String::from_utf16(&units)
-        .map_err(|error| WinedroidError::with_source("resource package name is not UTF-16", error))
+        .map_err(|error| FenestraError::with_source("resource package name is not UTF-16", error))
 }
 
 #[cfg(test)]
@@ -714,7 +714,7 @@ pub fn resolve_resource_string_for_config(
     };
 
     let ResourcePrimitive::String(value) = resource.value else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{resource_id:08x} is not string-backed"
         )));
     };
@@ -751,7 +751,7 @@ pub(crate) fn resolve_resource_value_references_with(
 
     loop {
         if !visited.insert(current_id) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource reference cycle reached 0x{current_id:08x} from 0x{resource_id:08x}"
             )));
         }
@@ -761,7 +761,7 @@ pub(crate) fn resolve_resource_value_references_with(
             if reference_count == 0 {
                 return Ok(None);
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource 0x{resource_id:08x} references missing resource 0x{current_id:08x}"
             )));
         };
@@ -774,7 +774,7 @@ pub(crate) fn resolve_resource_value_references_with(
             return Ok(Some(resource));
         }
         if reference_count == MAX_REFERENCE_COUNT {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource 0x{resource_id:08x} exceeded {MAX_REFERENCE_COUNT} references"
             )));
         }
@@ -836,7 +836,7 @@ pub(crate) fn resolve_resource_value_references_for_resources_with(
             if reference_count == 0 {
                 return Ok(None);
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource 0x{resource_id:08x} references missing resource 0x{current_id:08x}"
             )));
         };
@@ -938,14 +938,14 @@ fn read_table_header(data: &[u8]) -> Result<TableHeader> {
     let package_count = read_u32(data, 8)?;
 
     if header.chunk_type != RES_TABLE_TYPE {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resources.arsc has unexpected chunk type 0x{:04x}",
             header.chunk_type
         )));
     }
 
     if header.header_size < 12 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resources.arsc header is too small: {}",
             header.header_size
         )));
@@ -960,7 +960,7 @@ fn read_table_header(data: &[u8]) -> Result<TableHeader> {
 
 fn require_global_strings(strings: &Option<StringPool>) -> Result<&StringPool> {
     strings.as_ref().ok_or_else(|| {
-        WinedroidError::new("resources.arsc package appeared before global string pool")
+        FenestraError::new("resources.arsc package appeared before global string pool")
     })
 }
 
@@ -975,7 +975,7 @@ fn resolve_value_in_package(
     config: ResourceResolutionConfig,
 ) -> Result<Option<ResourceValue>> {
     if header.header_size < 284 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource package header at offset {package_offset} is too small: {}",
             header.header_size
         )));
@@ -1045,7 +1045,7 @@ fn find_resource_id_in_package(
     target_key_name: &str,
 ) -> Result<Option<u32>> {
     if header.header_size < 284 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource package header at offset {package_offset} is too small: {}",
             header.header_size
         )));
@@ -1108,7 +1108,7 @@ fn find_resource_id_in_type(
     target_key_name: &str,
 ) -> Result<Option<u32>> {
     if header.header_size < 20 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} is too small: {}",
             header.header_size
         )));
@@ -1116,7 +1116,7 @@ fn find_resource_id_in_type(
 
     let type_id = read_u8(data, type_offset + 8)?;
     if type_id == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} has invalid type id 0"
         )));
     }
@@ -1142,10 +1142,10 @@ fn find_resource_id_in_type(
         let entry_base = type_offset
             .checked_add(entries_start)
             .and_then(|value| value.checked_add(entry_offset as usize))
-            .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
         require_range(data, entry_base, 8, "resource entry")?;
         if entry_base >= type_end {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "resource entry index {entry_index} starts outside its type chunk"
             )));
         }
@@ -1170,17 +1170,17 @@ fn read_package_string_pool(
     label: &str,
 ) -> Result<StringPool> {
     if relative_offset == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource package has no {label}"
         )));
     }
 
     let offset = package_offset
         .checked_add(relative_offset)
-        .ok_or_else(|| WinedroidError::new(format!("{label} offset overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} offset overflow")))?;
 
     if offset >= package_end {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} starts outside its resource package"
         )));
     }
@@ -1189,13 +1189,13 @@ fn read_package_string_pool(
     let chunk_end = checked_chunk_end(data, offset, header.size)?;
 
     if chunk_end > package_end {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} extends outside its resource package"
         )));
     }
 
     if header.chunk_type != RES_STRING_POOL_TYPE {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} has unexpected chunk type 0x{:04x}",
             header.chunk_type
         )));
@@ -1216,7 +1216,7 @@ fn collect_file_resources_in_type(
     files: &mut Vec<ResourceFile>,
 ) -> Result<()> {
     if header.header_size < 20 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} is too small: {}",
             header.header_size
         )));
@@ -1224,7 +1224,7 @@ fn collect_file_resources_in_type(
 
     let type_id = read_u8(data, type_offset + 8)?;
     if type_id == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} has invalid type id 0"
         )));
     }
@@ -1245,7 +1245,7 @@ fn collect_file_resources_in_type(
         let entry_base = type_offset
             .checked_add(entries_start)
             .and_then(|value| value.checked_add(entry_offset as usize))
-            .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
         let resource_id = (package_id << 24) | (u32::from(type_id) << 16) | entry_index;
         let resource = read_value_entry(
             data,
@@ -1287,7 +1287,7 @@ fn resolve_value_candidate_in_type(
     resource_id: u32,
 ) -> Result<Option<ResourceValueCandidate>> {
     if header.header_size < 20 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type chunk at offset {type_offset} is too small: {}",
             header.header_size
         )));
@@ -1319,10 +1319,10 @@ fn resolve_value_candidate_in_type(
     let entry_base = type_offset
         .checked_add(entries_start)
         .and_then(|value| value.checked_add(entry_offset as usize))
-        .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
 
     if entry_base >= type_end {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource entry 0x{resource_id:08x} starts outside its type chunk"
         )));
     }
@@ -1377,7 +1377,7 @@ fn read_value_entry(
     let key_index = read_u32(data, entry_base + 4)?;
 
     if type_id == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{resource_id:08x} has invalid type id 0"
         )));
     }
@@ -1403,10 +1403,10 @@ fn read_value_entry(
 
     let value_offset = entry_base
         .checked_add(entry_size)
-        .ok_or_else(|| WinedroidError::new("resource value offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("resource value offset overflow"))?;
 
     if value_offset + 8 > type_end {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource value for 0x{resource_id:08x} extends outside its type chunk"
         )));
     }
@@ -1416,7 +1416,7 @@ fn read_value_entry(
     let data = read_u32(data, value_offset + 4)?;
 
     if value_size < 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource value for 0x{resource_id:08x} is too small: {value_size}"
         )));
     }
@@ -1439,7 +1439,7 @@ fn read_complex_resource_bag(
 
     let entry_size = read_u16(data, entry_base)? as usize;
     if entry_size < 16 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "complex resource entry is too small: {entry_size}"
         )));
     }
@@ -1448,23 +1448,23 @@ fn read_complex_resource_bag(
     let parent = if parent == 0 { None } else { Some(parent) };
     let map_count_offset = entry_base
         .checked_add(12)
-        .ok_or_else(|| WinedroidError::new("complex resource map count offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("complex resource map count offset overflow"))?;
     require_range(data, map_count_offset, 4, "complex resource map count")?;
 
     let map_count = read_u32(data, map_count_offset)? as usize;
     let maps_offset = entry_base
         .checked_add(entry_size)
-        .ok_or_else(|| WinedroidError::new("complex resource map offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("complex resource map offset overflow"))?;
     let maps_size = map_count
         .checked_mul(12)
-        .ok_or_else(|| WinedroidError::new("complex resource maps size overflow"))?;
+        .ok_or_else(|| FenestraError::new("complex resource maps size overflow"))?;
     let maps_end = maps_offset
         .checked_add(maps_size)
-        .ok_or_else(|| WinedroidError::new("complex resource maps end overflow"))?;
+        .ok_or_else(|| FenestraError::new("complex resource maps end overflow"))?;
     require_range(data, maps_offset, maps_size, "complex resource maps")?;
 
     if maps_end > type_end {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "complex resource maps extend outside their type chunk",
         ));
     }
@@ -1473,17 +1473,17 @@ fn read_complex_resource_bag(
     for index in 0..map_count {
         let map_offset = maps_offset
             .checked_add(index.saturating_mul(12))
-            .ok_or_else(|| WinedroidError::new("complex resource map offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("complex resource map offset overflow"))?;
         let name = read_u32(data, map_offset)?;
         let value_offset = map_offset
             .checked_add(4)
-            .ok_or_else(|| WinedroidError::new("complex resource map value offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("complex resource map value offset overflow"))?;
         let value_size = read_u16(data, value_offset)?;
         let data_type = read_u8(data, value_offset + 3)?;
         let data = read_u32(data, value_offset + 4)?;
 
         if value_size < 8 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "complex resource map value {index} is too small: {value_size}"
             )));
         }
@@ -1654,19 +1654,19 @@ fn read_type_config(
 
     let config_offset = type_offset
         .checked_add(20)
-        .ok_or_else(|| WinedroidError::new("resource type config offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("resource type config offset overflow"))?;
     let available = usize::from(header.header_size) - 20;
     require_range(data, config_offset, available, "resource type config")?;
 
     if available < 4 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type config at offset {config_offset} is too small: {available}"
         )));
     }
 
     let config_size = read_u32(data, config_offset)? as usize;
     if config_size > available {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource type config at offset {config_offset} declares size {config_size}, but only {available} bytes are available"
         )));
     }
@@ -1767,14 +1767,14 @@ fn read_chunk_header(data: &[u8], offset: usize) -> Result<ChunkHeader> {
     };
 
     if header.header_size < 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} has invalid header size {}",
             header.header_size
         )));
     }
 
     if header.size < u32::from(header.header_size) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} has invalid size {}",
             header.size
         )));
@@ -1787,10 +1787,10 @@ fn checked_chunk_end(data: &[u8], offset: usize, size: u32) -> Result<usize> {
     let size = size as usize;
     let chunk_end = offset
         .checked_add(size)
-        .ok_or_else(|| WinedroidError::new("chunk size overflow"))?;
+        .ok_or_else(|| FenestraError::new("chunk size overflow"))?;
 
     if chunk_end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} extends past the end of the file"
         )));
     }
@@ -1806,7 +1806,7 @@ struct StringPool {
 impl StringPool {
     fn parse(data: &[u8], offset: usize, chunk_end: usize, header: ChunkHeader) -> Result<Self> {
         if header.header_size < 28 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "string pool header is too small at offset {offset}"
             )));
         }
@@ -1821,7 +1821,7 @@ impl StringPool {
         require_range(data, offsets_start, string_count * 4, "string offsets")?;
 
         if string_data_start > chunk_end {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "string data for pool at offset {offset} starts outside its chunk"
             )));
         }
@@ -1833,7 +1833,7 @@ impl StringPool {
             let string_offset = string_data_start + relative_offset;
 
             if string_offset >= chunk_end {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "string {index} starts outside the string pool"
                 )));
             }
@@ -1855,7 +1855,7 @@ impl StringPool {
         self.strings
             .get(index as usize)
             .cloned()
-            .ok_or_else(|| WinedroidError::new(format!("string pool index {index} is invalid")))
+            .ok_or_else(|| FenestraError::new(format!("string pool index {index} is invalid")))
     }
 }
 
@@ -1868,7 +1868,7 @@ fn decode_utf8_string(data: &[u8]) -> Result<String> {
     require_range(data, value_offset, byte_length + 1, "UTF-8 string")?;
 
     if data[terminator_offset] != 0 {
-        return Err(WinedroidError::new("UTF-8 string is not null-terminated"));
+        return Err(FenestraError::new("UTF-8 string is not null-terminated"));
     }
 
     decode_string_pool_utf8(&data[value_offset..terminator_offset])
@@ -1886,7 +1886,7 @@ pub(crate) fn decode_string_pool_utf8(bytes: &[u8]) -> Result<String> {
     while offset < bytes.len() {
         let sequence_length = utf8_sequence_length(bytes[offset])?;
         let Some(sequence) = bytes.get(offset..offset + sequence_length) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "UTF-8 string has a sequence past its byte length",
             ));
         };
@@ -1895,7 +1895,7 @@ pub(crate) fn decode_string_pool_utf8(bytes: &[u8]) -> Result<String> {
     }
 
     String::from_utf16(&code_units)
-        .map_err(|error| WinedroidError::with_source("invalid UTF-8 string", error))
+        .map_err(|error| FenestraError::with_source("invalid UTF-8 string", error))
 }
 
 fn utf8_sequence_length(lead_byte: u8) -> Result<usize> {
@@ -1904,7 +1904,7 @@ fn utf8_sequence_length(lead_byte: u8) -> Result<usize> {
         0xc0..=0xdf => Ok(2),
         0xe0..=0xef => Ok(3),
         0xf0..=0xf7 => Ok(4),
-        0xf8..=0xff => Err(WinedroidError::new(format!(
+        0xf8..=0xff => Err(FenestraError::new(format!(
             "UTF-8 string has an invalid lead byte 0x{lead_byte:02x}"
         ))),
     }
@@ -1931,7 +1931,7 @@ fn push_utf16_code_units(code_point: u32, code_units: &mut Vec<u16>) -> Result<(
         return Ok(());
     }
     if code_point > 0x10_ffff {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "UTF-8 string decodes out-of-range code point U+{code_point:04X}"
         )));
     }
@@ -1951,7 +1951,7 @@ fn decode_utf16_string(data: &[u8]) -> Result<String> {
     require_range(data, value_offset, byte_length + 2, "UTF-16 string")?;
 
     if data[terminator_offset] != 0 || data[terminator_offset + 1] != 0 {
-        return Err(WinedroidError::new("UTF-16 string is not null-terminated"));
+        return Err(FenestraError::new("UTF-16 string is not null-terminated"));
     }
 
     let mut code_units = Vec::with_capacity(code_unit_count);
@@ -1961,7 +1961,7 @@ fn decode_utf16_string(data: &[u8]) -> Result<String> {
     }
 
     String::from_utf16(&code_units)
-        .map_err(|error| WinedroidError::with_source("invalid UTF-16 string", error))
+        .map_err(|error| FenestraError::with_source("invalid UTF-16 string", error))
 }
 
 fn read_utf8_length(data: &[u8], offset: usize) -> Result<(usize, usize)> {
@@ -2013,10 +2013,10 @@ fn read_u32(data: &[u8], offset: usize) -> Result<u32> {
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
     let end = offset
         .checked_add(length)
-        .ok_or_else(|| WinedroidError::new(format!("{label} range overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} range overflow")))?;
 
     if end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} at offset {offset} extends past the end of the file"
         )));
     }

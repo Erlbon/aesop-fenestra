@@ -1,6 +1,6 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::DexValue;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::state::NetworkBits;
 use crate::framework::vm::FrameworkVm;
 use crate::host_network::{system_source, HostNetwork};
@@ -16,8 +16,8 @@ pub(crate) fn field(class_descriptor: &str, name: &str, type_descriptor: &str) -
     }
 }
 
-fn host_state_error(reason: &str) -> WinedroidError {
-    WinedroidError::new(format!(
+fn host_state_error(reason: &str) -> FenestraError {
+    FenestraError::new(format!(
         "the host network state could not be read: {reason}\nnext missing primitive: host network state"
     ))
 }

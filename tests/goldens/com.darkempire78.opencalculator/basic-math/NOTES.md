@@ -2,7 +2,7 @@
 
 - Journey: tests/journeys/com.darkempire78.opencalculator/basic-math.auto
   (launch, checkpoint `home`, tap 7 + 8 =, assert 15, checkpoint `result`).
-- `home.xml` / `result.xml`: winedroid's own WINEDROID_UI_DUMP output, frozen
+- `home.xml` / `result.xml`: aesopfenestra's own AESOP_FENESTRA_UI_DUMP output, frozen
   as the regression golden. validate.sh replays the journey headless and
   requires an exact `diff` match. Regenerate deliberately (rerun the journey,
   review the diff, copy the new dumps here) whenever a projection change is

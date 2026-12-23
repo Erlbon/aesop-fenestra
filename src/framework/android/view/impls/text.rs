@@ -34,7 +34,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView.setText expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -49,7 +49,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::Long(_)
             | DexValue::Float(_)
             | DexValue::String(_) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "TextView.setText requires an object-backed TextView receiver\nreceiver: {receiver}"
                 )));
             }
@@ -96,7 +96,7 @@ impl dyn FrameworkVm + '_ {
                 &text_view_text_field(),
                 DexValue::String(std::rc::Rc::from(new_text.clone())),
             ) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "TextView.setText failed to store text\nreceiver: {receiver}"
                 )));
             }
@@ -105,7 +105,7 @@ impl dyn FrameworkVm + '_ {
             &text_view_text_field(),
             DexValue::String(std::rc::Rc::from(new_text.clone())),
         ) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView.setText failed to store text\nreceiver: {receiver}"
             )));
         }
@@ -116,7 +116,7 @@ impl dyn FrameworkVm + '_ {
             change.start + change.added,
         )
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "TextView.setText failed to update selection\nreceiver: {receiver}"
             ))
         })?;
@@ -193,7 +193,7 @@ impl dyn FrameworkVm + '_ {
         invocation: &DexInvocation,
     ) -> Result<(DexValue, String)> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView.setText resource overload expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -201,19 +201,19 @@ impl dyn FrameworkVm + '_ {
 
         let receiver = invocation.arguments[0].clone();
         let DexValue::Int(resource_id) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView.setText resource overload requires an int resource ID\nvalue: {}",
                 invocation.arguments[1]
             )));
         };
         let resource_id = u32::try_from(resource_id).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("TextView.setText resource ID is negative\nresource id: {resource_id}"),
                 error,
             )
         })?;
         let Some(text) = self.resolve_string_resource_text(resource_id)? else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView.setText could not resolve string resource 0x{resource_id:08x}\nnext missing primitive: Android string resource resolution"
             )));
         };
@@ -232,7 +232,7 @@ impl dyn FrameworkVm + '_ {
                 if let Some(text) = self.char_sequence_text(other) {
                     return Ok(text);
                 }
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "TextView text is not represented as a string\nreceiver: {receiver}\nvalue: {other}\nnext missing primitive: CharSequence text storage"
                 )))
             }
@@ -376,7 +376,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(watcher_descriptor) = value_class_descriptor(watcher) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextWatcher callback requires an object-backed watcher\nwatcher: {watcher}"
             )));
         };
@@ -389,7 +389,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(watcher_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextWatcher callback method was not found\nwatcher class: {watcher_descriptor}\nmethod: {method_name}{}\nnext missing primitive: Android TextWatcher dispatch",
                 method.proto.descriptor()
             )));
@@ -404,12 +404,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
                 "TextWatcher callback `{method_name}` did not complete normally"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "TextWatcher callback `{method_name}` did not complete normally"
                 )))
             }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const DEX_MAGIC_PREFIX: &[u8; 4] = b"dex\n";
 const DEX_MAGIC_SUFFIX: u8 = 0;
@@ -57,7 +57,7 @@ impl DexFile {
 
     pub fn method(&self, method_index: u32) -> Result<&DexMethodId> {
         self.methods.get(method_index as usize).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX method index {method_index} is outside the method table"
             ))
         })
@@ -65,7 +65,7 @@ impl DexFile {
 
     pub fn field(&self, field_index: u32) -> Result<&DexFieldId> {
         self.fields.get(field_index as usize).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX field index {field_index} is outside the field table"
             ))
         })
@@ -76,7 +76,7 @@ impl DexFile {
             .get(string_index as usize)
             .map(String::as_str)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX string index {string_index} is outside the string table"
                 ))
             })
@@ -87,7 +87,7 @@ impl DexFile {
             .get(type_index as usize)
             .map(String::as_str)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX type index {type_index} is outside the type table"
                 ))
             })
@@ -216,7 +216,7 @@ impl DexFile {
         for entry_index in 0..entry_count {
             let entry_offset = set_offset
                 .checked_add(4 + entry_index * 4)
-                .ok_or_else(|| WinedroidError::new("annotation set entry offset overflow"))?;
+                .ok_or_else(|| FenestraError::new("annotation set entry offset overflow"))?;
             let annotation_offset = read_u32(&self.data, entry_offset)? as usize;
             require_range(&self.data, annotation_offset, 1, "annotation item")?;
             let visibility = self.data[annotation_offset];
@@ -244,7 +244,7 @@ impl DexFile {
                 .strings
                 .get(name_index as usize)
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "annotation element name index {name_index} is outside the string table"
                     ))
                 })?
@@ -277,7 +277,7 @@ impl DexFile {
             DEX_ANNOTATION_BYTE | DEX_ANNOTATION_SHORT | DEX_ANNOTATION_INT => {
                 let signed = self.read_sized_signed(offset, value_arg + 1)?;
                 let signed = i32::try_from(signed).map_err(|_| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "encoded int value at offset {offset} does not fit in 32 bits"
                     ))
                 })?;
@@ -298,7 +298,7 @@ impl DexFile {
             DEX_ANNOTATION_FLOAT => {
                 let size = value_arg + 1;
                 if size > 4 {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "encoded float value at offset {offset} declares {size} bytes"
                     )));
                 }
@@ -366,7 +366,7 @@ impl DexFile {
                 offset + value_arg + 1,
             ),
             _ => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "encoded value type {value_type:#04x} at offset {offset} is not a DEX value type"
                 )));
             }
@@ -384,7 +384,7 @@ impl DexFile {
 
     fn read_sized_unsigned(&self, offset: usize, size: usize) -> Result<u64> {
         if size == 0 || size > 8 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "encoded value at offset {offset} declares {size} bytes"
             )));
         }
@@ -667,7 +667,7 @@ pub fn parse_dex_file_with_metadata_cache(
     let checksum = reader.read_u32()?;
     let file_size = reader.read_u32()?;
     if version != header.version || checksum != header.checksum || file_size != header.file_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX metadata cache for `{source_name}` does not match the DEX header"
         )));
     }
@@ -770,7 +770,7 @@ pub fn is_dex_file(name: &str) -> bool {
 
 fn read_type_descriptor(data: &[u8], header: &DexHeader, type_index: u32) -> Result<String> {
     if type_index >= header.type_ids_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX type index {type_index} is outside the type table"
         )));
     }
@@ -1016,7 +1016,7 @@ fn read_encoded_value(
     strings: &[String],
 ) -> Result<(DexStaticValue, usize)> {
     let header = *data.get(offset).ok_or_else(|| {
-        WinedroidError::new("encoded value header extends past end of DEX data".to_owned())
+        FenestraError::new("encoded value header extends past end of DEX data".to_owned())
     })?;
     let value_type = header & 0x1f;
     let value_arg = (header >> 5) as usize;
@@ -1024,7 +1024,7 @@ fn read_encoded_value(
 
     let payload = |size: usize| -> Result<&[u8]> {
         data.get(offset..offset + size).ok_or_else(|| {
-            WinedroidError::new("encoded value payload extends past end of DEX data".to_owned())
+            FenestraError::new("encoded value payload extends past end of DEX data".to_owned())
         })
     };
     let unsigned = |size: usize| -> Result<u64> {
@@ -1081,7 +1081,7 @@ fn read_encoded_value(
         }
         0x1e => Ok((DexStaticValue::Null, offset)),
         0x1f => Ok((DexStaticValue::Boolean(value_arg != 0), offset)),
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "unsupported DEX encoded value type 0x{other:02x}"
         ))),
     }
@@ -1175,10 +1175,10 @@ fn read_encoded_fields(
         offset = next_offset;
         field_index = field_index
             .checked_add(field_index_diff)
-            .ok_or_else(|| WinedroidError::new("DEX encoded field index overflow"))?;
+            .ok_or_else(|| FenestraError::new("DEX encoded field index overflow"))?;
 
         if field_index >= total_field_count {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX encoded field index {field_index} is outside the field table"
             )));
         }
@@ -1212,10 +1212,10 @@ fn read_encoded_methods(
         offset = next_offset;
         method_index = method_index
             .checked_add(method_index_diff)
-            .ok_or_else(|| WinedroidError::new("DEX encoded method index overflow"))?;
+            .ok_or_else(|| FenestraError::new("DEX encoded method index overflow"))?;
 
         if method_index >= total_method_count {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX encoded method index {method_index} is outside the method table"
             )));
         }
@@ -1242,7 +1242,7 @@ fn read_code_item(data: &[u8], offset: usize, type_descriptors: &[String]) -> Re
     let instruction_count = read_u32(data, offset + 12)?;
     let instruction_bytes = (instruction_count as usize)
         .checked_mul(2)
-        .ok_or_else(|| WinedroidError::new("code item instruction size overflow"))?;
+        .ok_or_else(|| FenestraError::new("code item instruction size overflow"))?;
     let instructions_offset = offset + 16;
     require_range(
         data,
@@ -1288,15 +1288,15 @@ fn read_try_blocks(
     let padding = if instruction_count % 2 == 1 { 2 } else { 0 };
     let tries_offset = instructions_end_offset
         .checked_add(padding)
-        .ok_or_else(|| WinedroidError::new("code item tries offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("code item tries offset overflow"))?;
     let tries_bytes = usize::from(tries_size)
         .checked_mul(8)
-        .ok_or_else(|| WinedroidError::new("code item tries size overflow"))?;
+        .ok_or_else(|| FenestraError::new("code item tries size overflow"))?;
     require_range(data, tries_offset, tries_bytes, "code item tries")?;
 
     let handlers_offset = tries_offset
         .checked_add(tries_bytes)
-        .ok_or_else(|| WinedroidError::new("code item handlers offset overflow"))?;
+        .ok_or_else(|| FenestraError::new("code item handlers offset overflow"))?;
     let handler_lists = read_encoded_catch_handler_list(data, handlers_offset, type_descriptors)?;
     let mut try_blocks = Vec::with_capacity(usize::from(tries_size));
 
@@ -1309,7 +1309,7 @@ fn read_try_blocks(
             .iter()
             .find(|(offset, _handlers)| *offset == handler_offset)
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX try item references missing catch handler offset {handler_offset}"
             )));
         };
@@ -1335,7 +1335,7 @@ fn read_encoded_catch_handler_list(
     for _ in 0..handler_count {
         let handler_relative_offset = current_offset
             .checked_sub(offset)
-            .ok_or_else(|| WinedroidError::new("catch handler offset underflow"))?;
+            .ok_or_else(|| FenestraError::new("catch handler offset underflow"))?;
         let (size, next_offset) = read_sleb128(data, current_offset)?;
         current_offset = next_offset;
         let typed_handler_count = size.unsigned_abs();
@@ -1350,7 +1350,7 @@ fn read_encoded_catch_handler_list(
                 .get(type_index as usize)
                 .cloned()
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "DEX catch handler type index {type_index} is outside the type table"
                     ))
                 })?;
@@ -1381,7 +1381,7 @@ fn string_at(strings: &[String], index: u32) -> Result<&str> {
         .get(index as usize)
         .map(String::as_str)
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX string index {index} is outside the string table"
             ))
         })
@@ -1392,13 +1392,13 @@ fn type_descriptor_at(type_descriptors: &[String], index: u32) -> Result<&str> {
         .get(index as usize)
         .map(String::as_str)
         .ok_or_else(|| {
-            WinedroidError::new(format!("DEX type index {index} is outside the type table"))
+            FenestraError::new(format!("DEX type index {index} is outside the type table"))
         })
 }
 
 fn proto_at(protos: &[DexProto], index: u32) -> Result<&DexProto> {
     protos.get(index as usize).ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "DEX proto index {index} is outside the proto table"
         ))
     })
@@ -1406,7 +1406,7 @@ fn proto_at(protos: &[DexProto], index: u32) -> Result<&DexProto> {
 
 fn read_string(data: &[u8], header: &DexHeader, string_index: u32) -> Result<String> {
     if string_index >= header.string_ids_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX string index {string_index} is outside the string table"
         )));
     }
@@ -1435,7 +1435,7 @@ fn decode_mutf8_string(data: &[u8], expected_utf16_size: u32) -> Result<String> 
         let byte = data[offset];
 
         if byte == 0 {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "DEX MUTF-8 string contains an unexpected null byte",
             ));
         }
@@ -1472,13 +1472,13 @@ fn decode_mutf8_string(data: &[u8], expected_utf16_size: u32) -> Result<String> 
             continue;
         }
 
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX MUTF-8 string contains unsupported byte 0x{byte:02x} at offset {offset}"
         )));
     }
 
     if code_units.len() != expected_utf16_size as usize {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX MUTF-8 string decoded to {} UTF-16 code unit(s), expected {expected_utf16_size}",
             code_units.len()
         )));
@@ -1498,7 +1498,7 @@ fn require_mutf8_continuation(byte: u8, offset: usize) -> Result<()> {
         return Ok(());
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "DEX MUTF-8 continuation byte at offset {offset} is invalid"
     )))
 }
@@ -1510,7 +1510,7 @@ fn find_null_byte(data: &[u8], offset: usize) -> Result<usize> {
         }
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "DEX string at offset {offset} is not null-terminated"
     )))
 }
@@ -1541,27 +1541,27 @@ impl DexHeader {
 
         let header_size = read_u32(data, 36)?;
         if header_size != DEX_HEADER_SIZE {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX header size is {header_size}, expected {DEX_HEADER_SIZE}"
             )));
         }
 
         let endian_tag = read_u32(data, 40)?;
         if endian_tag != DEX_ENDIAN_CONSTANT {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX endian tag is 0x{endian_tag:08x}, expected 0x{DEX_ENDIAN_CONSTANT:08x}"
             )));
         }
 
         let file_size = read_u32(data, 32)?;
         if file_size < DEX_HEADER_SIZE {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX declared file size {file_size} is smaller than the header"
             )));
         }
 
         if file_size as usize != data.len() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX declared file size {file_size} does not match available data {}",
                 data.len()
             )));
@@ -1634,14 +1634,14 @@ impl DexHeader {
 
 fn validate_magic(data: &[u8]) -> Result<()> {
     if &data[0..4] != DEX_MAGIC_PREFIX || data[7] != DEX_MAGIC_SUFFIX {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "file does not start with a DEX magic header",
         ));
     }
 
     for byte in &data[4..7] {
         if !byte.is_ascii_digit() {
-            return Err(WinedroidError::new("DEX version contains a non-digit byte"));
+            return Err(FenestraError::new("DEX version contains a non-digit byte"));
         }
     }
 
@@ -1651,7 +1651,7 @@ fn validate_magic(data: &[u8]) -> Result<()> {
 fn read_version(data: &[u8]) -> Result<String> {
     std::str::from_utf8(&data[4..7])
         .map(str::to_owned)
-        .map_err(|error| WinedroidError::with_source("DEX version is not valid UTF-8", error))
+        .map_err(|error| FenestraError::with_source("DEX version is not valid UTF-8", error))
 }
 
 fn validate_table(
@@ -1666,14 +1666,14 @@ fn validate_table(
     }
 
     if table_offset == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} has entries but offset is zero"
         )));
     }
 
     let table_size = (item_count as usize)
         .checked_mul(item_size)
-        .ok_or_else(|| WinedroidError::new(format!("{label} size overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} size overflow")))?;
 
     require_range(data, table_offset as usize, table_size, label)
 }
@@ -1686,11 +1686,11 @@ fn checked_table_item_offset(
 ) -> Result<usize> {
     let byte_offset = (index as usize)
         .checked_mul(item_size)
-        .ok_or_else(|| WinedroidError::new(format!("{label} offset overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} offset overflow")))?;
 
     (table_offset as usize)
         .checked_add(byte_offset)
-        .ok_or_else(|| WinedroidError::new(format!("{label} offset overflow")))
+        .ok_or_else(|| FenestraError::new(format!("{label} offset overflow")))
 }
 
 fn read_uleb128(data: &[u8], offset: usize) -> Result<(u32, usize)> {
@@ -1700,7 +1700,7 @@ fn read_uleb128(data: &[u8], offset: usize) -> Result<(u32, usize)> {
     for index in 0..5 {
         let current_offset = offset
             .checked_add(index)
-            .ok_or_else(|| WinedroidError::new("ULEB128 offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("ULEB128 offset overflow"))?;
         require_range(data, current_offset, 1, "ULEB128")?;
 
         let byte = data[current_offset];
@@ -1713,7 +1713,7 @@ fn read_uleb128(data: &[u8], offset: usize) -> Result<(u32, usize)> {
         shift += 7;
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "ULEB128 at offset {offset} is too large"
     )))
 }
@@ -1725,7 +1725,7 @@ fn read_sleb128(data: &[u8], offset: usize) -> Result<(i32, usize)> {
     for index in 0..5 {
         let current_offset = offset
             .checked_add(index)
-            .ok_or_else(|| WinedroidError::new("SLEB128 offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("SLEB128 offset overflow"))?;
         require_range(data, current_offset, 1, "SLEB128")?;
 
         let byte = data[current_offset];
@@ -1741,7 +1741,7 @@ fn read_sleb128(data: &[u8], offset: usize) -> Result<(i32, usize)> {
         }
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "SLEB128 at offset {offset} is too large"
     )))
 }
@@ -1787,7 +1787,7 @@ fn write_cache_bool(data: &mut Vec<u8>, value: bool) {
 
 fn write_cache_len(data: &mut Vec<u8>, len: usize) -> Result<()> {
     let len = u32::try_from(len)
-        .map_err(|_| WinedroidError::new("DEX metadata cache length exceeds u32"))?;
+        .map_err(|_| FenestraError::new("DEX metadata cache length exceeds u32"))?;
     write_cache_u32(data, len);
 
     Ok(())
@@ -1966,7 +1966,7 @@ fn require_cache_count(source_name: &str, label: &str, actual: usize, expected: 
         return Ok(());
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "DEX metadata cache for `{source_name}` has {actual} {label} record(s), expected {expected}"
     )))
 }
@@ -1985,7 +1985,7 @@ impl<'a> DexMetadataCacheReader<'a> {
             "DEX metadata cache header",
         )?;
         if &data[..DEX_METADATA_CACHE_MAGIC.len()] != DEX_METADATA_CACHE_MAGIC {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "DEX metadata cache has an unsupported magic header",
             ));
         }
@@ -2003,7 +2003,7 @@ impl<'a> DexMetadataCacheReader<'a> {
         let payload_offset = checksum_offset + 8;
         let actual = dex_metadata_cache_checksum(&data[payload_offset..]);
         if actual != expected {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "DEX metadata cache checksum does not match its payload",
             ));
         }
@@ -2018,9 +2018,9 @@ impl<'a> DexMetadataCacheReader<'a> {
         let end = self
             .offset
             .checked_add(length)
-            .ok_or_else(|| WinedroidError::new(format!("{label} offset overflow")))?;
+            .ok_or_else(|| FenestraError::new(format!("{label} offset overflow")))?;
         let slice = self.data.get(self.offset..end).ok_or_else(|| {
-            WinedroidError::new(format!("DEX metadata cache {label} extends past end"))
+            FenestraError::new(format!("DEX metadata cache {label} extends past end"))
         })?;
         self.offset = end;
 
@@ -2035,7 +2035,7 @@ impl<'a> DexMetadataCacheReader<'a> {
         match self.read_u8()? {
             0 => Ok(false),
             1 => Ok(true),
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "DEX metadata cache boolean tag {other} is invalid"
             ))),
         }
@@ -2073,7 +2073,7 @@ impl<'a> DexMetadataCacheReader<'a> {
         let len = self.read_len()?;
         let bytes = self.read_exact(len, "string")?;
         String::from_utf8(bytes.to_vec()).map_err(|error| {
-            WinedroidError::with_source("DEX metadata cache string is not valid UTF-8", error)
+            FenestraError::with_source("DEX metadata cache string is not valid UTF-8", error)
         })
     }
 
@@ -2150,7 +2150,7 @@ impl<'a> DexMetadataCacheReader<'a> {
         match self.read_u8()? {
             0 => Ok(DexFieldKind::Static),
             1 => Ok(DexFieldKind::Instance),
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "DEX metadata cache field kind tag {other} is invalid"
             ))),
         }
@@ -2160,7 +2160,7 @@ impl<'a> DexMetadataCacheReader<'a> {
         match self.read_u8()? {
             0 => Ok(DexMethodKind::Direct),
             1 => Ok(DexMethodKind::Virtual),
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "DEX metadata cache method kind tag {other} is invalid"
             ))),
         }
@@ -2217,7 +2217,7 @@ impl<'a> DexMetadataCacheReader<'a> {
                 6 => DexStaticValue::Boolean(self.read_bool()?),
                 7 => DexStaticValue::Unsupported,
                 other => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "DEX metadata cache static value tag {other} is invalid"
                     )));
                 }
@@ -2254,7 +2254,7 @@ impl<'a> DexMetadataCacheReader<'a> {
             return Ok(());
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX metadata cache has {} trailing byte(s)",
             self.data.len() - self.offset
         )))
@@ -2264,10 +2264,10 @@ impl<'a> DexMetadataCacheReader<'a> {
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
     let end = offset
         .checked_add(length)
-        .ok_or_else(|| WinedroidError::new(format!("{label} range overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} range overflow")))?;
 
     if end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} at offset {offset} extends past the end of the file"
         )));
     }

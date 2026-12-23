@@ -1550,12 +1550,12 @@ mod tests {
         interpret_code_with_initial_arguments_in_context, DexExecutionResult, DexInvocation,
         DexInvocationHandler, DexInvocationResult, DexValue,
     };
-    use crate::error::{Result, WinedroidError};
+    use crate::error::{FenestraError, Result};
 
     struct NoInvoke;
     impl DexInvocationHandler for NoInvoke {
         fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-            Err(WinedroidError::new("codegen test invoked nothing"))
+            Err(FenestraError::new("codegen test invoked nothing"))
         }
     }
 

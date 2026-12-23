@@ -541,18 +541,18 @@ fn resolve_color_primitive_with_state_lists_inner(
         resource_table::ResourcePrimitive::Attribute(attribute_id) => {
             // cite: frameworks-base ResourceTypes.cpp#ResTable::Theme::getAttribute
             if attribute_reference_count == MAX_THEME_ATTRIBUTE_REFERENCE_COUNT {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "layout color state-list attribute 0x{attribute_id:08x} exceeded {MAX_THEME_ATTRIBUTE_REFERENCE_COUNT} references"
                 )));
             }
             if !visited_attributes.insert(attribute_id) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "layout color state-list attribute reference cycle reached 0x{attribute_id:08x}"
                 )));
             }
             let next = resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "layout color state-list attribute 0x{attribute_id:08x} was not found in active theme"
                     ))
                 })?;
@@ -849,13 +849,13 @@ pub(crate) fn resolve_layout_resource_from_table(
     config: resource_table::ResourceResolutionConfig,
 ) -> Result<ResourceFile> {
     let Some(resource) = table.resolve_file_for_config(layout_id, config)? else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout resource 0x{layout_id:08x} was not found in resources.arsc"
         )));
     };
 
     if resource.type_name != "layout" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{layout_id:08x} resolved to type `{}`, expected `layout`",
             resource.type_name
         )));
@@ -872,13 +872,13 @@ pub(crate) fn resolve_layout_resource(
     let Some(resource) =
         resource_table::resolve_resource_file_for_config(resources, layout_id, config)?
     else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout resource 0x{layout_id:08x} was not found in resources.arsc"
         )));
     };
 
     if resource.type_name != "layout" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{layout_id:08x} resolved to type `{}`, expected `layout`",
             resource.type_name
         )));
@@ -892,7 +892,7 @@ pub(crate) fn read_layout_events(
     resource: &ResourceFile,
 ) -> Result<std::sync::Arc<[XmlEvent]>> {
     apk.read_xml_events(&resource.path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to parse layout XML resource 0x{:08x} at `{}`",
                 resource.resource_id, resource.path
@@ -996,12 +996,12 @@ fn drawable_intrinsic_pixel_size(
         }
     };
     let Some(resource) = resource else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "drawable resource 0x{resource_id:08x} was not found in resources.arsc"
         )));
     };
     if resource.type_name != "drawable" && resource.type_name != "mipmap" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{resource_id:08x} resolved to type `{}`, expected `drawable` or `mipmap`",
             resource.type_name
         )));
@@ -1108,7 +1108,7 @@ fn load_drawable_resource_from_apk_inner(
     depth: usize,
 ) -> Result<LayoutDrawable> {
     if depth >= 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "drawable resource 0x{resource_id:08x} exceeded container resolution depth"
         )));
     }
@@ -1123,12 +1123,12 @@ fn load_drawable_resource_from_apk_inner(
         }
     };
     let Some(resource) = resource else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "drawable resource 0x{resource_id:08x} was not found in resources.arsc"
         )));
     };
     if resource.type_name != "drawable" && resource.type_name != "mipmap" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{resource_id:08x} resolved to type `{}`, expected `drawable` or `mipmap`",
             resource.type_name
         )));
@@ -1136,7 +1136,7 @@ fn load_drawable_resource_from_apk_inner(
 
     let content = if resource.path.ends_with(".xml") {
         let events = apk.read_xml_events(&resource.path).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to parse `{}` as Android binary XML", resource.path),
                 error,
             )
@@ -1310,7 +1310,7 @@ fn resolve_inline_xml_drawable(
     depth: usize,
 ) -> Result<crate::ui::ActivityImageContent> {
     if depth >= 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "inline drawable `{source}` exceeded container nesting limit"
         )));
     }
@@ -1798,7 +1798,7 @@ pub(crate) fn resolve_layout_dimension_resource_inner(
         )?,
     }
     .ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "layout dimension resource 0x{resource_id:08x} was not found"
         ))
     })?;
@@ -1809,7 +1809,7 @@ pub(crate) fn resolve_layout_dimension_resource_inner(
         resource_table::ResourcePrimitive::Attribute(attribute_id) => {
             resolve_layout_theme_dimension_attribute_cached(resources, theme, cache, attribute_id)
         }
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "layout dimension resource 0x{resource_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -1826,14 +1826,14 @@ pub(crate) fn resolve_layout_theme_dimension_attribute_cached(
     }
 
     let Some(theme) = theme else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout dimension attribute 0x{attribute_id:08x} needs an active theme"
         )));
     };
     let Some(primitive) =
         resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)
     else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout dimension attribute 0x{attribute_id:08x} was not found in active theme"
         )));
     };
@@ -1882,18 +1882,18 @@ fn resolve_layout_dimension_primitive_inner(
             }
             // cite: frameworks-base ResourceTypes.cpp#ResTable::Theme::getAttribute
             if attribute_reference_count == MAX_THEME_ATTRIBUTE_REFERENCE_COUNT {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "layout dimension attribute 0x{origin_attribute_id:08x} exceeded {MAX_THEME_ATTRIBUTE_REFERENCE_COUNT} references"
                 )));
             }
             if !visited_attributes.insert(next_attribute_id) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "layout dimension attribute reference cycle reached 0x{next_attribute_id:08x} from 0x{origin_attribute_id:08x}"
                 )));
             }
             let value = resolve_layout_theme_attribute_cached(resources, theme, cache, next_attribute_id)
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "layout dimension attribute 0x{origin_attribute_id:08x} references missing attribute 0x{next_attribute_id:08x}"
                     ))
                 })?;
@@ -1907,7 +1907,7 @@ fn resolve_layout_dimension_primitive_inner(
                 visited_attributes,
             )
         }
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "layout dimension attribute 0x{origin_attribute_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -1935,7 +1935,7 @@ fn resolve_layout_color_resource_inner(
         resource_table::ResourcePrimitive::Attribute(attribute_id) => {
             resolve_layout_theme_color_attribute_cached(resources, theme, cache, attribute_id)
         }
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "layout color resource 0x{resource_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -1995,7 +1995,7 @@ pub(crate) fn resolve_layout_theme_color_attribute_cached(
     attribute_id: u32,
 ) -> Result<u32> {
     let Some(theme) = theme else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout color attribute 0x{attribute_id:08x} needs an active theme"
         )));
     };
@@ -2019,7 +2019,7 @@ pub(crate) fn resolve_layout_theme_color_attribute_cached(
         return Ok(color);
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "layout color attribute 0x{attribute_id:08x} was not found in active theme"
     )))
 }
@@ -2034,7 +2034,7 @@ pub(crate) fn resolve_layout_color_primitive_cached(
 ) -> Result<u32> {
     // cite: frameworks-base ResourceTypes.cpp#ResTable::Theme::getAttribute
     if depth > MAX_THEME_ATTRIBUTE_REFERENCE_COUNT {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout color attribute 0x{attribute_id:08x} reference depth exceeded"
         )));
     }
@@ -2068,11 +2068,11 @@ pub(crate) fn resolve_layout_color_primitive_cached(
             ) {
                 return Ok(color);
             }
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "layout color attribute 0x{attribute_id:08x} references missing attribute 0x{next_attribute_id:08x}"
             )))
         }
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "layout color attribute 0x{attribute_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -2108,7 +2108,7 @@ fn resolve_layout_color_resource_primitive(
 
     loop {
         if !visited.insert(current_id) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "layout color resource reference cycle reached 0x{current_id:08x} from 0x{resource_id:08x}"
             )));
         }
@@ -2125,11 +2125,11 @@ fn resolve_layout_color_resource_primitive(
         };
         let Some(resource) = resource else {
             if reference_count == 0 {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "layout color resource 0x{resource_id:08x} was not found"
                 )));
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "layout color resource 0x{resource_id:08x} references missing resource 0x{current_id:08x}"
             )));
         };
@@ -2142,7 +2142,7 @@ fn resolve_layout_color_resource_primitive(
             return Ok(resource.value);
         }
         if reference_count == MAX_RESOURCE_REFERENCE_COUNT {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "layout color resource 0x{resource_id:08x} exceeded {MAX_RESOURCE_REFERENCE_COUNT} references"
             )));
         }

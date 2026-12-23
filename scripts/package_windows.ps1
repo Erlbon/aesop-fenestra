@@ -14,32 +14,33 @@ Assert-Exit 'git rev-parse'
 
 $env:CARGO_ENCODED_RUSTFLAGS = @(
     '-Ctarget-feature=+crt-static'
-    "--remap-path-prefix=$repo=winedroid"
+    "--remap-path-prefix=$repo=aesopfenestra"
     "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo"
 ) -join [char]0x1f
-cargo build --release --locked --bin winedroid --bin winedroidw
+cargo build --release --locked --bin aesopfenestra --bin aesopfenestraw
 Assert-Exit 'cargo build'
-foreach ($exe in 'winedroid.exe', 'winedroidw.exe') {
+foreach ($exe in 'aesopfenestra.exe', 'aesopfenestraw.exe') {
     $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$repo\target\release\$exe"))
     $private = [regex]::Match($text, '(?i)[a-z]:[\\/](users|temp)[\\/][ -~]{0,80}')
     if ($private.Success) { throw "$exe contains a path of this PC: $($private.Value)" }
     if ($text -match 'MSVCP140|VCRUNTIME140') { throw "$exe still needs the Visual C++ runtime ($($Matches[0]).dll)" }
 }
 
-$version = (& "$repo\target\release\winedroid.exe" version --json | ConvertFrom-Json).version
-Assert-Exit 'winedroid version'
-$name = "winedroid-$version-win64"
+$version = (& "$repo\target\release\aesopfenestra.exe" version --json | ConvertFrom-Json).version
+Assert-Exit 'aesopfenestra version'
+$name = "aesopfenestra-$version-win64"
 $stage = Join-Path $OutDir $name
 New-Item -ItemType Directory -Path $stage | Out-Null
 
 python -I scripts\third_party_notices.py "$stage\THIRD_PARTY_NOTICES.txt"
 Assert-Exit 'third_party_notices.py'
-Copy-Item target\release\winedroid.exe, target\release\winedroidw.exe, LICENSE $stage
+Copy-Item target\release\aesopfenestra.exe, target\release\aesopfenestraw.exe, LICENSE $stage
 [IO.File]::WriteAllText("$stage\SOURCE.txt", @"
-WineDroid $version for Windows x86_64, licensed under GPL-3.0-only (see LICENSE).
+Aesop Fenestra $version for Windows x86_64, licensed under GPL-3.0-only (see LICENSE).
+A changed version of WineDroid by Soham Bharambe, https://github.com/sohzm/winedroid
 
 Complete source, including the FFmpeg build recipe:
-https://github.com/Erlbon/winedroid/tree/v$version
+https://github.com/Erlbon/aesop-fenestra/tree/v$version
 Commit $commit
 "@)
 

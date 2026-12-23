@@ -900,7 +900,7 @@ fn builtin_popup_window_constructor_returns_void() {
 // cite: frameworks-base View.java#getLocationOnScreen, getLocationInWindow, transformFromViewToWindowSpace
 #[test]
 fn popup_window_available_height_uses_custom_display_visible_frame_and_anchor_geometry() {
-    let program = DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(360, 800));
+    let program = DexProgram::with_config(Vec::new(), FenestraConfig::with_display_size(360, 800));
     let popup = DexValue::Reference(std::rc::Rc::from("Landroid/widget/PopupWindow;:geometry"));
     let parent = DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:geometry"));
     let anchor = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:geometry"));
@@ -977,7 +977,7 @@ fn popup_window_available_height_uses_custom_display_visible_frame_and_anchor_ge
 // cite: frameworks-base InsetDrawable.java#getPadding
 #[test]
 fn popup_window_available_height_subtracts_background_padding() {
-    let program = DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(360, 800));
+    let program = DexProgram::with_config(Vec::new(), FenestraConfig::with_display_size(360, 800));
     let popup = DexValue::Reference(std::rc::Rc::from("Landroid/widget/PopupWindow;:padded"));
     let parent = DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:padded"));
     let anchor = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:padded"));

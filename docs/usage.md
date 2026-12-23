@@ -2,8 +2,8 @@
 
 [Back to README](../README.md)
 
-The commands below assume `winedroid` is on your `PATH`; when running from a
-source checkout, use `./target/release/winedroid` instead.
+The commands below assume `aesopfenestra` is on your `PATH`; when running from a
+source checkout, use `./target/release/aesopfenestra` instead.
 
 Commands
 --------
@@ -11,53 +11,53 @@ Commands
 Inspect an APK:
 
 ```sh
-winedroid inspect /path/to/app.apk
+aesopfenestra inspect /path/to/app.apk
 ```
 
 Run an APK (installs into the default prefix, then launches):
 
 ```sh
-winedroid /path/to/app.apk
+aesopfenestra /path/to/app.apk
 ```
 
 Install an APK without launching it:
 
 ```sh
-winedroid install /path/to/app.apk
+aesopfenestra install /path/to/app.apk
 ```
 
 List installed packages:
 
 ```sh
-winedroid list
+aesopfenestra list
 ```
 
 Launch an already-installed package from the prefix store:
 
 ```sh
-winedroid launch com.example.app
+aesopfenestra launch com.example.app
 ```
 
-Commands for Roda (the Windows shell that runs WineDroid as an outside engine)
+Commands for Roda (the Windows shell that runs Aesop Fenestra as an outside engine)
 -----------------------------------------------------------------------------
 
 A global `--prefix <dir>` goes before the command and wins over
-`WINEDROID_PREFIX`:
+`AESOP_FENESTRA_PREFIX`:
 
 ```sh
-winedroid --prefix "C:\Roda\Android" launch org.example.app
+aesopfenestra --prefix "C:\Roda\Android" launch org.example.app
 ```
 
 ```sh
-winedroid version --json
-winedroid list --json
-winedroid inspect --json /path/to/app.apk
-winedroid icon org.example.app out.png --size 192
-winedroid launch --size phone|large|tablet|fullscreen org.example.app
-winedroid launch --fullscreen org.example.app
-winedroid uninstall --keep-data org.example.app
-winedroid clear-data org.example.app
-winedroid clear-cache org.example.app
+aesopfenestra version --json
+aesopfenestra list --json
+aesopfenestra inspect --json /path/to/app.apk
+aesopfenestra icon org.example.app out.png --size 192
+aesopfenestra launch --size phone|large|tablet|fullscreen org.example.app
+aesopfenestra launch --fullscreen org.example.app
+aesopfenestra uninstall --keep-data org.example.app
+aesopfenestra clear-data org.example.app
+aesopfenestra clear-cache org.example.app
 ```
 
 - `version --json` prints `{"version", "features"}`; the feature words are
@@ -88,13 +88,13 @@ winedroid clear-cache org.example.app
   refused, with both certificate digests in the message.
 - `uninstall --keep-data` removes the app but leaves its `data` and
   `data_de` folders, which a later install of the same package picks up.
-- `winedroidw.exe` is the same program built for the Windows GUI subsystem
+- `aesopfenestraw.exe` is the same program built for the Windows GUI subsystem
   (no console window), for shortcuts.
 
 Display configuration
 ---------------------
 
-The prefix config at `~/.winedroid/default/config.json` owns the logical Android
+The prefix config at `~/.aesopfenestra/default/config.json` owns the logical Android
 display size. Both dimensions are required when `display` is present:
 
 ```json
@@ -117,7 +117,7 @@ value.
 Uninstall a package:
 
 ```sh
-winedroid uninstall com.example.app
+aesopfenestra uninstall com.example.app
 ```
 
 Browser build
@@ -133,7 +133,7 @@ scripts/build_web.sh
 ```
 
 The build script downloads rust-skia's matching Emscripten archive on its first
-run and writes `winedroid.js` and `winedroid_web.wasm` under `web/dist`. Serve
+run and writes `aesopfenestra.js` and `aesopfenestra_web.wasm` under `web/dist`. Serve
 the directory over HTTP and open the printed local URL:
 
 ```sh
@@ -157,9 +157,9 @@ node scripts/test_web_runtime.mjs
 node scripts/test_web_runtime.mjs /path/to/app.apk
 ```
 
-Installed packages live under the prefix (`~/.winedroid/default/apps/<package>`).
+Installed packages live under the prefix (`~/.aesopfenestra/default/apps/<package>`).
 Apps also share an emulated external storage volume at
-`~/.winedroid/default/storage` (the guest `/storage/emulated/0`), holding the
+`~/.aesopfenestra/default/storage` (the guest `/storage/emulated/0`), holding the
 standard public directories (`Download`, `Documents`, `DCIM`, ...) plus per-app
 `Android/data/<package>` directories. An app only ever sees this volume, never
 the host's real home directory.
@@ -179,11 +179,11 @@ scripts/profile_apk.sh /path/to/app.apk
 Check runtime prerequisites:
 
 ```sh
-winedroid runtime-check
+aesopfenestra runtime-check
 ```
 
 Probe host ART availability:
 
 ```sh
-winedroid art-probe
+aesopfenestra art-probe
 ```

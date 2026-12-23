@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn system_display_metrics_fields_use_configured_non_default_dimensions() {
         let program =
-            DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(600, 1000));
+            DexProgram::with_config(Vec::new(), FenestraConfig::with_display_size(600, 1000));
         let system_metrics =
             DexValue::Reference(std::rc::Rc::from("Landroid/util/DisplayMetrics;.bootstrap"));
 
@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn arbitrary_display_metrics_instances_keep_java_zero_defaults() {
         let program =
-            DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(600, 1000));
+            DexProgram::with_config(Vec::new(), FenestraConfig::with_display_size(600, 1000));
         let metrics = DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Landroid/util/DisplayMetrics;"),

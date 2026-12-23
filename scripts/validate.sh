@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export WINEDROID_STRICT=1
+export AESOP_FENESTRA_STRICT=1
 if [ "$(uname -s)" = "Linux" ]; then
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 fi
@@ -9,42 +9,42 @@ fi
 cd "$(dirname "$0")/.."
 ROOT_DIR="$(pwd)"
 
-XML_KITCHENSINK_APK="${WINEDROID_XML_KITCHENSINK_APK:-$ROOT_DIR/test-apps/apks/xml-kitchensink-release.apk}"
-COMPOSE_KITCHENSINK_APK="${WINEDROID_COMPOSE_KITCHENSINK_APK:-$ROOT_DIR/test-apps/apks/compose-kitchensink-release.apk}"
-CANVAS_ARCADE_APK="${WINEDROID_CANVAS_ARCADE_APK:-$ROOT_DIR/test-apps/apks/canvas-arcade-release.apk}"
-GLES2_QUAD_APK="${WINEDROID_GLES2_QUAD_APK:-$ROOT_DIR/test-apps/apks/gles2-quad-release.apk}"
-GLES1_CUBE_APK="${WINEDROID_GLES1_CUBE_APK:-$ROOT_DIR/test-apps/apks/gles1-cube-release.apk}"
+XML_KITCHENSINK_APK="${AESOP_FENESTRA_XML_KITCHENSINK_APK:-$ROOT_DIR/test-apps/apks/xml-kitchensink-release.apk}"
+COMPOSE_KITCHENSINK_APK="${AESOP_FENESTRA_COMPOSE_KITCHENSINK_APK:-$ROOT_DIR/test-apps/apks/compose-kitchensink-release.apk}"
+CANVAS_ARCADE_APK="${AESOP_FENESTRA_CANVAS_ARCADE_APK:-$ROOT_DIR/test-apps/apks/canvas-arcade-release.apk}"
+GLES2_QUAD_APK="${AESOP_FENESTRA_GLES2_QUAD_APK:-$ROOT_DIR/test-apps/apks/gles2-quad-release.apk}"
+GLES1_CUBE_APK="${AESOP_FENESTRA_GLES1_CUBE_APK:-$ROOT_DIR/test-apps/apks/gles1-cube-release.apk}"
 SMOKE_DEADLINE_SECONDS=120
-RUN_CGDIFF="${WINEDROID_VALIDATE_CGDIFF:-1}"
+RUN_CGDIFF="${AESOP_FENESTRA_VALIDATE_CGDIFF:-1}"
 
-WINEDROID_ENV_RESET=(
-  -u WINEDROID_TRACE
-  -u WINEDROID_DEX_TRACE
-  -u WINEDROID_PREFIX
-  -u WINEDROID_HEADLESS
-  -u WINEDROID_AUTOMATION_SCRIPT
-  -u WINEDROID_AUTOMATION_LOG
-  -u WINEDROID_AUTOMATION_INTERACTIVE
-  -u WINEDROID_WINDOW_AUTOCLOSE_MS
-  -u WINEDROID_WINDOW_AUTOCLICK_TARGETS
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_ID
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS
-  -u WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON
-  -u WINEDROID_WINDOW_NATIVE_CONTROLS
-  -u WINEDROID_RENDER_DUMP_PNG
-  -u WINEDROID_RENDER_SCROLL_Y
-  -u WINEDROID_UI_DUMP
-  -u WINEDROID_MISSING_PRIMITIVE_LOG
+AESOP_FENESTRA_ENV_RESET=(
+  -u AESOP_FENESTRA_TRACE
+  -u AESOP_FENESTRA_DEX_TRACE
+  -u AESOP_FENESTRA_PREFIX
+  -u AESOP_FENESTRA_HEADLESS
+  -u AESOP_FENESTRA_AUTOMATION_SCRIPT
+  -u AESOP_FENESTRA_AUTOMATION_LOG
+  -u AESOP_FENESTRA_AUTOMATION_INTERACTIVE
+  -u AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON
+  -u AESOP_FENESTRA_WINDOW_NATIVE_CONTROLS
+  -u AESOP_FENESTRA_RENDER_DUMP_PNG
+  -u AESOP_FENESTRA_RENDER_SCROLL_Y
+  -u AESOP_FENESTRA_UI_DUMP
+  -u AESOP_FENESTRA_MISSING_PRIMITIVE_LOG
   -u WD_CGDIFF
   -u WD_NO_JIT
-  -u WINEDROID_DEX3OAT_GRAPH
-  -u WINEDROID_DEX3OAT_JIT
+  -u AESOP_FENESTRA_DEX3OAT_GRAPH
+  -u AESOP_FENESTRA_DEX3OAT_JIT
   -u WD_JIT_SYNC
   -u WD_NO_AOT_CACHE
   -u WD_JIT_THRESHOLD
 )
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winedroid-validate.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aesopfenestra-validate.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 fail() {
@@ -58,7 +58,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_comment_citations.py >/dev/null |
 echo "validate: comment citation policy"
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_comment_citations.py --repository || fail "comment citation policy check failed"
 
-if [ "${WINEDROID_AUTO_BUILD_TEST_APPS:-0}" = "1" ]; then
+if [ "${AESOP_FENESTRA_AUTO_BUILD_TEST_APPS:-0}" = "1" ]; then
   if [ ! -f "$XML_KITCHENSINK_APK" ] || [ ! -f "$COMPOSE_KITCHENSINK_APK" ] || [ ! -f "$CANVAS_ARCADE_APK" ] || [ ! -f "$GLES2_QUAD_APK" ] || [ ! -f "$GLES1_CUBE_APK" ]; then
     echo "validate: building missing test-apps APKs"
     scripts/build_test_apps.sh || fail "scripts/build_test_apps.sh failed"
@@ -66,7 +66,7 @@ if [ "${WINEDROID_AUTO_BUILD_TEST_APPS:-0}" = "1" ]; then
 fi
 
 for apk in "$XML_KITCHENSINK_APK" "$COMPOSE_KITCHENSINK_APK" "$CANVAS_ARCADE_APK" "$GLES2_QUAD_APK" "$GLES1_CUBE_APK"; do
-  [ -f "$apk" ] || fail "test-app APK not found: $apk (run scripts/build_test_apps.sh first, or set WINEDROID_AUTO_BUILD_TEST_APPS=1)"
+  [ -f "$apk" ] || fail "test-app APK not found: $apk (run scripts/build_test_apps.sh first, or set AESOP_FENESTRA_AUTO_BUILD_TEST_APPS=1)"
 done
 
 echo "validate: cargo fmt --check"
@@ -74,7 +74,7 @@ cargo fmt --check || fail "cargo fmt --check reported unformatted code"
 
 echo "validate: browser page display smoke"
 node --check web/app.js || fail "web/app.js has invalid JavaScript syntax"
-node --check web/library_winedroid.js || fail "web/library_winedroid.js has invalid JavaScript syntax"
+node --check web/library_aesopfenestra.js || fail "web/library_aesopfenestra.js has invalid JavaScript syntax"
 node --check scripts/test_web_runtime.mjs || fail "scripts/test_web_runtime.mjs has invalid JavaScript syntax"
 node --check scripts/test_web_page.mjs || fail "scripts/test_web_page.mjs has invalid JavaScript syntax"
 node scripts/test_web_page.mjs || fail "browser page display smoke failed"
@@ -88,7 +88,7 @@ python3 scripts/test_diff_ui_dump.py >/dev/null || fail "scripts/diff_ui_dump.py
 echo "validate: release build"
 cargo build --release --offline || fail "release build failed"
 
-BIN="$ROOT_DIR/target/release/winedroid"
+BIN="$ROOT_DIR/target/release/aesopfenestra"
 
 run_with_deadline() {
   local deadline="$1"
@@ -121,7 +121,7 @@ run_journey_impl() {
 
   local extra_env=()
   if [ "$strict_mode" = "best-effort" ]; then
-    extra_env+=(-u WINEDROID_STRICT)
+    extra_env+=(-u AESOP_FENESTRA_STRICT)
   fi
   if [ "$cgdiff_mode" = "cgdiff" ]; then
     extra_env+=(WD_CGDIFF=1)
@@ -131,12 +131,12 @@ run_journey_impl() {
   (
     cd "$run_dir"
     run_with_deadline "$SMOKE_DEADLINE_SECONDS" \
-      env "${WINEDROID_ENV_RESET[@]}" \
+      env "${AESOP_FENESTRA_ENV_RESET[@]}" \
       ${extra_env[@]+"${extra_env[@]}"} \
-      WINEDROID_HEADLESS=1 \
-      WINEDROID_PREFIX="$prefix" \
-      WINEDROID_AUTOMATION_SCRIPT="$journey_path" \
-      WINEDROID_WINDOW_AUTOCLOSE_MS=0 \
+      AESOP_FENESTRA_HEADLESS=1 \
+      AESOP_FENESTRA_PREFIX="$prefix" \
+      AESOP_FENESTRA_AUTOMATION_SCRIPT="$journey_path" \
+      AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=0 \
       "$BIN" "$smoke_apk" >"$WORK_DIR/$name.log" 2>&1
   ) || status=$?
 

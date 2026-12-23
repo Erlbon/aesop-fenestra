@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::frame_clock::FrameClock;
 use crate::host_window::session::{
     active_render_surface, active_render_surface_size, apply_runtime_frame_interval,
@@ -59,12 +59,12 @@ extern "C" {
         simulate_infinite_loop: i32,
     );
     fn emscripten_cancel_main_loop();
-    fn winedroid_web_install(width: u32, height: u32);
-    fn winedroid_web_present_png(data: *const u8, length: usize, width: u32, height: u32);
-    fn winedroid_web_device_pixel_ratio() -> f64;
-    fn winedroid_web_status(data: *const u8, length: usize);
-    fn winedroid_web_error(data: *const u8, length: usize);
-    fn winedroid_web_ui_dump(data: *const u8, length: usize);
+    fn aesopfenestra_web_install(width: u32, height: u32);
+    fn aesopfenestra_web_present_png(data: *const u8, length: usize, width: u32, height: u32);
+    fn aesopfenestra_web_device_pixel_ratio() -> f64;
+    fn aesopfenestra_web_status(data: *const u8, length: usize);
+    fn aesopfenestra_web_error(data: *const u8, length: usize);
+    fn aesopfenestra_web_ui_dump(data: *const u8, length: usize);
 }
 
 pub(super) fn open_activity_window(
@@ -88,7 +88,7 @@ pub(super) fn open_activity_window(
     });
 
     unsafe {
-        winedroid_web_install(request.width, request.height);
+        aesopfenestra_web_install(request.width, request.height);
     }
     present_active_surface()?;
     set_status(&format!("Running {}", request.package_name));
@@ -97,7 +97,7 @@ pub(super) fn open_activity_window(
         emscripten_set_main_loop(Some(browser_animation_frame), 0, 1);
     }
 
-    Err(WinedroidError::new(
+    Err(FenestraError::new(
         "browser event loop returned unexpectedly",
     ))
 }
@@ -147,7 +147,7 @@ extern "C" fn browser_animation_frame() {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_pointer_down(x: f64, y: f64, now_millis: f64) {
+pub extern "C" fn aesopfenestra_web_pointer_down(x: f64, y: f64, now_millis: f64) {
     let target = active_surface_size()
         .and_then(|(width, height)| rendered_click_target_at((x, y), width, height));
     let live_runtime_pointer = matches!(target, Some(RenderedClickTarget::Point { .. }));
@@ -178,7 +178,7 @@ pub extern "C" fn winedroid_web_pointer_down(x: f64, y: f64, now_millis: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_pointer_move(x: f64, y: f64) {
+pub extern "C" fn aesopfenestra_web_pointer_move(x: f64, y: f64) {
     let live_move = POINTER_GESTURE.with(|gesture| {
         let mut gesture = gesture.borrow_mut();
         let Some(current) = gesture.as_mut() else {
@@ -218,7 +218,7 @@ pub extern "C" fn winedroid_web_pointer_move(x: f64, y: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_pointer_up(x: f64, y: f64, now_millis: f64) {
+pub extern "C" fn aesopfenestra_web_pointer_up(x: f64, y: f64, now_millis: f64) {
     let Some(mut gesture) = POINTER_GESTURE.with(|gesture| gesture.borrow_mut().take()) else {
         return;
     };
@@ -280,7 +280,7 @@ pub extern "C" fn winedroid_web_pointer_up(x: f64, y: f64, now_millis: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_pointer_cancel() {
+pub extern "C" fn aesopfenestra_web_pointer_cancel() {
     let was_live = POINTER_GESTURE.with(|gesture| {
         gesture
             .borrow_mut()
@@ -315,7 +315,7 @@ fn update_pointer_gesture(
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_wheel(delta_y: f64, x: f64, y: f64) {
+pub extern "C" fn aesopfenestra_web_wheel(delta_y: f64, x: f64, y: f64) {
     let Some((width, height)) = active_surface_size() else {
         return;
     };
@@ -328,7 +328,7 @@ pub extern "C" fn winedroid_web_wheel(delta_y: f64, x: f64, y: f64) {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_key(key: u32, code_point: u32) {
+pub extern "C" fn aesopfenestra_web_key(key: u32, code_point: u32) {
     let key = match key {
         1 => InputKey::Enter,
         2 => InputKey::DeleteBackward,
@@ -349,7 +349,7 @@ pub extern "C" fn winedroid_web_key(key: u32, code_point: u32) {
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_key_event(
+pub extern "C" fn aesopfenestra_web_key_event(
     action: i32,
     key_code: i32,
     meta_state: i32,
@@ -378,12 +378,12 @@ pub extern "C" fn winedroid_web_key_event(
 }
 
 #[no_mangle]
-pub extern "C" fn winedroid_web_request_ui_dump() -> i32 {
+pub extern "C" fn aesopfenestra_web_request_ui_dump() -> i32 {
     let Some(dump) = crate::host_window::session::active_surface_ui_dump() else {
         return 0;
     };
     unsafe {
-        winedroid_web_ui_dump(dump.as_ptr(), dump.len());
+        aesopfenestra_web_ui_dump(dump.as_ptr(), dump.len());
     }
     1
 }
@@ -401,14 +401,14 @@ fn wake_runtime_frames() {
 
 fn present_active_surface() -> Result<()> {
     let (width, height) = active_surface_size()
-        .ok_or_else(|| WinedroidError::new("browser renderer has no active surface size"))?;
+        .ok_or_else(|| FenestraError::new("browser renderer has no active surface size"))?;
     let surface = active_render_surface()
-        .ok_or_else(|| WinedroidError::new("browser renderer has no active surface"))?;
+        .ok_or_else(|| FenestraError::new("browser renderer has no active surface"))?;
     let surface = scrolled_render_surface(&surface, width, height);
-    let pixel_scale = unsafe { winedroid_web_device_pixel_ratio() }.clamp(1.0, 3.0) as f32;
+    let pixel_scale = unsafe { aesopfenestra_web_device_pixel_ratio() }.clamp(1.0, 3.0) as f32;
     let image = skia_renderer::render_surface_state_scaled(width, height, &surface, pixel_scale)?;
     unsafe {
-        winedroid_web_present_png(
+        aesopfenestra_web_present_png(
             image.png.as_ptr(),
             image.png.len(),
             image.width,
@@ -436,14 +436,14 @@ fn clamped_point(point: (f64, f64), width: u32, height: u32) -> (u32, u32) {
 
 fn set_status(message: &str) {
     unsafe {
-        winedroid_web_status(message.as_ptr(), message.len());
+        aesopfenestra_web_status(message.as_ptr(), message.len());
     }
 }
 
-fn report_error(context: &str, error: &WinedroidError) {
+fn report_error(context: &str, error: &FenestraError) {
     let message = format!("{context}\n{error}");
     eprintln!("{message}");
     unsafe {
-        winedroid_web_error(message.as_ptr(), message.len());
+        aesopfenestra_web_error(message.as_ptr(), message.len());
     }
 }

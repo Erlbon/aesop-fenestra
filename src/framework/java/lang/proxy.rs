@@ -101,7 +101,7 @@ impl dyn FrameworkVm + '_ {
         invocation: &DexInvocation,
     ) -> Result<DexExecutionResult> {
         let [_, interfaces, handler] = invocation.arguments.as_slice() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Proxy.newProxyInstance expected 3 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -322,7 +322,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(handler) = self.read_stored_instance_field(proxy, &proxy_handler_field()) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Proxy instance has no InvocationHandler\nnext missing primitive: Proxy.h",
             ));
         };
@@ -365,7 +365,7 @@ impl dyn FrameworkVm + '_ {
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Proxy InvocationHandler.invoke did not complete normally\nmethod: {declaring_class}.{name}"
                 )));
             }
@@ -393,7 +393,7 @@ impl dyn FrameworkVm + '_ {
             type_descriptor: parameter.to_owned(),
         };
         box_reflected_field_value(&field, argument.clone()).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "Proxy cannot box a `{parameter}` argument of {method_name}\nargument: {argument}\nnext missing primitive: Proxy argument boxing"
             ))
         })

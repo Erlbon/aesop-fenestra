@@ -340,7 +340,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup hierarchy change dispatch requires an object-backed listener\nlistener: {listener}"
             )));
         };
@@ -360,7 +360,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &listener_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup hierarchy change listener method was not found\nlistener class: {listener_descriptor}\nmethod: {method_name}\nnext missing primitive: ViewGroup.OnHierarchyChangeListener dispatch"
             )));
         };
@@ -376,12 +376,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
                 "ViewGroup hierarchy change listener {method_name} did not complete normally"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "ViewGroup hierarchy change listener {method_name} did not complete normally"
                 )))
             }

@@ -15,7 +15,7 @@ use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
 use crate::host_window::session::{
     apply_runtime_frame_interval, auto_click_targets, autoclose_after,
@@ -268,7 +268,7 @@ impl DesktopApp {
             self.screenshot_flash = None;
         }
 
-        let include_png = std::env::var_os("WINEDROID_RENDER_DUMP_PNG").is_some();
+        let include_png = std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_some();
         self.render_activity_image(include_png)
     }
 
@@ -281,13 +281,13 @@ impl DesktopApp {
             return Ok(None);
         };
         let image_width = NonZeroU32::new(width)
-            .ok_or_else(|| WinedroidError::new("desktop renderer produced zero width"))?;
+            .ok_or_else(|| FenestraError::new("desktop renderer produced zero width"))?;
         let image_height = NonZeroU32::new(height)
-            .ok_or_else(|| WinedroidError::new("desktop renderer produced zero height"))?;
+            .ok_or_else(|| FenestraError::new("desktop renderer produced zero height"))?;
         let next_size = (image_width, image_height);
         if self.last_surface_size != Some(next_size) {
             surface.resize(image_width, image_height).map_err(|error| {
-                WinedroidError::new(format!("failed to resize desktop surface\nerror: {error}"))
+                FenestraError::new(format!("failed to resize desktop surface\nerror: {error}"))
             })?;
             self.last_surface_size = Some(next_size);
         }
@@ -386,7 +386,7 @@ impl DesktopApp {
         });
         presenter
             .present_direct_frame(&gpu_frame, dst_vp, nav_strip)
-            .map_err(WinedroidError::new)?;
+            .map_err(FenestraError::new)?;
         Ok(true)
     }
 
@@ -404,7 +404,7 @@ impl DesktopApp {
         let (content_width, content_height) =
             skia_renderer::scaled_surface_size(win_width, win_height, fit.scale);
         if content_width != fit.content_width || content_height != fit.content_height {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "full-screen content size mismatch\nfit: {}x{}\nrendered: {content_width}x{content_height}",
                 fit.content_width, fit.content_height
             )));
@@ -451,7 +451,7 @@ impl DesktopApp {
             });
             self.fullscreen_surface = composed;
             return match presented {
-                Some(Err(error)) => Err(WinedroidError::new(error)),
+                Some(Err(error)) => Err(FenestraError::new(error)),
                 _ => Ok(()),
             };
         }
@@ -465,26 +465,26 @@ impl DesktopApp {
             return Ok(());
         };
         let mut buffer = surface.buffer_mut().map_err(|error| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to acquire desktop surface buffer\nerror: {error}"
             ))
         })?;
         if buffer.len() != total {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "desktop surface pixel count mismatch\nbuffer: {}\nexpected: {total}",
                 buffer.len()
             )));
         }
         crate::ui::compose_centered(fit, content, &mut buffer, surface_width);
         buffer.present().map_err(|error| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to present desktop surface buffer\nerror: {error}"
             ))
         })
     }
 
     fn present(&mut self) -> Result<()> {
-        let include_png = std::env::var_os("WINEDROID_RENDER_DUMP_PNG").is_some();
+        let include_png = std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_some();
         if self.screenshot_flash.is_none() {
             if include_png {
                 if let Some(image) = self.render_activity_image(true)? {
@@ -532,7 +532,7 @@ impl DesktopApp {
                     if let Some(presenter) = self.wgpu_presenter.as_mut() {
                         presenter
                             .present_xrgb8888(pixel_w, pixel_h, &self.wgpu_present_scratch)
-                            .map_err(WinedroidError::new)?;
+                            .map_err(FenestraError::new)?;
                     }
                 }
                 return Ok(());
@@ -544,7 +544,7 @@ impl DesktopApp {
                 return Ok(());
             };
             let mut buffer = surface.buffer_mut().map_err(|error| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "failed to acquire desktop surface buffer\nerror: {error}"
                 ))
             })?;
@@ -562,7 +562,7 @@ impl DesktopApp {
             if let Some(result) = rendered {
                 result?;
                 buffer.present().map_err(|error| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "failed to present desktop surface buffer\nerror: {error}"
                     ))
                 })?;
@@ -577,7 +577,7 @@ impl DesktopApp {
         if let Some(presenter) = self.wgpu_presenter.as_mut() {
             presenter
                 .present_xrgb8888(image.width, image.height, &image.pixels)
-                .map_err(WinedroidError::new)?;
+                .map_err(FenestraError::new)?;
             if !image.png.is_empty() {
                 crate::host_window::session::dump_renderer_png_if_requested(&image)?;
             }
@@ -593,12 +593,12 @@ impl DesktopApp {
             return Ok(());
         };
         let mut buffer = surface.buffer_mut().map_err(|error| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to acquire desktop surface buffer\nerror: {error}"
             ))
         })?;
         if buffer.len() != image.pixels.len() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "desktop surface pixel count mismatch\nbuffer: {}\nimage: {}",
                 buffer.len(),
                 image.pixels.len()
@@ -606,7 +606,7 @@ impl DesktopApp {
         }
         buffer.copy_from_slice(&image.pixels);
         buffer.present().map_err(|error| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to present desktop surface buffer\nerror: {error}"
             ))
         })?;
@@ -1220,10 +1220,10 @@ struct DesktopSession {
 impl DesktopSession {
     fn new(request: &ActivityWindowRequest, interactive_input: bool) -> Result<Self> {
         let event_loop = EventLoop::new().map_err(|error| {
-            WinedroidError::with_source("failed to create desktop event loop", error)
+            FenestraError::with_source("failed to create desktop event loop", error)
         })?;
         let context = Context::new(event_loop.owned_display_handle()).map_err(|error| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to create desktop presentation context\nerror: {error}"
             ))
         })?;
@@ -1237,7 +1237,7 @@ impl DesktopSession {
     fn check_error(&self) -> Result<()> {
         let error = self.app.borrow_mut().error.take();
         match error {
-            Some(error) => Err(WinedroidError::new(error)),
+            Some(error) => Err(FenestraError::new(error)),
             None => Ok(()),
         }
     }
@@ -1295,7 +1295,7 @@ pub fn open_activity_window(
     let autoclose = autoclose_after()?;
     let auto_clicks = auto_click_targets()?;
     let automation_active =
-        std::env::var_os("WINEDROID_AUTOMATION_SCRIPT").is_some() || !auto_clicks.is_empty();
+        std::env::var_os("AESOP_FENESTRA_AUTOMATION_SCRIPT").is_some() || !auto_clicks.is_empty();
     let interactive_input = !automation_active || automation_interactive_input()?;
     let _click_handler_guard = ActiveClickHandlerGuard::install(click_handler);
     let _render_surface_guard = ActiveRenderSurfaceGuard::install(initial_render_scroll_y()?);

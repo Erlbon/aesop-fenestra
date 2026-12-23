@@ -9,7 +9,7 @@ use crate::automation::runner::{
     run_automation_script as runner_run_script, AutomationHost,
 };
 use crate::automation::AutomationScript;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::frame_clock::FrameClock;
 use crate::host_window::{
     activity_dialog_content_rect, activity_dialog_frame, text_element_view_click_target,
@@ -374,7 +374,7 @@ fn dump_render_surface_if_requested(
     height: u32,
     surface: &ActivitySurfaceState,
 ) -> Result<()> {
-    if env::var_os("WINEDROID_RENDER_DUMP_PNG").is_none() {
+    if env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_none() {
         return Ok(());
     }
 
@@ -383,7 +383,7 @@ fn dump_render_surface_if_requested(
 }
 
 pub(in crate::host_window) fn dump_active_render_surface_if_requested() -> Result<()> {
-    if env::var_os("WINEDROID_RENDER_DUMP_PNG").is_none() {
+    if env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_none() {
         return Ok(());
     }
 
@@ -446,12 +446,12 @@ fn render_active_surface_image_for_metrics() -> Result<()> {
 pub(in crate::host_window) fn dump_renderer_png_if_requested(
     image: &skia_renderer::SkiaSurfaceImage,
 ) -> Result<()> {
-    let Ok(path) = env::var("WINEDROID_RENDER_DUMP_PNG") else {
+    let Ok(path) = env::var("AESOP_FENESTRA_RENDER_DUMP_PNG") else {
         return Ok(());
     };
 
     fs::write(&path, &image.png).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write Skia renderer dump PNG to `{path}`"),
             error,
         )
@@ -459,7 +459,7 @@ pub(in crate::host_window) fn dump_renderer_png_if_requested(
 }
 
 fn dump_ui_if_requested(width: u32, height: u32, surface: &ActivitySurfaceState) -> Result<()> {
-    let Some(path) = env::var_os("WINEDROID_UI_DUMP") else {
+    let Some(path) = env::var_os("AESOP_FENESTRA_UI_DUMP") else {
         return Ok(());
     };
     let (package, _activity) =
@@ -468,28 +468,31 @@ fn dump_ui_if_requested(width: u32, height: u32, surface: &ActivitySurfaceState)
     let dump = crate::host_window::activity_surface_ui_dump(width, height, &package, surface);
     let path = PathBuf::from(path);
     fs::write(&path, &dump).map_err(|error| {
-        WinedroidError::with_source(
-            format!("failed to write WINEDROID_UI_DUMP to `{}`", path.display()),
+        FenestraError::with_source(
+            format!(
+                "failed to write AESOP_FENESTRA_UI_DUMP to `{}`",
+                path.display()
+            ),
             error,
         )
     })
 }
 
 pub(in crate::host_window) fn initial_render_scroll_y() -> Result<i32> {
-    let value = match env::var("WINEDROID_RENDER_SCROLL_Y") {
+    let value = match env::var("AESOP_FENESTRA_RENDER_SCROLL_Y") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(0),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_RENDER_SCROLL_Y",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_RENDER_SCROLL_Y",
                 error,
             ));
         }
     };
 
     let parsed = value.parse::<i32>().map_err(|error| {
-        WinedroidError::with_source(
-            format!("WINEDROID_RENDER_SCROLL_Y must be a nonnegative integer: {value}"),
+        FenestraError::with_source(
+            format!("AESOP_FENESTRA_RENDER_SCROLL_Y must be a nonnegative integer: {value}"),
             error,
         )
     })?;
@@ -1326,12 +1329,12 @@ pub(in crate::host_window) fn click_rendered_point(
     label: &str,
 ) -> Result<()> {
     let Some((width, height)) = session_click_surface_size() else {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "renderer point autoclick has no active render surface size",
         ));
     };
     let Some(target) = rendered_click_target_at((x as f64, y as f64), width, height) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "renderer point autoclick did not hit a rendered target\npoint: {x}:{y}"
         )));
     };
@@ -1347,7 +1350,7 @@ pub(in crate::host_window) fn click_rendered_target(
 ) {
     let result = SessionState::with_active_click_handler(|handler| {
         let Some(handler) = handler.borrow().clone() else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "renderer click has no active Activity click handler",
             ));
         };
@@ -1420,7 +1423,7 @@ pub(in crate::host_window) fn long_click_rendered_target(
 ) -> bool {
     let result = SessionState::with_active_click_handler(|handler| {
         let Some(handler) = handler.borrow().clone() else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "renderer long click has no active Activity click handler",
             ));
         };
@@ -1468,7 +1471,7 @@ pub(in crate::host_window) fn session_key_input(
     key: InputKey,
 ) -> Result<()> {
     let handler = SessionState::with_active_click_handler(|handler| handler.borrow().clone())
-        .ok_or_else(|| WinedroidError::new("key event has no active Activity click handler"))?;
+        .ok_or_else(|| FenestraError::new("key event has no active Activity click handler"))?;
 
     let handled = handler.key_input(characters, key)?;
     if handled != 0 {
@@ -1506,7 +1509,7 @@ pub(in crate::host_window) fn scroll_active_surface(
 
 fn session_touch_hold(host: &dyn SessionSurfaceHost, x: u32, y: u32, hold_ms: u64) -> Result<()> {
     let Some((width, height)) = session_click_surface_size() else {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "tap hold has no active render surface size",
         ));
     };
@@ -1516,7 +1519,7 @@ fn session_touch_hold(host: &dyn SessionSurfaceHost, x: u32, y: u32, hold_ms: u6
             let handler =
                 SessionState::with_active_click_handler(|handler| handler.borrow().clone())
                     .ok_or_else(|| {
-                        WinedroidError::new("tap hold has no active Activity click handler")
+                        FenestraError::new("tap hold has no active Activity click handler")
                     })?;
             let handled = handler.touch_hold(x, y, hold_ms)?;
             let mut refresh = NativeRefreshResult::default();
@@ -1539,7 +1542,7 @@ fn session_touch_hold(host: &dyn SessionSurfaceHost, x: u32, y: u32, hold_ms: u6
             let handler =
                 SessionState::with_active_click_handler(|handler| handler.borrow().clone())
                     .ok_or_else(|| {
-                        WinedroidError::new("tap hold has no active Activity click handler")
+                        FenestraError::new("tap hold has no active Activity click handler")
                     })?;
             let handled = handler.long_click_view_id(view_id)?;
             let mut refresh = NativeRefreshResult::default();
@@ -1557,10 +1560,10 @@ fn session_touch_hold(host: &dyn SessionSurfaceHost, x: u32, y: u32, hold_ms: u6
             }
             Ok(())
         }
-        Some(_) => Err(WinedroidError::new(format!(
+        Some(_) => Err(FenestraError::new(format!(
             "tap hold only dispatches to runtime canvas or view targets\npoint: {x}:{y}\nnext missing primitive: View long-press dispatch"
         ))),
-        None => Err(WinedroidError::new(format!(
+        None => Err(FenestraError::new(format!(
             "tap hold did not hit a rendered target\npoint: {x}:{y}"
         ))),
     }
@@ -1574,7 +1577,7 @@ pub(in crate::host_window) fn session_touch_swipe(
     steps: Option<u32>,
 ) -> Result<()> {
     let handler = SessionState::with_active_click_handler(|handler| handler.borrow().clone())
-        .ok_or_else(|| WinedroidError::new("swipe has no active Activity click handler"))?;
+        .ok_or_else(|| FenestraError::new("swipe has no active Activity click handler"))?;
 
     let handled = handler.touch_swipe(start, end, duration_ms, steps)?;
     let mut refresh = NativeRefreshResult::default();
@@ -1727,7 +1730,7 @@ pub(in crate::host_window) fn apply_refreshed_surface(
     let Some((surface_width, surface_height)) =
         SessionState::with_active_render_surface_size(|size| *size.borrow())
     else {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "refreshed Activity surface has no installed display size",
         ));
     };
@@ -2034,12 +2037,12 @@ pub(in crate::host_window) fn should_autoclose(
 }
 
 pub(in crate::host_window) fn automation_interactive_input() -> Result<bool> {
-    let value = match env::var("WINEDROID_AUTOMATION_INTERACTIVE") {
+    let value = match env::var("AESOP_FENESTRA_AUTOMATION_INTERACTIVE") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(false),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_AUTOMATION_INTERACTIVE",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_AUTOMATION_INTERACTIVE",
                 error,
             ));
         }
@@ -2049,19 +2052,19 @@ pub(in crate::host_window) fn automation_interactive_input() -> Result<bool> {
 }
 
 pub(in crate::host_window) fn autoclose_after() -> Result<Option<Duration>> {
-    let value = match env::var("WINEDROID_WINDOW_AUTOCLOSE_MS") {
+    let value = match env::var("AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(None),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_WINDOW_AUTOCLOSE_MS",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS",
                 error,
             ));
         }
     };
     let millis = value.parse::<u64>().map_err(|error| {
-        WinedroidError::with_source(
-            format!("WINEDROID_WINDOW_AUTOCLOSE_MS is not a valid millisecond value: {value}"),
+        FenestraError::with_source(
+            format!("AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS is not a valid millisecond value: {value}"),
             error,
         )
     })?;
@@ -2226,21 +2229,21 @@ fn screenshot_active_surface(path: &Path) -> Result<()> {
     let Some((width, height)) =
         SessionState::with_active_render_surface_size(|size| *size.borrow())
     else {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "automation screenshot has no active render surface size",
         ));
     };
     let Some(surface) =
         SessionState::with_active_render_surface(|surface| surface.borrow().clone())
     else {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "automation screenshot has no active render surface",
         ));
     };
     let surface = scrolled_render_surface(&surface, width, height);
     let image = skia_renderer::render_surface_state(width, height, &surface)?;
     fs::write(path, &image.png).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write automation screenshot `{}`", path.display()),
             error,
         )
@@ -2280,7 +2283,7 @@ pub(in crate::host_window) fn dump_active_surface_ui(path: Option<&Path>) -> Res
     };
     match path {
         Some(path) => fs::write(path, &dump).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to write UI dump to `{}`", path.display()),
                 error,
             )
@@ -2389,11 +2392,11 @@ pub(in crate::host_window) fn perform_session_auto_click_target(
     let result = SessionState::with_last_click_result(|result| result.borrow_mut().take());
     match result {
         Some(NativeClickResult::Handled(_)) => Ok(()),
-        Some(NativeClickResult::Error(error)) => Err(WinedroidError::new(format!(
+        Some(NativeClickResult::Error(error)) => Err(FenestraError::new(format!(
             "host autoclick failed\n{}\nerror: {error}",
             auto_click_target_error_detail(target)
         ))),
-        None => Err(WinedroidError::new(format!(
+        None => Err(FenestraError::new(format!(
             "host autoclick did not reach target/action\n{}",
             auto_click_target_error_detail(target)
         ))),
@@ -2419,8 +2422,8 @@ pub(in crate::host_window) fn auto_click_targets() -> Result<Vec<RenderedClickTa
 
     if let Some(targets) = ordered_targets {
         if !view_ids.is_empty() || !dialog_buttons.is_empty() {
-            return Err(WinedroidError::new(
-                    "set either WINEDROID_WINDOW_AUTOCLICK_TARGETS or the legacy autoclick env vars, not both",
+            return Err(FenestraError::new(
+                    "set either AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS or the legacy autoclick env vars, not both",
                 ));
         }
 
@@ -2444,12 +2447,12 @@ pub(in crate::host_window) fn auto_click_targets() -> Result<Vec<RenderedClickTa
 }
 
 fn ordered_auto_click_targets() -> Result<Option<Vec<RenderedClickTarget>>> {
-    let value = match env::var("WINEDROID_WINDOW_AUTOCLICK_TARGETS") {
+    let value = match env::var("AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(None),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_WINDOW_AUTOCLICK_TARGETS",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
                 error,
             ));
         }
@@ -2457,8 +2460,8 @@ fn ordered_auto_click_targets() -> Result<Option<Vec<RenderedClickTarget>>> {
     let value = value.trim();
 
     if value.is_empty() {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_TARGETS is empty",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS is empty",
         ));
     }
 
@@ -2472,35 +2475,35 @@ fn ordered_auto_click_targets() -> Result<Option<Vec<RenderedClickTarget>>> {
 
 fn parse_auto_click_target(value: &str) -> Result<RenderedClickTarget> {
     if value.is_empty() {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_TARGETS contains an empty target",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS contains an empty target",
         ));
     }
 
     let Some((kind, argument)) = value.split_once(':') else {
-        return Err(WinedroidError::new(format!(
-                "WINEDROID_WINDOW_AUTOCLICK_TARGETS target must use view:id, preference:runtime-key, dialog:dialog_index:button_index, dialog-item:dialog_index:item_index, or point:x:y: {value}"
+        return Err(FenestraError::new(format!(
+                "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS target must use view:id, preference:runtime-key, dialog:dialog_index:button_index, dialog-item:dialog_index:item_index, or point:x:y: {value}"
             )));
     };
 
     match kind {
         "view" => Ok(RenderedClickTarget::View(
-            parse_positive_auto_click_view_id("WINEDROID_WINDOW_AUTOCLICK_TARGETS", argument)?,
+            parse_positive_auto_click_view_id("AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS", argument)?,
         )),
         "preference" => parse_auto_click_preference_target(argument),
         "dialog" => parse_auto_click_dialog_target(argument),
         "dialog-item" => parse_auto_click_dialog_item_target(argument),
         "point" => parse_auto_click_point_target(argument),
-        _ => Err(WinedroidError::new(format!(
-            "WINEDROID_WINDOW_AUTOCLICK_TARGETS contains unsupported target kind: {kind}"
+        _ => Err(FenestraError::new(format!(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS contains unsupported target kind: {kind}"
         ))),
     }
 }
 
 fn parse_auto_click_preference_target(value: &str) -> Result<RenderedClickTarget> {
     if value.is_empty() {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_TARGETS preference target is empty",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS preference target is empty",
         ));
     }
 
@@ -2509,17 +2512,17 @@ fn parse_auto_click_preference_target(value: &str) -> Result<RenderedClickTarget
 
 fn parse_auto_click_dialog_target(value: &str) -> Result<RenderedClickTarget> {
     let Some((dialog_index, button_index)) = value.split_once(':') else {
-        return Err(WinedroidError::new(format!(
-                "WINEDROID_WINDOW_AUTOCLICK_TARGETS dialog target must use dialog:dialog_index:button_index: dialog:{value}"
+        return Err(FenestraError::new(format!(
+                "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS dialog target must use dialog:dialog_index:button_index: dialog:{value}"
             )));
     };
     let dialog_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_TARGETS",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
         "dialog index",
         dialog_index.trim(),
     )?;
     let button_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_TARGETS",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
         "button index",
         button_index.trim(),
     )?;
@@ -2532,17 +2535,17 @@ fn parse_auto_click_dialog_target(value: &str) -> Result<RenderedClickTarget> {
 
 fn parse_auto_click_dialog_item_target(value: &str) -> Result<RenderedClickTarget> {
     let Some((dialog_index, item_index)) = value.split_once(':') else {
-        return Err(WinedroidError::new(format!(
-                "WINEDROID_WINDOW_AUTOCLICK_TARGETS dialog item target must use dialog-item:dialog_index:item_index: dialog-item:{value}"
+        return Err(FenestraError::new(format!(
+                "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS dialog item target must use dialog-item:dialog_index:item_index: dialog-item:{value}"
             )));
     };
     let dialog_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_TARGETS",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
         "dialog index",
         dialog_index.trim(),
     )?;
     let item_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_TARGETS",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
         "item index",
         item_index.trim(),
     )?;
@@ -2555,25 +2558,33 @@ fn parse_auto_click_dialog_item_target(value: &str) -> Result<RenderedClickTarge
 
 fn parse_auto_click_point_target(value: &str) -> Result<RenderedClickTarget> {
     let Some((x, y)) = value.split_once(':') else {
-        return Err(WinedroidError::new(format!(
-            "WINEDROID_WINDOW_AUTOCLICK_TARGETS point target must use point:x:y: point:{value}"
+        return Err(FenestraError::new(format!(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS point target must use point:x:y: point:{value}"
         )));
     };
-    let x = parse_auto_click_point_coordinate("WINEDROID_WINDOW_AUTOCLICK_TARGETS", "x", x.trim())?;
-    let y = parse_auto_click_point_coordinate("WINEDROID_WINDOW_AUTOCLICK_TARGETS", "y", y.trim())?;
+    let x = parse_auto_click_point_coordinate(
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
+        "x",
+        x.trim(),
+    )?;
+    let y = parse_auto_click_point_coordinate(
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS",
+        "y",
+        y.trim(),
+    )?;
 
     Ok(RenderedClickTarget::Point { x, y })
 }
 
 fn parse_auto_click_point_coordinate(env_name: &str, label: &str, value: &str) -> Result<u32> {
     if value.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{env_name} contains an empty {label} coordinate"
         )));
     }
 
     value.parse::<u32>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("{env_name} contains an invalid {label} coordinate: {value}"),
             error,
         )
@@ -2581,36 +2592,36 @@ fn parse_auto_click_point_coordinate(env_name: &str, label: &str, value: &str) -
 }
 
 fn auto_click_view_ids() -> Result<Vec<i32>> {
-    let single_value = match env::var("WINEDROID_WINDOW_AUTOCLICK_VIEW_ID") {
+    let single_value = match env::var("AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_WINDOW_AUTOCLICK_VIEW_ID",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID",
                 error,
             ));
         }
     };
-    let sequence_value = match env::var("WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS") {
+    let sequence_value = match env::var("AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS",
                 error,
             ));
         }
     };
 
     if single_value.is_some() && sequence_value.is_some() {
-        return Err(WinedroidError::new(
-                "set only one autoclick env var: WINEDROID_WINDOW_AUTOCLICK_VIEW_ID or WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS",
+        return Err(FenestraError::new(
+                "set only one autoclick env var: AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID or AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS",
             ));
     }
 
     if let Some(value) = single_value {
         return Ok(vec![parse_positive_auto_click_view_id(
-            "WINEDROID_WINDOW_AUTOCLICK_VIEW_ID",
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID",
             &value,
         )?]);
     }
@@ -2620,15 +2631,15 @@ fn auto_click_view_ids() -> Result<Vec<i32>> {
     };
 
     if value.trim().is_empty() {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS is empty",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS is empty",
         ));
     }
 
     let mut view_ids = Vec::new();
     for item in value.split(',') {
         view_ids.push(parse_positive_auto_click_view_id(
-            "WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS",
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS",
             item.trim(),
         )?);
     }
@@ -2638,20 +2649,20 @@ fn auto_click_view_ids() -> Result<Vec<i32>> {
 
 fn parse_positive_auto_click_view_id(env_name: &str, value: &str) -> Result<i32> {
     if value.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{env_name} contains an empty view id"
         )));
     }
 
     let view_id = parse_view_id(value).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("{env_name} contains an invalid view id: {value}"),
             error,
         )
     })?;
 
     if view_id <= 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{env_name} view ids must be positive: {view_id}"
         )));
     }
@@ -2660,12 +2671,12 @@ fn parse_positive_auto_click_view_id(env_name: &str, value: &str) -> Result<i32>
 }
 
 fn auto_click_dialog_buttons() -> Result<Vec<(usize, usize)>> {
-    let value = match env::var("WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON") {
+    let value = match env::var("AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(Vec::new()),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON",
                 error,
             ));
         }
@@ -2673,23 +2684,23 @@ fn auto_click_dialog_buttons() -> Result<Vec<(usize, usize)>> {
     let value = value.trim();
 
     if value.is_empty() {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON is empty",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON is empty",
         ));
     }
 
     let Some((dialog_index, button_index)) = value.split_once(':') else {
-        return Err(WinedroidError::new(
-            "WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON must use dialog_index:button_index",
+        return Err(FenestraError::new(
+            "AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON must use dialog_index:button_index",
         ));
     };
     let dialog_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON",
         "dialog index",
         dialog_index.trim(),
     )?;
     let button_index = parse_auto_click_dialog_button_index(
-        "WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON",
+        "AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON",
         "button index",
         button_index.trim(),
     )?;
@@ -2699,13 +2710,13 @@ fn auto_click_dialog_buttons() -> Result<Vec<(usize, usize)>> {
 
 fn parse_auto_click_dialog_button_index(env_name: &str, label: &str, value: &str) -> Result<usize> {
     if value.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{env_name} contains an empty {label}"
         )));
     }
 
     value.parse::<usize>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("{env_name} contains an invalid {label}: {value}"),
             error,
         )
@@ -3781,7 +3792,7 @@ mod screenshot_tests {
             .expect("clock after epoch")
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "winedroid-screenshot-test-{}-{nanos}",
+            "aesopfenestra-screenshot-test-{}-{nanos}",
             std::process::id()
         ));
         fs::create_dir_all(&dir).expect("screenshot directory should exist");
@@ -3810,7 +3821,7 @@ mod screenshot_tests {
             .expect("clock after epoch")
             .as_nanos();
         let root = std::env::temp_dir().join(format!(
-            "winedroid-screenshot-swap-test-{}-{nanos}",
+            "aesopfenestra-screenshot-swap-test-{}-{nanos}",
             std::process::id()
         ));
         let visible = root.join("visible");

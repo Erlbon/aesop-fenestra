@@ -563,7 +563,7 @@ fn create_temporary(parent: &Directory, destination: &CStr) -> io::Result<(PathB
     for _ in 0..128 {
         let sequence = TEMPORARY_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let name = CString::new(format!(
-            ".{}.winedroid-{}-{sequence}",
+            ".{}.aesopfenestra-{}-{sequence}",
             destination.to_string_lossy(),
             std::process::id()
         ))
@@ -886,7 +886,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
-                "winedroid-capability-fs-{name}-{}-{sequence}",
+                "aesopfenestra-capability-fs-{name}-{}-{sequence}",
                 std::process::id()
             ));
             let _ = fs::remove_dir_all(&root);

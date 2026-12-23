@@ -691,7 +691,7 @@ fn builtin_system_get_property_returns_known_or_default_values() {
         program.invoke_builtin_method(
             &get_property,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
-                "winedroid.unknown"
+                "aesopfenestra.unknown"
             ))]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
@@ -700,7 +700,7 @@ fn builtin_system_get_property_returns_known_or_default_values() {
         program.invoke_builtin_method(
             &get_property_with_default,
             Some(&test_invocation(vec![
-                DexValue::String(std::rc::Rc::from("winedroid.unknown")),
+                DexValue::String(std::rc::Rc::from("aesopfenestra.unknown")),
                 DexValue::String(std::rc::Rc::from("fallback")),
             ]))
         ),

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::capability_fs::{Directory, Metadata};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::external_storage::{
     ExternalStorageAccess, ExternalStoragePolicy, GUEST_PRIMARY_EXTERNAL_ALIAS,
     GUEST_PRIMARY_EXTERNAL_ROOT,
@@ -152,7 +152,7 @@ impl GuestFilesystem {
         let device_protected_host_path = device_protected_host_root.as_ref();
         let shared_host_path = shared_host_root.as_ref();
         let prefix_path = shared_host_path.parent().ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "shared storage directory `{}` has no prefix parent",
                 shared_host_path.display()
             ))
@@ -173,7 +173,7 @@ impl GuestFilesystem {
             .join(&package_name)
             .join("data");
         if credential_protected_host_root != expected_credential_protected_root {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "credential-protected app data directory `{}` escapes its prefix layout",
                 credential_protected_host_path.display()
             )));
@@ -185,21 +185,21 @@ impl GuestFilesystem {
             .join(&package_name)
             .join("data_de");
         if device_protected_host_root != expected_device_protected_root {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "device-protected app data directory `{}` escapes its prefix layout",
                 device_protected_host_path.display()
             )));
         }
         let shared_host_root = canonical_directory(shared_host_path, "shared storage")?;
         if shared_host_root != canonical_prefix.join("storage") {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "shared storage directory `{}` escapes its prefix layout",
                 shared_host_path.display()
             )));
         }
 
         let prefix_root = Directory::open_ambient(&canonical_prefix).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to acquire prefix directory capability `{}`",
                     canonical_prefix.display()
@@ -303,7 +303,7 @@ impl GuestFilesystem {
             }
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "guest path `{guest_path}` is outside the app-private and shared-storage mounts"
         )))
     }
@@ -327,7 +327,7 @@ impl GuestFilesystem {
                 "" | "." => continue,
                 ".." => {
                     if resolved_components.pop().is_none() {
-                        return Err(WinedroidError::new(format!(
+                        return Err(FenestraError::new(format!(
                             "guest path `{guest_path}` escapes its mounted root"
                         )));
                     }
@@ -400,7 +400,7 @@ impl GuestFilesystem {
             .is_some_and(|component| component.eq_ignore_ascii_case("Android"))
             && components.first().copied() != Some("Android");
         if android_root_has_wrong_case {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "guest path `{guest_path}` uses a non-canonical Android storage directory"
             )));
         }
@@ -421,7 +421,7 @@ impl GuestFilesystem {
                 || components[1].eq_ignore_ascii_case("sandbox"));
         if app_specific_tree {
             // cite: frameworks-base FileSystemProvider.java#PATTERN_HIDDEN_PATH, shouldHide
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "guest path `{guest_path}` addresses an unavailable app-specific external directory"
             )));
         }
@@ -430,7 +430,7 @@ impl GuestFilesystem {
             return Ok(());
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "guest path `{guest_path}` requires effective legacy read/write or all-files access; scoped media access requires indexed ownership and media grants"
         )))
     }
@@ -472,7 +472,7 @@ pub fn absolute_guest_path(path: &str) -> String {
 pub fn canonical_guest_path(path: &str) -> Result<String> {
     // cite: libcore canonicalize_md.c#canonicalize, collapse
     if path.contains('\0') {
-        return Err(WinedroidError::new("guest path contains a NUL character"));
+        return Err(FenestraError::new("guest path contains a NUL character"));
     }
 
     let absolute = absolute_guest_path(path);
@@ -496,7 +496,7 @@ pub fn canonical_guest_path(path: &str) -> Result<String> {
 
 fn mount_match_path(path: &str) -> Result<String> {
     if path.contains('\0') {
-        return Err(WinedroidError::new("guest path contains a NUL character"));
+        return Err(FenestraError::new("guest path contains a NUL character"));
     }
 
     let absolute = absolute_guest_path(path);
@@ -525,20 +525,20 @@ fn canonical_directory(path: &Path, label: &str) -> Result<PathBuf> {
 
 fn canonical_real_directory(path: &Path, label: &str) -> Result<PathBuf> {
     let metadata = fs::symlink_metadata(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to inspect {label} directory `{}`", path.display()),
             error,
         )
     })?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} path `{}` is not a real directory",
             path.display()
         )));
     }
 
     fs::canonicalize(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to canonicalize {label} directory `{}`",
                 path.display()
@@ -550,20 +550,20 @@ fn canonical_real_directory(path: &Path, label: &str) -> Result<PathBuf> {
 
 fn canonical_followed_directory(path: &Path, label: &str) -> Result<PathBuf> {
     let metadata = fs::metadata(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to inspect {label} directory `{}`", path.display()),
             error,
         )
     })?;
     if !metadata.is_dir() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} path `{}` is not a directory",
             path.display()
         )));
     }
 
     fs::canonicalize(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to canonicalize {label} directory `{}`",
                 path.display()
@@ -575,7 +575,7 @@ fn canonical_followed_directory(path: &Path, label: &str) -> Result<PathBuf> {
 
 fn require_exact_child_name(parent: &Path, expected: &str) -> Result<()> {
     let entries = fs::read_dir(parent).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to inspect apps directory `{}`", parent.display()),
             error,
         )
@@ -583,7 +583,7 @@ fn require_exact_child_name(parent: &Path, expected: &str) -> Result<()> {
     let mut found_exact = false;
     for entry in entries {
         let entry = entry.map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to inspect apps directory `{}`", parent.display()),
                 error,
             )
@@ -596,7 +596,7 @@ fn require_exact_child_name(parent: &Path, expected: &str) -> Result<()> {
             continue;
         }
         if name.eq_ignore_ascii_case(expected) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package directory `{name}` conflicts with package `{expected}`"
             )));
         }
@@ -606,7 +606,7 @@ fn require_exact_child_name(parent: &Path, expected: &str) -> Result<()> {
         return Ok(());
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "package directory `{expected}` is missing from `{}`",
         parent.display()
     )))
@@ -614,9 +614,9 @@ fn require_exact_child_name(parent: &Path, expected: &str) -> Result<()> {
 
 fn open_capability_child(parent: &Directory, name: &str, label: &str) -> Result<Directory> {
     let name = CString::new(name)
-        .map_err(|_| WinedroidError::new(format!("{label} directory name contains NUL")))?;
+        .map_err(|_| FenestraError::new(format!("{label} directory name contains NUL")))?;
     parent.open_child(&name).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to acquire {label} directory capability"),
             error,
         )
@@ -625,7 +625,7 @@ fn open_capability_child(parent: &Directory, name: &str, label: &str) -> Result<
 
 fn require_exact_child_name_capability(parent: &Directory, expected: &str) -> Result<()> {
     let names = parent.read_dir_names(&[]).map_err(|error| {
-        WinedroidError::with_source("failed to inspect apps directory capability", error)
+        FenestraError::with_source("failed to inspect apps directory capability", error)
     })?;
     let mut found_exact = false;
     for name in names {
@@ -634,7 +634,7 @@ fn require_exact_child_name_capability(parent: &Directory, expected: &str) -> Re
             continue;
         }
         if name.eq_ignore_ascii_case(expected) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package directory `{name}` conflicts with package `{expected}`"
             )));
         }
@@ -642,7 +642,7 @@ fn require_exact_child_name_capability(parent: &Directory, expected: &str) -> Re
     if found_exact {
         return Ok(());
     }
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "package directory `{expected}` is missing from apps directory capability"
     )))
 }
@@ -1075,7 +1075,7 @@ mod tests {
             static NEXT_ID: AtomicU64 = AtomicU64::new(1);
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
-                "winedroid-guest-filesystem-{name}-{}-{id}",
+                "aesopfenestra-guest-filesystem-{name}-{}-{id}",
                 std::process::id()
             ));
             let private = root.join("apps/com.example/data");

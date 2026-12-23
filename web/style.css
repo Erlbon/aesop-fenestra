@@ -223,7 +223,7 @@ body {
 
 .drop-zone,
 .loader,
-#winedroid-canvas {
+#aesopfenestra-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -279,10 +279,9 @@ body {
   gap: 34px;
 }
 
-.loader img {
-  display: block;
-  width: min(78%, 320px);
-  height: auto;
+.loader-name {
+  color: #fff;
+  font: 500 28px system-ui, sans-serif;
 }
 
 .progress-track {
@@ -307,7 +306,7 @@ body {
   transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#winedroid-canvas {
+#aesopfenestra-canvas {
   z-index: 1;
   display: block;
   border: 0;
@@ -317,11 +316,11 @@ body {
   transition: opacity 160ms ease;
 }
 
-.phone-screen[data-state="running"] #winedroid-canvas {
+.phone-screen[data-state="running"] #aesopfenestra-canvas {
   opacity: 1;
 }
 
-#winedroid-canvas:focus-visible {
+#aesopfenestra-canvas:focus-visible {
   outline: 3px solid #2da349;
   outline-offset: -3px;
 }
@@ -346,7 +345,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .drop-zone,
   .progress-track span,
-  #winedroid-canvas {
+  #aesopfenestra-canvas {
     transition: none;
   }
 }

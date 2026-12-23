@@ -3,10 +3,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 const projectRoot = new URL("../", import.meta.url);
-const loaderPath = new URL("web/dist/winedroid.js", projectRoot);
-const wasmPath = new URL("web/dist/winedroid_web.wasm", projectRoot);
-const displaySize = parseDisplaySize(process.env.WINEDROID_WEB_DISPLAY ?? "480x720");
-const browserPixelRatio = Number(process.env.WINEDROID_WEB_PIXEL_RATIO ?? 2);
+const loaderPath = new URL("web/dist/aesopfenestra.js", projectRoot);
+const wasmPath = new URL("web/dist/aesopfenestra_web.wasm", projectRoot);
+const displaySize = parseDisplaySize(process.env.AESOP_FENESTRA_WEB_DISPLAY ?? "480x720");
+const browserPixelRatio = Number(process.env.AESOP_FENESTRA_WEB_PIXEL_RATIO ?? 2);
 const canvasCssScale = 0.5;
 const canvasRect = {
   left: 37,
@@ -56,7 +56,7 @@ const elements = new Map([
   ["runtime-status", { dataset: {}, textContent: "" }],
   ["runtime-detail", { dataset: {}, textContent: "" }],
   ["phone-screen", screen],
-  ["winedroid-canvas", canvas],
+  ["aesopfenestra-canvas", canvas],
 ]);
 
 globalThis.devicePixelRatio = browserPixelRatio;
@@ -68,12 +68,12 @@ globalThis.CustomEvent = class CustomEvent {
 };
 globalThis.document = {
   body: { dataset: {} },
-  currentScript: { src: "http://127.0.0.1/web/dist/winedroid.js" },
+  currentScript: { src: "http://127.0.0.1/web/dist/aesopfenestra.js" },
   getElementById(id) {
     return elements.get(id) ?? null;
   },
   dispatchEvent(event) {
-    if (event.type === "winedroid-frame") {
+    if (event.type === "aesopfenestra-frame") {
       presentedFrameDetail = event.detail;
     }
   },
@@ -126,14 +126,14 @@ await Promise.race([
 clearTimeout(timeout);
 
 assert.equal(typeof Module.FS, "object");
-assert.equal(typeof Module._winedroid_web_launch, "function");
-assert.equal(typeof Module._winedroid_web_pointer_down, "function");
-assert.equal(typeof Module._winedroid_web_request_ui_dump, "function");
-assert.equal(Module._winedroid_web_request_ui_dump(), 0);
-Module.FS.mkdirTree("/winedroid-smoke");
-Module.FS.writeFile("/winedroid-smoke/value", new Uint8Array([7, 8, 15]));
+assert.equal(typeof Module._aesopfenestra_web_launch, "function");
+assert.equal(typeof Module._aesopfenestra_web_pointer_down, "function");
+assert.equal(typeof Module._aesopfenestra_web_request_ui_dump, "function");
+assert.equal(Module._aesopfenestra_web_request_ui_dump(), 0);
+Module.FS.mkdirTree("/aesopfenestra-smoke");
+Module.FS.writeFile("/aesopfenestra-smoke/value", new Uint8Array([7, 8, 15]));
 assert.deepEqual(
-  Array.from(Module.FS.readFile("/winedroid-smoke/value")),
+  Array.from(Module.FS.readFile("/aesopfenestra-smoke/value")),
   [7, 8, 15],
 );
 assert.equal(elements.get("runtime-status").textContent, "Choose an APK to start");
@@ -141,10 +141,10 @@ assert.equal(elements.get("runtime-status").textContent, "Choose an APK to start
 const apkPath = process.argv[2];
 if (apkPath) {
   const apk = fs.readFileSync(apkPath);
-  Module.FS.mkdirTree("/winedroid-upload");
-  Module.FS.writeFile("/winedroid-upload/app.apk", apk);
+  Module.FS.mkdirTree("/aesopfenestra-upload");
+  Module.FS.writeFile("/aesopfenestra-upload/app.apk", apk);
   try {
-    Module._winedroid_web_launch(displaySize.width, displaySize.height);
+    Module._aesopfenestra_web_launch(displaySize.width, displaySize.height);
   } catch (error) {
     if (error !== "unwind") {
       throw error;
@@ -174,30 +174,30 @@ if (apkPath) {
     pixelHeight,
   });
   assert.match(elements.get("runtime-status").textContent, /^Running /);
-  assert.equal(Module._winedroid_web_request_ui_dump(), 1);
-  assert.match(Module.winedroidUiDump, /<hierarchy rotation="0">/);
+  assert.equal(Module._aesopfenestra_web_request_ui_dump(), 1);
+  assert.match(Module.aesopfenestraUiDump, /<hierarchy rotation="0">/);
   assert.match(
-    Module.winedroidUiDump,
+    Module.aesopfenestraUiDump,
     new RegExp(`bounds="\\[0,0\\]\\[${displaySize.width},${displaySize.height}\\]"`),
   );
   assertPointerMapping();
   assertPixelWheelScaling();
 
-  const tapTexts = process.env.WINEDROID_WEB_TAP_TEXTS?.split(",") ?? [];
-  const framesPerTap = Number(process.env.WINEDROID_WEB_FRAMES_PER_TAP ?? 18);
+  const tapTexts = process.env.AESOP_FENESTRA_WEB_TAP_TEXTS?.split(",") ?? [];
+  const framesPerTap = Number(process.env.AESOP_FENESTRA_WEB_FRAMES_PER_TAP ?? 18);
   for (const text of tapTexts) {
     tapUiText(text);
     await runAnimationFrames(framesPerTap);
   }
-  const expectedText = process.env.WINEDROID_WEB_EXPECT_TEXT;
+  const expectedText = process.env.AESOP_FENESTRA_WEB_EXPECT_TEXT;
   if (expectedText) {
-    assert.equal(Module._winedroid_web_request_ui_dump(), 1);
-    const containsExpectedText = Module.winedroidUiDump
+    assert.equal(Module._aesopfenestra_web_request_ui_dump(), 1);
+    const containsExpectedText = Module.aesopfenestraUiDump
       .split("\n")
       .some((line) => line.includes(` text="${expectedText}"`));
     if (!containsExpectedText) {
       console.error(runtimeOutput.join("\n"));
-      console.error(Module.winedroidUiDump);
+      console.error(Module.aesopfenestraUiDump);
     }
     assert.ok(containsExpectedText, `UI dump does not contain text ${JSON.stringify(expectedText)}`);
   }
@@ -208,8 +208,8 @@ if (apkPath) {
 }
 
 function tapUiText(text) {
-  assert.equal(Module._winedroid_web_request_ui_dump(), 1);
-  const line = Module.winedroidUiDump
+  assert.equal(Module._aesopfenestra_web_request_ui_dump(), 1);
+  const line = Module.aesopfenestraUiDump
     .split("\n")
     .find((candidate) => candidate.includes(` text="${text}"`) && candidate.includes(' clickable="true"'));
   assert.ok(line, `UI dump has no clickable text ${JSON.stringify(text)}`);
@@ -222,16 +222,16 @@ function tapUiText(text) {
 }
 
 function assertPointerMapping() {
-  const originalPointerDown = Module._winedroid_web_pointer_down;
+  const originalPointerDown = Module._aesopfenestra_web_pointer_down;
   let received;
-  Module._winedroid_web_pointer_down = function (x, y) {
+  Module._aesopfenestra_web_pointer_down = function (x, y) {
     received = { x, y };
   };
 
   const logicalX = displaySize.width * 0.25;
   const logicalY = displaySize.height * 0.75;
   dispatchPointerEvent("pointerdown", logicalX, logicalY);
-  Module._winedroid_web_pointer_down = originalPointerDown;
+  Module._aesopfenestra_web_pointer_down = originalPointerDown;
 
   assert.ok(received);
   assert.equal(received.x, logicalX);
@@ -239,9 +239,9 @@ function assertPointerMapping() {
 }
 
 function assertPixelWheelScaling() {
-  const originalWheel = Module._winedroid_web_wheel;
+  const originalWheel = Module._aesopfenestra_web_wheel;
   let received;
-  Module._winedroid_web_wheel = function (deltaY, x, y) {
+  Module._aesopfenestra_web_wheel = function (deltaY, x, y) {
     received = { deltaY, x, y };
   };
 
@@ -257,13 +257,13 @@ function assertPixelWheelScaling() {
   assert.equal(received.x, logicalX);
   assert.equal(received.y, logicalY);
 
-  Module._winedroid_web_wheel = originalWheel;
+  Module._aesopfenestra_web_wheel = originalWheel;
 }
 
 async function assertUnsupportedWheelStopsRuntime() {
-  const originalPointerCancel = Module._winedroid_web_pointer_cancel;
+  const originalPointerCancel = Module._aesopfenestra_web_pointer_cancel;
   let pointerCanceled = false;
-  Module._winedroid_web_pointer_cancel = function () {
+  Module._aesopfenestra_web_pointer_cancel = function () {
     pointerCanceled = true;
     originalPointerCancel();
   };
@@ -276,7 +276,7 @@ async function assertUnsupportedWheelStopsRuntime() {
   const pendingFrame = scheduledAnimationFrame;
   assert.equal(typeof pendingFrame, "function");
   dispatchCanvasEvent("wheel", unsupportedEvent);
-  Module._winedroid_web_pointer_cancel = originalPointerCancel;
+  Module._aesopfenestra_web_pointer_cancel = originalPointerCancel;
 
   assert.equal(pointerCanceled, true);
   assert.equal(document.body.dataset.runtime, "stopped");
@@ -318,7 +318,7 @@ function dispatchCanvasEvent(type, event) {
 
 function parseDisplaySize(value) {
   const match = /^([1-9][0-9]*)x([1-9][0-9]*)$/.exec(value);
-  assert.ok(match, `invalid WINEDROID_WEB_DISPLAY ${JSON.stringify(value)}`);
+  assert.ok(match, `invalid AESOP_FENESTRA_WEB_DISPLAY ${JSON.stringify(value)}`);
   return {
     width: Number(match[1]),
     height: Number(match[2]),

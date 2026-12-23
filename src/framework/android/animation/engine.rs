@@ -1,6 +1,6 @@
 use crate::dex::{DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::java::lang::reflect_impl::box_reflected_field_value;
 use crate::framework::prelude::*;
 use crate::framework::state::{AnimatorKind, AnimatorState};
@@ -97,13 +97,13 @@ fn invoke_method(
         result
     };
     match result {
-        DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+        DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
             "animation callback `{name}` threw uncaught {}",
             call.vm().describe_uncaught_throw(&exception)
         ))),
         DexExecutionResult::Parked(execution) => {
             call.vm().discard_parked_execution(&execution);
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "animation callback `{name}` did not complete normally"
             )))
         }

@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-CLI_DESCRIPTION = """Compare two uiautomator-shaped UI dumps from real Android and winedroid.
+CLI_DESCRIPTION = """Compare two uiautomator-shaped UI dumps from real Android and aesopfenestra.
 
 Both inputs use the same uiautomator XML schema. Structural containers and
 system decor are filtered out, classes collapse to roles, and bounds are
@@ -16,7 +16,7 @@ Nodes join by resource ID first and then by text for nodes without IDs. The
 command exits nonzero for semantic differences. Geometry drift never fails the
 comparison; drift beyond the tolerance is reported.
 
-python3 scripts/diff_ui_dump.py emulator/home.xml winedroid/home.xml
+python3 scripts/diff_ui_dump.py emulator/home.xml aesopfenestra/home.xml
 """
 
 SYSTEM_IDS = {
@@ -166,7 +166,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("expected", type=Path, help="reference dump (real Android)")
-    parser.add_argument("actual", type=Path, help="dump under test (winedroid)")
+    parser.add_argument("actual", type=Path, help="dump under test (aesopfenestra)")
     parser.add_argument("--tolerance", type=float, default=0.05,
                         help="max bounds drift as a fraction of the screen (default 0.05)")
     parser.add_argument("--ignore-geometry", action="store_true")

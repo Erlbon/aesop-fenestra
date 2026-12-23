@@ -13,7 +13,7 @@ const defaultHeight = Number(attributeValue(screenTag, "data-display-height"));
 function createPage(search) {
   const shell = new FakeElement("phone-shell");
   const screen = new FakeElement("phone-screen");
-  const canvas = new FakeElement("winedroid-canvas");
+  const canvas = new FakeElement("aesopfenestra-canvas");
   const input = new FakeElement("apk-input");
   const dropZone = new FakeElement("drop-zone");
   const prompt = new FakeElement("prompt-text");
@@ -38,7 +38,7 @@ function createPage(search) {
     ["progress-bar", progressBar],
     ["progress-fill", progressFill],
     ["phone-screen", screen],
-    ["winedroid-canvas", canvas],
+    ["aesopfenestra-canvas", canvas],
   ]);
   const document = new FakeEventTarget();
   document.body = new FakeElement("body");
@@ -185,13 +185,13 @@ async function launchPage(page) {
   const writtenFiles = [];
   page.context.Module.FS = {
     mkdirTree(path) {
-      assert.equal(path, "/winedroid-upload");
+      assert.equal(path, "/aesopfenestra-upload");
     },
     writeFile(path, bytes) {
       writtenFiles.push({ path, bytes: Array.from(bytes) });
     },
   };
-  page.context.Module._winedroid_web_launch = function (width, height) {
+  page.context.Module._aesopfenestra_web_launch = function (width, height) {
     launchArguments.push({ width, height });
     return 0;
   };
@@ -257,14 +257,14 @@ async function main() {
   }
 
   const duplicatePage = createPage("?display=360x800&display=420x910");
-  assert.equal(duplicatePage.prompt.textContent, "winedroid stopped");
+  assert.equal(duplicatePage.prompt.textContent, "aesopfenestra stopped");
   assert.match(duplicatePage.prompt.attributes.get("title"), /may only be provided once/);
   assert.equal(duplicatePage.input.disabled, true);
 
   const customLaunch = await launchPage(customPage);
   assert.deepEqual(customLaunch.launchArguments, [{ width: 360, height: 800 }]);
   assert.deepEqual(customLaunch.writtenFiles, [{
-    path: "/winedroid-upload/app.apk",
+    path: "/aesopfenestra-upload/app.apk",
     bytes: [0x50, 0x4b, 0x03, 0x04],
   }]);
 

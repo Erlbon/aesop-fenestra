@@ -25,7 +25,7 @@ pub(crate) enum AudioBackendKind {
 
 impl AudioBackendKind {
     pub(crate) fn from_env() -> Self {
-        match std::env::var("WINEDROID_AUDIO_BACKEND")
+        match std::env::var("AESOP_FENESTRA_AUDIO_BACKEND")
             .ok()
             .as_deref()
             .map(str::trim)
@@ -39,7 +39,7 @@ impl AudioBackendKind {
         if cfg!(test) {
             return Self::Null;
         }
-        if let Ok(v) = std::env::var("WINEDROID_HEADLESS") {
+        if let Ok(v) = std::env::var("AESOP_FENESTRA_HEADLESS") {
             if v == "1" || v.eq_ignore_ascii_case("true") {
                 return Self::Null;
             }
@@ -159,7 +159,7 @@ impl AudioEngine {
             spawn_cpal_output_thread(Arc::clone(&self.mixer), Arc::clone(&self.commands));
             #[cfg(target_os = "emscripten")]
             unsafe {
-                winedroid_web_audio_start();
+                aesopfenestra_web_audio_start();
             }
         });
     }
@@ -571,12 +571,12 @@ impl AudioEngine {
 
 #[cfg(target_os = "emscripten")]
 extern "C" {
-    fn winedroid_web_audio_start();
+    fn aesopfenestra_web_audio_start();
 }
 
 #[cfg(target_os = "emscripten")]
 #[no_mangle]
-pub extern "C" fn winedroid_web_audio_set_sample_rate(sample_rate: u32) {
+pub extern "C" fn aesopfenestra_web_audio_set_sample_rate(sample_rate: u32) {
     let engine = shared_audio_engine();
     if let Ok(mut mixer) = engine.mixer.lock() {
         mixer.set_output_sample_rate(sample_rate);
@@ -585,7 +585,7 @@ pub extern "C" fn winedroid_web_audio_set_sample_rate(sample_rate: u32) {
 
 #[cfg(target_os = "emscripten")]
 #[no_mangle]
-pub extern "C" fn winedroid_web_audio_mix(out_ptr: *mut f32, frame_count: u32) {
+pub extern "C" fn aesopfenestra_web_audio_mix(out_ptr: *mut f32, frame_count: u32) {
     if out_ptr.is_null() || frame_count == 0 {
         return;
     }
@@ -607,7 +607,7 @@ fn spawn_cpal_output_thread(
     commands: Arc<CommandQueue<AudioCommand>>,
 ) {
     let _ = std::thread::Builder::new()
-        .name("winedroid-audio".to_owned())
+        .name("aesopfenestra-audio".to_owned())
         .spawn(move || {
             use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 

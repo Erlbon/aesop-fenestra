@@ -275,7 +275,7 @@ impl StreamDecoderPool {
             let entries = Arc::clone(&self.entries);
             let wake = Arc::clone(&self.wake);
             let _ = std::thread::Builder::new()
-                .name("winedroid-audio-decode".to_owned())
+                .name("aesopfenestra-audio-decode".to_owned())
                 .spawn(move || loop {
                     let mut guard = match entries.lock() {
                         Ok(g) => g,

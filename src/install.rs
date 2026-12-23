@@ -8,12 +8,12 @@ use crate::apk::ApkArchive;
 use crate::apk_signature;
 use crate::capability_fs::{Directory, MetadataKind};
 use crate::dex;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::external_storage;
 use crate::inspect::{DexFileMetadata, InspectionReport};
 use crate::native_deps::NativeDependencyPlan;
 use crate::native_runtime::NativeRuntimePlan;
-use crate::prefix::WinedroidPrefix;
+use crate::prefix::FenestraPrefix;
 use crate::resource_table::ResourceTableSummary;
 use crate::trace;
 
@@ -63,13 +63,13 @@ pub struct InstalledPackageArtifact {
 }
 
 pub fn install_apk(
-    prefix: &WinedroidPrefix,
+    prefix: &FenestraPrefix,
     apk_path: &Path,
     report: &InspectionReport,
 ) -> Result<InstalledApp> {
     let package_name = report
         .package_name()
-        .ok_or_else(|| WinedroidError::new("manifest does not declare a package name"))?;
+        .ok_or_else(|| FenestraError::new("manifest does not declare a package name"))?;
     let layout = AppLayout::new(prefix, package_name)?;
     require_same_signer(&layout, apk_path, package_name)?;
     {
@@ -122,7 +122,7 @@ pub fn install_apk(
     })
 }
 
-pub fn install_apk_bytes(prefix: &WinedroidPrefix, apk_bytes: &[u8]) -> Result<InstalledApp> {
+pub fn install_apk_bytes(prefix: &FenestraPrefix, apk_bytes: &[u8]) -> Result<InstalledApp> {
     let staging_dir = prefix.root().join("install-staging");
     fs::create_dir_all(&staging_dir)?;
     let staged = staging_dir.join("session.apk");
@@ -134,7 +134,7 @@ pub fn install_apk_bytes(prefix: &WinedroidPrefix, apk_bytes: &[u8]) -> Result<I
 }
 
 impl InstalledApp {
-    pub fn load(prefix: &WinedroidPrefix, package_name: &str) -> Result<Self> {
+    pub fn load(prefix: &FenestraPrefix, package_name: &str) -> Result<Self> {
         let layout = AppLayout::new(prefix, package_name)?;
         require_installed_regular_file(&layout.package_artifact, package_name)?;
         require_installed_regular_file(&layout.source_apk, package_name)?;
@@ -183,7 +183,7 @@ fn installed_native_libraries(
 const FIRST_APPLICATION_UID: u32 = 10000;
 const LAST_APPLICATION_UID: u32 = 19999;
 
-fn assign_uid(prefix: &WinedroidPrefix, layout: &AppLayout, package_name: &str) -> Result<u32> {
+fn assign_uid(prefix: &FenestraPrefix, layout: &AppLayout, package_name: &str) -> Result<u32> {
     if let Some(uid) = read_package_artifact(&layout.package_artifact)
         .ok()
         .and_then(|artifact| artifact.uid)
@@ -198,20 +198,20 @@ fn assign_uid(prefix: &WinedroidPrefix, layout: &AppLayout, package_name: &str) 
     (FIRST_APPLICATION_UID..=LAST_APPLICATION_UID)
         .find(|uid| !taken.contains(uid))
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "no free application uid for `{package_name}` between {FIRST_APPLICATION_UID} and {LAST_APPLICATION_UID}"
             ))
         })
 }
 
-pub fn list_installed(prefix: &WinedroidPrefix) -> Result<Vec<InstalledPackageArtifact>> {
+pub fn list_installed(prefix: &FenestraPrefix) -> Result<Vec<InstalledPackageArtifact>> {
     let apps_root = prefix.apps_root();
     if !apps_root.exists() {
         return Ok(Vec::new());
     }
 
     let entries = fs::read_dir(&apps_root).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to read apps directory `{}`", apps_root.display()),
             error,
         )
@@ -220,7 +220,7 @@ pub fn list_installed(prefix: &WinedroidPrefix) -> Result<Vec<InstalledPackageAr
     let mut artifacts = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to read apps directory `{}`", apps_root.display()),
                 error,
             )
@@ -239,16 +239,16 @@ pub fn list_installed(prefix: &WinedroidPrefix) -> Result<Vec<InstalledPackageAr
     Ok(artifacts)
 }
 
-pub fn uninstall(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+pub fn uninstall(prefix: &FenestraPrefix, package_name: &str) -> Result<()> {
     let app_dir = prefix.app_dir(package_name)?;
     if !app_dir.exists() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package `{package_name}` is not installed"
         )));
     }
 
     fs::remove_dir_all(&app_dir).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to remove installed package `{}`", app_dir.display()),
             error,
         )
@@ -272,19 +272,19 @@ fn require_same_signer(layout: &AppLayout, apk_path: &Path, package_name: &str) 
         return Ok(());
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "refusing to update `{package_name}`: it is installed with signer {} but the new APK has signer {}",
         installed_digest.unwrap_or("none (unsigned)"),
         incoming_digest.unwrap_or("none (unsigned)")
     )))
 }
 
-pub fn uninstall_keeping_data(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+pub fn uninstall_keeping_data(prefix: &FenestraPrefix, package_name: &str) -> Result<()> {
     let layout = AppLayout::new(prefix, package_name)?;
     require_installed_regular_file(&layout.package_artifact, package_name)?;
 
     let entries = fs::read_dir(&layout.app_dir).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to read `{}`", layout.app_dir.display()),
             error,
         )
@@ -292,7 +292,7 @@ pub fn uninstall_keeping_data(prefix: &WinedroidPrefix, package_name: &str) -> R
     for entry in entries {
         let path = entry
             .map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to read `{}`", layout.app_dir.display()),
                     error,
                 )
@@ -307,20 +307,20 @@ pub fn uninstall_keeping_data(prefix: &WinedroidPrefix, package_name: &str) -> R
     Ok(())
 }
 
-pub fn data_size(prefix: &WinedroidPrefix, package_name: &str) -> Result<u64> {
+pub fn data_size(prefix: &FenestraPrefix, package_name: &str) -> Result<u64> {
     let layout = AppLayout::new(prefix, package_name)?;
 
     Ok(directory_size(&layout.data_dir)? + directory_size(&layout.device_data_dir)?)
 }
 
-pub fn clear_data(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+pub fn clear_data(prefix: &FenestraPrefix, package_name: &str) -> Result<()> {
     let layout = AppLayout::new(prefix, package_name)?;
     require_installed_regular_file(&layout.package_artifact, package_name)?;
     remove_directory_if_present(&layout.data_dir)?;
     remove_directory_if_present(&layout.device_data_dir)
 }
 
-pub fn clear_cache(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+pub fn clear_cache(prefix: &FenestraPrefix, package_name: &str) -> Result<()> {
     let layout = AppLayout::new(prefix, package_name)?;
     require_installed_regular_file(&layout.package_artifact, package_name)?;
     remove_directory_if_present(&layout.cache_dir)
@@ -328,7 +328,7 @@ pub fn clear_cache(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
 
 fn remove_path(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path).map_err(|error| {
-        WinedroidError::with_source(format!("failed to read `{}`", path.display()), error)
+        FenestraError::with_source(format!("failed to read `{}`", path.display()), error)
     })?;
     let result = if metadata.is_dir() {
         fs::remove_dir_all(path)
@@ -337,7 +337,7 @@ fn remove_path(path: &Path) -> Result<()> {
     };
 
     result.map_err(|error| {
-        WinedroidError::with_source(format!("failed to remove `{}`", path.display()), error)
+        FenestraError::with_source(format!("failed to remove `{}`", path.display()), error)
     })
 }
 
@@ -345,7 +345,7 @@ fn remove_directory_if_present(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(_) => remove_path(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             format!("failed to read `{}`", path.display()),
             error,
         )),
@@ -357,7 +357,7 @@ fn directory_size(path: &Path) -> Result<u64> {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!("failed to read `{}`", path.display()),
                 error,
             ))
@@ -367,10 +367,10 @@ fn directory_size(path: &Path) -> Result<u64> {
     let mut total = 0u64;
     for entry in entries {
         let entry = entry.map_err(|error| {
-            WinedroidError::with_source(format!("failed to read `{}`", path.display()), error)
+            FenestraError::with_source(format!("failed to read `{}`", path.display()), error)
         })?;
         let file_type = entry.file_type().map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to read `{}`", entry.path().display()),
                 error,
             )
@@ -384,7 +384,7 @@ fn directory_size(path: &Path) -> Result<u64> {
             total += entry
                 .metadata()
                 .map_err(|error| {
-                    WinedroidError::with_source(
+                    FenestraError::with_source(
                         format!("failed to read `{}`", entry.path().display()),
                         error,
                     )
@@ -414,7 +414,7 @@ struct AppLayout {
 }
 
 impl AppLayout {
-    fn new(prefix: &WinedroidPrefix, package_name: &str) -> Result<Self> {
+    fn new(prefix: &FenestraPrefix, package_name: &str) -> Result<Self> {
         let app_dir = prefix.app_dir(package_name)?;
         let data_dir = app_dir.join("data");
         let device_data_dir = app_dir.join("data_de");
@@ -444,7 +444,7 @@ impl InstalledPackageArtifact {
         native_libraries: &[InstalledNativeLibrary],
     ) -> Result<Self> {
         let metadata = fs::metadata(source_apk).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to read installed APK metadata `{}`",
                     source_apk.display()
@@ -453,7 +453,7 @@ impl InstalledPackageArtifact {
             )
         })?;
         let modified = metadata.modified().map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to read installed APK modification time `{}`",
                     source_apk.display()
@@ -470,7 +470,7 @@ impl InstalledPackageArtifact {
             version_code: report.version_code().map(str::to_owned),
             package_name: report
                 .package_name()
-                .ok_or_else(|| WinedroidError::new("manifest does not declare a package name"))?
+                .ok_or_else(|| FenestraError::new("manifest does not declare a package name"))?
                 .to_owned(),
             uid: None,
             launch_activity: report.single_launch_activity()?,
@@ -541,7 +541,7 @@ impl InstalledPackageArtifact {
 
 fn unix_millis(time: SystemTime) -> Result<u128> {
     let duration = time.duration_since(UNIX_EPOCH).map_err(|error| {
-        WinedroidError::with_source("installed APK timestamp predates Unix epoch", error)
+        FenestraError::with_source("installed APK timestamp predates Unix epoch", error)
     })?;
 
     Ok(duration.as_millis())
@@ -562,14 +562,14 @@ fn create_layout_dirs(layout: &AppLayout) -> Result<()> {
 fn validate_install_output_file(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "install output path `{}` is not a real file",
                 path.display()
             )))
         }
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             format!("failed to inspect install output path `{}`", path.display()),
             error,
         )),
@@ -579,16 +579,16 @@ fn validate_install_output_file(path: &Path) -> Result<()> {
 fn require_installed_regular_file(path: &Path, package_name: &str) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "installed package `{package_name}` path `{}` is not a real file",
                 path.display()
             )))
         }
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(WinedroidError::new(
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(FenestraError::new(
             format!("package `{package_name}` is not installed"),
         )),
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             format!(
                 "failed to inspect installed package `{package_name}` path `{}`",
                 path.display()
@@ -600,14 +600,14 @@ fn require_installed_regular_file(path: &Path, package_name: &str) -> Result<()>
 
 fn prepare_persistent_dirs(layout: &AppLayout) -> Result<()> {
     let apps_dir = layout.app_dir.parent().ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "app directory `{}` has no apps parent",
             layout.app_dir.display()
         ))
     })?;
     create_real_directory(apps_dir)?;
     let apps = Directory::open_ambient(apps_dir).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to acquire apps directory capability `{}`",
                 apps_dir.display()
@@ -620,13 +620,13 @@ fn prepare_persistent_dirs(layout: &AppLayout) -> Result<()> {
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "app directory `{}` has no UTF-8 package name",
                 layout.app_dir.display()
             ))
         })?;
     let package = CString::new(package)
-        .map_err(|error| WinedroidError::with_source("package name contains NUL", error))?;
+        .map_err(|error| FenestraError::with_source("package name contains NUL", error))?;
     let data = CString::new("data").expect("literal has no NUL");
     let device_data = CString::new("data_de").expect("literal has no NUL");
     let cache = CString::new("cache").expect("literal has no NUL");
@@ -662,14 +662,14 @@ fn ensure_persistent_capability_directory(
     match apps.metadata(components) {
         Ok(metadata) if metadata.kind == MetadataKind::Directory => return Ok(()),
         Ok(_) => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "persistent app path `{}` is not a real directory",
                 display_path.display()
             )));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!(
                     "failed to inspect persistent app path `{}`",
                     display_path.display()
@@ -679,7 +679,7 @@ fn ensure_persistent_capability_directory(
         }
     }
     apps.mkdir_all(components).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to create persistent app path `{}`",
                 display_path.display()
@@ -700,14 +700,14 @@ fn migrate_legacy_directory_capability(
     match apps.metadata(&legacy) {
         Ok(metadata) if metadata.kind == MetadataKind::Directory => {}
         Ok(_) => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "legacy app path `{}` is not a real directory",
                 name.to_string_lossy()
             )));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!(
                     "failed to inspect legacy directory `{}`",
                     name.to_string_lossy()
@@ -720,12 +720,12 @@ fn migrate_legacy_directory_capability(
     match apps.rename_noreplace(&legacy, apps, &destination) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "legacy app directory `{}` conflicts with its data directory",
                 name.to_string_lossy()
             )))
         }
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             format!(
                 "failed to migrate legacy app directory `{}`",
                 name.to_string_lossy()
@@ -738,7 +738,7 @@ fn migrate_legacy_directory_capability(
 fn create_real_directory(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "persistent app path `{}` is not a real directory",
                 path.display()
             )));
@@ -746,7 +746,7 @@ fn create_real_directory(path: &Path) -> Result<()> {
         Ok(_) => return Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!("failed to inspect persistent app path `{}`", path.display()),
                 error,
             ));
@@ -755,13 +755,13 @@ fn create_real_directory(path: &Path) -> Result<()> {
 
     create_dir(path)?;
     let metadata = fs::symlink_metadata(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to inspect persistent app path `{}`", path.display()),
             error,
         )
     })?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "persistent app path `{}` is not a real directory",
             path.display()
         )));
@@ -772,7 +772,7 @@ fn create_real_directory(path: &Path) -> Result<()> {
 
 fn create_dir(path: &Path) -> Result<()> {
     fs::create_dir_all(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to create directory `{}`", path.display()),
             error,
         )
@@ -782,7 +782,7 @@ fn create_dir(path: &Path) -> Result<()> {
 fn reset_generated_dir(path: &Path) -> Result<()> {
     if path.exists() {
         fs::remove_dir_all(path).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to reset generated directory `{}`", path.display()),
                 error,
             )
@@ -794,7 +794,7 @@ fn reset_generated_dir(path: &Path) -> Result<()> {
 
 fn copy_source_apk(source: &Path, destination: &Path) -> Result<()> {
     fs::copy(source, destination).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to copy APK from `{}` to `{}`",
                 source.display(),
@@ -815,7 +815,7 @@ fn install_runtime_artifacts(
     let mut apk = ApkArchive::open(apk_path)?;
     let manifest = apk.read_required_file("AndroidManifest.xml")?;
     fs::write(&layout.manifest_xml, manifest).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to extract AndroidManifest.xml to `{}`",
                 layout.manifest_xml.display()
@@ -828,7 +828,7 @@ fn install_runtime_artifacts(
         let destination = runtime_dex_path(layout, &dex_file)?;
         let data = apk.read_required_file(&dex_file)?;
         fs::write(&destination, &data).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to extract DEX file `{dex_file}` to `{}`",
                     destination.display()
@@ -840,7 +840,7 @@ fn install_runtime_artifacts(
         let cache = dex::encode_dex_metadata_cache(&parsed)?;
         let cache_destination = runtime_dex_cache_path(layout, &dex_file)?;
         fs::write(&cache_destination, cache).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to write DEX metadata cache for `{dex_file}` to `{}`",
                     cache_destination.display()
@@ -852,7 +852,7 @@ fn install_runtime_artifacts(
 
     if let Some(resources) = apk.read_optional_file("resources.arsc")? {
         fs::write(&layout.resources_arsc, resources).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to extract resources.arsc to `{}`",
                     layout.resources_arsc.display()
@@ -869,9 +869,9 @@ fn runtime_dex_path(layout: &AppLayout, dex_file: &str) -> Result<PathBuf> {
     let file_name = Path::new(dex_file)
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| WinedroidError::new(format!("invalid DEX file name `{dex_file}`")))?;
+        .ok_or_else(|| FenestraError::new(format!("invalid DEX file name `{dex_file}`")))?;
     if file_name != dex_file {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "installed DEX file `{dex_file}` is not a root APK entry"
         )));
     }
@@ -885,7 +885,7 @@ fn runtime_dex_cache_path(layout: &AppLayout, dex_file: &str) -> Result<PathBuf>
         runtime_dex_path(layout, dex_file)?
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| WinedroidError::new(format!("invalid DEX file name `{dex_file}`")))?
+            .ok_or_else(|| FenestraError::new(format!("invalid DEX file name `{dex_file}`")))?
     )))
 }
 
@@ -916,7 +916,7 @@ fn install_native_libraries(
         let destination = abi_dir.join(library.name());
 
         fs::write(&destination, data).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to extract native library `{}` to `{}`",
                     source_path,
@@ -939,7 +939,7 @@ fn install_native_libraries(
 
 fn write_manifest_summary(path: &Path, report: &InspectionReport) -> Result<()> {
     fs::write(path, format!("{report}")).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write manifest summary `{}`", path.display()),
             error,
         )
@@ -1023,7 +1023,7 @@ fn write_package_artifact(path: &Path, artifact: &InstalledPackageArtifact) -> R
     }
 
     fs::write(path, lines.join("\n") + "\n").map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write package artifact `{}`", path.display()),
             error,
         )
@@ -1032,7 +1032,7 @@ fn write_package_artifact(path: &Path, artifact: &InstalledPackageArtifact) -> R
 
 fn read_package_artifact(path: &Path) -> Result<InstalledPackageArtifact> {
     let content = fs::read_to_string(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to read package artifact `{}`", path.display()),
             error,
         )
@@ -1040,7 +1040,7 @@ fn read_package_artifact(path: &Path) -> Result<InstalledPackageArtifact> {
     let entries = parse_package_artifact_entries(path, &content)?;
     let version = required_artifact_field(path, &entries, "version")?;
     if version != "2" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact `{}` has unsupported version `{version}`",
             path.display()
         )));
@@ -1061,7 +1061,7 @@ fn read_package_artifact(path: &Path) -> Result<InstalledPackageArtifact> {
         uid: optional_artifact_field(path, &entries, "uid")?
             .map(|value| {
                 u32::try_from(parse_artifact_u64(path, "uid", &value)?).map_err(|error| {
-                    WinedroidError::with_source(
+                    FenestraError::with_source(
                         format!(
                             "package artifact `{}` field `uid` is not a u32",
                             path.display()
@@ -1146,7 +1146,7 @@ fn format_dex_metadata(metadata: &DexFileMetadata) -> Result<String> {
 fn parse_dex_metadata(path: &Path, value: &str) -> Result<DexFileMetadata> {
     let parts = value.split('\t').collect::<Vec<_>>();
     if parts.len() != 11 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact `{}` dex_metadata expected 11 tab-separated fields, found {}",
             path.display(),
             parts.len()
@@ -1185,7 +1185,7 @@ fn parse_resource_table_summary(
             )?,
         })),
         (None, None) => Ok(None),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "package artifact `{}` has partial resource table summary",
             path.display()
         ))),
@@ -1200,14 +1200,14 @@ fn parse_package_artifact_entries(path: &Path, content: &str) -> Result<Vec<(Str
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package artifact `{}` line {} is not key=value",
                 path.display(),
                 index + 1
             )));
         };
         if key.is_empty() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package artifact `{}` line {} has an empty key",
                 path.display(),
                 index + 1
@@ -1223,7 +1223,7 @@ fn parse_package_artifact_entries(path: &Path, content: &str) -> Result<Vec<(Str
 fn required_artifact_field(path: &Path, entries: &[(String, String)], key: &str) -> Result<String> {
     let values = artifact_fields(entries, key);
     if values.len() != 1 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact `{}` expected exactly one `{key}` field, found {}",
             path.display(),
             values.len()
@@ -1244,7 +1244,7 @@ fn optional_artifact_json_string(
     serde_json::from_str::<String>(&value)
         .map(Some)
         .map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("invalid {key} in package artifact `{}`", path.display()),
                 error,
             )
@@ -1258,7 +1258,7 @@ fn optional_artifact_field(
 ) -> Result<Option<String>> {
     let values = artifact_fields(entries, key);
     if values.len() > 1 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact `{}` expected at most one `{key}` field, found {}",
             path.display(),
             values.len()
@@ -1278,7 +1278,7 @@ fn artifact_fields(entries: &[(String, String)], key: &str) -> Vec<String> {
 
 fn parse_artifact_u64(path: &Path, key: &str, value: &str) -> Result<u64> {
     value.parse::<u64>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "package artifact `{}` field `{key}` is not a u64",
                 path.display()
@@ -1290,7 +1290,7 @@ fn parse_artifact_u64(path: &Path, key: &str, value: &str) -> Result<u64> {
 
 fn parse_artifact_u128(path: &Path, key: &str, value: &str) -> Result<u128> {
     value.parse::<u128>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "package artifact `{}` field `{key}` is not a u128",
                 path.display()
@@ -1302,7 +1302,7 @@ fn parse_artifact_u128(path: &Path, key: &str, value: &str) -> Result<u128> {
 
 fn parse_artifact_u32(path: &Path, key: &str, value: &str) -> Result<u32> {
     value.parse::<u32>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "package artifact `{}` field `{key}` is not a u32",
                 path.display()
@@ -1314,7 +1314,7 @@ fn parse_artifact_u32(path: &Path, key: &str, value: &str) -> Result<u32> {
 
 fn parse_artifact_usize(path: &Path, key: &str, value: &str) -> Result<usize> {
     value.parse::<usize>().map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "package artifact `{}` field `{key}` is not a usize",
                 path.display()
@@ -1326,7 +1326,7 @@ fn parse_artifact_usize(path: &Path, key: &str, value: &str) -> Result<usize> {
 
 fn reject_artifact_record_part(key: &str, value: &str) -> Result<()> {
     if value.contains('\t') || value.contains('\n') || value.contains('\r') {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact value for `{key}` contains a record separator"
         )));
     }
@@ -1336,7 +1336,7 @@ fn reject_artifact_record_part(key: &str, value: &str) -> Result<()> {
 
 fn push_artifact_line(lines: &mut Vec<String>, key: &str, value: &str) -> Result<()> {
     if value.contains('\n') || value.contains('\r') {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package artifact value for `{key}` contains a newline"
         )));
     }
@@ -1355,7 +1355,7 @@ mod tests {
     #[test]
     fn persistent_layout_migrates_legacy_files_and_cache_without_data_loss() {
         let root = test_install_root("migrate");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         fs::create_dir_all(layout.app_dir.join("cache/nested")).expect("legacy cache should exist");
         fs::create_dir_all(layout.app_dir.join("files")).expect("legacy files should exist");
@@ -1386,7 +1386,7 @@ mod tests {
     #[test]
     fn persistent_layout_rejects_ambiguous_legacy_directory_conflicts() {
         let root = test_install_root("conflict");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         fs::create_dir_all(layout.app_dir.join("cache")).expect("legacy cache should exist");
         fs::create_dir_all(&layout.cache_dir).expect("new cache should exist");
@@ -1414,7 +1414,7 @@ mod tests {
     #[test]
     fn persistent_layout_rejects_a_symlinked_data_root_before_migration() {
         let root = test_install_root("data-symlink");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         let outside = root.join("outside");
         fs::create_dir_all(&layout.app_dir).expect("app directory should exist");
@@ -1447,7 +1447,7 @@ mod tests {
         fs::create_dir_all(&root).expect("prefix root should exist");
         std::os::unix::fs::symlink(&outside_apps, root.join("apps"))
             .expect("test apps symlink should exist");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
 
         let error = prepare_persistent_dirs(&layout).expect_err("apps symlink should be rejected");
@@ -1463,7 +1463,7 @@ mod tests {
     #[test]
     fn persistent_layout_rejects_a_symlinked_device_data_root() {
         let root = test_install_root("device-data-symlink");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         let outside = root.join("outside-device-data");
         fs::create_dir_all(&layout.app_dir).expect("app directory should exist");
@@ -1488,7 +1488,7 @@ mod tests {
     #[test]
     fn install_layout_rejects_a_symlinked_output_before_resetting_generated_data() {
         let root = test_install_root("output-symlink");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         fs::create_dir_all(root.join("apps/com.example")).expect("app directory should exist");
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         let outside = root.join("outside.apk");
@@ -1512,7 +1512,7 @@ mod tests {
     #[test]
     fn package_artifact_roundtrips_native_launch_metadata() {
         let path = std::env::temp_dir().join(format!(
-            "winedroid-package-artifact-{}-{}.txt",
+            "aesopfenestra-package-artifact-{}-{}.txt",
             std::process::id(),
             "native"
         ));
@@ -1575,7 +1575,7 @@ mod tests {
     #[test]
     fn assign_uid_takes_the_lowest_free_uid_and_keeps_the_one_a_package_has() {
         let root = test_install_root("assign-uid");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let install = |name: &str, uid: Option<u32>| {
             let layout = AppLayout::new(&prefix, name).expect("layout");
             fs::create_dir_all(&layout.app_dir).expect("app dir");
@@ -1616,7 +1616,7 @@ mod tests {
 
         assert_eq!(
             runtime_dex_path(&layout, "classes2.dex").expect("root DEX should resolve"),
-            PathBuf::from("/tmp/winedroid-test/runtime/dex/classes2.dex")
+            PathBuf::from("/tmp/aesopfenestra-test/runtime/dex/classes2.dex")
         );
     }
 
@@ -1631,9 +1631,9 @@ mod tests {
             .contains("installed DEX file `assets/classes.dex` is not a root APK entry"));
     }
 
-    fn installed_fixture(name: &str) -> (PathBuf, WinedroidPrefix, AppLayout) {
+    fn installed_fixture(name: &str) -> (PathBuf, FenestraPrefix, AppLayout) {
         let root = test_install_root(name);
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").expect("layout should resolve");
         fs::create_dir_all(layout.cache_dir.join("nested")).expect("cache should exist");
         fs::create_dir_all(&layout.files_dir).expect("files should exist");
@@ -1754,7 +1754,7 @@ mod tests {
     #[test]
     fn data_commands_refuse_a_package_that_is_not_installed() {
         let root = test_install_root("not-installed");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
 
         assert!(clear_data(&prefix, "com.example").is_err());
         assert!(clear_cache(&prefix, "com.example").is_err());
@@ -1810,7 +1810,7 @@ mod tests {
     #[test]
     fn first_install_has_nothing_to_compare() {
         let root = test_install_root("first-signer");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
         let layout = AppLayout::new(&prefix, "com.example").unwrap();
         fs::create_dir_all(&root).unwrap();
         let apk = root.join("new.apk");
@@ -1823,19 +1823,19 @@ mod tests {
 
     fn test_layout() -> AppLayout {
         AppLayout {
-            app_dir: PathBuf::from("/tmp/winedroid-test"),
-            source_apk: PathBuf::from("/tmp/winedroid-test/source.apk"),
-            manifest_summary: PathBuf::from("/tmp/winedroid-test/manifest.txt"),
-            package_artifact: PathBuf::from("/tmp/winedroid-test/package.artifact"),
-            data_dir: PathBuf::from("/tmp/winedroid-test/data"),
-            device_data_dir: PathBuf::from("/tmp/winedroid-test/data_de"),
-            cache_dir: PathBuf::from("/tmp/winedroid-test/data/cache"),
-            files_dir: PathBuf::from("/tmp/winedroid-test/data/files"),
-            runtime_dir: PathBuf::from("/tmp/winedroid-test/runtime"),
-            dex_dir: PathBuf::from("/tmp/winedroid-test/runtime/dex"),
-            manifest_xml: PathBuf::from("/tmp/winedroid-test/runtime/AndroidManifest.xml"),
-            resources_arsc: PathBuf::from("/tmp/winedroid-test/runtime/resources.arsc"),
-            native_dir: PathBuf::from("/tmp/winedroid-test/native"),
+            app_dir: PathBuf::from("/tmp/aesopfenestra-test"),
+            source_apk: PathBuf::from("/tmp/aesopfenestra-test/source.apk"),
+            manifest_summary: PathBuf::from("/tmp/aesopfenestra-test/manifest.txt"),
+            package_artifact: PathBuf::from("/tmp/aesopfenestra-test/package.artifact"),
+            data_dir: PathBuf::from("/tmp/aesopfenestra-test/data"),
+            device_data_dir: PathBuf::from("/tmp/aesopfenestra-test/data_de"),
+            cache_dir: PathBuf::from("/tmp/aesopfenestra-test/data/cache"),
+            files_dir: PathBuf::from("/tmp/aesopfenestra-test/data/files"),
+            runtime_dir: PathBuf::from("/tmp/aesopfenestra-test/runtime"),
+            dex_dir: PathBuf::from("/tmp/aesopfenestra-test/runtime/dex"),
+            manifest_xml: PathBuf::from("/tmp/aesopfenestra-test/runtime/AndroidManifest.xml"),
+            resources_arsc: PathBuf::from("/tmp/aesopfenestra-test/runtime/resources.arsc"),
+            native_dir: PathBuf::from("/tmp/aesopfenestra-test/native"),
         }
     }
 
@@ -1843,7 +1843,7 @@ mod tests {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "winedroid-install-{name}-{}-{id}",
+            "aesopfenestra-install-{name}-{}-{id}",
             std::process::id()
         ));
         fs::remove_dir_all(&root).ok();

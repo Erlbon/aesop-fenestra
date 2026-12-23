@@ -1,14 +1,14 @@
 use crate::activity_runtime::{settle_runtime_view_frames, ActivityRuntimeWorker};
-use crate::config::{DisplaySize, WinedroidConfig};
+use crate::config::{DisplaySize, FenestraConfig};
 use crate::dex_run;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::host_window;
 use crate::inspect;
 use crate::install::{self, InstalledApp, InstalledPackageArtifact};
 use crate::layout_render;
 use crate::native_deps::NativeDependencyPlan;
 use crate::native_runtime::{NativeExecutionStrategy, NativeRuntimePlan};
-use crate::prefix::WinedroidPrefix;
+use crate::prefix::FenestraPrefix;
 use crate::trace;
 use std::path::Path;
 
@@ -34,11 +34,11 @@ pub(crate) fn launch_apk_with_display_size(
     };
     let prefix = {
         let _span = trace::span("launch", "resolve prefix");
-        WinedroidPrefix::default()?
+        FenestraPrefix::default()?
     };
     let mut config = {
-        let _span = trace::span("launch", "load Winedroid config");
-        WinedroidConfig::load_or_create(&prefix)?
+        let _span = trace::span("launch", "load Aesop Fenestra config");
+        FenestraConfig::load_or_create(&prefix)?
     };
     if let Some(display_size) = display_size {
         config = config.override_display_size(display_size);
@@ -80,10 +80,10 @@ pub fn install(apk_path: &Path) -> Result<()> {
     };
     let prefix = {
         let _span = trace::span("launch", "resolve prefix");
-        WinedroidPrefix::default()?
+        FenestraPrefix::default()?
     };
     let installed_app = install::install_apk(&prefix, apk_path, &report)?;
-    let config = WinedroidConfig::load_or_create(&prefix)?;
+    let config = FenestraConfig::load_or_create(&prefix)?;
     let native_plan = report.native_runtime_plan();
     let native_dependency_plan = report.native_dependency_plan(&native_plan);
     println!("Installed {}", installed_app.package_name);
@@ -107,7 +107,7 @@ pub(crate) fn launch_installed_with_window(
     let _span = trace::span("launch", "launch installed package");
     let prefix = {
         let _span = trace::span("launch", "resolve prefix");
-        WinedroidPrefix::default()?
+        FenestraPrefix::default()?
     };
     let installed_app = {
         let _span = trace::span("install", "load installed package");
@@ -118,8 +118,8 @@ pub(crate) fn launch_installed_with_window(
         installed_app.artifact()?
     };
     let mut config = {
-        let _span = trace::span("launch", "load Winedroid config");
-        WinedroidConfig::load_or_create(&prefix)?
+        let _span = trace::span("launch", "load Aesop Fenestra config");
+        FenestraConfig::load_or_create(&prefix)?
     };
     if let Some(display_size) = display_size {
         config = config.override_display_size(display_size);
@@ -212,14 +212,14 @@ impl LaunchMetadata {
 }
 
 fn run_installed(
-    prefix: &WinedroidPrefix,
+    prefix: &FenestraPrefix,
     installed_app: InstalledApp,
     metadata: LaunchMetadata,
-    config: WinedroidConfig,
+    config: FenestraConfig,
     fullscreen: bool,
 ) -> Result<()> {
     if installed_app.launch_activity != metadata.launch_activity {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "installed package launch activity metadata does not match app layout\nmetadata: {launch_activity}\nlayout: {}",
             installed_app.launch_activity,
             launch_activity = metadata.launch_activity
@@ -250,7 +250,7 @@ fn run_installed(
         let installed_arsc = installed_app.runtime_dir.join("resources.arsc");
         let preloaded_resources = if installed_arsc.exists() {
             let data = std::fs::read(&installed_arsc).map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!(
                         "failed to read installed resources.arsc `{}`",
                         installed_arsc.display()
@@ -371,22 +371,22 @@ fn run_installed(
     shown.and(stopped)
 }
 
-fn configured_frame_interval_nanos(config: &WinedroidConfig) -> Option<i64> {
+fn configured_frame_interval_nanos(config: &FenestraConfig) -> Option<i64> {
     match config.frame_rate() {
-        crate::config::WinedroidFrameRate::Host => None,
-        crate::config::WinedroidFrameRate::Fixed { frames_per_second } => Some(
+        crate::config::FenestraFrameRate::Host => None,
+        crate::config::FenestraFrameRate::Fixed { frames_per_second } => Some(
             crate::frame_clock::frame_interval_nanos_for_fps(frames_per_second),
         ),
     }
 }
 
 fn print_launch_summary(
-    prefix: &WinedroidPrefix,
+    prefix: &FenestraPrefix,
     installed_app: &InstalledApp,
     launch_activity: &str,
     native_plan: &NativeRuntimePlan,
     native_dependency_plan: &NativeDependencyPlan,
-    config: &WinedroidConfig,
+    config: &FenestraConfig,
 ) {
     if !trace::enabled("launch") {
         return;

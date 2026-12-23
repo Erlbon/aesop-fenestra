@@ -237,7 +237,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View.performClick expected one receiver argument, got {}",
                 invocation.arguments.len()
             )));
@@ -251,7 +251,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::Long(_)
             | DexValue::Float(_)
             | DexValue::String(_) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "View.performClick requires an object-backed View receiver\nreceiver: {}",
                     invocation.arguments[0]
                 )));
@@ -468,7 +468,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) = self
             .resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_long_click_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View.performLongClick OnLongClickListener.onLongClick was not found\nlistener class: {listener_descriptor}\nnext missing primitive: Android view long-click listener dispatch"
             )));
         };
@@ -477,12 +477,12 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
             DexExecutionResult::Void => Ok(1),
-            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(
-                WinedroidError::new("View.performLongClick OnLongClickListener.onLongClick did not complete normally"),
-            ),
+            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(FenestraError::new(
+                "View.performLongClick OnLongClickListener.onLongClick did not complete normally",
+            )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "View.performLongClick OnLongClickListener.onLongClick did not complete normally",
                 ))
             }
@@ -647,13 +647,13 @@ impl dyn FrameworkVm + '_ {
             .last()
             .cloned()
             .ok_or_else(|| {
-                WinedroidError::new(
+                FenestraError::new(
                     "runtime touch dispatch has no runtime View root\nnext missing primitive: runtime ViewRoot touch target",
                 )
             })?;
 
         let view = runtime_view_root_value(&root).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "runtime View root key could not be converted to a View object\nroot key: {}",
                 root.view_key
             ))
@@ -758,7 +758,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if value_class_descriptor(view).is_none() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "runtime touch dispatch requires an object-backed View root\nroot: {view}"
             )));
         }
@@ -839,7 +839,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "PopupMenu.OnMenuItemClickListener.onMenuItemClick was not found\nlistener class: {listener_descriptor}"
             )));
         };
@@ -854,12 +854,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Value(DexValue::Int(value)) => Ok(i32::from(value != 0)),
             DexExecutionResult::Void
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "PopupMenu.OnMenuItemClickListener.onMenuItemClick did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "PopupMenu.OnMenuItemClickListener.onMenuItemClick did not complete normally",
                 ))
             }
@@ -946,12 +946,12 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
             DexExecutionResult::Void => Ok(1),
-            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(
-                WinedroidError::new("Activity.onOptionsItemSelected did not complete normally"),
-            ),
+            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(FenestraError::new(
+                "Activity.onOptionsItemSelected did not complete normally",
+            )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Activity.onOptionsItemSelected did not complete normally",
                 ))
             }
@@ -1018,7 +1018,7 @@ impl dyn FrameworkVm + '_ {
             &on_item_long_click_method,
         )?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "AdapterView item long-click listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: AdapterView.OnItemLongClickListener dispatch"
             )));
         };
@@ -1043,14 +1043,12 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
             DexExecutionResult::Void => Ok(1),
-            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => {
-                Err(WinedroidError::new(
-                    "AdapterView item long-click listener did not complete normally",
-                ))
-            }
+            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(FenestraError::new(
+                "AdapterView item long-click listener did not complete normally",
+            )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "AdapterView item long-click listener did not complete normally",
                 ))
             }
@@ -1112,7 +1110,7 @@ impl dyn FrameworkVm + '_ {
             if name == "onListItemClick" {
                 return Ok(1);
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "AdapterView item click listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: AdapterView.OnItemClickListener dispatch"
             )));
         };
@@ -1138,12 +1136,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(1),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "AdapterView item click listener did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "AdapterView item click listener did not complete normally",
                 ))
             }
@@ -1196,7 +1194,7 @@ impl dyn FrameworkVm + '_ {
             .read_stored_instance_field(&list_view, &adapter_view_item_click_listener_field())
             .unwrap_or(DexValue::Null);
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "popup menu item click has no object-backed AdapterView.OnItemClickListener\nitem id: {item_id}"
             )));
         };
@@ -1217,7 +1215,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) = self
             .resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_item_click_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "popup menu item click listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: AdapterView.OnItemClickListener dispatch"
             )));
         };
@@ -1243,12 +1241,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(1),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "popup menu item click listener did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "popup menu item click listener did not complete normally",
                 ))
             }
@@ -1262,7 +1260,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View.performClick requires an object-backed OnClickListener\nlistener: {listener}"
             )));
         };
@@ -1289,7 +1287,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_click_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View.performClick OnClickListener.onClick was not found\nlistener class: {listener_descriptor}\nnext missing primitive: Android view click listener dispatch"
             )));
         };
@@ -1301,12 +1299,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(1),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "View.performClick OnClickListener.onClick did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "View.performClick OnClickListener.onClick did not complete normally",
                 ))
             }
@@ -1320,10 +1318,10 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         let receiver = self.active_activity_receiver().ok_or_else(|| {
-            WinedroidError::new("XML onClick handler dispatch has no retained Activity receiver")
+            FenestraError::new("XML onClick handler dispatch has no retained Activity receiver")
         })?;
         let Some(activity_descriptor) = value_class_descriptor(&receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML onClick handler dispatch requires an object-backed Activity receiver\nreceiver: {receiver}"
             )));
         };
@@ -1340,7 +1338,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(activity_descriptor, &on_click_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML onClick handler method was not found\nactivity class: {activity_descriptor}\nmethod: {method_name}(Landroid/view/View;)V\nnext missing primitive: Android XML onClick handler dispatch"
             )));
         };
@@ -1351,12 +1349,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(1),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "XML onClick handler did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "XML onClick handler did not complete normally",
                 ))
             }
@@ -1369,7 +1367,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "MenuItem XML onClick expected listener receiver and MenuItem, got {} argument(s)",
                 invocation.arguments.len()
             )));
@@ -1377,8 +1375,8 @@ impl dyn FrameworkVm + '_ {
 
         let method_name =
             menu_item_on_click_listener_method_name(&invocation.arguments[0]).ok_or_else(|| {
-                WinedroidError::new(format!(
-                    "MenuItem XML onClick listener receiver is not a Winedroid listener\nreceiver: {}",
+                FenestraError::new(format!(
+                    "MenuItem XML onClick listener receiver is not a Aesop Fenestra listener\nreceiver: {}",
                     invocation.arguments[0]
                 ))
             })?;
@@ -1394,10 +1392,10 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         let receiver = self.active_activity_receiver().ok_or_else(|| {
-            WinedroidError::new("MenuItem XML onClick dispatch has no retained Activity receiver")
+            FenestraError::new("MenuItem XML onClick dispatch has no retained Activity receiver")
         })?;
         let Some(activity_descriptor) = value_class_descriptor(&receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "MenuItem XML onClick dispatch requires an object-backed Activity receiver\nreceiver: {receiver}"
             )));
         };
@@ -1412,12 +1410,12 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Value(DexValue::Int(value)) => Ok(value),
                 DexExecutionResult::Void
                 | DexExecutionResult::Value(_)
-                | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+                | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                     "MenuItem XML onClick boolean handler did not return a boolean",
                 )),
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    Err(WinedroidError::new(
+                    Err(FenestraError::new(
                         "MenuItem XML onClick boolean handler did not return a boolean",
                     ))
                 }
@@ -1433,19 +1431,19 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Void => Ok(1),
                 DexExecutionResult::Int(_)
                 | DexExecutionResult::Value(_)
-                | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+                | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                     "MenuItem XML onClick void handler did not complete normally",
                 )),
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    Err(WinedroidError::new(
+                    Err(FenestraError::new(
                         "MenuItem XML onClick void handler did not complete normally",
                     ))
                 }
             };
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "MenuItem XML onClick handler method was not found\nactivity class: {activity_descriptor}\nmethod: {method_name}(Landroid/view/MenuItem;)Z or V\nnext missing primitive: Android menu XML onClick handler dispatch"
         )))
     }

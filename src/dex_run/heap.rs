@@ -404,7 +404,7 @@ impl DexProgram {
         active_classes: &mut HashSet<String>,
     ) -> Result<ClassInitializationResult> {
         if !active_classes.insert(class_descriptor.to_owned()) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "class initialization hierarchy contains a cycle\nclass: {class_descriptor}"
             )));
         }
@@ -690,7 +690,7 @@ impl DexProgram {
             DexExecutionResult::Parked(execution) => {
                 Ok(ClassInitializationResult::Parked(execution))
             }
-            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "DEX class initializer did not complete normally",
             )),
         }

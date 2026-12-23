@@ -478,7 +478,7 @@ fn spawn_cpal_input_thread(
     let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
     let stopped_clone = Arc::clone(&stopped);
     let handle = std::thread::Builder::new()
-        .name("winedroid-audio-in".to_owned())
+        .name("aesopfenestra-audio-in".to_owned())
         .spawn(move || {
             use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 

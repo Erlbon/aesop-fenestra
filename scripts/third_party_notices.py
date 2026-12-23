@@ -207,7 +207,7 @@ def ffmpeg_section():
     if any(f in ("--enable-gpl", "--enable-version3", "--enable-nonfree") for f in flags):
         problems.append(f"{owner}: the recipe enables GPL, version3 or nonfree; this is not an LGPL build")
 
-    cache = Path(os.environ.get("WINEDROID_FFMPEG_CACHE_DIR") or Path.home() / ".cache" / "winedroid-ffmpeg")
+    cache = Path(os.environ.get("AESOP_FENESTRA_FFMPEG_CACHE_DIR") or Path.home() / ".cache" / "aesopfenestra-ffmpeg")
     tarball = cache / "tarballs" / f"ffmpeg-{version}.tar.xz"
     if not tarball.is_file() or hashlib.sha256(tarball.read_bytes()).hexdigest() != sha256:
         problems.append(f"{owner}: {tarball} missing or its SHA-256 differs from the recipe")
@@ -242,15 +242,15 @@ the source tarball.
 
 Source: {url}
 SHA-256: {sha256}
-Build recipe in the WineDroid source: {RECIPE}
+Build recipe in the Aesop Fenestra source: {RECIPE}
 (driven on Windows by scripts/build_ffmpeg_static.ps1). FFmpeg is built
 unmodified from that tarball
 with these configure flags (the script adds --disable-x86asm when neither nasm
 nor yasm is installed, and --toolchain=msvc for this target):
 {flag_lines}
 
-WineDroid itself is GPL-3.0-only and its complete source, including the recipe
-above, is available from https://github.com/Erlbon/winedroid, so the
+Aesop Fenestra itself is GPL-3.0-only and its complete source, including the recipe
+above, is available from https://github.com/Erlbon/aesop-fenestra, so the
 executable can be rebuilt with a modified FFmpeg.
 """
 
@@ -296,10 +296,10 @@ def build_text():
     out = []
     if problems:
         out.append("INCOMPLETE - DO NOT SHIP. Unresolved:\n" + "\n".join("  - " + p for p in problems) + "\n")
-    out.append(f"""THIRD-PARTY NOTICES for WineDroid {root['version']} (Windows x86_64, {TARGET})
+    out.append(f"""THIRD-PARTY NOTICES for Aesop Fenestra {root['version']} (Windows x86_64, {TARGET})
 {'=' * 78}
 
-WineDroid is licensed under GPL-3.0-only (see LICENSE). The executable
+Aesop Fenestra is licensed under GPL-3.0-only (see LICENSE). The executable
 statically contains the third-party software listed below. This file lists the
 Rust crates linked into it with the default feature set (normal dependencies
 only, no build-time or dev-only crates, no procedural macros) and the native
@@ -310,7 +310,7 @@ Where a crate offers a choice of licences ("A OR B"), the permissive option
 named in the "Chosen" column is the one used; all licence files the crate
 ships are reproduced anyway.
 
-PART 1 - NOTICES MAINTAINED IN THE WINEDROID SOURCE (THIRD_PARTY_NOTICES.md)
+PART 1 - NOTICES MAINTAINED IN THE AESOP FENESTRA SOURCE (THIRD_PARTY_NOTICES.md)
 {'=' * 78}
 
 {own.strip()}
@@ -338,7 +338,7 @@ MPL-2.0 source availability
 These crates are under the Mozilla Public License 2.0: {names}.
 They are used unmodified, as published on crates.io. Their Source Code Form is
 available at https://crates.io/crates/<name>/<version> and from
-{mpl[0]['repository']}. WineDroid's own source (GPL-3.0-only) pins them in
+{mpl[0]['repository']}. Aesop Fenestra's own source (GPL-3.0-only) pins them in
 Cargo.lock.
 """)
 

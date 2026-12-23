@@ -2,7 +2,7 @@ use super::*;
 
 impl DexProgram {
     pub(super) fn missing_code_method(&self, method: &DexMethodId) -> Result<DexExecutionResult> {
-        let error = WinedroidError::new(format!(
+        let error = FenestraError::new(format!(
             "DEX method has no code item\nnext missing primitive: method {}.{}",
             method.class_descriptor,
             method.display_signature()
@@ -13,7 +13,7 @@ impl DexProgram {
         match self.handle_missing_call(method, None, error)? {
             DexInvocationResult::Void => Ok(DexExecutionResult::Void),
             DexInvocationResult::Value(value) => Ok(DexExecutionResult::Value(value)),
-            _ => Err(WinedroidError::new("invalid diagnostic execution result")),
+            _ => Err(FenestraError::new("invalid diagnostic execution result")),
         }
     }
 
@@ -21,7 +21,7 @@ impl DexProgram {
         &self,
         method: &DexMethodId,
         caller: Option<&str>,
-        error: WinedroidError,
+        error: FenestraError,
     ) -> Result<DexInvocationResult> {
         let signature = format!("{}.{}", method.class_descriptor, method.display_signature());
         let primitive = format!("method {signature}");
@@ -61,7 +61,7 @@ fn diagnostic_return_value(descriptor: &str) -> Result<DexInvocationResult> {
         "F" => DexValue::Float(0.0),
         descriptor if descriptor.starts_with('L') || descriptor.starts_with('[') => DexValue::Null,
         _ => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "invalid return descriptor for missing call: {descriptor}"
             )));
         }

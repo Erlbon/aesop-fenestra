@@ -4960,8 +4960,7 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
 // cite: frameworks-base Canvas.java#Canvas, getWidth, getHeight, getClipBounds
 #[test]
 fn unbacked_canvas_has_empty_native_drawing_layer_for_non_default_display() {
-    let program =
-        DexProgram::with_config(Vec::new(), WinedroidConfig::with_display_size(1000, 600));
+    let program = DexProgram::with_config(Vec::new(), FenestraConfig::with_display_size(1000, 600));
     let canvas = program.allocate_object("Landroid/graphics/Canvas;".to_owned());
 
     assert_eq!(program.fw().canvas_clip_size(&canvas), (0, 0));

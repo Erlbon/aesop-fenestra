@@ -164,7 +164,7 @@ impl dyn FrameworkVm + '_ {
         // cite: frameworks-base ContextImpl.java#getDatabasePath, getDatabasesDir, getDataDir
         let storage = self
             .context_private_storage_kind(context)
-            .ok_or_else(|| WinedroidError::new("SQLite Context has no private-storage identity"))?;
+            .ok_or_else(|| FenestraError::new("SQLite Context has no private-storage identity"))?;
         match self.sqlite_database_storage_path(name, storage)? {
             SqliteDatabaseStorage::Guest {
                 display_path,
@@ -393,7 +393,7 @@ impl dyn FrameworkVm + '_ {
         entries.sort_by(|left, right| left.0.cmp(&right.0));
 
         let (sql, values) = sqlite_insert_sql(table, null_column_hack.as_deref(), entries)?;
-        if std::env::var_os("WINEDROID_SQLITE_TRACE").is_some() {
+        if std::env::var_os("AESOP_FENESTRA_SQLITE_TRACE").is_some() {
             eprintln!(
                 "SQLite insert: database={} sql=`{}` values={}",
                 map_identity_key(&invocation.arguments[0]),
@@ -1037,7 +1037,7 @@ impl dyn FrameworkVm + '_ {
             return Ok(path);
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "SQLite database `{key}` has no registered Context path"
         )))
     }
@@ -1050,12 +1050,12 @@ impl dyn FrameworkVm + '_ {
         // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
         // cite: frameworks-base ContextImpl.java#getDatabasePath, makeFilename
         let Some(database_name) = name else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "SQLiteOpenHelper in-memory databases are not implemented yet\nnext missing primitive: SQLiteOpenHelper in-memory databases",
             ));
         };
         if database_name.is_empty() {
-            return Err(WinedroidError::new("SQLite database name is empty"));
+            return Err(FenestraError::new("SQLite database name is empty"));
         }
         if let Some(filesystem) = self.guest_filesystem() {
             // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
@@ -1063,12 +1063,12 @@ impl dyn FrameworkVm + '_ {
             let guest_path = self
                 .resolve_database_guest_path(storage, database_name)
                 .map_err(|()| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "SQLite database name `{database_name}` contains a path separator"
                     ))
                 })?
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "SQLite database `{database_name}` has no guest filesystem"
                     ))
                 })?;
@@ -1088,7 +1088,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         if database_name.contains('/') {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "SQLite database name `{database_name}` contains a path separator"
             )));
         }
@@ -1103,7 +1103,7 @@ impl dyn FrameworkVm + '_ {
                     self.app_device_data_dir()
                 }
             }) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "SQLite database `{database_name}` has no private-storage root"
                 )));
             };
@@ -1114,7 +1114,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         #[cfg(not(test))]
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "SQLite database `{database_name}` has no guest filesystem"
         )))
     }
@@ -1126,13 +1126,13 @@ impl dyn FrameworkVm + '_ {
         path: &Path,
     ) -> Result<()> {
         let parent = path.parent().ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "SQLite database path has no parent directory `{}`",
                 path.display()
             ))
         })?;
         fs::create_dir_all(parent).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to create SQLite database directory `{}`",
                     parent.display()

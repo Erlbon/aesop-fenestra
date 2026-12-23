@@ -10,8 +10,8 @@ pub(super) fn jit_dex3oat_graph_enabled() -> bool {
 pub(super) fn jit_dex3oat_jit_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        std::env::var_os("WINEDROID_DEX3OAT_JIT").is_some()
-            && std::env::var_os("WINEDROID_DEX3OAT_GRAPH").is_none()
+        std::env::var_os("AESOP_FENESTRA_DEX3OAT_JIT").is_some()
+            && std::env::var_os("AESOP_FENESTRA_DEX3OAT_GRAPH").is_none()
     })
 }
 
@@ -91,7 +91,7 @@ pub(super) struct JitObjectEnv<'a, 'b> {
     pub(super) resume_pc: Option<u32>,
     pub(super) stop_result: Option<DexInvocationResult>,
     pub(super) stop_pc: u32,
-    pub(super) hard_error: Option<WinedroidError>,
+    pub(super) hard_error: Option<FenestraError>,
     pub(super) direct_boxed_return: Option<DexInvocationResult>,
     pub(super) direct_stop_result: Option<(DexInvocationResult, u32)>,
     pub(super) code: &'a DexCodeItem,
@@ -296,7 +296,7 @@ pub(super) extern "C" fn jit_rt_direct_finish(
     let Some(exec_result) = finished else {
         unsafe {
             (*(root_ptr as *mut JitObjectEnv<'_, '_>)).hard_error =
-                Some(WinedroidError::new(format!(
+                Some(FenestraError::new(format!(
                     "direct JIT finish returned no outcome for {}",
                     cached.resolved.method.display_signature()
                 )));
@@ -420,7 +420,7 @@ pub(super) extern "C" fn jit_rt_take_direct_return(
         match outcome {
             Some(res) => jit_apply_invoke_result(env, packed_result, pc, Ok(res)),
             None => {
-                env.hard_error = Some(WinedroidError::new(format!(
+                env.hard_error = Some(FenestraError::new(format!(
                     "direct JIT return status {d_status} missing boxed payload"
                 )));
                 3
@@ -2327,7 +2327,7 @@ pub(super) extern "C" fn jit_rt_invoke(
         let diagnostic_tracing = *DIAGNOSTIC_TRACING.get_or_init(|| {
             method_wall_histogram_enabled()
                 || method_count_histogram_enabled()
-                || cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE")
+                || cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE")
                 || method_trace_prefixes().is_some()
                 || jit_cgdiff_enabled()
         });

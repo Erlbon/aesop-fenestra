@@ -4953,7 +4953,7 @@ fn skipped_frame_intervals_jump_the_clock_to_real_elapsed_time() {
 #[test]
 fn fixed_frame_rate_config_sets_the_choreographer_interval() {
     let config =
-        crate::config::WinedroidConfig::with_frame_rate(crate::config::WinedroidFrameRate::Fixed {
+        crate::config::FenestraConfig::with_frame_rate(crate::config::FenestraFrameRate::Fixed {
             frames_per_second: 120,
         });
     let program = DexProgram::with_resource_context_and_config(
@@ -11872,7 +11872,7 @@ fn intent_string_int_boolean_extras_round_trip_per_aosp() {
         vec![
             intent.clone(),
             DexValue::String(std::rc::Rc::from("label")),
-            DexValue::String(std::rc::Rc::from("winedroid")),
+            DexValue::String(std::rc::Rc::from("aesopfenestra")),
         ],
     );
     invoke(
@@ -11907,7 +11907,7 @@ fn intent_string_int_boolean_extras_round_trip_per_aosp() {
             vec![intent.clone(), DexValue::String(std::rc::Rc::from("label"))]
         ),
         Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("winedroid")
+            std::rc::Rc::from("aesopfenestra")
         )))
     );
     assert_eq!(

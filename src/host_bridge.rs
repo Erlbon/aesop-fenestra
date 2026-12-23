@@ -3,7 +3,7 @@ use std::env;
 use std::process::Command;
 
 use crate::dex_run::DexHostAction;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 #[cfg(not(target_os = "emscripten"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,8 +30,8 @@ fn run_host_action(action: &DexHostAction) -> Result<()> {
 #[cfg(not(target_os = "emscripten"))]
 fn launch_package(package_name: &str) -> Result<()> {
     let executable = env::current_exe().map_err(|error| {
-        WinedroidError::with_source(
-            format!("cannot locate winedroid to launch a package\npackage: {package_name}"),
+        FenestraError::with_source(
+            format!("cannot locate aesopfenestra to launch a package\npackage: {package_name}"),
             error,
         )
     })?;
@@ -41,7 +41,7 @@ fn launch_package(package_name: &str) -> Result<()> {
         .spawn()
         .map(drop)
         .map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to launch package\npackage: {package_name}"),
                 error,
             )
@@ -50,14 +50,14 @@ fn launch_package(package_name: &str) -> Result<()> {
 
 #[cfg(target_os = "emscripten")]
 fn launch_package(package_name: &str) -> Result<()> {
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "launching another package is not available in the web build\npackage: {package_name}"
     )))
 }
 
 #[cfg(not(target_os = "emscripten"))]
 fn open_browser_url(url: &str) -> Result<()> {
-    if env::var_os("WINEDROID_DISABLE_HOST_BROWSER_OPEN").is_some() {
+    if env::var_os("AESOP_FENESTRA_DISABLE_HOST_BROWSER_OPEN").is_some() {
         println!("Host browser open disabled");
         println!("  url: {url}");
         return Ok(());
@@ -68,14 +68,11 @@ fn open_browser_url(url: &str) -> Result<()> {
         .args(&command.arguments)
         .status()
         .map_err(|error| {
-            WinedroidError::with_source(
-                format!("failed to open browser for URL\nurl: {url}"),
-                error,
-            )
+            FenestraError::with_source(format!("failed to open browser for URL\nurl: {url}"), error)
         })?;
 
     if !status.success() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "browser open command failed\nurl: {url}\nstatus: {status}"
         )));
     }
@@ -85,19 +82,19 @@ fn open_browser_url(url: &str) -> Result<()> {
 
 #[cfg(target_os = "emscripten")]
 fn open_browser_url(url: &str) -> Result<()> {
-    if env::var_os("WINEDROID_DISABLE_HOST_BROWSER_OPEN").is_some() {
+    if env::var_os("AESOP_FENESTRA_DISABLE_HOST_BROWSER_OPEN").is_some() {
         println!("Host browser open disabled");
         println!("  url: {url}");
         return Ok(());
     }
 
     extern "C" {
-        fn winedroid_web_open_url(data: *const u8, length: usize) -> i32;
+        fn aesopfenestra_web_open_url(data: *const u8, length: usize) -> i32;
     }
 
-    let opened = unsafe { winedroid_web_open_url(url.as_ptr(), url.len()) };
+    let opened = unsafe { aesopfenestra_web_open_url(url.as_ptr(), url.len()) };
     if opened == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "browser blocked opening URL\nurl: {url}"
         )));
     }
@@ -127,7 +124,7 @@ fn host_browser_open_command(url: &str) -> Result<HostCommand> {
         });
     }
 
-    Err(WinedroidError::new(
+    Err(FenestraError::new(
         "opening browser URLs is not implemented for this host platform\nnext missing primitive: host browser bridge",
     ))
 }

@@ -113,7 +113,7 @@ fn diagnostic_policy_does_not_swallow_unrelated_runtime_errors() {
         current_class_descriptor: None,
         depth: 0,
     };
-    let result = handler.finish_invocation(0, Err(WinedroidError::new("invalid register")));
+    let result = handler.finish_invocation(0, Err(FenestraError::new("invalid register")));
     assert_eq!(result.unwrap_err().to_string(), "invalid register");
 }
 
@@ -169,9 +169,9 @@ fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
         current_class_descriptor: None,
         depth: 0,
     };
-    let error = WinedroidError::with_source(
+    let error = FenestraError::with_source(
         "while executing a callback",
-        WinedroidError::new("next missing primitive: diagnostic wrapped callback"),
+        FenestraError::new("next missing primitive: diagnostic wrapped callback"),
     );
     assert_eq!(
         handler.finish_invocation(0, Err(error)).unwrap(),
@@ -219,7 +219,7 @@ fn diagnostic_policy_groups_repeated_abandoned_calls_under_their_actual_cause() 
         depth: 0,
     };
     for index in [0, 0, 1] {
-        let error = WinedroidError::new("next missing primitive: diagnostic shared cause");
+        let error = FenestraError::new("next missing primitive: diagnostic shared cause");
         handler.finish_invocation(index, Err(error)).unwrap();
     }
     let entries = crate::missing::recorded_entries();

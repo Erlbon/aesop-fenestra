@@ -4,7 +4,7 @@
   (open Support Us, close it, REOPEN the overflow menu, open About, confirm it
   opened, close it back to the keypad). Checkpoints: menu (overflow reopened),
   about (full-screen About), closed (back on the calculator).
-- `<name>.xml`: winedroid's WINEDROID_UI_DUMP output, frozen as the regression
+- `<name>.xml`: aesopfenestra's AESOP_FENESTRA_UI_DUMP output, frozen as the regression
   golden and exact-diffed by validate.sh. Regenerate deliberately after an
   intended projection change.
 - No `<name>.reference.xml` captured yet — capture on the emulator with

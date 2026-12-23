@@ -674,13 +674,13 @@ mod tests {
         DexArrayWrite, DexExecutionResult, DexInvocation, DexInvocationHandler,
         DexInvocationResult, DexNewArray, DexObjectRef, DexValue,
     };
-    use crate::error::{Result, WinedroidError};
+    use crate::error::{FenestraError, Result};
 
     struct NoInvoke;
 
     impl DexInvocationHandler for NoInvoke {
         fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-            Err(WinedroidError::new(
+            Err(FenestraError::new(
                 "differential test method invoked nothing",
             ))
         }
@@ -694,13 +694,13 @@ mod tests {
     fn object_id(value: &DexValue) -> Result<usize> {
         match value {
             DexValue::Object(DexObjectRef { id, .. }) => Ok(*id as usize),
-            other => Err(WinedroidError::new(format!("not an array ref: {other:?}"))),
+            other => Err(FenestraError::new(format!("not an array ref: {other:?}"))),
         }
     }
 
     impl DexInvocationHandler for IntArrayHeap {
         fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-            Err(WinedroidError::new("int-array test invoked nothing"))
+            Err(FenestraError::new("int-array test invoked nothing"))
         }
         fn allocate_array(&mut self, array: DexNewArray) -> Result<DexValue> {
             let id = self.arrays.len();
@@ -720,7 +720,7 @@ mod tests {
         }
         fn write_array(&mut self, write: DexArrayWrite) -> Result<()> {
             let DexValue::Int(value) = write.value else {
-                return Err(WinedroidError::new("int-array write of a non-int"));
+                return Err(FenestraError::new("int-array write of a non-int"));
             };
             self.arrays[object_id(&write.array)?][write.index as usize] = value;
             Ok(())

@@ -4,7 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 #[cfg(not(windows))]
 const HOST_HOME_VARIABLE: &str = "HOME";
@@ -17,14 +17,14 @@ fn host_home_directory(lookup: impl Fn(&str) -> Option<OsString>) -> Option<OsSt
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WinedroidPrefix {
+pub struct FenestraPrefix {
     root: PathBuf,
 }
 
-impl WinedroidPrefix {
+impl FenestraPrefix {
     pub fn default() -> Result<Self> {
         Self::resolve(
-            env::var_os("WINEDROID_PREFIX"),
+            env::var_os("AESOP_FENESTRA_PREFIX"),
             host_home_directory(|name| env::var_os(name)),
         )
     }
@@ -32,7 +32,7 @@ impl WinedroidPrefix {
     fn resolve(prefix_env: Option<OsString>, home_env: Option<OsString>) -> Result<Self> {
         if let Some(prefix) = prefix_env {
             if prefix.is_empty() {
-                return Err(WinedroidError::new("WINEDROID_PREFIX is set but empty"));
+                return Err(FenestraError::new("AESOP_FENESTRA_PREFIX is set but empty"));
             }
 
             return Ok(Self {
@@ -41,13 +41,13 @@ impl WinedroidPrefix {
         }
 
         let Some(home) = home_env else {
-            return Err(WinedroidError::new(format!(
-                "neither WINEDROID_PREFIX nor {HOST_HOME_VARIABLE} is set, so the winedroid prefix cannot be resolved"
+            return Err(FenestraError::new(format!(
+                "neither AESOP_FENESTRA_PREFIX nor {HOST_HOME_VARIABLE} is set, so the aesopfenestra prefix cannot be resolved"
             )));
         };
 
         Ok(Self {
-            root: PathBuf::from(home).join(".winedroid").join("default"),
+            root: PathBuf::from(home).join(".aesopfenestra").join("default"),
         })
     }
 
@@ -84,7 +84,7 @@ fn reject_case_folded_package_collision(apps_root: &Path, package_name: &str) ->
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!(
                     "failed to inspect installed apps directory `{}`",
                     apps_root.display()
@@ -95,7 +95,7 @@ fn reject_case_folded_package_collision(apps_root: &Path, package_name: &str) ->
     };
     for entry in entries {
         let entry = entry.map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to inspect installed apps directory `{}`",
                     apps_root.display()
@@ -107,7 +107,7 @@ fn reject_case_folded_package_collision(apps_root: &Path, package_name: &str) ->
             continue;
         };
         if existing != package_name && existing.eq_ignore_ascii_case(package_name) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package `{package_name}` conflicts with installed package directory `{existing}`"
             )));
         }
@@ -118,11 +118,11 @@ fn reject_case_folded_package_collision(apps_root: &Path, package_name: &str) ->
 
 fn validate_package_name(package_name: &str) -> Result<()> {
     if package_name.is_empty() {
-        return Err(WinedroidError::new("package name is empty"));
+        return Err(FenestraError::new("package name is empty"));
     }
 
     if package_name.starts_with('.') || package_name.ends_with('.') {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package name `{package_name}` cannot start or end with a dot"
         )));
     }
@@ -136,7 +136,7 @@ fn validate_package_name(package_name: &str) -> Result<()> {
 
 fn validate_package_part(package_name: &str, part: &str) -> Result<()> {
     if part.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "package name `{package_name}` contains an empty segment"
         )));
     }
@@ -145,7 +145,7 @@ fn validate_package_part(package_name: &str, part: &str) -> Result<()> {
         let is_valid = character.is_ascii_alphanumeric() || character == '_';
 
         if !is_valid {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "package name `{package_name}` contains unsupported character `{character}`"
             )));
         }
@@ -160,20 +160,20 @@ mod tests {
 
     #[test]
     fn builds_app_dir_for_valid_package_name() {
-        let prefix = WinedroidPrefix::from_root(PathBuf::from("/tmp/winedroid-test"));
+        let prefix = FenestraPrefix::from_root(PathBuf::from("/tmp/aesopfenestra-test"));
         let app_dir = prefix
             .app_dir("com.example.app")
             .expect("package should be accepted");
 
         assert_eq!(
             app_dir,
-            PathBuf::from("/tmp/winedroid-test/apps/com.example.app")
+            PathBuf::from("/tmp/aesopfenestra-test/apps/com.example.app")
         );
     }
 
     #[test]
     fn rejects_package_name_with_path_separator() {
-        let prefix = WinedroidPrefix::from_root(PathBuf::from("/tmp/winedroid-test"));
+        let prefix = FenestraPrefix::from_root(PathBuf::from("/tmp/aesopfenestra-test"));
         let error = prefix
             .app_dir("com.example/evil")
             .expect_err("package should be rejected");
@@ -187,13 +187,13 @@ mod tests {
     #[test]
     fn rejects_a_case_folded_installed_package_collision() {
         let root = std::env::temp_dir().join(format!(
-            "winedroid-prefix-case-collision-{}",
+            "aesopfenestra-prefix-case-collision-{}",
             std::process::id()
         ));
         fs::remove_dir_all(&root).ok();
         fs::create_dir_all(root.join("apps/com.example"))
             .expect("installed package directory should exist");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
 
         let error = prefix
             .app_dir("com.Example")
@@ -212,57 +212,56 @@ mod tests {
 
     #[test]
     fn config_path_lives_at_prefix_root() {
-        let prefix = WinedroidPrefix::from_root(PathBuf::from("/tmp/winedroid-test"));
+        let prefix = FenestraPrefix::from_root(PathBuf::from("/tmp/aesopfenestra-test"));
 
         assert_eq!(
             prefix.config_path(),
-            PathBuf::from("/tmp/winedroid-test/config.json")
+            PathBuf::from("/tmp/aesopfenestra-test/config.json")
         );
     }
 
     #[test]
-    fn winedroid_prefix_env_overrides_home() {
-        let prefix = WinedroidPrefix::resolve(
-            Some(OsString::from("/tmp/winedroid-prefix")),
+    fn aesopfenestra_prefix_env_overrides_home() {
+        let prefix = FenestraPrefix::resolve(
+            Some(OsString::from("/tmp/aesopfenestra-prefix")),
             Some(OsString::from("/Users/someone")),
         )
         .expect("prefix should resolve");
 
-        assert_eq!(prefix.root(), &PathBuf::from("/tmp/winedroid-prefix"));
+        assert_eq!(prefix.root(), &PathBuf::from("/tmp/aesopfenestra-prefix"));
     }
 
     #[test]
     fn home_provides_the_default_prefix_when_env_is_unset() {
-        let prefix = WinedroidPrefix::resolve(None, Some(OsString::from("/Users/someone")))
+        let prefix = FenestraPrefix::resolve(None, Some(OsString::from("/Users/someone")))
             .expect("prefix should resolve");
 
         assert_eq!(
             prefix.root(),
-            &PathBuf::from("/Users/someone/.winedroid/default")
+            &PathBuf::from("/Users/someone/.aesopfenestra/default")
         );
     }
 
     #[test]
-    fn empty_winedroid_prefix_fails_loudly() {
-        let error = WinedroidPrefix::resolve(
+    fn empty_aesopfenestra_prefix_fails_loudly() {
+        let error = FenestraPrefix::resolve(
             Some(OsString::new()),
             Some(OsString::from("/Users/someone")),
         )
         .expect_err("empty prefix should be rejected");
 
         assert!(
-            error.to_string().contains("WINEDROID_PREFIX"),
+            error.to_string().contains("AESOP_FENESTRA_PREFIX"),
             "unexpected error: {error}"
         );
     }
 
     #[test]
     fn missing_prefix_and_home_fails_loudly() {
-        let error =
-            WinedroidPrefix::resolve(None, None).expect_err("no prefix source should error");
+        let error = FenestraPrefix::resolve(None, None).expect_err("no prefix source should error");
 
         assert!(
-            error.to_string().contains("WINEDROID_PREFIX"),
+            error.to_string().contains("AESOP_FENESTRA_PREFIX"),
             "unexpected error: {error}"
         );
         assert!(

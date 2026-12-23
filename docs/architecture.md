@@ -5,8 +5,8 @@
 Runtime boundary
 ----------------
 
-winedroid is not a VM, emulator, container wrapper, or hidden Android install.
-The runtime must be owned by winedroid.
+aesopfenestra is not a VM, emulator, container wrapper, or hidden Android install.
+The runtime must be owned by aesopfenestra.
 
 Out of scope:
 
@@ -20,15 +20,15 @@ Out of scope:
 In scope:
 
 - parsing APKs, manifests, resources, DEX files, and native libraries
-- executing DEX through ART or a winedroid-owned DEX runtime strategy
+- executing DEX through ART or a aesopfenestra-owned DEX runtime strategy
 - Android framework class compatibility
-- winedroid-owned package, activity, resource, lifecycle, and service models
+- aesopfenestra-owned package, activity, resource, lifecycle, and service models
 - Android ELF loading with a Bionic-compatible runtime
 - native CPU translation when APK ABI and host CPU differ
 - host-native windows, input, storage, networking, clipboard, and permissions
 
 The distinction matters: ART is a managed bytecode runtime, not a hardware or
-system VM. Reusing ART is acceptable only if winedroid owns the surrounding
+system VM. Reusing ART is acceptable only if aesopfenestra owns the surrounding
 process model and services instead of booting Android.
 
 Architecture laws
@@ -43,7 +43,7 @@ modules.
 - Do not replace implemented paths with stubs during refactors.
 - Unsupported Android behavior must be explicit. Best-effort execution logs
   missing calls and substitutes diagnostic return values at the call boundary;
-  WINEDROID_STRICT=1 rejects them. Neither mode treats substitutes as implemented
+  AESOP_FENESTRA_STRICT=1 rejects them. Neither mode treats substitutes as implemented
   behavior. Runtime errors and guest exceptions still propagate.
 - No app-specific rendering hacks. Compatibility work must become a generic
   Android/runtime primitive.

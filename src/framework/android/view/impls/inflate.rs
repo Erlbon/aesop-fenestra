@@ -268,13 +268,13 @@ impl dyn FrameworkVm + '_ {
         initialization_depth: Option<usize>,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != expected_argument_count {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "LayoutInflater.inflate expected {expected_argument_count} arguments, got {}",
                 invocation.arguments.len()
             )));
         }
         let DexValue::Int(layout_id) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "LayoutInflater.inflate requires an integer layout ID\nargument: {}",
                 invocation.arguments[1]
             )));
@@ -548,7 +548,7 @@ impl dyn FrameworkVm + '_ {
         instance_id: Option<u64>,
     ) -> Result<()> {
         if depth > 16 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "layout include depth exceeded for layout 0x{layout_id:08x}"
             )));
         }
@@ -670,7 +670,7 @@ impl dyn FrameworkVm + '_ {
                 .map(|parser| parser.position = XmlParserPosition::Event(event_index))
                 .is_some();
             if !positioned {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "inflated layout lost its active XML parser\nlayout: 0x{layout_id:08x}"
                 )));
             }
@@ -877,12 +877,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
                 "View.onFinishInflate did not complete normally\nclass: {class_descriptor}"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "View.onFinishInflate did not complete normally\nclass: {class_descriptor}"
                 )))
             }
@@ -913,14 +913,14 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Int(_)
                 | DexExecutionResult::Value(_)
                 | DexExecutionResult::Throw(_) => {
-                    Err(WinedroidError::new(format!(
+                    Err(FenestraError::new(format!(
                         "inflated view constructor did not complete normally\nclass: {class_descriptor}\nmethod: {}",
                         resolved.method.display_signature()
                     )))
                 }
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    Err(WinedroidError::new(format!(
+                    Err(FenestraError::new(format!(
                         "inflated view constructor did not complete normally\nclass: {class_descriptor}\nmethod: {}",
                         resolved.method.display_signature()
                     )))
@@ -930,7 +930,7 @@ impl dyn FrameworkVm + '_ {
 
         // cite: frameworks-base LayoutInflater.java#createView, mConstructorSignature
         if self.load_class(&class_descriptor).is_some() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "inflated DEX view lacks required constructor\nclass: {class_descriptor}\nconstructor: (Landroid/content/Context;Landroid/util/AttributeSet;)V"
             )));
         }

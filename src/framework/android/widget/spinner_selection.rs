@@ -110,7 +110,7 @@ impl dyn FrameworkVm + '_ {
                 ],
             };
             self.write_view_click_listener(&bind)
-                .ok_or_else(|| WinedroidError::new("Spinner could not bind its click listener"))?;
+                .ok_or_else(|| FenestraError::new("Spinner could not bind its click listener"))?;
         }
         Ok(())
     }

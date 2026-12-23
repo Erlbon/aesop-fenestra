@@ -1,7 +1,7 @@
 use std::io;
 use std::sync::OnceLock;
 
-pub(crate) const HOST_CLIPBOARD_ENV: &str = "WINEDROID_HOST_CLIPBOARD";
+pub(crate) const HOST_CLIPBOARD_ENV: &str = "AESOP_FENESTRA_HOST_CLIPBOARD";
 
 const HOST_SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 
@@ -39,8 +39,8 @@ fn enabled_from_environment() -> bool {
             raw.unwrap_or_default()
         );
     }
-    let headless = std::env::var_os("WINEDROID_HEADLESS").is_some();
-    let automated = std::env::var_os("WINEDROID_AUTOMATION_SCRIPT").is_some();
+    let headless = std::env::var_os("AESOP_FENESTRA_HEADLESS").is_some();
+    let automated = std::env::var_os("AESOP_FENESTRA_AUTOMATION_SCRIPT").is_some();
     resolve_enabled(setting, headless, automated)
 }
 
@@ -396,7 +396,7 @@ mod tests {
         #[test]
         #[ignore = "replaces the text on the real Windows clipboard"]
         fn real_windows_clipboard_round_trip() {
-            let text = "WineDroid W4 clipboard test: blåbær \u{1F600}\nline two";
+            let text = "Aesop Fenestra W4 clipboard test: blåbær \u{1F600}\nline two";
             super::super::platform::write_text(text).expect("write clipboard");
             assert_eq!(
                 super::super::platform::read_text().expect("read clipboard"),

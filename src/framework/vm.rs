@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use crate::config::{DisplaySize, WinedroidConfig};
+use crate::config::{DisplaySize, FenestraConfig};
 use crate::dex::{DexClassDef, DexEncodedMethod, DexFieldId, DexFile, DexMethodId};
 use crate::dex_interpreter::{
     DexExecutionResult, DexGeneratedException, DexInvocation, DexInvokeKind, DexParkedExecution,
@@ -324,7 +324,7 @@ pub(crate) trait FrameworkVm {
     fn value_uses_direct_map_key_only(&self, value: &DexValue) -> bool;
 
     fn display_size(&self) -> DisplaySize;
-    fn config(&self) -> &WinedroidConfig;
+    fn config(&self) -> &FenestraConfig;
     fn cached_apk(&self) -> Option<&std::sync::Arc<crate::apk::CachedApk>>;
     fn package_name(&self) -> Option<&str>;
     fn installed_package(

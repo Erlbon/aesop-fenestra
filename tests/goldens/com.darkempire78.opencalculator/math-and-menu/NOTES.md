@@ -4,7 +4,7 @@
   (1 + 2 x 3 / 4 = 2.5, then overflow menu, Support Us dialog, Close).
   Checkpoints: home, result, menu (overflow open), support (dialog),
   closed (back on the calculator).
-- `<name>.xml`: winedroid's WINEDROID_UI_DUMP output, frozen as the regression
+- `<name>.xml`: aesopfenestra's AESOP_FENESTRA_UI_DUMP output, frozen as the regression
   golden. validate.sh replays the journey headless and requires an exact
   `diff` match. Regenerate deliberately after an intended projection change.
 - `<name>.reference.xml`: the same checkpoints on real Android for parity work
@@ -13,7 +13,7 @@
   arm64-v8a, google_apis_playstore image, 1080x2400. Captured 2026-07-17 with
   scripts/capture_oracle.sh.
 - Known divergence at capture time (scripts/diff_ui_dump.py), all real
-  winedroid defects to fix, each of which should change a golden deliberately:
+  aesopfenestra defects to fix, each of which should change a golden deliberately:
     - home/result/closed: `resultDisplay` classed View not TextView; missing
       `history_sliding_layout_button` and clickable `constraintLayout3`; extra
       hidden `history_recylcle_view`; keypad bounds drift ~0.05-0.07 and the

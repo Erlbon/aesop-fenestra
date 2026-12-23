@@ -75,7 +75,7 @@ mod ui;
 mod vm_abi;
 mod window_manager;
 
-pub use error::{Result, WinedroidError};
+pub use error::{FenestraError, Result};
 
 pub fn run_cli() -> Result<()> {
     cli::run()

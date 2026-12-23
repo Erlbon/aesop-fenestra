@@ -2,7 +2,7 @@ use std::env;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::frame_clock::FrameClock;
 use crate::host_window::session::{
     self, ActiveClickHandlerGuard, ActiveRenderSurfaceGuard, SessionLoopHost, SessionSurfaceHost,
@@ -11,12 +11,12 @@ use crate::host_window::session::{
 use crate::host_window::{ActivityClickHandler, ActivityWindowRequest};
 
 pub(in crate::host_window) fn headless_requested() -> Result<bool> {
-    let value = match env::var("WINEDROID_HEADLESS") {
+    let value = match env::var("AESOP_FENESTRA_HEADLESS") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(false),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_HEADLESS",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_HEADLESS",
                 error,
             ));
         }

@@ -2399,7 +2399,7 @@ fn builtin_dialog_set_content_view_links_content_view_to_decor() {
 // cite: frameworks-base WindowMetrics.java#getBounds
 #[test]
 fn display_and_window_metrics_share_configured_non_default_dimensions() {
-    let config = WinedroidConfig::with_display_size(600, 1000);
+    let config = FenestraConfig::with_display_size(600, 1000);
     let program = DexProgram::with_config(Vec::new(), config);
     let display_int_getter = |name: &str| DexMethodId {
         class_descriptor: "Landroid/view/Display;".to_owned(),

@@ -75,7 +75,7 @@ env \
         --target wasm32-unknown-emscripten \
         --no-default-features \
         --features audio-decode \
-        --bin winedroid_web
+        --bin aesopfenestra_web
 
-cp "$target_dir/winedroid_web.js" "$distribution_dir/winedroid.js"
-cp "$target_dir/winedroid_web.wasm" "$distribution_dir/winedroid_web.wasm"
+cp "$target_dir/aesopfenestra_web.js" "$distribution_dir/aesopfenestra.js"
+cp "$target_dir/aesopfenestra_web.wasm" "$distribution_dir/aesopfenestra_web.wasm"

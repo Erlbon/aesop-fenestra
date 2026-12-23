@@ -5,7 +5,7 @@ const loader = document.getElementById("loader");
 const progressBar = document.getElementById("progress-bar");
 const progressFill = document.getElementById("progress-fill");
 const screen = document.getElementById("phone-screen");
-const canvas = document.getElementById("winedroid-canvas");
+const canvas = document.getElementById("aesopfenestra-canvas");
 const shell = screen.closest(".phone-shell");
 
 const MAX_DISPLAY_DIMENSION = 4096;
@@ -101,7 +101,7 @@ document.addEventListener("paste", function (event) {
   }
 });
 
-document.addEventListener("winedroid-status", function (event) {
+document.addEventListener("aesopfenestra-status", function (event) {
   if (!event.detail.failed) {
     return;
   }
@@ -115,7 +115,7 @@ document.addEventListener("winedroid-status", function (event) {
   }
 });
 
-document.addEventListener("winedroid-frame", function () {
+document.addEventListener("aesopfenestra-frame", function () {
   if (runtimeState !== "starting") {
     return;
   }
@@ -168,14 +168,14 @@ async function launch(file) {
       throw runtimeFailure;
     }
 
-    Module.FS.mkdirTree("/winedroid-upload");
-    Module.FS.writeFile("/winedroid-upload/app.apk", bytes);
+    Module.FS.mkdirTree("/aesopfenestra-upload");
+    Module.FS.writeFile("/aesopfenestra-upload/app.apk", bytes);
     setProgress(66);
     await nextPaint();
 
     let launchResult = 0;
     try {
-      launchResult = Module._winedroid_web_launch(
+      launchResult = Module._aesopfenestra_web_launch(
         displaySize.width,
         displaySize.height,
       );
@@ -185,7 +185,7 @@ async function launch(file) {
       }
     }
     if (launchResult !== 0) {
-      throw new Error(lastRuntimeError || "winedroid could not start this APK.");
+      throw new Error(lastRuntimeError || "aesopfenestra could not start this APK.");
     }
 
     runtimeState = "starting";
@@ -326,7 +326,7 @@ function showFailure(error, retry) {
   canvas.hidden = true;
   dropZone.hidden = false;
   dropZone.setAttribute("aria-disabled", String(!retry));
-  promptText.textContent = retry ? "couldn't open apk" : "winedroid stopped";
+  promptText.textContent = retry ? "couldn't open apk" : "aesopfenestra stopped";
   promptText.setAttribute("title", failure.message);
   input.disabled = !retry;
   if (retry) {
