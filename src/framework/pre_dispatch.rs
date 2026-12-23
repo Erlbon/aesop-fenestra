@@ -243,9 +243,19 @@ impl dyn FrameworkVm + '_ {
         invocation: &DexInvocation,
         depth: usize,
     ) -> Result<Option<DexExecutionResult>> {
-        if method.class_descriptor == "Ljava/lang/StringBuilder;"
-            && method.name == "append"
-            && proto_descriptor == "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
+        // cite: libcore StringBuilder.java#append
+        // cite: libcore StringBuffer.java#append
+        if method.name == "append"
+            && matches!(
+                (method.class_descriptor.as_str(), proto_descriptor),
+                (
+                    "Ljava/lang/StringBuilder;",
+                    "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
+                ) | (
+                    "Ljava/lang/StringBuffer;",
+                    "(Ljava/lang/Object;)Ljava/lang/StringBuffer;"
+                )
+            )
         {
             let value = self.append_string_builder_object(invocation, depth)?;
             return Ok(Some(DexExecutionResult::Value(value)));
