@@ -746,7 +746,7 @@ impl dyn FrameworkVm + '_ {
                     current = (*x, *y);
                     points.push(current);
                 }
-                PathOp::RLineTo { dx, dy } => {
+                PathOp::RMoveTo { dx, dy } | PathOp::RLineTo { dx, dy } => {
                     current = (current.0 + dx, current.1 + dy);
                     points.push(current);
                 }
@@ -886,6 +886,28 @@ impl dyn FrameworkVm + '_ {
             .entry(map_identity_key(&invocation.arguments[0]))
             .or_default()
             .push(PathOp::LineTo { x, y });
+
+        Some(())
+    }
+
+    pub(crate) fn path_r_move_to(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 3 {
+            return None;
+        }
+
+        if !dex_value_is_object_like(&invocation.arguments[0]) {
+            return None;
+        }
+
+        let dx = canvas_float_argument(&invocation.arguments[1])?;
+        let dy = canvas_float_argument(&invocation.arguments[2])?;
+        self.framework()
+            .graphics
+            .borrow_mut()
+            .path_ops
+            .entry(map_identity_key(&invocation.arguments[0]))
+            .or_default()
+            .push(PathOp::RMoveTo { dx, dy });
 
         Some(())
     }
@@ -4407,7 +4429,7 @@ fn transform_path_op(op: &mut PathOp, matrix: &[f32; 9]) -> bool {
             (*x, *y) = matrix_map_point(matrix, *x, *y);
             true
         }
-        PathOp::RLineTo { dx, dy } => {
+        PathOp::RMoveTo { dx, dy } | PathOp::RLineTo { dx, dy } => {
             (*dx, *dy) = matrix_map_vector(matrix, *dx, *dy);
             true
         }

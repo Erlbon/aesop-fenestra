@@ -58,6 +58,10 @@ pub enum ActivityRuntimeCanvasPathOp {
         x: f32,
         y: f32,
     },
+    RMoveTo {
+        dx: f32,
+        dy: f32,
+    },
     RLineTo {
         dx: f32,
         dy: f32,

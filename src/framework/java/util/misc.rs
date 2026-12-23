@@ -121,6 +121,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/String;",
                 handler: locale_get_language,
             },
+            // cite: libcore Locale.java#getScript, toLanguageTag
+            MethodSpec {
+                name: "getScript",
+                proto: "()Ljava/lang/String;",
+                handler: locale_get_script,
+            },
+            MethodSpec {
+                name: "toLanguageTag",
+                proto: "()Ljava/lang/String;",
+                handler: locale_to_language_tag,
+            },
             MethodSpec {
                 name: "getDisplayLanguage",
                 proto: "()Ljava/lang/String;",
@@ -668,4 +679,64 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
+}
+
+// cite: libcore Locale.java#ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN, toLanguageTag
+fn locale_subtags(value: Option<&DexValue>) -> Option<(String, String, String)> {
+    let Some(DexValue::Reference(reference)) = value else {
+        return None;
+    };
+    let tag = match reference.strip_prefix("Ljava/util/Locale;:")? {
+        "ROOT" => "",
+        "default" | "US" => "en-US",
+        "UK" => "en-GB",
+        "ENGLISH" => "en",
+        "CANADA" => "en-CA",
+        "CANADA_FRENCH" => "fr-CA",
+        "FRANCE" => "fr-FR",
+        "GERMAN" => "de",
+        tag => tag,
+    };
+    let mut parts = tag.split(['-', '_']);
+    let language = parts.next().unwrap_or("").to_ascii_lowercase();
+    let mut script = String::new();
+    let mut region = String::new();
+    for part in parts {
+        if part.len() == 4 && part.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+            script = part[..1].to_ascii_uppercase() + &part[1..].to_ascii_lowercase();
+        } else if part.len() == 2 || part.len() == 3 {
+            region = part.to_ascii_uppercase();
+            break;
+        } else {
+            return None;
+        }
+    }
+    Some((language, script, region))
+}
+
+fn locale_string(text: String) -> DexExecutionResult {
+    DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(text)))
+}
+
+fn locale_get_script(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(locale_subtags(call.arg(0)).map(|(_, script, _)| locale_string(script)))
+}
+
+fn locale_to_language_tag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(
+        locale_subtags(call.arg(0)).map(|(language, script, region)| {
+            let mut tag = if language.is_empty() {
+                "und".to_owned()
+            } else {
+                language
+            };
+            for subtag in [script, region] {
+                if !subtag.is_empty() {
+                    tag.push('-');
+                    tag.push_str(&subtag);
+                }
+            }
+            locale_string(tag)
+        }),
+    )
 }

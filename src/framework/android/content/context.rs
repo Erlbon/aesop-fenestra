@@ -132,6 +132,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Z",
                 handler: delete_file,
             },
+            // cite: frameworks-base Context.java#openFileInput
+            MethodSpec {
+                name: "openFileInput",
+                proto: "(Ljava/lang/String;)Ljava/io/FileInputStream;",
+                handler: open_file_input,
+            },
             // cite: frameworks-base Context.java#getFilesDir
             MethodSpec {
                 name: "getFilesDir",
@@ -613,6 +619,13 @@ fn delete_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         return Ok(None);
     };
     Ok(call.vm().context_delete_file(invocation))
+}
+
+fn open_file_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call.vm().context_open_file_input(invocation))
 }
 
 fn get_database_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

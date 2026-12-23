@@ -2234,6 +2234,9 @@ fn runtime_canvas_path(ops: &[crate::ui::ActivityRuntimeCanvasPathOp]) -> skia_s
             crate::ui::ActivityRuntimeCanvasPathOp::LineTo { x, y } => {
                 builder.line_to(Point::new(*x, *y));
             }
+            crate::ui::ActivityRuntimeCanvasPathOp::RMoveTo { dx, dy } => {
+                builder.r_move_to((*dx, *dy));
+            }
             crate::ui::ActivityRuntimeCanvasPathOp::RLineTo { dx, dy } => {
                 builder.r_line_to((*dx, *dy));
             }

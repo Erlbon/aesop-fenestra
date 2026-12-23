@@ -71,6 +71,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(FF)V",
                 handler: move_to,
             },
+            // cite: frameworks-base Path.java#rMoveTo
+            MethodSpec {
+                name: "rMoveTo",
+                proto: "(FF)V",
+                handler: r_move_to,
+            },
             // cite: frameworks-base Path.java#lineTo
             MethodSpec {
                 name: "lineTo",
@@ -256,6 +262,16 @@ fn line_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(call
         .vm()
         .path_line_to(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn r_move_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .path_r_move_to(invocation)
         .map(|()| DexExecutionResult::Void))
 }
 

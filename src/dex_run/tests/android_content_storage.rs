@@ -255,6 +255,31 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
     };
     assert_eq!(FrameworkVm::array_len(&program, &names), Some(1));
 
+    // cite: frameworks-base ContextImpl.java#openFileInput
+    let open = test_method(
+        "Landroid/content/Context;",
+        "openFileInput",
+        "Ljava/io/FileInputStream;",
+        &["Ljava/lang/String;"],
+    );
+    let open_named = |name: &str| {
+        program.invoke_builtin_method(
+            &open,
+            Some(&test_invocation(vec![
+                context.clone(),
+                DexValue::String(std::rc::Rc::from(name)),
+            ])),
+        )
+    };
+    assert!(matches!(
+        open_named("keep.txt"),
+        Some(DexExecutionResult::Value(_))
+    ));
+    assert!(matches!(
+        open_named("drop.txt"),
+        Some(DexExecutionResult::Throw(_))
+    ));
+
     fs::remove_dir_all(app_dir).ok();
 }
 

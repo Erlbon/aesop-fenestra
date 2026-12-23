@@ -94,6 +94,10 @@ fn path_segments(ops: &[PathOp]) -> Vec<((f32, f32), (f32, f32))> {
                 segments.push((cur, (x, y)));
                 cur = (x, y);
             }
+            PathOp::RMoveTo { dx, dy } => {
+                cur = (cur.0 + dx, cur.1 + dy);
+                contour_start = cur;
+            }
             PathOp::RLineTo { dx, dy } => {
                 let next = (cur.0 + dx, cur.1 + dy);
                 segments.push((cur, next));
