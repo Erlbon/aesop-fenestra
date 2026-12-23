@@ -536,6 +536,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Object;",
                 handler: future_task_get,
             },
+            // cite: libcore FutureTask.java#get
+            MethodSpec {
+                name: "get",
+                proto: "(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;",
+                handler: future_task_get,
+            },
             MethodSpec {
                 name: "run",
                 proto: "()V",

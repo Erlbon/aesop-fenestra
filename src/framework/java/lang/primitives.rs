@@ -29,6 +29,12 @@ const NUMBER_METHODS: &[MethodSpec] = &[
         proto: "()D",
         handler: double_double_value,
     },
+    // cite: libcore Number.java#shortValue
+    MethodSpec {
+        name: "shortValue",
+        proto: "()S",
+        handler: integer_short_value,
+    },
 ];
 
 const BOOLEAN_METHODS: &[MethodSpec] = &[
@@ -181,6 +187,12 @@ const INTEGER_METHODS: &[MethodSpec] = &[
         name: "toString",
         proto: "(I)Ljava/lang/String;",
         handler: integer_to_string_dec,
+    },
+    // cite: libcore Integer.java#shortValue
+    MethodSpec {
+        name: "shortValue",
+        proto: "()S",
+        handler: integer_short_value,
     },
 ];
 
@@ -835,6 +847,17 @@ fn integer_int_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .vm()
         .integer_int_value(invocation)
         .map(DexExecutionResult::Int))
+}
+
+// cite: libcore Integer.java#shortValue
+fn integer_short_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .integer_int_value(invocation)
+        .map(|value| DexExecutionResult::Int(i32::from(value as i16))))
 }
 
 fn integer_number_of_leading_zeros(

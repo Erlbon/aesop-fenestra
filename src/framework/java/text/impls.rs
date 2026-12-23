@@ -19,6 +19,44 @@ fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
     })
 }
 
+// cite: libcore Matcher.java#appendExpandedReplacement
+fn regex_replacement(java: &str) -> Option<String> {
+    let mut result = String::with_capacity(java.len());
+    let mut chars = java.chars().peekable();
+    while let Some(current) = chars.next() {
+        match current {
+            '\\' => match chars.next()? {
+                '$' => result.push_str("$$"),
+                literal => result.push(literal),
+            },
+            '$' => {
+                let named = chars.next_if_eq(&'{').is_some();
+                let mut group = String::new();
+                while let Some(next) = chars
+                    .next_if(|next| next.is_ascii_digit() || (named && next.is_ascii_alphabetic()))
+                {
+                    group.push(next);
+                }
+                if group.is_empty() || (named && chars.next() != Some('}')) {
+                    return None;
+                }
+                result.push_str("${");
+                result.push_str(&group);
+                result.push('}');
+            }
+            literal => result.push(literal),
+        }
+    }
+    Some(result)
+}
+
+// cite: libcore String.java#replaceAll
+pub(crate) fn regex_replace_all(text: &str, pattern: &str, replacement: &str) -> Option<String> {
+    let regex = cached_regex(&translate_java_regex_quoting(pattern))?;
+    let replacement = regex_replacement(replacement)?;
+    Some(regex.replace_all(text, replacement.as_str()).to_string())
+}
+
 impl dyn FrameworkVm + '_ {
     pub(crate) fn break_iterator_get_line_instance(
         &self,
@@ -566,9 +604,10 @@ impl dyn FrameworkVm + '_ {
         let state = runtime.regex_matchers.get(&matcher_key)?;
         let regex = cached_regex(&state.pattern)?;
 
+        let replacement = regex_replacement(replacement)?;
         Some(
             regex
-                .replace_all(&state.input, replacement.as_ref())
+                .replace_all(&state.input, replacement.as_str())
                 .to_string(),
         )
     }
@@ -4430,6 +4469,30 @@ pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
     }
 }
 
+// cite: libcore Pattern.java#Lower, Upper, ASCII, Alpha, Digit, Alnum, Punct, Graph, Print, Blank, Cntrl, XDigit, Space
+fn posix_class<'a>(
+    escape: char,
+    after: &std::iter::Peekable<std::str::Chars<'a>>,
+) -> Option<(String, std::iter::Peekable<std::str::Chars<'a>>)> {
+    let negation = match escape {
+        'p' => "",
+        'P' => "^",
+        _ => return None,
+    };
+    let mut rest = after.clone();
+    rest.next_if_eq(&'{')?;
+    let name: String = std::iter::from_fn(|| rest.next_if(|next| *next != '}')).collect();
+    rest.next_if_eq(&'}')?;
+    let posix = [
+        "Lower", "Upper", "ASCII", "Alpha", "Digit", "Alnum", "Punct", "Graph", "Print", "Blank",
+        "Cntrl", "XDigit", "Space",
+    ];
+    posix.contains(&name.as_str()).then(|| {
+        let name = name.to_ascii_lowercase();
+        (format!("[[:{negation}{name}:]]"), rest)
+    })
+}
+
 // cite: libcore Pattern.java#RemoveQEQuoting
 pub(crate) fn translate_java_regex_quoting(pattern: &str) -> String {
     let mut result = String::with_capacity(pattern.len());
@@ -4454,6 +4517,11 @@ pub(crate) fn translate_java_regex_quoting(pattern: &str) -> String {
                 result.push_str(&regex::escape(&literal));
             }
             Some(escaped) => {
+                if let Some((class, rest)) = posix_class(escaped, &chars) {
+                    result.push_str(&class);
+                    chars = rest;
+                    continue;
+                }
                 result.push('\\');
                 result.push(escaped);
             }

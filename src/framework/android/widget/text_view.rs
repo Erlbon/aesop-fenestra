@@ -1026,6 +1026,40 @@ fn get_text_colors(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(Some(DexExecutionResult::Value(csl)))
 }
 
+// cite: frameworks-base View.java#getDrawableState, PFLAG_DRAWABLE_STATE_DIRTY, ENABLED_STATE_SET
+// cite: frameworks-base ColorStateList.java#getColorForState
+fn color_for_view_state(
+    call: &mut FrameworkCall<'_>,
+    view: &DexValue,
+    colors: DexValue,
+    default_color: i32,
+) -> Result<Option<DexExecutionResult>> {
+    const STATE_ENABLED: i32 = 0x0101_009e;
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let enabled_inv = DexInvocation {
+        arguments: smallvec::smallvec![view.clone()],
+        ..invocation.clone()
+    };
+    let enabled = call.vm().read_view_bool_field(
+        &enabled_inv,
+        &crate::framework::android::view::impls::helpers::view_enabled_field(),
+        1,
+    );
+    let state = if enabled == Some(0) {
+        Vec::new()
+    } else {
+        vec![STATE_ENABLED]
+    };
+    crate::framework::android::content::res::color_state_list::color_for_state(
+        call,
+        &colors,
+        Some(state),
+        default_color,
+    )
+}
+
 // cite: frameworks-base TextView.java#getCurrentTextColor, updateTextColors
 fn get_current_text_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
@@ -1034,7 +1068,6 @@ fn get_current_text_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     if !call.value_is_object_like(receiver) {
         return Ok(None);
     }
-    let receiver = receiver.clone();
     if let Some(colors) = call.read_field(&receiver, &text_view_text_color_list_field()) {
         if matches!(colors, DexValue::Null | DexValue::Int(0)) {
             return Ok(None);
@@ -1044,23 +1077,27 @@ fn get_current_text_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
             type_descriptor: "[[I".to_owned(),
             name: "mStateSpecs".to_owned(),
         };
-        if call
-            .read_field(&colors, &state_specs)
-            .is_some_and(|specs| !matches!(specs, DexValue::Null | DexValue::Int(0)))
-        {
-            return Ok(None);
-        }
         let Some(invocation) = call.invocation() else {
             return Ok(None);
         };
+        let colors_for_state = colors.clone();
         let default_color_inv = DexInvocation {
-            arguments: smallvec::smallvec![colors],
+            arguments: smallvec::smallvec![colors.clone()],
             ..invocation.clone()
         };
-        return Ok(call
+        let Some(default_color) = call
             .vm()
             .color_state_list_get_default_color(&default_color_inv)
-            .map(DexExecutionResult::Int));
+        else {
+            return Ok(None);
+        };
+        if !call
+            .read_field(&colors, &state_specs)
+            .is_some_and(|specs| !matches!(specs, DexValue::Null | DexValue::Int(0)))
+        {
+            return Ok(Some(DexExecutionResult::Int(default_color)));
+        }
+        return color_for_view_state(call, &receiver, colors_for_state, default_color);
     }
     let color = call.read_field(
         &receiver,

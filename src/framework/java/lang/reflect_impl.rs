@@ -2301,7 +2301,10 @@ pub(crate) fn array_component_descriptor(descriptor: &str) -> Option<&str> {
 
 pub(crate) fn class_get_package(invocation: &DexInvocation) -> Option<DexValue> {
     let descriptor = class_reference_descriptor(invocation)?;
-    let package_name = descriptor_package_name(descriptor)?;
+    // cite: libcore Class.java#getPackage, getPackageName
+    let Some(package_name) = descriptor_package_name(descriptor) else {
+        return Some(DexValue::Null);
+    };
 
     Some(DexValue::Reference(std::rc::Rc::from(format!(
         "Ljava/lang/Package;:{package_name}"
