@@ -78,6 +78,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/text/method/TransformationMethod;)V",
                 handler: set_transformation_method,
             },
+            // cite: frameworks-base TextView.java#setInputType
+            MethodSpec {
+                name: "setInputType",
+                proto: "(I)V",
+                handler: set_input_type,
+            },
             // cite: frameworks-base TextView.java#getFilters, setFilters
             MethodSpec {
                 name: "getFilters",
@@ -1105,4 +1111,19 @@ fn set_on_editor_action_listener(
             "onEditorActionListener",
         )
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base TextView.java#setInputType
+fn set_input_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(input_type)]) = call.args() else {
+        return Ok(None);
+    };
+    let (receiver, input_type) = (receiver.clone(), *input_type);
+    let field = crate::dex::DexFieldId {
+        class_descriptor: "Landroid/widget/TextView;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "mInputType".to_owned(),
+    };
+    call.write_field(&receiver, &field, DexValue::Int(input_type));
+    Ok(Some(DexExecutionResult::Void))
 }

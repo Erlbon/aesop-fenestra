@@ -61,7 +61,7 @@ impl DexProgram {
         let proto = method.proto.descriptor();
         let registry = FrameworkRegistry::global();
         // cite: art interpreter_common.h#FindMethodToCall
-        let receiver_override = invocation
+        let receiver_class = invocation
             .filter(|invocation| {
                 matches!(
                     invocation.kind,
@@ -70,26 +70,43 @@ impl DexProgram {
             })
             .and_then(|invocation| invocation.arguments.first())
             .and_then(value_class_descriptor)
-            .filter(|receiver| *receiver != method.class_descriptor)
-            .and_then(|receiver| {
-                registry.resolve_method_owner(receiver, method.name.as_str(), proto.as_str())
-            })
-            .map(|(_, handler)| handler);
+            .filter(|receiver| *receiver != method.class_descriptor);
+        let owned_by = |class: &str| {
+            registry
+                .resolve_method_owner(class, method.name.as_str(), proto.as_str())
+                .map(|(_, handler)| handler)
+        };
+        let exact = receiver_class.and_then(owned_by);
         let declared = registry.method(
             method.class_descriptor.as_str(),
             method.name.as_str(),
             proto.as_str(),
         );
         let mut call = FrameworkCall::new(self, method, invocation, depth, caller_class);
-        if let Some(handler) = declared {
+        for handler in exact.into_iter().chain(declared) {
             if let Some(result) = handler(&mut call)? {
                 return Ok(Some(result));
             }
         }
-        match receiver_override {
-            Some(handler) => handler(&mut call),
-            None => Ok(None),
+        let platform_call = self.load_class(&method.class_descriptor).is_none();
+        let inherited = receiver_class
+            .filter(|_| platform_call)
+            .and_then(|receiver| {
+                let mut class = receiver.to_owned();
+                for _ in 0..64 {
+                    if registry.is_framework_class(&class) {
+                        break;
+                    }
+                    class = self.superclass_descriptor(&class)?;
+                }
+                owned_by(&class)
+            });
+        if let Some(handler) = inherited {
+            if let Some(result) = handler(&mut call)? {
+                return Ok(Some(result));
+            }
         }
+        Ok(None)
     }
 }
 

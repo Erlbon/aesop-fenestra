@@ -62,6 +62,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()V",
             handler: noop_void,
         },
+        // cite: frameworks-base Activity.java#onPause
+        MethodSpec {
+            name: "onPause",
+            proto: "()V",
+            handler: noop_void,
+        },
+        // cite: frameworks-base Activity.java#onStop
+        MethodSpec {
+            name: "onStop",
+            proto: "()V",
+            handler: noop_void,
+        },
         // cite: frameworks-base Activity.java#onCreateOptionsMenu, onPrepareOptionsMenu, onOptionsItemSelected, onContextItemSelected, onOptionsMenuClosed, onContextMenuClosed
         MethodSpec {
             name: "onCreateOptionsMenu",

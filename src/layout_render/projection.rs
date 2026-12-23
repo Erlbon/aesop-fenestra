@@ -226,6 +226,15 @@ pub(crate) fn collect_adapter_view_frames(
     collect_adapter_view_frames_with_clip(node, frame, None, adapter_ids, frames, &mut clips);
 }
 
+// cite: frameworks-base AbsListView.java#mStackFromBottom
+pub(crate) fn stacks_from_bottom(node: &ViewNode, view_id: u32) -> bool {
+    (node_id(node) == Some(view_id) && bool_attribute(node, "stackFromBottom"))
+        || node
+            .children
+            .iter()
+            .any(|child| stacks_from_bottom(child, view_id))
+}
+
 // cite: frameworks-base ScrollView.java#measureChild
 pub(crate) fn collect_adapter_view_frames_with_clip(
     node: &ViewNode,
@@ -288,6 +297,7 @@ pub(crate) fn collect_adapter_rows_elements(
     collect_adapter_rows_elements_cached(
         adapter,
         list_frame,
+        false,
         window_height,
         resources,
         theme,
@@ -299,6 +309,7 @@ pub(crate) fn collect_adapter_rows_elements(
 pub(crate) fn collect_adapter_rows_elements_cached(
     adapter: &AdapterRowsRender,
     list_frame: LayoutFrame,
+    stack_from_bottom: bool,
     window_height: u32,
     resources: Option<&[u8]>,
     theme: Option<&LayoutTheme>,
@@ -377,11 +388,30 @@ pub(crate) fn collect_adapter_rows_elements_cached(
             .saturating_sub(LIST_VIEWPORT_BOTTOM_GAP),
     };
 
-    for (row, (row_node, row_frame)) in adapter
-        .rows
-        .iter()
-        .zip(measure_child_frames(&container, container_frame))
-    {
+    let row_frames = measure_child_frames(&container, container_frame);
+    // cite: frameworks-base ListView.java#fillUp, adjustViewsUpOrDown
+    let shift = if stack_from_bottom {
+        let rows_bottom = row_frames
+            .iter()
+            .map(|(_, frame)| frame.y + frame.height)
+            .max()
+            .unwrap_or(list_frame.y);
+        i64::from(list_frame.y + list_frame.height) - i64::from(rows_bottom)
+    } else {
+        0
+    };
+    let viewport = if stack_from_bottom {
+        list_frame
+    } else {
+        viewport
+    };
+
+    for (row, (row_node, mut row_frame)) in adapter.rows.iter().zip(row_frames) {
+        let shifted = i64::from(row_frame.y) + shift;
+        if shifted < i64::from(list_frame.y) && stack_from_bottom {
+            continue;
+        }
+        row_frame.y = shifted.max(0) as u32;
         let mut click_target = row_click_target(row.click_id, row_frame);
         click_target.clip = Some(viewport);
         elements.push(click_target);

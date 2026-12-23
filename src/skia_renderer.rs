@@ -663,8 +663,12 @@ fn with_rendered_activity_surface<R>(
                 }
             }
 
+            let floating_colors = SurfaceThemeColors {
+                background: theme_colors.background.or(window_background),
+                ..theme_colors
+            };
             for overlay in overlays {
-                draw_activity_overlay(canvas, width, height, elements, overlay, theme_colors);
+                draw_activity_overlay(canvas, width, height, elements, overlay, floating_colors);
             }
 
             if floating_panel.is_some() {
@@ -676,7 +680,7 @@ fn with_rendered_activity_surface<R>(
             }
 
             for dialog in dialogs {
-                draw_dialog_overlay(canvas, width, height, dialog, theme_colors)?;
+                draw_dialog_overlay(canvas, width, height, dialog, floating_colors)?;
             }
 
             draw_top_window_layers(canvas, width, height, window_layers);

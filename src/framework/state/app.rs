@@ -315,7 +315,7 @@ pub(crate) struct RuntimeDialogOverlay {
     pub(crate) input_value: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RuntimeDialogItem {
     pub(crate) text: String,
     pub(crate) enabled: bool,
@@ -323,12 +323,21 @@ pub(crate) struct RuntimeDialogItem {
     pub(crate) action: RuntimeDialogItemAction,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RuntimeDialogItemAction {
     None,
     ListPreferenceValue {
         preference_key: String,
         value: String,
+    },
+    DialogInterfaceClick {
+        dialog: DexValue,
+        listener: DexValue,
+        which: i32,
+    },
+    SpinnerSelection {
+        spinner: DexValue,
+        position: i32,
     },
 }
 

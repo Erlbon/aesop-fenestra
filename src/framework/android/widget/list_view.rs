@@ -76,12 +76,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Landroid/widget/ListAdapter;",
             handler: get_adapter,
         },
-        // cite: frameworks-base ListView.java#setSelection, setItemsCanFocus, getItemsCanFocus
-        MethodSpec {
-            name: "setSelection",
-            proto: "(I)V",
-            handler: set_selection,
-        },
+        // cite: frameworks-base ListView.java#setItemsCanFocus, getItemsCanFocus
         MethodSpec {
             name: "setItemsCanFocus",
             proto: "(Z)V",
@@ -107,21 +102,6 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
-}
-
-// cite: frameworks-base ListView.java#setSelection
-fn set_selection(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([receiver, DexValue::Int(position)]) = call.args() else {
-        return Ok(None);
-    };
-    let (receiver, position) = (receiver.clone(), *position);
-    let field = DexFieldId {
-        class_descriptor: "Landroid/widget/AdapterView;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "mSelectedPosition".to_owned(),
-    };
-    call.write_field(&receiver, &field, DexValue::Int(position));
-    Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base ListView.java#setItemsCanFocus

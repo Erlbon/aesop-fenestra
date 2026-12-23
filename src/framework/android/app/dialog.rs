@@ -298,6 +298,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/view/View;)Landroid/app/AlertDialog$Builder;",
                 handler: builder_set_view,
             },
+            // cite: frameworks-base AlertDialog.java#setIcon
+            MethodSpec {
+                name: "setIcon",
+                proto: "(I)Landroid/app/AlertDialog$Builder;",
+                handler: builder_set_icon,
+            },
+            // cite: frameworks-base AlertDialog.java#setAdapter
+            MethodSpec {
+                name: "setAdapter",
+                proto: "(Landroid/widget/ListAdapter;Landroid/content/DialogInterface$OnClickListener;)Landroid/app/AlertDialog$Builder;",
+                handler: builder_set_adapter,
+            },
             MethodSpec {
                 name: "create",
                 proto: "()Landroid/app/AlertDialog;",
@@ -821,6 +833,22 @@ fn build_alert_dialog(call: &mut FrameworkCall<'_>, builder: &DexValue) -> DexVa
             msg,
         );
     }
+    for (source, destination, type_descriptor) in [
+        ("mAdapter", "mAdapter", "Landroid/widget/ListAdapter;"),
+        (
+            "mOnClickListener",
+            "mOnClickListener",
+            "Landroid/content/DialogInterface$OnClickListener;",
+        ),
+    ] {
+        if let Some(value) = call.read_field(builder, &builder_field(source, type_descriptor)) {
+            call.write_field(
+                &controller,
+                &alert_controller_field(destination, type_descriptor),
+                value,
+            );
+        }
+    }
     for (src_text, src_listener, dst_text, dst_msg) in [
         (
             "mPositiveText",
@@ -940,6 +968,42 @@ fn build_alert_dialog(call: &mut FrameworkCall<'_>, builder: &DexValue) -> DexVa
         let _ = call.vm().write_dialog_content_view(&inv);
     }
     dialog
+}
+
+// cite: frameworks-base AlertDialog.java#setIcon
+fn builder_set_icon(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, DexValue::Int(icon)]) = call.args() else {
+        return Ok(None);
+    };
+    let (builder, icon) = (builder.clone(), *icon);
+    call.write_field(
+        &builder,
+        &builder_field("mIconId", "I"),
+        DexValue::Int(icon),
+    );
+    Ok(Some(DexExecutionResult::Value(builder)))
+}
+
+// cite: frameworks-base AlertDialog.java#setAdapter
+fn builder_set_adapter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, adapter, listener]) = call.args() else {
+        return Ok(None);
+    };
+    let (builder, adapter, listener) = (builder.clone(), adapter.clone(), listener.clone());
+    call.write_field(
+        &builder,
+        &builder_field("mAdapter", "Landroid/widget/ListAdapter;"),
+        adapter,
+    );
+    call.write_field(
+        &builder,
+        &builder_field(
+            "mOnClickListener",
+            "Landroid/content/DialogInterface$OnClickListener;",
+        ),
+        listener,
+    );
+    Ok(Some(DexExecutionResult::Value(builder)))
 }
 
 fn builder_create(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

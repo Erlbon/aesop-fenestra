@@ -1843,3 +1843,12 @@ pub(crate) fn window_decor_fits_system_windows_field() -> DexFieldId {
         name: "decorFitsSystemWindows".to_owned(),
     }
 }
+
+// cite: frameworks-base AdapterView.java#mEmptyView
+pub(crate) fn adapter_view_empty_view_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/widget/AdapterView;".to_owned(),
+        type_descriptor: "Landroid/view/View;".to_owned(),
+        name: "mEmptyView".to_owned(),
+    }
+}

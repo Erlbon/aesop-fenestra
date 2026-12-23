@@ -1344,3 +1344,53 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         Some(DexExecutionResult::Int(3))
     );
 }
+
+// cite: frameworks-base NumberPicker.java#setValue, changeValueByOne, setWrapSelectorWheel
+#[test]
+fn number_picker_clamps_set_values_and_wraps_when_its_arrow_is_clicked() {
+    let program = DexProgram::new(Vec::new());
+    let method = |name: &str, shorty: &str, return_type: &str, parameters: &[&str]| DexMethodId {
+        class_descriptor: "Landroid/widget/NumberPicker;".to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: shorty.to_owned(),
+            return_type: return_type.to_owned(),
+            parameters: parameters.iter().map(|it| (*it).to_owned()).collect(),
+        },
+    };
+    let picker = program
+        .fw()
+        .allocate_object("Landroid/widget/NumberPicker;".to_owned());
+    let call = |id: DexMethodId, arguments: Vec<DexValue>| {
+        program.invoke_builtin_method(&id, Some(&test_invocation(arguments)))
+    };
+    let init = method(
+        "<init>",
+        "VLL",
+        "V",
+        &["Landroid/content/Context;", "Landroid/util/AttributeSet;"],
+    );
+    call(init, vec![picker.clone(), DexValue::Null, DexValue::Null]);
+    for (name, value) in [("setMinValue", 1), ("setMaxValue", 6), ("setValue", 50)] {
+        call(
+            method(name, "VI", "V", &["I"]),
+            vec![picker.clone(), DexValue::Int(value)],
+        );
+    }
+    let value = || call(method("getValue", "I", "I", &[]), vec![picker.clone()]);
+    assert_eq!(value(), Some(DexExecutionResult::Int(6)));
+
+    let (arrow, listener) = {
+        let view = program.fw().framework().view.borrow();
+        let key = crate::framework::helpers::map_identity_key(&picker);
+        let arrow = view.view_group_children.get(&key).unwrap()[2].clone();
+        let key = crate::framework::helpers::map_identity_key(&arrow);
+        let listener = view.view_click_listeners.get(&key).unwrap().clone();
+        (arrow, listener)
+    };
+    program
+        .fw()
+        .dispatch_view_click_listener(listener, arrow, 0)
+        .unwrap();
+    assert_eq!(value(), Some(DexExecutionResult::Int(1)));
+}

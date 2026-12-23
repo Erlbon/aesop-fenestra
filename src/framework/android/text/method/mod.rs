@@ -11,6 +11,9 @@ use crate::framework::{
 // cite: frameworks-base ScrollingMovementMethod.java#ScrollingMovementMethod, getInstance
 // cite: frameworks-base LinkMovementMethod.java#LinkMovementMethod, getInstance
 // cite: frameworks-base ArrowKeyMovementMethod.java#ArrowKeyMovementMethod, getInstance
+// cite: frameworks-base NumberKeyListener.java#NumberKeyListener
+// cite: frameworks-base BaseKeyListener.java#BaseKeyListener
+// cite: frameworks-base MetaKeyKeyListener.java#MetaKeyKeyListener
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Landroid/text/method/MovementMethod;",
@@ -79,7 +82,48 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             handler: get_instance,
         }],
     },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/method/MetaKeyKeyListener;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/method/BaseKeyListener;",
+        superclass: Some("Landroid/text/method/MetaKeyKeyListener;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/method/NumberKeyListener;",
+        superclass: Some("Landroid/text/method/BaseKeyListener;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: noop_void,
+        }],
+    },
 ];
+
+fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn get_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(

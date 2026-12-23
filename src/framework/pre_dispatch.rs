@@ -78,19 +78,7 @@ impl dyn FrameworkVm + '_ {
                 (invocation.arguments.first(), invocation.arguments.get(1))
             {
                 if dex_value_is_object_like(adapter_view) {
-                    let adapter = adapter.clone();
-                    let adapter_view = adapter_view.clone();
-                    self.write_adapter_view_adapter(invocation);
-                    if dex_value_is_object_like(&adapter) {
-                        self.framework()
-                            .view
-                            .borrow_mut()
-                            .adapter_bound_view
-                            .insert(map_identity_key(&adapter), adapter_view.clone());
-                        self.materialize_adapter_view(&adapter_view, &adapter, depth)?;
-                    } else {
-                        self.clear_view_group_children(&adapter_view);
-                    }
+                    self.bind_adapter_view(invocation, adapter_view, adapter, depth)?;
                     return Ok(Some(DexExecutionResult::Void));
                 }
             }
@@ -139,26 +127,7 @@ impl dyn FrameworkVm + '_ {
             .is_some_and(dex_value_is_object_like)
         {
             if let Some(adapter) = invocation.arguments.first() {
-                let adapter = adapter.clone();
-                let bound_view = self
-                    .framework()
-                    .view
-                    .borrow()
-                    .adapter_bound_view
-                    .get(&map_identity_key(&adapter))
-                    .cloned();
-                if let Some(adapter_view) = bound_view {
-                    let is_recycler = value_class_descriptor(&adapter_view).is_some_and(|desc| {
-                        self.descriptor_matches_type(
-                            desc,
-                            "Landroidx/recyclerview/widget/RecyclerView;",
-                        )
-                    });
-                    if is_recycler {
-                        self.materialize_recycler_view(&adapter_view, &adapter, depth)?;
-                    } else {
-                        self.materialize_adapter_view(&adapter_view, &adapter, depth)?;
-                    }
+                if self.notify_adapter_changed(adapter, depth)? {
                     return Ok(Some(DexExecutionResult::Void));
                 }
             }
@@ -379,6 +348,69 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or(false)
     }
 
+    // cite: frameworks-base AdapterView.java#AdapterDataSetObserver
+    // cite: androidx RecyclerView.java#RecyclerViewDataObserver
+    pub(crate) fn notify_adapter_changed(&self, adapter: &DexValue, depth: usize) -> Result<bool> {
+        let bound_view = self
+            .framework()
+            .view
+            .borrow()
+            .adapter_bound_view
+            .get(&map_identity_key(adapter))
+            .cloned();
+        let Some(adapter_view) = bound_view else {
+            return Ok(false);
+        };
+        let is_recycler = value_class_descriptor(&adapter_view).is_some_and(|desc| {
+            self.descriptor_matches_type(desc, "Landroidx/recyclerview/widget/RecyclerView;")
+        });
+        if is_recycler {
+            self.materialize_recycler_view(&adapter_view, adapter, depth)?;
+        } else {
+            self.materialize_adapter_view(&adapter_view, adapter, depth)?;
+        }
+        Ok(true)
+    }
+
+    // cite: frameworks-base ListView.java#setAdapter
+    pub(crate) fn bind_adapter_view(
+        &self,
+        invocation: &DexInvocation,
+        adapter_view: &DexValue,
+        adapter: &DexValue,
+        depth: usize,
+    ) -> Result<()> {
+        self.write_adapter_view_adapter(invocation);
+        if dex_value_is_object_like(adapter) {
+            self.framework()
+                .view
+                .borrow_mut()
+                .adapter_bound_view
+                .insert(map_identity_key(adapter), adapter_view.clone());
+            self.materialize_adapter_view(adapter_view, adapter, depth)
+        } else {
+            self.clear_view_group_children(adapter_view);
+            self.update_adapter_empty_status(adapter_view, true);
+            Ok(())
+        }
+    }
+
+    // cite: frameworks-base AdapterView.java#updateEmptyStatus
+    fn update_adapter_empty_status(&self, adapter_view: &DexValue, empty: bool) {
+        let Some(empty_view) =
+            self.read_stored_instance_field(adapter_view, &adapter_view_empty_view_field())
+        else {
+            return;
+        };
+        let visibility = |shown: bool| DexValue::Int(if shown { 0 } else { 8 });
+        self.write_stored_instance_field(&empty_view, &view_visibility_field(), visibility(empty));
+        self.write_stored_instance_field(
+            adapter_view,
+            &view_visibility_field(),
+            visibility(!empty),
+        );
+    }
+
     fn materialize_adapter_view(
         &self,
         adapter_view: &DexValue,
@@ -411,6 +443,7 @@ impl dyn FrameworkVm + '_ {
             _ => 0,
         };
 
+        self.update_adapter_empty_status(adapter_view, count == 0);
         self.clear_view_group_children(adapter_view);
         let adapter_view_id = self.view_id_from_value(adapter_view);
         if let Some(adapter_view_id) = adapter_view_id {

@@ -480,7 +480,7 @@ fn get_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     Ok(Some(DexExecutionResult::Value(ctx)))
 }
 
-// cite: frameworks-base ArrayAdapter.java#add
+// cite: frameworks-base ArrayAdapter.java#add, mNotifyOnChange
 fn add_item(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, item]) = call.args() else {
         return Ok(None);
@@ -491,19 +491,24 @@ fn add_item(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
             .list_entries
             .entry_or_default_value(&list)
             .push(item);
+        call.vm()
+            .notify_adapter_changed(&receiver, call.depth() + 1)?;
     }
     Ok(Some(DexExecutionResult::Void))
 }
 
-// cite: frameworks-base ArrayAdapter.java#clear
+// cite: frameworks-base ArrayAdapter.java#clear, mNotifyOnChange
 fn clear_items(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
         return Ok(None);
     };
-    if let Some(list) = objects_list_value(call, receiver) {
+    let receiver = receiver.clone();
+    if let Some(list) = objects_list_value(call, &receiver) {
         if let Some(entries) = call.collections_mut().list_entries.get_value_mut(&list) {
             entries.clear();
         }
+        call.vm()
+            .notify_adapter_changed(&receiver, call.depth() + 1)?;
     }
     Ok(Some(DexExecutionResult::Void))
 }
