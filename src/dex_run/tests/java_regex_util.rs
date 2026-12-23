@@ -666,3 +666,218 @@ fn pattern_supports_lookbehind_and_backreferences() {
         )))
     );
 }
+
+fn new_matcher(program: &DexProgram, pattern: &str, input: DexValue) -> DexValue {
+    let value = |outcome: Option<DexExecutionResult>| match outcome {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("no value: {other:?}"),
+    };
+    let pattern = value(call_builtin(
+        program,
+        "Ljava/util/regex/Pattern;",
+        "compile(Ljava/lang/String;)Ljava/util/regex/Pattern;",
+        vec![string_value(pattern)],
+    ));
+    value(call_builtin(
+        program,
+        "Ljava/util/regex/Pattern;",
+        "matcher(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;",
+        vec![pattern, input],
+    ))
+}
+
+fn matcher_int(program: &DexProgram, matcher: &DexValue, signature: &str) -> i32 {
+    match call_builtin(
+        program,
+        "Ljava/util/regex/Matcher;",
+        signature,
+        vec![matcher.clone()],
+    ) {
+        Some(DexExecutionResult::Int(value)) => value,
+        other => panic!("{signature} returned {other:?}"),
+    }
+}
+
+fn describe_match(program: &DexProgram, matcher: &DexValue, search: &str) -> String {
+    let ask = |signature: &str| matcher_int(program, matcher, signature);
+    let found = ask(search) != 0;
+    let mut text = if found {
+        format!("{}-{}", ask("start()I"), ask("end()I"))
+    } else {
+        "no".to_owned()
+    };
+    if ask("hitEnd()Z") != 0 {
+        text.push('H');
+    }
+    if found && ask("requireEnd()Z") != 0 {
+        text.push('R');
+    }
+    text
+}
+
+// cite: libcore Matcher.java#find, lookingAt, hitEnd, requireEnd
+#[test]
+fn matcher_searches_report_hit_end_and_require_end_like_the_reference_library() {
+    let program = DexProgram::new(Vec::new());
+    for (pattern, input, finds, looking_at) in [
+        ("[0-9]+", "12", "0-2H noH", "0-2H"),
+        ("[0-9]+", "12 ", "0-2 noH", "0-2"),
+        ("abc", "abc", "0-3 noH", "0-3"),
+        ("abc", "ab", "noH", "noH"),
+        ("abc|x", "ab", "noH", "noH"),
+        ("a+?", "aa", "0-1 1-2 noH", "0-1"),
+        ("a|ab", "a", "0-1 noH", "0-1"),
+        ("a$", "a", "0-1HR noH", "0-1HR"),
+        ("a$", "ab", "noH", "no"),
+        ("a\\b", "a", "0-1HR noH", "0-1HR"),
+        ("a\\b", "a b", "0-1 noH", "0-1"),
+        ("a\\B", "a", "noH", "noH"),
+        (".*b", "aab", "0-3H noH", "0-3H"),
+        ("a*", "baa", "0-0 1-3H 3-3H noH", "0-0"),
+        ("(a)(b)?", "a", "0-1H noH", "0-1H"),
+        ("abc[d]?", "abc", "0-3H noH", "0-3H"),
+        ("[^a]", "aab", "2-3 noH", "no"),
+        ("(?m)^b$", "a\nb\nc", "2-3 noH", "no"),
+        ("a(b$)?", "ab", "0-2HR noH", "0-2HR"),
+        ("aa", "aaaa", "0-2 2-4 noH", "0-2"),
+    ] {
+        let matcher = new_matcher(&program, pattern, string_value(input));
+        let mut searches = Vec::new();
+        loop {
+            let search = describe_match(&program, &matcher, "find()Z");
+            let finished = search.starts_with("no");
+            searches.push(search);
+            if finished {
+                break;
+            }
+        }
+        assert_eq!(searches.join(" "), finds, "{pattern} in {input}");
+        let matcher = new_matcher(&program, pattern, string_value(input));
+        assert_eq!(
+            describe_match(&program, &matcher, "lookingAt()Z"),
+            looking_at,
+            "{pattern} at {input}"
+        );
+    }
+}
+
+// cite: libcore Matcher.java#region, usePattern, reset, toMatchResult, useTransparentBounds, useAnchoringBounds
+// cite: libcore Pattern.java#pattern
+// cite: libcore Scanner.java#getCompleteTokenInBuffer, WHITESPACE_PATTERN
+#[test]
+fn matcher_reads_tokens_from_a_buffer_the_way_scanner_does() {
+    let program = DexProgram::new(Vec::new());
+    let value = |outcome: Option<DexExecutionResult>| match outcome {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("no value: {other:?}"),
+    };
+    let units = "ab 123 456"
+        .encode_utf16()
+        .map(|unit| DexValue::Int(i32::from(unit)));
+    let array = program.allocate_filled_array("[C".to_owned(), units.collect());
+    let buffer = value(call_builtin(
+        &program,
+        "Ljava/nio/CharBuffer;",
+        "wrap([C)Ljava/nio/CharBuffer;",
+        vec![array],
+    ));
+    let matcher = new_matcher(&program, "\\p{javaWhitespace}+", buffer);
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        let mut all = vec![matcher.clone()];
+        all.extend(arguments);
+        call_builtin(&program, "Ljava/util/regex/Matcher;", signature, all)
+    };
+    for (signature, enabled) in [
+        ("useTransparentBounds(Z)Ljava/util/regex/Matcher;", 1),
+        ("useAnchoringBounds(Z)Ljava/util/regex/Matcher;", 0),
+    ] {
+        ask(signature, vec![DexValue::Int(enabled)]);
+    }
+    let region = |from: i32, to: i32| {
+        ask(
+            "region(II)Ljava/util/regex/Matcher;",
+            vec![DexValue::Int(from), DexValue::Int(to)],
+        )
+    };
+    region(2, 10);
+    assert_eq!(describe_match(&program, &matcher, "lookingAt()Z"), "2-3");
+    let digits = value(call_builtin(
+        &program,
+        "Ljava/util/regex/Pattern;",
+        "compile(Ljava/lang/String;)Ljava/util/regex/Pattern;",
+        vec![string_value("([\\p{javaDigit}&&[^0]])([0-9]++)?")],
+    ));
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/util/regex/Pattern;",
+            "pattern()Ljava/lang/String;",
+            vec![digits.clone()]
+        ),
+        string_outcome("([\\p{javaDigit}&&[^0]])([0-9]++)?")
+    );
+    ask(
+        "usePattern(Ljava/util/regex/Pattern;)Ljava/util/regex/Matcher;",
+        vec![digits.clone()],
+    );
+    assert_eq!(
+        ask("pattern()Ljava/util/regex/Pattern;", Vec::new()),
+        Some(DexExecutionResult::Value(digits))
+    );
+    region(3, 6);
+    assert_eq!(
+        ask("matches()Z", Vec::new()),
+        Some(DexExecutionResult::Int(1))
+    );
+    let result = value(ask(
+        "toMatchResult()Ljava/util/regex/MatchResult;",
+        Vec::new(),
+    ));
+    region(3, 5);
+    assert_eq!(
+        ask("matches()Z", Vec::new()),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        ask("group()Ljava/lang/String;", Vec::new()),
+        string_outcome("12")
+    );
+    let group = "group(I)Ljava/lang/String;";
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/util/regex/MatchResult;",
+            group,
+            vec![result, DexValue::Int(2)]
+        ),
+        string_outcome("23")
+    );
+    region(2, 5);
+    assert_eq!(
+        ask("matches()Z", Vec::new()),
+        Some(DexExecutionResult::Int(0))
+    );
+    let unmatched = ask(group, vec![DexValue::Int(0)]);
+    assert_eq!(
+        thrown_text(&program, unmatched),
+        "java.lang.IllegalStateException: No successful match so far"
+    );
+    ask(
+        "reset(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;",
+        vec![string_value("x7")],
+    );
+    assert_eq!(ask("find()Z", Vec::new()), Some(DexExecutionResult::Int(1)));
+    assert_eq!(
+        ask("start()I", Vec::new()),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        ask(group, vec![DexValue::Int(2)]),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    let beyond = ask(group, vec![DexValue::Int(3)]);
+    assert_eq!(
+        thrown_text(&program, beyond),
+        "java.lang.IndexOutOfBoundsException: No group 3"
+    );
+}

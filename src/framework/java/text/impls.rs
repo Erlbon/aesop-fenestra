@@ -6,7 +6,7 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
+pub(crate) fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
     REGEX_CACHE.with(|cache| {
         if let Some(entry) = cache.borrow().get(pattern) {
             return entry.clone();
@@ -20,7 +20,7 @@ fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
 }
 
 // cite: libcore Matcher.java#appendExpandedReplacement
-fn regex_replacement(java: &str) -> Option<String> {
+pub(crate) fn regex_replacement(java: &str) -> Option<String> {
     let mut result = String::with_capacity(java.len());
     let mut chars = java.chars().peekable();
     while let Some(current) = chars.next() {
@@ -282,11 +282,13 @@ impl dyn FrameworkVm + '_ {
         let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
         let pattern_key = map_identity_key(&pattern_object);
 
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, effective_pattern);
+        self.framework().text.borrow_mut().regex_patterns.insert(
+            pattern_key,
+            RegexPatternState {
+                source: std::rc::Rc::clone(pattern),
+                translated: std::rc::Rc::from(effective_pattern),
+            },
+        );
 
         Some(pattern_object)
     }
@@ -346,316 +348,15 @@ impl dyn FrameworkVm + '_ {
         let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
         let pattern_key = map_identity_key(&pattern_object);
 
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, effective_pattern);
-
-        Some(pattern_object)
-    }
-
-    pub(crate) fn regex_pattern_matcher(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let pattern_key = map_identity_key(&invocation.arguments[0]);
-        let pattern = self
-            .framework()
-            .text
-            .borrow()
-            .regex_patterns
-            .get(&pattern_key)?
-            .clone();
-        let input = self.char_sequence_text(&invocation.arguments[1])?;
-        let matcher = self.allocate_object("Ljava/util/regex/Matcher;".to_owned());
-        let matcher_key = map_identity_key(&matcher);
-
-        self.framework().text.borrow_mut().regex_matchers.insert(
-            matcher_key,
-            RegexMatcherState {
-                pattern,
-                input,
-                search_start: 0,
-                last_groups: Vec::new(),
-                region: None,
-                anchoring_bounds: true,
-                transparent_bounds: false,
+        self.framework().text.borrow_mut().regex_patterns.insert(
+            pattern_key,
+            RegexPatternState {
+                source: std::rc::Rc::clone(pattern),
+                translated: std::rc::Rc::from(effective_pattern),
             },
         );
 
-        Some(matcher)
-    }
-
-    // cite: libcore Matcher.java#region, lookingAt, useAnchoringBounds, useTransparentBounds
-    pub(crate) fn regex_matcher_region(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let [matcher, DexValue::Int(start), DexValue::Int(end)] = invocation.arguments.as_slice()
-        else {
-            return None;
-        };
-        let matcher_key = map_identity_key(matcher);
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(&matcher_key)?;
-        let length = utf16_units_before_byte(&state.input, state.input.len())?;
-        if *start < 0 || *start > *end || *end > length {
-            return None;
-        }
-        let from = utf16_units_to_byte_index(&state.input, *start)?;
-        let to = utf16_units_to_byte_index(&state.input, *end)?;
-        state.region = Some((from, to));
-        state.search_start = from;
-        state.last_groups.clear();
-        Some(matcher.clone())
-    }
-
-    pub(crate) fn regex_matcher_looking_at(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, region, anchoring, transparent) = {
-            let runtime = self.framework().text.borrow();
-            let state = runtime.regex_matchers.get(&matcher_key)?;
-            (
-                state.pattern.clone(),
-                state.input.clone(),
-                state.region,
-                state.anchoring_bounds,
-                state.transparent_bounds,
-            )
-        };
-        let (from, to) = region.unwrap_or((0, input.len()));
-        let (found, offset) = match (anchoring, transparent) {
-            (true, false) => {
-                let regex = cached_regex(&format!("^(?:{pattern})"))?;
-                (regex.captures(&input[from..to]).ok()?, from)
-            }
-            (false, true) if to == input.len() => {
-                let regex = cached_regex(&pattern)?;
-                let captures = regex
-                    .captures_from_pos(&input, from)
-                    .ok()?
-                    .filter(|captures| captures.get(0).is_some_and(|m| m.start() == from));
-                (captures, 0)
-            }
-            _ => return None,
-        };
-        let Some(captures) = found else {
-            self.write_regex_matcher_no_match(&matcher_key, from)?;
-            return Some(0);
-        };
-        let groups = regex_capture_groups(&captures)
-            .into_iter()
-            .map(|range| {
-                range.map(|range| RegexMatchRange {
-                    start: range.start + offset,
-                    end: range.end + offset,
-                })
-            })
-            .collect();
-        let end = captures.get(0)?.end() + offset;
-        self.write_regex_matcher_match(&matcher_key, end, groups)?;
-        Some(1)
-    }
-
-    pub(crate) fn regex_matcher_set_bounds(
-        &self,
-        invocation: &DexInvocation,
-        anchoring: bool,
-    ) -> Option<DexValue> {
-        let [matcher, DexValue::Int(enabled)] = invocation.arguments.as_slice() else {
-            return None;
-        };
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(&map_identity_key(matcher))?;
-        if anchoring {
-            state.anchoring_bounds = *enabled != 0;
-        } else {
-            state.transparent_bounds = *enabled != 0;
-        }
-        Some(matcher.clone())
-    }
-
-    pub(crate) fn regex_matcher_find(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        self.regex_matcher_find_at_byte_index(&matcher_key, &pattern, &input, search_start)
-    }
-
-    pub(crate) fn regex_matcher_find_from(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let DexValue::Int(start) = invocation.arguments[1] else {
-            return None;
-        };
-        let (pattern, input, _search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        let search_start = utf16_units_to_byte_index(&input, start)?;
-
-        self.regex_matcher_find_at_byte_index(&matcher_key, &pattern, &input, search_start)
-    }
-
-    pub(crate) fn regex_matcher_pattern(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let pattern = self
-            .framework()
-            .text
-            .borrow()
-            .regex_matchers
-            .get(&matcher_key)?
-            .pattern
-            .clone();
-        let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
-        let pattern_key = map_identity_key(&pattern_object);
-
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, pattern);
-
         Some(pattern_object)
-    }
-
-    fn regex_matcher_find_at_byte_index(
-        &self,
-        matcher_key: &str,
-        pattern: &str,
-        input: &str,
-        search_start: usize,
-    ) -> Option<i32> {
-        let regex = cached_regex(&pattern)?;
-        let captures = regex.captures_from_pos(&input, search_start).ok()?;
-
-        let Some(captures) = captures else {
-            self.write_regex_matcher_no_match(&matcher_key, input.len())?;
-            return Some(0);
-        };
-        let full_match = captures.get(0)?;
-        let groups = regex_capture_groups(&captures);
-        let next_search_start = next_regex_search_start(&input, full_match.end());
-
-        self.write_regex_matcher_match(&matcher_key, next_search_start, groups)?;
-
-        Some(1)
-    }
-
-    // cite: libcore Matcher.java#matches
-    pub(crate) fn regex_matcher_matches(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, _search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        let anchored_pattern = format!("^(?:{pattern})$");
-        let regex = cached_regex(&anchored_pattern)?;
-        let captures = regex.captures(&input).ok()?;
-
-        let Some(captures) = captures else {
-            self.write_regex_matcher_no_match(&matcher_key, 0)?;
-            return Some(0);
-        };
-
-        let groups = regex_capture_groups(&captures);
-        self.write_regex_matcher_match(&matcher_key, input.len(), groups)?;
-
-        Some(1)
-    }
-
-    pub(crate) fn regex_matcher_group(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-        let value = state.input.get(range.start..range.end)?;
-
-        Some(DexValue::String(std::rc::Rc::from(value.to_owned())))
-    }
-
-    pub(crate) fn regex_matcher_start(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-
-        utf16_units_before_byte(&state.input, range.start)
-    }
-
-    pub(crate) fn regex_matcher_end(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-
-        utf16_units_before_byte(&state.input, range.end)
-    }
-
-    pub(crate) fn regex_matcher_replace_all(&self, invocation: &DexInvocation) -> Option<String> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let DexValue::String(replacement) = &invocation.arguments[1] else {
-            return None;
-        };
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let regex = cached_regex(&state.pattern)?;
-
-        let replacement = regex_replacement(replacement)?;
-        Some(
-            regex
-                .replace_all(&state.input, replacement.as_str())
-                .to_string(),
-        )
-    }
-
-    pub(crate) fn regex_matcher_search_snapshot(
-        &self,
-        matcher_key: &str,
-    ) -> Option<(String, String, usize)> {
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(matcher_key)?;
-        if state.region.is_some() {
-            return None;
-        }
-
-        Some((
-            state.pattern.clone(),
-            state.input.clone(),
-            state.search_start,
-        ))
-    }
-
-    pub(crate) fn write_regex_matcher_no_match(
-        &self,
-        matcher_key: &str,
-        search_start: usize,
-    ) -> Option<()> {
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(matcher_key)?;
-
-        state.search_start = search_start;
-        state.last_groups.clear();
-
-        Some(())
-    }
-
-    pub(crate) fn write_regex_matcher_match(
-        &self,
-        matcher_key: &str,
-        search_start: usize,
-        groups: Vec<Option<RegexMatchRange>>,
-    ) -> Option<()> {
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(matcher_key)?;
-
-        state.search_start = search_start;
-        state.last_groups = groups;
-
-        Some(())
     }
 
     pub(crate) fn array_length(&self, array: &DexValue) -> Option<i32> {
@@ -3857,57 +3558,6 @@ pub(crate) fn boxed_reference_display_value(reference: &str) -> Option<String> {
         .map(|bits| java_double_to_string(f64::from_bits(bits as u64)))
 }
 
-pub(crate) fn regex_matcher_key(invocation: &DexInvocation) -> Option<String> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    Some(map_identity_key(&invocation.arguments[0]))
-}
-
-pub(crate) fn regex_matcher_group_key(invocation: &DexInvocation) -> Option<(String, usize)> {
-    match invocation.arguments.as_slice() {
-        [matcher] => Some((map_identity_key(matcher), 0)),
-        [matcher, DexValue::Int(group_index)] => {
-            let group_index = usize::try_from(*group_index).ok()?;
-            Some((map_identity_key(matcher), group_index))
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn regex_capture_groups(
-    captures: &fancy_regex::Captures<'_>,
-) -> Vec<Option<RegexMatchRange>> {
-    let mut groups = Vec::new();
-
-    for index in 0..captures.len() {
-        let range = captures.get(index).map(|matched| RegexMatchRange {
-            start: matched.start(),
-            end: matched.end(),
-        });
-        groups.push(range);
-    }
-
-    groups
-}
-
-pub(crate) fn next_regex_search_start(input: &str, match_end: usize) -> usize {
-    if match_end >= input.len() {
-        return match_end;
-    }
-
-    let Some(character) = input.get(match_end..).and_then(|tail| tail.chars().next()) else {
-        return match_end;
-    };
-
-    if character.len_utf8() == 0 {
-        return match_end;
-    }
-
-    match_end + character.len_utf8()
-}
-
 pub(crate) fn string_index_of_units(value: &str, needle: &str, from_index: i32) -> Option<i32> {
     let value_units: Vec<u16> = value.encode_utf16().collect();
     let needle_units: Vec<u16> = needle.encode_utf16().collect();
@@ -4480,6 +4130,16 @@ pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
     }
 }
 
+// cite: libcore Pattern.java#javaWhitespace
+// cite: libcore Character.java#isWhitespace, isDigit
+fn java_character_class(name: &str) -> Option<&'static str> {
+    match name {
+        "javaWhitespace" => Some(r"\t-\r\x1c-\x1f\p{Z}--\xa0\x{2007}\x{202f}"),
+        "javaDigit" => Some(r"\p{Nd}"),
+        _ => None,
+    }
+}
+
 // cite: libcore Pattern.java#Lower, Upper, ASCII, Alpha, Digit, Alnum, Punct, Graph, Print, Blank, Cntrl, XDigit, Space
 fn posix_class<'a>(
     escape: char,
@@ -4494,6 +4154,9 @@ fn posix_class<'a>(
     rest.next_if_eq(&'{')?;
     let name: String = std::iter::from_fn(|| rest.next_if(|next| *next != '}')).collect();
     rest.next_if_eq(&'}')?;
+    if let Some(members) = java_character_class(&name) {
+        return Some((format!("[{negation}{members}]"), rest));
+    }
     let posix = [
         "Lower", "Upper", "ASCII", "Alpha", "Digit", "Alnum", "Punct", "Graph", "Print", "Blank",
         "Cntrl", "XDigit", "Space",
