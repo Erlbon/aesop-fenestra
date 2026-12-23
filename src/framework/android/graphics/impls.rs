@@ -534,6 +534,10 @@ impl dyn FrameworkVm + '_ {
         let Some(ops) = runtime.path_ops.get_mut(&path_key) else {
             return Some(());
         };
+        *ops = std::mem::take(ops)
+            .into_iter()
+            .flat_map(rect_as_lines)
+            .collect();
         for op in ops.iter_mut() {
             if !transform_path_op(op, &matrix) {
                 return None;
@@ -4421,6 +4425,41 @@ fn matrix_map_vector(matrix: &[f32; 9], dx: f32, dy: f32) -> (f32, f32) {
         matrix[0] * dx + matrix[1] * dy,
         matrix[3] * dx + matrix[4] * dy,
     )
+}
+
+// cite: frameworks-base Path.java#addRect, transform
+fn rect_as_lines(op: PathOp) -> Vec<PathOp> {
+    let PathOp::Rect {
+        left,
+        top,
+        right,
+        bottom,
+        clockwise,
+    } = op
+    else {
+        return vec![op];
+    };
+    let (second, fourth) = if clockwise {
+        ((right, top), (left, bottom))
+    } else {
+        ((left, bottom), (right, top))
+    };
+    vec![
+        PathOp::MoveTo { x: left, y: top },
+        PathOp::LineTo {
+            x: second.0,
+            y: second.1,
+        },
+        PathOp::LineTo {
+            x: right,
+            y: bottom,
+        },
+        PathOp::LineTo {
+            x: fourth.0,
+            y: fourth.1,
+        },
+        PathOp::Close,
+    ]
 }
 
 fn transform_path_op(op: &mut PathOp, matrix: &[f32; 9]) -> bool {

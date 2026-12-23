@@ -239,6 +239,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: manager_cancel_all,
             },
+            // cite: frameworks-base NotificationManager.java#getActiveNotifications
+            MethodSpec {
+                name: "getActiveNotifications",
+                proto: "()[Landroid/service/notification/StatusBarNotification;",
+                handler: manager_get_active_notifications,
+            },
             MethodSpec {
                 name: "areNotificationsEnabled",
                 proto: "()Z",
@@ -1438,6 +1444,19 @@ fn manager_cancel_tag_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
 fn manager_cancel_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     call.app_mut().notifications.clear();
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn manager_get_active_notifications(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    if !call.app_mut().notifications.is_empty() {
+        return Ok(None);
+    }
+    let array = call.vm().allocate_filled_array(
+        "[Landroid/service/notification/StatusBarNotification;".to_owned(),
+        Vec::new(),
+    );
+    Ok(Some(DexExecutionResult::Value(array)))
 }
 
 fn manager_get_importance(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
