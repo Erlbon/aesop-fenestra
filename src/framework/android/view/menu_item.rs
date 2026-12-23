@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::map_identity_key;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -24,6 +25,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)Landroid/view/MenuItem;",
                 handler: add_title_resource,
             },
+            // cite: frameworks-base Menu.java#findItem
+            MethodSpec {
+                name: "findItem",
+                proto: "(I)Landroid/view/MenuItem;",
+                handler: find_item,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -36,6 +43,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base MenuItem.java#setIcon
+            MethodSpec {
+                name: "setIcon",
+                proto: "(I)Landroid/view/MenuItem;",
+                handler: set_icon,
+            },
             // cite: frameworks-base MenuItem.java#getItemId
             MethodSpec {
                 name: "getItemId",
@@ -122,4 +135,48 @@ fn title_resource_field() -> DexFieldId {
         type_descriptor: "I".to_owned(),
         name: "mTitleRes".to_owned(),
     }
+}
+
+// cite: frameworks-base MenuBuilder.java#findItem
+fn find_item(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([menu, DexValue::Int(item_id)]) = call.args() else {
+        return Ok(None);
+    };
+    let item_id = *item_id;
+    let Some(found) = call
+        .app()
+        .menus
+        .get(&map_identity_key(menu))
+        .map(|menu| menu.items.iter().any(|item| item.item_id == item_id))
+    else {
+        return Ok(None);
+    };
+    let item = if found {
+        DexValue::Reference(std::rc::Rc::from(format!(
+            "Landroid/view/MenuItem;:option/{item_id}"
+        )))
+    } else {
+        DexValue::Null
+    };
+    Ok(Some(DexExecutionResult::Value(item)))
+}
+
+// cite: frameworks-base MenuItemImpl.java#setIcon
+fn set_icon(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver @ DexValue::Reference(reference), DexValue::Int(icon)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(item_id) = reference
+        .strip_prefix("Landroid/view/MenuItem;:option/")
+        .and_then(|id| id.parse::<i32>().ok())
+    else {
+        return Ok(None);
+    };
+    let (receiver, icon) = (receiver.clone(), *icon);
+    for menu in call.app_mut().menus.values_mut() {
+        for item in menu.items.iter_mut().filter(|item| item.item_id == item_id) {
+            item.icon_resource = (icon != 0).then_some(icon);
+        }
+    }
+    Ok(Some(DexExecutionResult::Value(receiver)))
 }

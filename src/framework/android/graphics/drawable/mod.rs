@@ -1,3 +1,6 @@
+use crate::framework::android::graphics::color_filter::{
+    porter_duff_color_filter_color_field, porter_duff_color_filter_mode_field,
+};
 mod padding;
 
 use crate::dex::DexFieldId;
@@ -74,6 +77,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "clearColorFilter",
                 proto: "()V",
                 handler: drawable_clear_color_filter,
+            },
+            // cite: frameworks-base Drawable.java#setColorFilter
+            MethodSpec {
+                name: "setColorFilter",
+                proto: "(ILandroid/graphics/PorterDuff$Mode;)V",
+                handler: drawable_set_color_filter_mode,
             },
             MethodSpec {
                 name: "setColorFilter",
@@ -611,6 +620,29 @@ fn drawable_set_color_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Drawable.java#setColorFilter
+fn drawable_set_color_filter_mode(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(color), mode]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(receiver) {
+        return Ok(None);
+    }
+    let (receiver, color, mode) = (receiver.clone(), *color, mode.clone());
+    let filter = call.alloc_object("Landroid/graphics/PorterDuffColorFilter;");
+    call.write_field(
+        &filter,
+        &porter_duff_color_filter_color_field(),
+        DexValue::Int(color),
+    );
+    call.write_field(&filter, &porter_duff_color_filter_mode_field(), mode);
+    Ok(call
+        .write_field(&receiver, &drawable_color_filter_field(), filter)
+        .then_some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base Drawable.java#mutate

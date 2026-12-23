@@ -1750,6 +1750,24 @@ impl dyn FrameworkVm + '_ {
         )
     }
 
+    // cite: frameworks-base ListActivity.java#onContentChanged, mOnClickListener
+    pub(crate) fn set_list_activity_item_click_listener(
+        &self,
+        list_view: &DexValue,
+        listener: DexValue,
+        activity: &DexValue,
+    ) -> bool {
+        let field = adapter_view_item_click_listener_field();
+        if matches!(
+            self.read_stored_instance_field(list_view, &field),
+            Some(value) if !matches!(value, DexValue::Null)
+        ) {
+            return true;
+        }
+        self.write_stored_instance_field(&listener, &list_activity_field(), activity.clone())
+            && self.write_stored_instance_field(list_view, &field, listener)
+    }
+
     pub(crate) fn write_adapter_view_item_click_listener(
         &self,
         invocation: &DexInvocation,

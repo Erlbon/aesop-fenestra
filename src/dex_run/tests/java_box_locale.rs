@@ -925,3 +925,13 @@ fn string_format_hex_masks_negative_values_to_the_argument_width() {
         Some("FFFFFFFFFFFFFFFF")
     );
 }
+
+// cite: libcore Formatter.java#Flags, leadingSign
+#[test]
+fn string_format_plus_flag_signs_non_negative_integers() {
+    let arguments = [DexValue::Int(4), DexValue::Int(-2), DexValue::Int(0)];
+    assert_eq!(
+        crate::framework::java::text::impls::format_java_string("%+d %+d %+d", &arguments),
+        Some("+4 -2 +0".to_owned())
+    );
+}
