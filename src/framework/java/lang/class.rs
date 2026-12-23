@@ -149,6 +149,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Class;",
                 handler: get_enclosing_class,
             },
+            // cite: libcore Class.java#getEnclosingMethod
+            MethodSpec {
+                name: "getEnclosingMethod",
+                proto: "()Ljava/lang/reflect/Method;",
+                handler: get_enclosing_method,
+            },
+            // cite: libcore Class.java#getEnclosingConstructor
+            MethodSpec {
+                name: "getEnclosingConstructor",
+                proto: "()Ljava/lang/reflect/Constructor;",
+                handler: get_enclosing_constructor,
+            },
+            // cite: libcore Class.java#getDeclaredAnnotations
+            MethodSpec {
+                name: "getDeclaredAnnotations",
+                proto: "()[Ljava/lang/annotation/Annotation;",
+                handler: get_declared_annotations,
+            },
             MethodSpec {
                 name: "getDeclaredClasses",
                 proto: "()[Ljava/lang/Class;",
@@ -532,6 +550,36 @@ fn get_enclosing_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(call
         .vm()
         .class_get_enclosing_class(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_enclosing_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_enclosing_method(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_enclosing_constructor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_enclosing_constructor(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_declared_annotations(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_declared_annotations(invocation)
         .map(DexExecutionResult::Value))
 }
 

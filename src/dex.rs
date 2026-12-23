@@ -335,6 +335,12 @@ impl DexFile {
                 let field = self.field(index)?.clone();
                 (DexAnnotationValue::Enum(field), offset + value_arg + 1)
             }
+            // cite: art dex_file.h#kDexAnnotationMethod
+            DEX_ANNOTATION_METHOD => {
+                let index = self.read_sized_unsigned(offset, value_arg + 1)? as u32;
+                let method = self.method(index)?.clone();
+                (DexAnnotationValue::Method(method), offset + value_arg + 1)
+            }
             // cite: art dex_file.h#kDexAnnotationArray
             DEX_ANNOTATION_ARRAY => {
                 let (element_count, mut offset) = read_uleb128(&self.data, offset)?;
@@ -355,10 +361,7 @@ impl DexFile {
             DEX_ANNOTATION_NULL => (DexAnnotationValue::Null, offset),
             DEX_ANNOTATION_BOOLEAN => (DexAnnotationValue::Boolean(value_arg != 0), offset),
             // cite: art dex_file.h#kDexAnnotationMethodType, kDexAnnotationMethodHandle, kDexAnnotationField, kDexAnnotationMethod
-            DEX_ANNOTATION_METHOD_TYPE
-            | DEX_ANNOTATION_METHOD_HANDLE
-            | DEX_ANNOTATION_FIELD
-            | DEX_ANNOTATION_METHOD => (
+            DEX_ANNOTATION_METHOD_TYPE | DEX_ANNOTATION_METHOD_HANDLE | DEX_ANNOTATION_FIELD => (
                 DexAnnotationValue::Unsupported { value_type },
                 offset + value_arg + 1,
             ),
@@ -595,6 +598,7 @@ pub enum DexAnnotationValue {
     String(String),
     Type(String),
     Enum(DexFieldId),
+    Method(DexMethodId),
     Array(Vec<DexAnnotationValue>),
     Annotation(DexEncodedAnnotation),
     Null,
@@ -2288,6 +2292,23 @@ mod tests {
             summary.class_descriptors,
             vec!["Lcom/example/MainActivity;".to_owned()]
         );
+    }
+
+    // cite: art dex_file.h#kDexAnnotationMethod
+    #[test]
+    fn decodes_a_method_annotation_value() {
+        let mut dex = parse_dex_file(
+            "contract.dex",
+            include_bytes!("dex_run/tests/fixtures/class_new_instance_contract.dex").to_vec(),
+        )
+        .expect("fixture should parse");
+        let offset = dex.data.len();
+        dex.data.extend_from_slice(&[0x1a, 0x01]);
+
+        let (value, next) = dex.read_encoded_value(offset).expect("method value");
+
+        assert_eq!(value, DexAnnotationValue::Method(dex.methods[1].clone()));
+        assert_eq!(next, offset + 2);
     }
 
     #[test]

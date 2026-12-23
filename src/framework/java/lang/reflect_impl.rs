@@ -1042,7 +1042,9 @@ impl dyn FrameworkVm + '_ {
                 }
                 self.enum_value_by_name(&field.class_descriptor, &field.name)
             }
-            DexAnnotationValue::Annotation(_) | DexAnnotationValue::Unsupported { .. } => None,
+            DexAnnotationValue::Annotation(_)
+            | DexAnnotationValue::Method(_)
+            | DexAnnotationValue::Unsupported { .. } => None,
         }
     }
 
@@ -1196,20 +1198,94 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: libcore Class.java#getEnclosingClass
-    // The EnclosingMethod annotation carries a method value, which the DEX reader does not decode, so such classes are reported as missing.
+    // cite: art dex_file_annotations.cc#GetEnclosingClass
     pub(crate) fn class_get_enclosing_class(&self, invocation: &DexInvocation) -> Option<DexValue> {
         let descriptor = class_reference_descriptor(invocation)?;
-        if let Some(loaded_class) = self.load_class(descriptor) {
-            let annotations = self.dex_files()[loaded_class.dex_file_index]
-                .class_annotations(&loaded_class.class_def)
-                .ok()?;
-            if annotations.iter().any(|annotation| {
-                annotation.type_descriptor == "Ldalvik/annotation/EnclosingMethod;"
-            }) {
-                return None;
-            }
+        match self.enclosing_method(descriptor)? {
+            Some(method) => Some(DexValue::Reference(std::rc::Rc::from(format!(
+                "Ljava/lang/Class;:{}",
+                method.class_descriptor
+            )))),
+            None => self.class_get_declaring_class(invocation),
         }
-        self.class_get_declaring_class(invocation)
+    }
+
+    // cite: art dex_file_annotations.cc#GetEnclosingMethod
+    fn enclosing_method(&self, descriptor: &str) -> Option<Option<DexMethodId>> {
+        let Some(loaded_class) = self.load_class(descriptor) else {
+            return Some(None);
+        };
+        let annotations = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+            .ok()?;
+        Some(
+            annotations
+                .into_iter()
+                .filter(|annotation| {
+                    annotation.type_descriptor == "Ldalvik/annotation/EnclosingMethod;"
+                })
+                .flat_map(|annotation| annotation.elements)
+                .find_map(|element| match element.value {
+                    DexAnnotationValue::Method(method) if element.name == "value" => Some(method),
+                    _ => None,
+                }),
+        )
+    }
+
+    // cite: libcore Class.java#getEnclosingMethod
+    pub(crate) fn class_get_enclosing_method(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let method = self.enclosing_method(class_reference_descriptor(invocation)?)?;
+        Some(match method {
+            Some(method) if !method.name.starts_with('<') => {
+                DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/lang/reflect/Method;:{}:{}:{}",
+                    method.class_descriptor,
+                    method.name,
+                    reflect_proto_key(&method.proto)
+                )))
+            }
+            _ => DexValue::Null,
+        })
+    }
+
+    // cite: libcore Class.java#getEnclosingConstructor
+    pub(crate) fn class_get_enclosing_constructor(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let method = self.enclosing_method(class_reference_descriptor(invocation)?)?;
+        match method {
+            Some(method) if method.name == "<init>" => {
+                let parameters = self.allocate_class_array(&method.proto.parameters)?;
+                Some(DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/lang/reflect/Constructor;:{}:{}",
+                    method.class_descriptor,
+                    map_identity_key(&parameters)
+                ))))
+            }
+            _ => Some(DexValue::Null),
+        }
+    }
+
+    // cite: libcore Class.java#getDeclaredAnnotations
+    // cite: art dex_file_annotations.cc#GetAnnotationsForClass
+    pub(crate) fn class_get_declared_annotations(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let descriptor = class_reference_descriptor(invocation)?;
+        let annotations = match self.load_class(descriptor) {
+            Some(loaded_class) => runtime_visible(
+                self.dex_files()[loaded_class.dex_file_index]
+                    .class_annotations(&loaded_class.class_def)
+                    .ok()?,
+            ),
+            None => Vec::new(),
+        };
+        self.annotation_array(&annotations)
     }
 
     pub(crate) fn class_to_string(&self, invocation: &DexInvocation) -> Option<String> {
