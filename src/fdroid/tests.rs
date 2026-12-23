@@ -751,6 +751,43 @@ fn info_adds_what_the_app_page_needs_and_only_web_links_and_hashes_decision_2653
 }
 
 #[test]
+fn updates_are_newer_versions_by_the_installed_apps_signer_decision_2653c() {
+    let mut vulnerable = version(1, b"dev", json!({}));
+    vulnerable["antiFeatures"] = json!({ "KnownVuln": {} });
+    let mut newer = version(2, b"dev", json!({}));
+    newer["whatsNew"] = json!({ "en-US": "Safe again" });
+    let app = with_versions(package("App", 1), &[vulnerable, newer]);
+    let folder = TestFolder::with_apps(json!({
+        "org.example.behind": app,
+        "org.example.current": app,
+        "org.example.other": app,
+        "org.example.absent": app,
+    }));
+    folder.install("org.example.behind", 1, b"dev");
+    folder.install("org.example.current", 2, b"dev");
+    folder.install("org.example.other", 1, b"someone else");
+    folder.install("org.example.sideloaded", 1, b"dev");
+
+    assert_eq!(
+        folder.view("en-US").updates().unwrap(),
+        json!({
+            "index": { "timestamp": FIRST, "stale": false },
+            "updates": [{
+                "package": "org.example.behind",
+                "label": "App",
+                "installed_version_name": "installed",
+                "installed_version_code": 1,
+                "version_name": "v2",
+                "version_code": 2,
+                "download_size": 2000,
+                "whats_new": "Safe again",
+                "known_vulnerability": true,
+            }],
+        })
+    );
+}
+
+#[test]
 fn reading_works_during_a_refresh_and_says_so_when_there_is_no_list_decision_2653c() {
     let folder = TestFolder::new();
     let open = |now| View::open(&folder.prefix, "en-US", now);

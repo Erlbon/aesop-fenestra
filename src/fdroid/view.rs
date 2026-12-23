@@ -12,6 +12,7 @@ use super::entry::is_stale;
 use super::store::{State, Store};
 use super::{Failure, Folder};
 
+const KNOWN_VULNERABILITY: &str = "KnownVuln";
 const SCREENS: [&str; 5] = ["phone", "sevenInch", "tenInch", "tv", "wear"];
 
 pub(super) struct View<'a> {
@@ -97,6 +98,36 @@ impl<'a> View<'a> {
             info[field] = value;
         }
         Ok(info)
+    }
+
+    pub(super) fn updates(&self) -> Result<Value, Failure> {
+        let mut updates = Vec::new();
+        for artifact in &self.installed {
+            let name = &artifact.package_name;
+            let Some(package) = self.store.package(name)? else {
+                continue;
+            };
+            let installed = self.installed(name);
+            let choice = choose_for(&package, installed.as_ref());
+            if !is_update(&choice, installed.as_ref()) {
+                continue;
+            }
+            let version = choice.version;
+            updates.push(json!({
+                "package": name,
+                "label": self.label(name, &package),
+                "installed_version_name": artifact.version_name,
+                "installed_version_code": installed.as_ref().and_then(|installed| installed.version_code),
+                "version_name": version["manifest"]["versionName"].as_str(),
+                "version_code": choose::version_code(version),
+                "download_size": version["file"]["size"].as_u64(),
+                "whats_new": localized_text(&version["whatsNew"], self.locale),
+                "known_vulnerability": installed
+                    .as_ref()
+                    .is_some_and(|installed| is_vulnerable(&package, installed)),
+            }));
+        }
+        Ok(json!({ "index": self.index(), "updates": updates }))
     }
 
     fn explained_anti_features(&self, version: &Value) -> Value {
@@ -221,6 +252,14 @@ fn versions(package: &Value, installed: Option<&Installed>) -> Value {
             })
         })
         .collect()
+}
+
+fn is_vulnerable(package: &Value, installed: &Installed) -> bool {
+    choose::versions(package).any(|version| {
+        choose::version_code(version) == installed.version_code
+            && choose::is_signed_by(version, &installed.signers)
+            && choose::anti_features(version).contains(&KNOWN_VULNERABILITY)
+    })
 }
 
 fn is_update(choice: &Choice<'_>, installed: Option<&Installed>) -> bool {
