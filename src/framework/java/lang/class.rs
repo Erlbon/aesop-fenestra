@@ -226,6 +226,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: is_array,
             },
+            // cite: libcore Class.java#isRecord, getRecordComponents
+            MethodSpec {
+                name: "isRecord",
+                proto: "()Z",
+                handler: is_record,
+            },
+            MethodSpec {
+                name: "getRecordComponents",
+                proto: "()[Ljava/lang/reflect/RecordComponent;",
+                handler: get_record_components,
+            },
             MethodSpec {
                 name: "isPrimitive",
                 proto: "()Z",
@@ -633,6 +644,23 @@ fn is_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         return Ok(None);
     };
     Ok(reflection::class_is_array(invocation).map(DexExecutionResult::Int))
+}
+
+// cite: libcore Class.java#isRecord
+fn record_superclass(call: &FrameworkCall<'_>) -> Option<bool> {
+    let descriptor =
+        crate::framework::prelude::class_reference_descriptor_from_value(call.arg(0)?)?;
+    Some(call.vm().superclass_descriptor(descriptor).as_deref() == Some("Ljava/lang/Record;"))
+}
+
+fn is_record(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(record_superclass(call).map(|record| DexExecutionResult::Int(i32::from(record))))
+}
+
+// cite: libcore Class.java#getRecordComponents
+fn get_record_components(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok((record_superclass(call) == Some(false))
+        .then_some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn is_primitive(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

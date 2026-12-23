@@ -18,6 +18,7 @@ pub(crate) mod view;
 pub(crate) mod view_configuration;
 pub(crate) mod view_group;
 pub(crate) mod view_manager;
+pub(crate) mod view_property_animator;
 pub(crate) mod view_tree_observer;
 pub(crate) mod window;
 pub(crate) mod window_insets;

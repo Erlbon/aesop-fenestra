@@ -3286,7 +3286,10 @@ fn builtin_view_listener_registration_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_accessibility_delegate, None),
+        program.invoke_builtin_method(
+            &set_accessibility_delegate,
+            Some(&test_invocation(vec![key_view.clone(), DexValue::Null]))
+        ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(

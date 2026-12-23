@@ -221,6 +221,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: libcore RecordComponent.java#getName, getType
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/reflect/RecordComponent;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "getName",
+                proto: "()Ljava/lang/String;",
+                handler: record_component_without_record,
+            },
+            MethodSpec {
+                name: "getType",
+                proto: "()Ljava/lang/Class;",
+                handler: record_component_without_record,
+            },
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/reflect/Field;",
         superclass: Some("Ljava/lang/reflect/AccessibleObject;"),
@@ -384,10 +407,6 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
-}
-
-fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 // cite: libcore Annotation.java#annotationType
@@ -751,6 +770,12 @@ fn modifier_is_private(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 fn modifier_is_protected(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(modifier_flag(call, JAVA_ACC_PROTECTED))
+}
+
+fn record_component_without_record(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(None)
 }
 
 fn modifier_is_public(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

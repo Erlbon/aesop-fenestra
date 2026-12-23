@@ -273,6 +273,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(JLjava/util/concurrent/TimeUnit;)V",
                 handler: noop_void,
             },
+            // cite: libcore ScheduledThreadPoolExecutor.java#setRemoveOnCancelPolicy
+            MethodSpec {
+                name: "setRemoveOnCancelPolicy",
+                proto: "(Z)V",
+                handler: noop_void,
+            },
             MethodSpec {
                 name: "allowCoreThreadTimeOut",
                 proto: "(Z)V",

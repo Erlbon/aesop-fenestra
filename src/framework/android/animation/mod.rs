@@ -1,10 +1,12 @@
-use crate::dex::DexFieldId;
+pub(crate) mod engine;
+
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
 };
+use engine::{duration_field, interpolator_field};
 
 // cite: frameworks-base TimeInterpolator.java#TimeInterpolator, getInterpolation
 // cite: frameworks-base Animator.java#Animator, AnimatorListener, AnimatorPauseListener
@@ -44,27 +46,57 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "start",
                 proto: "()V",
-                handler: noop_void,
+                handler: engine::start,
             },
             MethodSpec {
                 name: "cancel",
                 proto: "()V",
-                handler: noop_void,
+                handler: engine::cancel,
             },
             MethodSpec {
                 name: "end",
                 proto: "()V",
-                handler: noop_void,
+                handler: engine::end,
+            },
+            MethodSpec {
+                name: "isRunning",
+                proto: "()Z",
+                handler: engine::is_running,
+            },
+            MethodSpec {
+                name: "isStarted",
+                proto: "()Z",
+                handler: engine::is_running,
             },
             MethodSpec {
                 name: "addListener",
                 proto: "(Landroid/animation/Animator$AnimatorListener;)V",
-                handler: noop_void,
+                handler: engine::add_listener,
+            },
+            MethodSpec {
+                name: "removeListener",
+                proto: "(Landroid/animation/Animator$AnimatorListener;)V",
+                handler: engine::remove_listener,
             },
             MethodSpec {
                 name: "setInterpolator",
                 proto: "(Landroid/animation/TimeInterpolator;)V",
-                handler: animator_set_interpolator,
+                handler: engine::set_interpolator,
+            },
+            MethodSpec {
+                name: "setStartDelay",
+                proto: "(J)V",
+                handler: engine::set_start_delay,
+            },
+            MethodSpec {
+                name: "getStartDelay",
+                proto: "()J",
+                handler: engine::get_start_delay,
+            },
+            MethodSpec {
+                name: "doFrame",
+                proto: "(J)V",
+                handler: engine::do_frame,
             },
         ],
     },
@@ -105,19 +137,54 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: animator_get_duration,
             },
             MethodSpec {
+                name: "ofFloat",
+                proto: "([F)Landroid/animation/ValueAnimator;",
+                handler: engine::of_values,
+            },
+            MethodSpec {
+                name: "ofInt",
+                proto: "([I)Landroid/animation/ValueAnimator;",
+                handler: engine::of_values,
+            },
+            MethodSpec {
                 name: "setFloatValues",
                 proto: "([F)V",
-                handler: noop_void,
+                handler: engine::set_values,
             },
             MethodSpec {
                 name: "setIntValues",
                 proto: "([I)V",
-                handler: noop_void,
+                handler: engine::set_values,
             },
             MethodSpec {
                 name: "addUpdateListener",
                 proto: "(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)V",
-                handler: noop_void,
+                handler: engine::add_update_listener,
+            },
+            MethodSpec {
+                name: "removeUpdateListener",
+                proto: "(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)V",
+                handler: engine::remove_update_listener,
+            },
+            MethodSpec {
+                name: "setRepeatCount",
+                proto: "(I)V",
+                handler: engine::set_repeat_count,
+            },
+            MethodSpec {
+                name: "setRepeatMode",
+                proto: "(I)V",
+                handler: engine::set_repeat_mode,
+            },
+            MethodSpec {
+                name: "getAnimatedValue",
+                proto: "()Ljava/lang/Object;",
+                handler: engine::get_animated_value,
+            },
+            MethodSpec {
+                name: "getAnimatedFraction",
+                proto: "()F",
+                handler: engine::get_animated_fraction,
             },
         ],
     },
@@ -152,12 +219,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "ofFloat",
                 proto: "(Ljava/lang/Object;Ljava/lang/String;[F)Landroid/animation/ObjectAnimator;",
-                handler: object_animator_of_values,
+                handler: engine::of_values,
             },
             MethodSpec {
                 name: "ofInt",
                 proto: "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;",
-                handler: object_animator_of_values,
+                handler: engine::of_values,
+            },
+            MethodSpec {
+                name: "setTarget",
+                proto: "(Ljava/lang/Object;)V",
+                handler: engine::set_target,
             },
             MethodSpec {
                 name: "setDuration",
@@ -268,32 +340,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
-fn duration_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Landroid/animation/ValueAnimator;".to_owned(),
-        name: "mDuration".to_owned(),
-        type_descriptor: "J".to_owned(),
-    }
-}
-
-fn interpolator_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Landroid/animation/ValueAnimator;".to_owned(),
-        name: "mInterpolator".to_owned(),
-        type_descriptor: "Landroid/animation/TimeInterpolator;".to_owned(),
-    }
-}
-
-// cite: frameworks-base ValueAnimator.java#setInterpolator
-fn animator_set_interpolator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([receiver, interpolator]) = call.args() else {
-        return Ok(None);
-    };
-    let (receiver, interpolator) = (receiver.clone(), interpolator.clone());
-    call.write_field(&receiver, &interpolator_field(), interpolator);
-    Ok(Some(DexExecutionResult::Void))
-}
-
 // cite: frameworks-base ValueAnimator.java#getInterpolator, ValueAnimator
 // cite: frameworks-base ValueAnimator.java#sInterpolator
 fn animator_get_interpolator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -313,38 +359,8 @@ fn animator_get_interpolator(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     Ok(Some(DexExecutionResult::Value(interpolator)))
 }
 
-fn target_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Landroid/animation/ObjectAnimator;".to_owned(),
-        name: "mTarget".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-    }
-}
-
-fn property_name_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Landroid/animation/ObjectAnimator;".to_owned(),
-        name: "mPropertyName".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-    }
-}
-
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
-}
-
-// cite: frameworks-base ObjectAnimator.java#ofFloat, ofInt
-fn object_animator_of_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([target, property_name, _values]) = call.args() else {
-        return Ok(None);
-    };
-    let target = target.clone();
-    let property_name = property_name.clone();
-    let anim = call.alloc_object("Landroid/animation/ObjectAnimator;");
-    call.write_field(&anim, &target_field(), target);
-    call.write_field(&anim, &property_name_field(), property_name);
-    call.write_field(&anim, &duration_field(), DexValue::Long(300));
-    Ok(Some(DexExecutionResult::Value(anim)))
 }
 
 // cite: frameworks-base ValueAnimator.java#setDuration

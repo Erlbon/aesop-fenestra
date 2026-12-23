@@ -744,7 +744,25 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "setAccessibilityDelegate",
                 proto: "(Landroid/view/View$AccessibilityDelegate;)V",
-                handler: noop_void,
+                handler: set_accessibility_delegate,
+            },
+            // cite: frameworks-base View.java#getAccessibilityDelegate
+            MethodSpec {
+                name: "getAccessibilityDelegate",
+                proto: "()Landroid/view/View$AccessibilityDelegate;",
+                handler: get_accessibility_delegate,
+            },
+            // cite: frameworks-base View.java#onCheckIsTextEditor
+            MethodSpec {
+                name: "onCheckIsTextEditor",
+                proto: "()Z",
+                handler: on_check_is_text_editor,
+            },
+            // cite: frameworks-base View.java#postOnAnimationDelayed
+            MethodSpec {
+                name: "postOnAnimationDelayed",
+                proto: "(Ljava/lang/Runnable;J)V",
+                handler: post_on_animation_delayed,
             },
             // cite: frameworks-base View.java#postOnAnimation, post, postDelayed, removeCallbacks
             MethodSpec {
@@ -1064,6 +1082,53 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getRotation",
                 proto: "()F",
                 handler: get_rotation,
+            },
+            // cite: frameworks-base View.java#setTranslationX, getTranslationX, setTranslationY, getTranslationY, setScaleX, getScaleX, setScaleY, getScaleY
+            MethodSpec {
+                name: "setTranslationX",
+                proto: "(F)V",
+                handler: set_translation_x,
+            },
+            MethodSpec {
+                name: "getTranslationX",
+                proto: "()F",
+                handler: get_translation_x,
+            },
+            MethodSpec {
+                name: "setTranslationY",
+                proto: "(F)V",
+                handler: set_translation_y,
+            },
+            MethodSpec {
+                name: "getTranslationY",
+                proto: "()F",
+                handler: get_translation_y,
+            },
+            MethodSpec {
+                name: "setScaleX",
+                proto: "(F)V",
+                handler: set_scale_x,
+            },
+            MethodSpec {
+                name: "getScaleX",
+                proto: "()F",
+                handler: get_scale_x,
+            },
+            MethodSpec {
+                name: "setScaleY",
+                proto: "(F)V",
+                handler: set_scale_y,
+            },
+            MethodSpec {
+                name: "getScaleY",
+                proto: "()F",
+                handler: get_scale_y,
+            },
+            // cite: frameworks-base View.java#animate
+            MethodSpec {
+                name: "animate",
+                proto: "()Landroid/view/ViewPropertyAnimator;",
+                handler: crate::framework::android::view::view_property_animator::view_animate,
             },
             MethodSpec {
                 name: "getFitsSystemWindows",
@@ -2775,6 +2840,53 @@ fn post_on_animation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .map(|_| DexExecutionResult::Void))
 }
 
+// cite: frameworks-base View.java#onCheckIsTextEditor
+// cite: frameworks-base TextView.java#onCheckIsTextEditor
+fn on_check_is_text_editor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(view) = call.arg(0) else {
+        return Ok(None);
+    };
+    let mut current = call.value_class_descriptor(view).map(str::to_owned);
+    while let Some(descriptor) = current {
+        if descriptor == "Landroid/widget/EditText;" {
+            return Ok(None);
+        }
+        current = call.vm().superclass_descriptor(&descriptor);
+    }
+    Ok(Some(DexExecutionResult::Int(0)))
+}
+
+fn post_on_animation_delayed(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(post_delayed(call)?.map(|_| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base View.java#setAccessibilityDelegate, getAccessibilityDelegate
+fn set_accessibility_delegate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([view, delegate]) = call.args() else {
+        return Ok(None);
+    };
+    let (view, delegate) = (view.clone(), delegate.clone());
+    call.write_field(&view, &accessibility_delegate_field(), delegate);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn get_accessibility_delegate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(view) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(
+        call.read_field(view, &accessibility_delegate_field())
+            .unwrap_or(DexValue::Null),
+    )))
+}
+
+fn accessibility_delegate_field() -> DexFieldId {
+    view_field(
+        "Landroid/view/View$AccessibilityDelegate;",
+        "mAccessibilityDelegate",
+    )
+}
+
 fn post(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -3124,6 +3236,53 @@ fn get_rotation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
         .read_view_float_field(invocation, &view_field("F", "rotation"), 0.0)
         .map(|v| DexExecutionResult::Value(DexValue::Float(v))))
 }
+
+macro_rules! view_float_property {
+    ($set:ident, $get:ident, $view_name:literal, $node_name:literal, $default:literal) => {
+        fn $set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+            let Some(invocation) = call.invocation() else {
+                return Ok(None);
+            };
+            Ok(call
+                .vm()
+                .write_view_render_node_float_property(
+                    invocation,
+                    &view_field("F", $view_name),
+                    &render_node_field("F", $node_name),
+                    $default,
+                )
+                .map(|()| DexExecutionResult::Void))
+        }
+
+        fn $get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+            let Some(invocation) = call.invocation() else {
+                return Ok(None);
+            };
+            Ok(call
+                .vm()
+                .read_view_float_field(invocation, &view_field("F", $view_name), $default)
+                .map(|v| DexExecutionResult::Value(DexValue::Float(v))))
+        }
+    };
+}
+
+// cite: frameworks-base View.java#setTranslationX, getTranslationX, setTranslationY, getTranslationY, setScaleX, getScaleX, setScaleY, getScaleY
+view_float_property!(
+    set_translation_x,
+    get_translation_x,
+    "translationX",
+    "translationX",
+    0.0
+);
+view_float_property!(
+    set_translation_y,
+    get_translation_y,
+    "translationY",
+    "translationY",
+    0.0
+);
+view_float_property!(set_scale_x, get_scale_x, "scaleX", "scaleX", 1.0);
+view_float_property!(set_scale_y, get_scale_y, "scaleY", "scaleY", 1.0);
 
 // cite: frameworks-base View.java#getFitsSystemWindows
 fn get_fits_system_windows(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
