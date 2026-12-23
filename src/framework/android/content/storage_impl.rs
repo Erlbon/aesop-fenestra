@@ -266,6 +266,63 @@ impl dyn FrameworkVm + '_ {
         shared_preferences_default_string(invocation)
     }
 
+    // cite: frameworks-base SharedPreferencesImpl.java#getStringSet
+    pub(crate) fn shared_preferences_get_string_set(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let key =
+            self.shared_preferences_entry_key(&invocation.arguments[0], &invocation.arguments[1])?;
+        let stored = self
+            .framework()
+            .storage
+            .borrow()
+            .shared_preferences_entries
+            .get(&key)
+            .cloned();
+        match stored {
+            None | Some(DexValue::Null) => invocation.arguments.get(2).cloned(),
+            Some(value) => Some(self.new_string_set(stored_string_set(&value)?)),
+        }
+    }
+
+    pub(crate) fn new_string_set(&self, elements: Vec<String>) -> DexValue {
+        let set = self.allocate_object("Ljava/util/HashSet;".to_owned());
+        let values = elements
+            .into_iter()
+            .map(|element| DexValue::String(element.into()))
+            .collect();
+        self.framework()
+            .collections
+            .borrow_mut()
+            .list_entries
+            .insert(map_identity_key(&set), values);
+        set
+    }
+
+    // cite: frameworks-base SharedPreferencesImpl.java#putStringSet
+    pub(crate) fn shared_preferences_editor_put_string_set(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Result<Option<DexValue>> {
+        let Some(set) = invocation.arguments.get(2) else {
+            return Ok(None);
+        };
+        let value = if matches!(set, DexValue::Null) {
+            DexValue::Null
+        } else {
+            let mut encoded = Vec::new();
+            for element in self.collection_values_by_contract(set, 0)? {
+                let Some(text) = self.string_text(&element) else {
+                    return Ok(None);
+                };
+                encoded.push(encode_hex(&text));
+            }
+            DexValue::Reference(format!("{STRING_SET_PREFIX}{}", encoded.join(",")).into())
+        };
+        Ok(self.write_shared_preferences_editor_value(invocation, value))
+    }
+
     pub(crate) fn shared_preferences_get_int(&self, invocation: &DexInvocation) -> Option<i32> {
         let key =
             self.shared_preferences_entry_key(&invocation.arguments[0], &invocation.arguments[1])?;
@@ -756,6 +813,20 @@ fn shared_preferences_store_path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join(SHARED_PREFERENCES_STORE_FILE)
 }
 
+const STRING_SET_PREFIX: &str = "shared-preferences-string-set:";
+
+pub(crate) fn stored_string_set(value: &DexValue) -> Option<Vec<String>> {
+    let DexValue::Reference(reference) = value else {
+        return None;
+    };
+    reference
+        .strip_prefix(STRING_SET_PREFIX)?
+        .split(',')
+        .filter(|element| !element.is_empty())
+        .map(decode_hex_string)
+        .collect()
+}
+
 fn serialize_shared_preferences_store(entries: &HashMap<(String, String), DexValue>) -> String {
     let mut lines = Vec::new();
     lines.push(SHARED_PREFERENCES_STORE_HEADER.to_owned());
@@ -822,10 +893,10 @@ fn encode_shared_preferences_value(value: &DexValue) -> Option<(&'static str, St
         DexValue::Long(value) => Some(("long", value.to_string())),
         DexValue::String(value) => Some(("string", encode_hex(value))),
         DexValue::Null => Some(("null", String::new())),
-        DexValue::Uninitialized
-        | DexValue::Float(_)
-        | DexValue::Object(_)
-        | DexValue::Reference(_) => None,
+        DexValue::Reference(reference) => reference
+            .strip_prefix(STRING_SET_PREFIX)
+            .map(|encoded| ("string_set", encoded.to_owned())),
+        DexValue::Uninitialized | DexValue::Float(_) | DexValue::Object(_) => None,
     }
 }
 
@@ -835,6 +906,9 @@ fn decode_shared_preferences_value(kind: &str, encoded_value: &str) -> Option<De
         "long" => encoded_value.parse::<i64>().ok().map(DexValue::Long),
         "string" => decode_hex_string(encoded_value).map(|value| DexValue::String(value.into())),
         "null" => Some(DexValue::Null),
+        "string_set" => Some(DexValue::Reference(
+            format!("{STRING_SET_PREFIX}{encoded_value}").into(),
+        )),
         _ => None,
     }
 }
@@ -886,4 +960,24 @@ fn replace_shared_preferences_store(source: &Path, destination: &Path) -> bool {
     }
 
     fs::rename(source, destination).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // cite: frameworks-base SharedPreferencesImpl.java#putStringSet, getStringSet
+    #[test]
+    fn string_sets_survive_the_store_round_trip_aosp_shared_preferences_impl() {
+        let elements = format!("{},{}", encode_hex("a,b"), encode_hex("video"));
+        let value = decode_shared_preferences_value("string_set", &elements).unwrap();
+        assert_eq!(
+            encode_shared_preferences_value(&value),
+            Some(("string_set", elements))
+        );
+        assert_eq!(
+            stored_string_set(&value),
+            Some(vec!["a,b".to_owned(), "video".to_owned()])
+        );
+    }
 }

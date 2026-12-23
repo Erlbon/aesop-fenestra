@@ -37,6 +37,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Object;)Ljava/lang/String;",
                 handler: objects_to_string,
             },
+            // cite: libcore Objects.java#nonNull, isNull
+            MethodSpec {
+                name: "nonNull",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: objects_non_null,
+            },
+            MethodSpec {
+                name: "isNull",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: objects_is_null,
+            },
             MethodSpec {
                 name: "requireNonNull",
                 proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
@@ -109,6 +120,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "forLanguageTag",
                 proto: "(Ljava/lang/String;)Ljava/util/Locale;",
                 handler: locale_for_language_tag,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                handler: locale_init,
             },
             MethodSpec {
                 name: "getCountry",
@@ -483,6 +499,18 @@ fn objects_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     ))))
 }
 
+fn objects_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .map(|value| DexExecutionResult::Int(i32::from(!matches!(value, DexValue::Null)))))
+}
+
+fn objects_is_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .map(|value| DexExecutionResult::Int(i32::from(matches!(value, DexValue::Null)))))
+}
+
 fn objects_require_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -503,31 +531,12 @@ fn locale_for_language_tag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(java_primitives::locale_for_language_tag(invocation).map(DexExecutionResult::Value))
 }
 
-fn locale_get_country(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::String(
-        std::rc::Rc::from("US"),
-    ))))
+fn locale_get_country(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(receiver_locale_subtags(call).map(|(_, _, region)| locale_string(region)))
 }
 
-// cite: libcore Locale.java#getLanguage
 fn locale_get_language(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let lang = match call.arg(0) {
-        Some(DexValue::Reference(reference)) => {
-            match reference.strip_prefix("Ljava/util/Locale;:") {
-                Some("ROOT") => "",
-                Some("FRANCE" | "CANADA_FRENCH") => "fr",
-                Some("GERMAN") => "de",
-                Some(tag) if tag.contains('-') => tag.split('-').next().unwrap_or("en"),
-                Some(tag) if tag.contains('_') => tag.split('_').next().unwrap_or("en"),
-                Some("default" | "US" | "UK" | "ENGLISH" | "CANADA") | None => "en",
-                Some(tag) => tag,
-            }
-        }
-        _ => "en",
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::String(
-        std::rc::Rc::from(lang.to_ascii_lowercase()),
-    ))))
+    Ok(receiver_locale_subtags(call).map(|(language, _, _)| locale_string(language)))
 }
 
 fn locale_get_display_language(
@@ -682,11 +691,42 @@ fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 }
 
 // cite: libcore Locale.java#ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN, toLanguageTag
-fn locale_subtags(value: Option<&DexValue>) -> Option<(String, String, String)> {
-    let Some(DexValue::Reference(reference)) = value else {
-        return None;
+fn receiver_locale_subtags(call: &FrameworkCall<'_>) -> Option<(String, String, String)> {
+    let receiver = call.arg(0)?;
+    let tag = match receiver {
+        DexValue::Reference(reference) => reference.strip_prefix("Ljava/util/Locale;:")?.to_owned(),
+        _ => match call.read_field(receiver, &locale_tag_field())? {
+            DexValue::String(tag) => tag.to_string(),
+            _ => return None,
+        },
     };
-    let tag = match reference.strip_prefix("Ljava/util/Locale;:")? {
+    locale_subtags(&tag)
+}
+
+fn locale_tag_field() -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: "Ljava/util/Locale;".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "tag".to_owned(),
+    }
+}
+
+// cite: libcore Locale.java#Locale
+fn locale_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(
+        [receiver, DexValue::String(language), DexValue::String(country), DexValue::String(_)],
+    ) = call.args()
+    else {
+        return Ok(None);
+    };
+    let tag = DexValue::String(std::rc::Rc::from(format!("{language}-{country}")));
+    let receiver = receiver.clone();
+    call.write_field(&receiver, &locale_tag_field(), tag);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn locale_subtags(tag: &str) -> Option<(String, String, String)> {
+    let tag = match tag {
         "ROOT" => "",
         "default" | "US" => "en-US",
         "UK" => "en-GB",
@@ -719,12 +759,12 @@ fn locale_string(text: String) -> DexExecutionResult {
 }
 
 fn locale_get_script(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(locale_subtags(call.arg(0)).map(|(_, script, _)| locale_string(script)))
+    Ok(receiver_locale_subtags(call).map(|(_, script, _)| locale_string(script)))
 }
 
 fn locale_to_language_tag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(
-        locale_subtags(call.arg(0)).map(|(language, script, region)| {
+        receiver_locale_subtags(call).map(|(language, script, region)| {
             let mut tag = if language.is_empty() {
                 "und".to_owned()
             } else {

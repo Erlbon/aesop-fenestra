@@ -470,8 +470,13 @@ const SIMPLE_MAP_IMPL_METHODS: &[MethodSpec] = &[
     },
 ];
 
-// cite: libcore EnumMap.java#EnumMap
+// cite: libcore EnumMap.java#EnumMap, put
 const ENUM_MAP_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "put",
+        proto: "(Ljava/lang/Enum;Ljava/lang/Object;)Ljava/lang/Object;",
+        handler: map_put,
+    },
     MethodSpec {
         name: "<init>",
         proto: "(Ljava/lang/Class;)V",

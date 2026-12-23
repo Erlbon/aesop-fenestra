@@ -214,6 +214,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: method_get_modifiers,
             },
+            // cite: libcore Method.java#isDefault
+            // cite: art modifiers.h#kAccDefault
+            MethodSpec {
+                name: "isDefault",
+                proto: "()Z",
+                handler: method_is_default,
+            },
             MethodSpec {
                 name: "getDeclaringClass",
                 proto: "()Ljava/lang/Class;",
@@ -279,6 +286,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getType",
                 proto: "()Ljava/lang/Class;",
                 handler: field_get_type,
+            },
+            // cite: libcore Field.java#getDeclaringClass
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: field_get_declaring_class,
             },
             MethodSpec {
                 name: "getGenericType",
@@ -544,6 +557,16 @@ fn method_get_modifiers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .map(DexExecutionResult::Int))
 }
 
+fn method_is_default(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .reflect_method_is_default(invocation)
+        .map(DexExecutionResult::Int))
+}
+
 fn method_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -595,6 +618,13 @@ fn field_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     };
     Ok(reflection::reflect_field_get_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn field_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(reflection::reflect_field_get_declaring_class(invocation).map(DexExecutionResult::Value))
 }
 
 fn field_get_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

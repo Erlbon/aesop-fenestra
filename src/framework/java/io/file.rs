@@ -139,6 +139,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: list_files_with_filter,
         },
         MethodSpec {
+            name: "list",
+            proto: "(Ljava/io/FilenameFilter;)[Ljava/lang/String;",
+            handler: list_names_with_name_filter,
+        },
+        MethodSpec {
+            name: "listFiles",
+            proto: "(Ljava/io/FilenameFilter;)[Ljava/io/File;",
+            handler: list_files_with_name_filter,
+        },
+        MethodSpec {
             name: "lastModified",
             proto: "()J",
             handler: last_modified,
@@ -163,6 +173,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "createTempFile",
             proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;",
             handler: create_temp_file,
+        },
+        // cite: libcore File.java#toPath
+        MethodSpec {
+            name: "toPath",
+            proto: "()Ljava/nio/file/Path;",
+            handler: to_path,
         },
         MethodSpec {
             name: "renameTo",
@@ -339,6 +355,27 @@ fn list_names(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .map(DexExecutionResult::Value))
 }
 
+fn list_names_with_name_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    list_with_name_filter(call, false)
+}
+
+fn list_files_with_name_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    list_with_name_filter(call, true)
+}
+
+fn list_with_name_filter(
+    call: &mut FrameworkCall<'_>,
+    as_files: bool,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let value = call
+        .vm()
+        .file_list_with_name_filter(invocation, call.depth(), as_files)?;
+    Ok(Some(DexExecutionResult::Value(value)))
+}
+
 fn list_files_with_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -410,6 +447,16 @@ fn create_temp_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
             Ok(Some(DexExecutionResult::Throw(exception)))
         }
     }
+}
+
+fn to_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(file) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    Ok(
+        crate::framework::java::io::nio_path::path_of_file(call.vm(), &file)
+            .map(DexExecutionResult::Value),
+    )
 }
 
 fn rename_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

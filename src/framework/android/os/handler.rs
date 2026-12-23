@@ -176,6 +176,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Thread;",
                 handler: get_thread,
             },
+            // cite: frameworks-base Looper.java#isCurrentThread
+            MethodSpec {
+                name: "isCurrentThread",
+                proto: "()Z",
+                handler: is_current_thread,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -802,6 +808,13 @@ fn my_looper(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
     }
     main_looper(call)
+}
+
+fn is_current_thread(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let main_thread = DexValue::Reference(Rc::from("Ljava/lang/Thread;:main"));
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        call.vm().current_guest_thread() == main_thread,
+    ))))
 }
 
 fn get_thread(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

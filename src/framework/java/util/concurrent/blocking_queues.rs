@@ -109,6 +109,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: libcore ArrayBlockingQueue.java#ArrayBlockingQueue
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/concurrent/ArrayBlockingQueue;",
+        superclass: Some("Ljava/util/AbstractQueue;"),
+        interfaces: &[BLOCKING_QUEUE],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: LINKED_QUEUE_METHODS,
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/util/concurrent/LinkedBlockingQueue;",
         superclass: Some("Ljava/util/AbstractQueue;"),

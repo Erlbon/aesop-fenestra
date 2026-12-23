@@ -243,6 +243,17 @@ const COLLECTIONS_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/util/Map;)Ljava/util/Map;",
         handler: collections_synchronized_map,
     },
+    // cite: libcore Collections.java#synchronizedList, synchronizedSet
+    MethodSpec {
+        name: "synchronizedList",
+        proto: "(Ljava/util/List;)Ljava/util/List;",
+        handler: collections_synchronized_map,
+    },
+    MethodSpec {
+        name: "synchronizedSet",
+        proto: "(Ljava/util/Set;)Ljava/util/Set;",
+        handler: collections_synchronized_map,
+    },
 ];
 
 const UUID_METHODS: &[MethodSpec] = &[

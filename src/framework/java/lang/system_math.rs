@@ -10,6 +10,12 @@ use crate::framework::{
 };
 
 const MATH_METHODS: &[MethodSpec] = &[
+    // cite: libcore Math.java#random
+    MethodSpec {
+        name: "random",
+        proto: "()D",
+        handler: crate::framework::java::security::secure_random::next_double,
+    },
     MethodSpec {
         name: "min",
         proto: "(II)I",

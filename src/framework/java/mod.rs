@@ -12,6 +12,8 @@ pub(crate) mod util;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     io::file::CLASSES,
+    io::nio_path::CLASSES,
+    io::random_access::CLASSES,
     io::readers_writers::CLASSES,
     io::streams::CLASSES,
     lang::class::CLASSES,

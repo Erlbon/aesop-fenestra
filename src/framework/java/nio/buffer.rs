@@ -284,6 +284,47 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(II)Ljava/nio/ByteBuffer;",
                 handler: byte_buffer_put_int_at_synced,
             },
+            // cite: libcore ByteBuffer.java#getLong, putLong, getDouble, putDouble
+            MethodSpec {
+                name: "getLong",
+                proto: "()J",
+                handler: byte_buffer_get_long_synced,
+            },
+            MethodSpec {
+                name: "getLong",
+                proto: "(I)J",
+                handler: byte_buffer_get_long_at_synced,
+            },
+            MethodSpec {
+                name: "putLong",
+                proto: "(J)Ljava/nio/ByteBuffer;",
+                handler: byte_buffer_put_long_synced,
+            },
+            MethodSpec {
+                name: "putLong",
+                proto: "(IJ)Ljava/nio/ByteBuffer;",
+                handler: byte_buffer_put_long_at_synced,
+            },
+            MethodSpec {
+                name: "getDouble",
+                proto: "()D",
+                handler: byte_buffer_get_long_synced,
+            },
+            MethodSpec {
+                name: "getDouble",
+                proto: "(I)D",
+                handler: byte_buffer_get_long_at_synced,
+            },
+            MethodSpec {
+                name: "putDouble",
+                proto: "(D)Ljava/nio/ByteBuffer;",
+                handler: byte_buffer_put_long_synced,
+            },
+            MethodSpec {
+                name: "putDouble",
+                proto: "(ID)Ljava/nio/ByteBuffer;",
+                handler: byte_buffer_put_long_at_synced,
+            },
             MethodSpec {
                 name: "getFloat",
                 proto: "()F",
@@ -688,6 +729,11 @@ fn throw_ioobe(call: &FrameworkCall<'_>) -> DexExecutionResult {
     DexExecutionResult::Throw(call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"))
 }
 
+// cite: libcore BufferUnderflowException.java#BufferUnderflowException
+fn throw_buffer_underflow(call: &FrameworkCall<'_>) -> DexExecutionResult {
+    DexExecutionResult::Throw(call.alloc_object("Ljava/nio/BufferUnderflowException;"))
+}
+
 // cite: libcore BufferOverflowException.java#BufferOverflowException
 fn throw_buffer_overflow(call: &FrameworkCall<'_>) -> DexExecutionResult {
     DexExecutionResult::Throw(call.alloc_object("Ljava/nio/BufferOverflowException;"))
@@ -811,6 +857,10 @@ backing_read!(byte_buffer_get_short_synced, byte_buffer_get_short);
 backing_read!(byte_buffer_get_short_at_synced, byte_buffer_get_short_at);
 backing_read!(byte_buffer_get_int_synced, byte_buffer_get_int);
 backing_read!(byte_buffer_get_int_at_synced, byte_buffer_get_int_at);
+backing_read!(byte_buffer_get_long_synced, byte_buffer_get_long);
+backing_read!(byte_buffer_get_long_at_synced, byte_buffer_get_long_at);
+backing_write!(byte_buffer_put_long_synced, byte_buffer_put_long);
+backing_write!(byte_buffer_put_long_at_synced, byte_buffer_put_long_at);
 backing_read!(byte_buffer_get_float_synced, byte_buffer_get_float);
 backing_read!(byte_buffer_get_float_at_synced, byte_buffer_get_float_at);
 backing_write!(byte_buffer_put_synced, byte_buffer_put);
@@ -1549,6 +1599,92 @@ fn byte_buffer_put_int_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
         return Ok(Some(throw_ioobe(call)));
     }
     buf.write_u32_at(idx, *value as u32);
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: libcore ByteBuffer.java#getLong, getDouble
+fn byte_buffer_get_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(buf) = nio.buffers.get_mut(&key) else {
+        return Ok(None);
+    };
+    if buf.remaining() < 8 {
+        drop(nio);
+        return Ok(Some(throw_buffer_underflow(call)));
+    }
+    let v = buf.read_u64_at(buf.position).unwrap_or(0) as i64;
+    buf.position += 8;
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(v))))
+}
+
+fn byte_buffer_get_long_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(index)]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let nio = call.nio();
+    let Some(buf) = nio.buffers.get(&key) else {
+        return Ok(None);
+    };
+    let Some(idx) = usize::try_from(*index)
+        .ok()
+        .filter(|idx| idx.saturating_add(8) <= buf.limit)
+    else {
+        drop(nio);
+        return Ok(Some(throw_ioobe(call)));
+    };
+    let v = buf.read_u64_at(idx).unwrap_or(0) as i64;
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(v))))
+}
+
+// cite: libcore ByteBuffer.java#putLong, putDouble
+fn byte_buffer_put_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Long(value), DexValue::Long(high)]) = call.args() else {
+        return Ok(None);
+    };
+    if value != high {
+        return Ok(None);
+    }
+    let key = call.value_identity_key(receiver);
+    let mut nio = call.nio_mut();
+    let Some(buf) = nio.buffers.get_mut(&key) else {
+        return Ok(None);
+    };
+    if buf.remaining() < 8 {
+        drop(nio);
+        return Ok(Some(throw_buffer_overflow(call)));
+    }
+    buf.write_u64_at(buf.position, *value as u64);
+    buf.position += 8;
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+fn byte_buffer_put_long_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(index), DexValue::Long(value), DexValue::Long(high)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    if value != high {
+        return Ok(None);
+    }
+    let key = call.value_identity_key(receiver);
+    let nio = call.nio();
+    let Some(buf) = nio.buffers.get(&key) else {
+        return Ok(None);
+    };
+    let Some(idx) = usize::try_from(*index)
+        .ok()
+        .filter(|idx| idx.saturating_add(8) <= buf.limit)
+    else {
+        drop(nio);
+        return Ok(Some(throw_ioobe(call)));
+    };
+    buf.write_u64_at(idx, *value as u64);
     Ok(Some(DexExecutionResult::Value(receiver.clone())))
 }
 

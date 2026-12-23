@@ -783,6 +783,14 @@ impl dyn FrameworkVm + '_ {
             "onActivityPostResumed",
             None,
             depth + 1,
+        )?;
+        // cite: frameworks-base ActivityThread.java#handleResumeActivity
+        // cite: frameworks-base DecorView.java#onAttachedToWindow
+        self.dispatch_optional_activity_lifecycle_callback(
+            class_descriptor,
+            activity_receiver,
+            "onAttachedToWindow",
+            depth + 1,
         )
     }
 

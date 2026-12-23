@@ -698,7 +698,17 @@ impl dyn FrameworkVm + '_ {
             ));
         }
 
-        let field = reflect_bootstrap_field(descriptor, field_name)?;
+        let Some(field) = reflect_bootstrap_field(descriptor, field_name) else {
+            // cite: libcore Buffer.java#Buffer
+            return (descriptor == "Ljava/nio/Buffer;").then(|| {
+                DexExecutionResult::Throw(self.allocate_generated_exception(
+                    DexGeneratedException {
+                        class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
+                        detail_message: Some(field_name.to_string()),
+                    },
+                ))
+            });
+        };
 
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from(format!(
@@ -1515,7 +1525,9 @@ impl dyn FrameworkVm + '_ {
             )));
         }
 
-        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor) {
+        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor)
+            && !crate::framework::libcore_io::has_complete_method_table(class_descriptor)
+        {
             return None;
         }
         let rendered: Vec<String> = parameters
@@ -1645,6 +1657,20 @@ impl dyn FrameworkVm + '_ {
         }
 
         None
+    }
+
+    // cite: libcore Method.java#isDefault
+    pub(crate) fn reflect_method_is_default(&self, invocation: &DexInvocation) -> Option<i32> {
+        const PUBLIC: i32 = 0x0001;
+        const STATIC: i32 = 0x0008;
+        const ABSTRACT: i32 = 0x0400;
+        let modifiers = self.reflect_method_get_modifiers(invocation)?;
+        let (class_descriptor, _, _) = reflect_method_parts(&invocation.arguments[0])?;
+        let is_interface =
+            self.load_class(class_descriptor)?.class_def.access_flags & JAVA_ACC_INTERFACE != 0;
+        Some(i32::from(
+            is_interface && modifiers & (PUBLIC | STATIC | ABSTRACT) == PUBLIC,
+        ))
     }
 
     // cite: libcore Method.java#invoke; art reflection.cc#InvokeMethod (boxes the result, wraps a
@@ -2301,7 +2327,10 @@ pub(crate) fn array_component_descriptor(descriptor: &str) -> Option<&str> {
 
 pub(crate) fn class_get_package(invocation: &DexInvocation) -> Option<DexValue> {
     let descriptor = class_reference_descriptor(invocation)?;
-    let package_name = descriptor_package_name(descriptor)?;
+    // cite: libcore Class.java#getPackage, getPackageName
+    let Some(package_name) = descriptor_package_name(descriptor) else {
+        return Some(DexValue::Null);
+    };
 
     Some(DexValue::Reference(std::rc::Rc::from(format!(
         "Ljava/lang/Package;:{package_name}"
@@ -2682,12 +2711,9 @@ impl dyn FrameworkVm + '_ {
         }
 
         let field = reflect_field_reference(&invocation.arguments[1])?.field;
-        let offset = i64::from(stable_hash_i32(&field.display_signature()));
-
-        self.insert_unsafe_field_offset(offset, field);
-
-        Some(offset)
+        Some(self.unsafe_field_offset(field))
     }
+
     // cite: libcore Unsafe.java#arrayBaseOffset
     pub(crate) fn unsafe_array_base_offset(&self, invocation: &DexInvocation) -> Option<i32> {
         let component = unsafe_array_class_component(invocation)?;
@@ -2820,6 +2846,35 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: libcore Unsafe.java#getInt, getLong, putInt, putLong
+    fn unsafe_read_bytes(&self, slot: &UnsafeSlot<'_>, width: i32) -> Option<u64> {
+        let UnsafeSlot::Array { target, index, .. } = slot else {
+            return None;
+        };
+        if index.checked_add(width)? > self.array_length(target)? {
+            return None;
+        }
+        (0..width).try_fold(0u64, |word, at| {
+            let DexValue::Int(byte) = self.read_array_value(target, index + at)? else {
+                return None;
+            };
+            Some(word | u64::from(byte as u8) << (8 * at))
+        })
+    }
+
+    fn unsafe_write_bytes(&self, slot: &UnsafeSlot<'_>, bytes: &[u8]) -> Option<()> {
+        let UnsafeSlot::Array { target, index, .. } = slot else {
+            return None;
+        };
+        if index.checked_add(bytes.len() as i32)? > self.array_length(target)? {
+            return None;
+        }
+        for (at, byte) in (*index..).zip(bytes) {
+            self.write_array_value(target, at, DexValue::Int(i32::from(*byte as i8)))?;
+        }
+        Some(())
+    }
+
     fn unsafe_slot_write(&self, slot: &UnsafeSlot<'_>, value: DexValue) -> bool {
         match slot {
             UnsafeSlot::Field { target, field } => {
@@ -2834,6 +2889,9 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#getIntVolatile, getInt
     pub(crate) fn unsafe_get_int_volatile(&self, invocation: &DexInvocation) -> Option<i32> {
         let slot = self.unsafe_slot(invocation, 4)?;
+        if slot.is_byte_array() {
+            return Some(self.unsafe_read_bytes(&slot, 4)? as u32 as i32);
+        }
         if !slot.holds_int() {
             return None;
         }
@@ -2846,12 +2904,15 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#putIntVolatile, putInt, putOrderedInt
     pub(crate) fn unsafe_put_int_volatile(&self, invocation: &DexInvocation) -> Option<()> {
         let slot = self.unsafe_slot(invocation, 5)?;
-        if !slot.holds_int() {
-            return None;
-        }
         let DexValue::Int(value) = invocation.arguments[4] else {
             return None;
         };
+        if slot.is_byte_array() {
+            return self.unsafe_write_bytes(&slot, &value.to_le_bytes());
+        }
+        if !slot.holds_int() {
+            return None;
+        }
         self.unsafe_slot_write(&slot, DexValue::Int(value))
             .then_some(())
     }
@@ -2913,6 +2974,9 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#getLongVolatile, getLong
     pub(crate) fn unsafe_get_long_volatile(&self, invocation: &DexInvocation) -> Option<i64> {
         let slot = self.unsafe_slot(invocation, 4)?;
+        if slot.is_byte_array() {
+            return Some(self.unsafe_read_bytes(&slot, 8)? as i64);
+        }
         if !slot.holds_long() {
             return None;
         }
@@ -2925,7 +2989,7 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#putLongVolatile, putLong, putOrderedLong
     pub(crate) fn unsafe_put_long_volatile(&self, invocation: &DexInvocation) -> Option<()> {
         let slot = self.unsafe_slot(invocation, 6)?;
-        if !slot.holds_long() {
+        if !slot.holds_long() && !slot.is_byte_array() {
             return None;
         }
         let DexValue::Long(value) = invocation.arguments[4] else {
@@ -2937,7 +3001,38 @@ impl dyn FrameworkVm + '_ {
         if value != high_value {
             return None;
         }
+        if slot.is_byte_array() {
+            return self.unsafe_write_bytes(&slot, &value.to_le_bytes());
+        }
         self.unsafe_slot_write(&slot, DexValue::Long(value))
+            .then_some(())
+    }
+
+    // cite: libcore Unsafe.java#getBoolean, getFloat, getDouble
+    pub(crate) fn unsafe_get_primitive(
+        &self,
+        invocation: &DexInvocation,
+        type_descriptor: &str,
+    ) -> Option<DexValue> {
+        let slot = self.unsafe_slot(invocation, 4)?;
+        if slot.type_descriptor() != type_descriptor {
+            return None;
+        }
+        self.unsafe_slot_read(&slot)
+    }
+
+    // cite: libcore Unsafe.java#putBoolean, putByte, putFloat, putDouble
+    pub(crate) fn unsafe_put_primitive(
+        &self,
+        invocation: &DexInvocation,
+        type_descriptor: &str,
+    ) -> Option<()> {
+        let words = if type_descriptor == "D" { 6 } else { 5 };
+        let slot = self.unsafe_slot(invocation, words)?;
+        if slot.type_descriptor() != type_descriptor {
+            return None;
+        }
+        self.unsafe_slot_write(&slot, invocation.arguments[4].clone())
             .then_some(())
     }
 
@@ -3030,11 +3125,19 @@ enum UnsafeSlot<'a> {
 }
 
 impl UnsafeSlot<'_> {
-    fn holds_reference(&self) -> bool {
-        let descriptor = match self {
+    fn type_descriptor(&self) -> &str {
+        match self {
             UnsafeSlot::Field { field, .. } => field.type_descriptor.as_str(),
             UnsafeSlot::Array { component, .. } => component,
-        };
+        }
+    }
+
+    fn is_byte_array(&self) -> bool {
+        matches!(self, UnsafeSlot::Array { component: "B", .. })
+    }
+
+    fn holds_reference(&self) -> bool {
+        let descriptor = self.type_descriptor();
         descriptor.starts_with('L') || descriptor.starts_with('[')
     }
 
@@ -3151,6 +3254,20 @@ pub(crate) fn reflect_field_get_name(invocation: &DexInvocation) -> Option<Strin
     )
 }
 
+// cite: libcore Field.java#getDeclaringClass
+pub(crate) fn reflect_field_get_declaring_class(invocation: &DexInvocation) -> Option<DexValue> {
+    if invocation.arguments.len() != 1 {
+        return None;
+    }
+
+    let field = reflect_field_reference(&invocation.arguments[0])?.field;
+
+    Some(DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/Class;:{}",
+        field.class_descriptor
+    ))))
+}
+
 pub(crate) fn reflect_field_get_type(invocation: &DexInvocation) -> Option<DexValue> {
     if invocation.arguments.len() != 1 {
         return None;
@@ -3256,6 +3373,20 @@ pub(crate) fn reflect_bootstrap_field(
         return Some(DexFieldId {
             class_descriptor: class_descriptor.to_owned(),
             type_descriptor: "Lsun/misc/Unsafe;".to_owned(),
+            name: field_name.to_owned(),
+        });
+    }
+
+    // cite: libcore Buffer.java#mark, position, limit, capacity, address, _elementSizeShift
+    if class_descriptor == "Ljava/nio/Buffer;" {
+        let type_descriptor = match field_name {
+            "mark" | "position" | "limit" | "capacity" | "_elementSizeShift" => "I",
+            "address" => "J",
+            _ => return None,
+        };
+        return Some(DexFieldId {
+            class_descriptor: class_descriptor.to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
             name: field_name.to_owned(),
         });
     }

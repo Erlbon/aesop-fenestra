@@ -27,6 +27,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Landroid/os/LocaleList;",
             handler: get_default,
         },
+        // cite: frameworks-base LocaleList.java#forLanguageTags
+        MethodSpec {
+            name: "forLanguageTags",
+            proto: "(Ljava/lang/String;)Landroid/os/LocaleList;",
+            handler: for_language_tags,
+        },
         // cite: frameworks-base LocaleList.java#toLanguageTags
         MethodSpec {
             name: "toLanguageTags",
@@ -37,13 +43,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         MethodSpec {
             name: "isEmpty",
             proto: "()Z",
-            handler: return_zero,
+            handler: is_empty,
         },
         // cite: frameworks-base LocaleList.java#size
         MethodSpec {
             name: "size",
             proto: "()I",
-            handler: return_one,
+            handler: size,
         },
         // cite: frameworks-base LocaleList.java#get
         MethodSpec {
@@ -58,12 +64,38 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(0)))
+fn parsed_locales(call: &FrameworkCall<'_>) -> Option<Vec<DexValue>> {
+    let key = call.value_identity_key(call.arg(0)?);
+    call.collections().list_entries.get(&key).cloned()
 }
 
-fn return_one(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(1)))
+// cite: frameworks-base LocaleList.java#isEmpty
+fn is_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let empty = parsed_locales(call).is_some_and(|locales| locales.is_empty());
+    Ok(Some(DexExecutionResult::Int(i32::from(empty))))
+}
+
+// cite: frameworks-base LocaleList.java#size
+fn size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let size = parsed_locales(call).map_or(1, |locales| locales.len());
+    Ok(Some(DexExecutionResult::Int(size as i32)))
+}
+
+// cite: frameworks-base LocaleList.java#forLanguageTags
+fn for_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(tags) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    let locales: Vec<DexValue> = tags
+        .split(',')
+        .filter(|tag| !tag.is_empty())
+        .map(|tag| DexValue::Reference(Rc::from(format!("Ljava/util/Locale;:{tag}"))))
+        .collect();
+    let list = call.alloc_object("Landroid/os/LocaleList;");
+    call.collections_mut()
+        .list_entries
+        .insert_value(&list, locales);
+    Ok(Some(DexExecutionResult::Value(list)))
 }
 
 fn get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -72,9 +104,22 @@ fn get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     ))))
 }
 
-fn to_language_tags(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn to_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let tags = parsed_locales(call).map_or_else(
+        || "en-US".to_owned(),
+        |locales| {
+            locales
+                .iter()
+                .filter_map(|locale| match locale {
+                    DexValue::Reference(reference) => reference.strip_prefix("Ljava/util/Locale;:"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        },
+    );
     Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        "en-US",
+        tags,
     )))))
 }
 
@@ -85,7 +130,14 @@ fn get_locale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     let [_, DexValue::Int(index)] = args else {
         return Ok(None);
     };
-    if *index != 0 {
+    let index = *index;
+    if let Some(locales) = parsed_locales(call) {
+        return Ok(locales
+            .get(index as usize)
+            .cloned()
+            .map(DexExecutionResult::Value));
+    }
+    if index != 0 {
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(

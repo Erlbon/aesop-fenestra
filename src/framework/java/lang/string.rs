@@ -264,6 +264,12 @@ const STRING_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;",
         handler: string_replace_char_sequence,
     },
+    // cite: libcore String.java#replaceAll
+    MethodSpec {
+        name: "replaceAll",
+        proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        handler: string_replace_all,
+    },
     // cite: libcore String.java#matches
     MethodSpec {
         name: "matches",
@@ -803,6 +809,24 @@ fn string_trim(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
 }
 
 // cite: libcore String.java#matches
+// cite: libcore String.java#replaceAll
+fn string_replace_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, pattern_arg, replacement_arg]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(text), Some(pattern), Some(replacement)) = (
+        call.vm().string_text(receiver),
+        call.vm().string_text(pattern_arg),
+        call.vm().string_text(replacement_arg),
+    ) else {
+        return Ok(None);
+    };
+    Ok(
+        crate::framework::java::text::impls::regex_replace_all(&text, &pattern, &replacement)
+            .map(|result| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(result)))),
+    )
+}
+
 fn string_matches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, pattern_arg]) = call.args() else {
         return Ok(None);

@@ -2510,6 +2510,16 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn projected_collection_values(&self, value: &DexValue) -> Option<Vec<DexValue>> {
+        // cite: libcore TreeSet.java#descendingSet
+        if let Some(source) = self.read_stored_instance_field(
+            value,
+            &crate::framework::java::util::collections::descending_source_field(),
+        ) {
+            let mut values = self.projected_collection_values(&source)?;
+            values.reverse();
+            return Some(values);
+        }
+
         let list_key = map_identity_key(value);
         {
             let collections = self.framework().collections.borrow();
@@ -3268,6 +3278,47 @@ impl dyn FrameworkVm + '_ {
             .insert((object_key, entry_key.clone().to_string()), value);
 
         Some(object)
+    }
+
+    // cite: libcore JSONObject.java#JSONObject, wrap
+    pub(crate) fn initialize_json_object_from_map(
+        &self,
+        object: &DexValue,
+        map: &DexValue,
+    ) -> Option<()> {
+        let entries: Vec<(DexValue, DexValue)> = self
+            .framework()
+            .collections
+            .borrow()
+            .map_entries
+            .get_value(map)?
+            .iter()
+            .map(|(_, (key, value))| (key.clone(), value.clone()))
+            .collect();
+        let object_key = map_identity_key(object);
+        for (key, value) in entries {
+            let key = self.string_text(&key)?;
+            let is_map = self
+                .framework()
+                .collections
+                .borrow()
+                .map_entries
+                .get_value(&value)
+                .is_some();
+            let value = if is_map {
+                let nested = self.allocate_object("Lorg/json/JSONObject;".to_owned());
+                self.initialize_json_object_from_map(&nested, &value)?;
+                nested
+            } else {
+                value
+            };
+            self.framework()
+                .collections
+                .borrow_mut()
+                .json_entries
+                .insert((object_key.clone(), key.to_string()), value);
+        }
+        Some(())
     }
 
     pub(crate) fn write_json_object_long(&self, invocation: &DexInvocation) -> Option<DexValue> {

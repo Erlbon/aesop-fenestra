@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
@@ -236,6 +236,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "<init>",
                 proto: "(Landroid/os/Bundle;)V",
                 handler: init_copy,
+            },
+            // cite: frameworks-base Bundle.java#clone
+            MethodSpec {
+                name: "clone",
+                proto: "()Ljava/lang/Object;",
+                handler: clone_bundle,
             },
             // cite: frameworks-base Bundle.java#putSerializable, putParcelable
             MethodSpec {
@@ -474,6 +480,25 @@ fn init_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         .vm()
         .initialize_bundle_copy(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Bundle.java#clone
+fn clone_bundle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(source) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let copy = call.alloc_object("Landroid/os/Bundle;");
+    let invocation = DexInvocation {
+        kind: DexInvokeKind::Direct,
+        range: false,
+        method_index: 0,
+        argument_registers: Default::default(),
+        arguments: smallvec::smallvec![copy.clone(), source],
+    };
+    Ok(call
+        .vm()
+        .initialize_bundle_copy(&invocation)
+        .map(|()| DexExecutionResult::Value(copy)))
 }
 
 fn get_object_entry(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -669,12 +669,16 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             .cloned()
     }
 
-    fn insert_unsafe_field_offset(&self, offset: i64, field: DexFieldId) {
-        self.runtime
-            .heap
-            .borrow_mut()
-            .unsafe_field_offsets
-            .insert(offset, field);
+    // cite: libcore Field.java#getOffset
+    fn unsafe_field_offset(&self, field: DexFieldId) -> i64 {
+        let mut heap = self.runtime.heap.borrow_mut();
+        let offsets = &mut heap.unsafe_field_offsets;
+        if let Some((offset, _)) = offsets.iter().find(|(_, known)| **known == field) {
+            return *offset;
+        }
+        let offset = 8 * (offsets.len() as i64 + 1);
+        offsets.insert(offset, field);
+        offset
     }
 
     fn get_unsafe_field_offset(&self, offset: i64) -> Option<DexFieldId> {
@@ -1333,6 +1337,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn manifest_services(&self) -> &[crate::manifest::Service] {
         &self.manifest_services
+    }
+
+    fn manifest_receivers(&self) -> &[crate::manifest::Service] {
+        &self.manifest_receivers
     }
 
     fn activity_parent_name(&self, class_descriptor: &str) -> Option<&str> {

@@ -9,7 +9,7 @@ use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL,
 
 const BUILDER: &str = "Landroid/net/Uri$Builder;";
 
-// cite: frameworks-base Uri.java#Builder, buildUpon, appendEncodedPath, appendPath, build
+// cite: frameworks-base Uri.java#Builder, buildUpon, scheme, authority, encodedAuthority, path, encodedPath, appendEncodedPath, appendPath, appendQueryParameter, clearQuery, build
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: BUILDER,
     superclass: Some("Ljava/lang/Object;"),
@@ -34,6 +34,41 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "appendPath",
             proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
             handler: append_path,
+        },
+        MethodSpec {
+            name: "scheme",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: set_scheme,
+        },
+        MethodSpec {
+            name: "authority",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: set_authority,
+        },
+        MethodSpec {
+            name: "encodedAuthority",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: set_encoded_authority,
+        },
+        MethodSpec {
+            name: "path",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: set_path,
+        },
+        MethodSpec {
+            name: "encodedPath",
+            proto: "(Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: set_encoded_path,
+        },
+        MethodSpec {
+            name: "appendQueryParameter",
+            proto: "(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri$Builder;",
+            handler: append_query_parameter,
+        },
+        MethodSpec {
+            name: "clearQuery",
+            proto: "()Landroid/net/Uri$Builder;",
+            handler: clear_query,
         },
         MethodSpec {
             name: "build",
@@ -81,6 +116,96 @@ fn init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn set_component(
+    call: &mut FrameworkCall<'_>,
+    name: &str,
+    encode: fn(&str) -> String,
+    hierarchical: bool,
+) -> Result<Option<DexExecutionResult>> {
+    let (Some(builder), Some(value)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
+        return Ok(None);
+    };
+    let value = match value {
+        DexValue::Null => None,
+        value => match call.vm().string_text(&value) {
+            Some(text) => Some(encode(&text)),
+            None => return Ok(None),
+        },
+    };
+    write_component(call, &builder, name, value.as_deref());
+    if hierarchical {
+        write_component(call, &builder, "opaquePart", None);
+    }
+    Ok(Some(DexExecutionResult::Value(builder)))
+}
+
+fn encode_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_uri_component)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn set_scheme(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_component(call, "scheme", str::to_owned, false)
+}
+
+fn set_authority(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_component(call, "authority", encode_uri_component, true)
+}
+
+fn set_encoded_authority(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_component(call, "authority", str::to_owned, true)
+}
+
+fn set_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_component(call, "path", encode_path, true)
+}
+
+fn set_encoded_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_component(call, "path", str::to_owned, true)
+}
+
+fn append_query_parameter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(builder), Some(key), Some(value)) = (
+        call.arg(0).cloned(),
+        call.arg(1).cloned(),
+        call.arg(2).cloned(),
+    ) else {
+        return Ok(None);
+    };
+    let Some(key) = call.vm().string_text(&key) else {
+        return Ok(None);
+    };
+    let value = match value {
+        DexValue::Null => "null".to_owned(),
+        value => match call.vm().string_text(&value) {
+            Some(text) => text,
+            None => return Ok(None),
+        },
+    };
+    let parameter = format!(
+        "{}={}",
+        encode_uri_component(&key),
+        encode_uri_component(&value)
+    );
+    let query = match read_component(call, &builder, "query") {
+        Some(old) if !old.is_empty() => format!("{old}&{parameter}"),
+        _ => parameter,
+    };
+    write_component(call, &builder, "query", Some(&query));
+    write_component(call, &builder, "opaquePart", None);
+    Ok(Some(DexExecutionResult::Value(builder)))
+}
+
+fn clear_query(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(builder) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    write_component(call, &builder, "query", None);
+    Ok(Some(DexExecutionResult::Value(builder)))
+}
+
 // cite: frameworks-base Uri.java#appendEncodedSegment
 fn append_encoded_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     append_segment(call, false)
@@ -113,6 +238,7 @@ fn append_segment(
         Some(old) => format!("{old}/{segment}"),
     };
     write_component(call, &builder, "path", Some(&path));
+    write_component(call, &builder, "opaquePart", None);
     Ok(Some(DexExecutionResult::Value(builder)))
 }
 

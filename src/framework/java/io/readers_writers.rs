@@ -278,7 +278,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: libcore OutputStreamWriter.java#OutputStreamWriter
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/OutputStream;)V",
+                handler: output_stream_writer_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/OutputStream;Ljava/nio/charset/Charset;)V",
+                handler: output_stream_writer_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/OutputStream;Ljava/lang/String;)V",
+                handler: output_stream_writer_init,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/io/FileWriter;",
@@ -443,6 +460,29 @@ fn init_delegate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .write_reader_delegate(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: libcore OutputStreamWriter.java#OutputStreamWriter
+fn output_stream_writer_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(args) = call.args() else {
+        return Ok(None);
+    };
+    let utf8 = match args.get(2) {
+        None => true,
+        Some(DexValue::String(name)) => name.eq_ignore_ascii_case("UTF-8"),
+        Some(DexValue::Reference(charset)) => charset.ends_with(":UTF-8"),
+        _ => false,
+    };
+    if !utf8
+        || !call.write_field(
+            &args[0],
+            &crate::framework::java::io::impls::output_stream_writer_out_field(),
+            args[1].clone(),
+        )
+    {
+        return Ok(None);
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn file_reader_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

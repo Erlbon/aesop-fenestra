@@ -525,6 +525,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    FrameworkClassSpec {
+        descriptor: MARKABLE_REFERENCE,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: libcore AtomicMarkableReference.java#AtomicMarkableReference, getReference, isMarked, set
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/Object;Z)V",
+                handler: markable_set,
+            },
+            MethodSpec {
+                name: "set",
+                proto: "(Ljava/lang/Object;Z)V",
+                handler: markable_set,
+            },
+            MethodSpec {
+                name: "getReference",
+                proto: "()Ljava/lang/Object;",
+                handler: markable_get_reference,
+            },
+            MethodSpec {
+                name: "isMarked",
+                proto: "()Z",
+                handler: markable_is_marked,
+            },
+        ],
+    },
 ];
 
 fn class_ref_descriptor(value: &DexValue) -> Option<&str> {
@@ -909,6 +942,51 @@ fn ar_init_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .initialize_empty_atomic_reference(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+const MARKABLE_REFERENCE: &str = "Ljava/util/concurrent/atomic/AtomicMarkableReference;";
+
+fn markable_field(name: &str, type_descriptor: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: MARKABLE_REFERENCE.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+// cite: libcore AtomicMarkableReference.java#AtomicMarkableReference, set
+fn markable_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, reference, mark]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        receiver,
+        &markable_field("reference", "Ljava/lang/Object;"),
+        reference.clone(),
+    );
+    call.write_field(receiver, &markable_field("mark", "Z"), mark.clone());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore AtomicMarkableReference.java#getReference
+fn markable_get_reference(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(call
+        .read_field(receiver, &markable_field("reference", "Ljava/lang/Object;"))
+        .map(DexExecutionResult::Value))
+}
+
+// cite: libcore AtomicMarkableReference.java#isMarked
+fn markable_is_marked(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Some(DexValue::Int(mark)) = call.read_field(receiver, &markable_field("mark", "Z")) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(mark)))
 }
 
 fn ar_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::util::concurrent::time_unit::duration_to_nanos;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -98,6 +99,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore ScheduledThreadPoolExecutor.java#schedule
+            MethodSpec {
+                name: "schedule",
+                proto: "(Ljava/lang/Runnable;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/ScheduledFuture;",
+                handler: executor_service_schedule,
+            },
             MethodSpec {
                 name: "execute",
                 proto: "(Ljava/lang/Runnable;)V",
@@ -328,6 +335,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(ILjava/util/concurrent/ThreadFactory;)V",
                 handler: noop_void,
             },
+            // cite: libcore ScheduledThreadPoolExecutor.java#schedule
+            MethodSpec {
+                name: "schedule",
+                proto: "(Ljava/lang/Runnable;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/ScheduledFuture;",
+                handler: executor_service_schedule,
+            },
             MethodSpec {
                 name: "setKeepAliveTime",
                 proto: "(JLjava/util/concurrent/TimeUnit;)V",
@@ -536,6 +549,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Object;",
                 handler: future_task_get,
             },
+            // cite: libcore FutureTask.java#get
+            MethodSpec {
+                name: "get",
+                proto: "(JLjava/util/concurrent/TimeUnit;)Ljava/lang/Object;",
+                handler: future_task_get,
+            },
             MethodSpec {
                 name: "run",
                 proto: "()V",
@@ -547,6 +566,30 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: noop_void,
             },
         ],
+    },
+    // cite: libcore ScheduledFuture.java#ScheduledFuture
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/concurrent/ScheduledFuture;",
+        superclass: None,
+        interfaces: &["Ljava/util/concurrent/Future;"],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    // cite: libcore ScheduledThreadPoolExecutor.java#ScheduledFutureTask
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/concurrent/ScheduledThreadPoolExecutor$ScheduledFutureTask;",
+        superclass: Some("Ljava/util/concurrent/FutureTask;"),
+        interfaces: &["Ljava/util/concurrent/ScheduledFuture;"],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/util/concurrent/ExecutionException;",
@@ -1016,6 +1059,37 @@ fn executor_service_submit_runnable(
         Some(_) => Ok(Some(DexExecutionResult::Value(task))),
         None => Ok(None),
     }
+}
+
+// cite: libcore ScheduledThreadPoolExecutor.java#schedule, triggerTime
+fn executor_service_schedule(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([executor, runnable, DexValue::Long(delay), _, unit]) = call.args() else {
+        return Ok(None);
+    };
+    if matches!(runnable, DexValue::Null) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    let delay_millis = duration_to_nanos(*delay, unit).max(0) / 1_000_000;
+    let executor = executor.clone();
+    let runnable = runnable.clone();
+    let task =
+        call.alloc_object("Ljava/util/concurrent/ScheduledThreadPoolExecutor$ScheduledFutureTask;");
+    let init_inv = crate::dex_interpreter::DexInvocation {
+        kind: crate::dex_interpreter::DexInvokeKind::Direct,
+        range: false,
+        method_index: 0,
+        argument_registers: smallvec::SmallVec::new(),
+        arguments: smallvec::smallvec![task.clone(), runnable, DexValue::Null],
+    };
+    if call.vm().future_task_init_runnable(&init_inv).is_none() {
+        return Ok(None);
+    }
+    let executor_key = call.value_identity_key(&executor);
+    call.vm()
+        .vm_post_handler_runnable(executor_key, task.clone(), delay_millis, false);
+    Ok(Some(DexExecutionResult::Value(task)))
 }
 
 // cite: libcore AbstractExecutorService.java#submit

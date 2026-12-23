@@ -99,7 +99,7 @@ fn next_float(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         .map(|bits| DexExecutionResult::Value(DexValue::Float(bits as f32 / (1u32 << 24) as f32))))
 }
 
-fn next_double(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(crate) fn next_double(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(secure_bits(53).map(|bits| {
         let value = bits as f64 / (1u64 << 53) as f64;
         DexExecutionResult::Value(DexValue::Long(value.to_bits() as i64))

@@ -35,7 +35,8 @@ const fn exception_class(descriptor: &'static str, superclass: &'static str) -> 
 // cite: libcore CertificateException.java#CertificateException
 // cite: libcore CertificateEncodingException.java#CertificateEncodingException
 // cite: libcore CertificateParsingException.java#CertificateParsingException
-// cite: libcore Certificate.java#getType, getEncoded, equals, hashCode
+// cite: libcore Certificate.java#getType, getEncoded, getPublicKey, equals, hashCode
+// cite: libcore PublicKey.java#PublicKey
 // cite: libcore X509Certificate.java#getSubjectAlternativeNames
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     exception_class(
@@ -50,6 +51,21 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         "Ljava/security/cert/CertificateParsingException;",
         CERTIFICATE_EXCEPTION,
     ),
+    FrameworkClassSpec {
+        descriptor: PUBLIC_KEY,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "getEncoded",
+            proto: "()[B",
+            handler: public_key_get_encoded,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: CERTIFICATE,
         superclass: Some("Ljava/lang/Object;"),
@@ -69,6 +85,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getEncoded",
                 proto: "()[B",
                 handler: certificate_get_encoded,
+            },
+            MethodSpec {
+                name: "getPublicKey",
+                proto: "()Ljava/security/PublicKey;",
+                handler: certificate_get_public_key,
             },
             MethodSpec {
                 name: "equals",
@@ -109,6 +130,37 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
 ];
+
+const PUBLIC_KEY: &str = "Ljava/security/PublicKey;";
+
+fn public_key_field() -> crate::dex::DexFieldId {
+    field(PUBLIC_KEY, "encoded", "[B")
+}
+
+fn certificate_get_public_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(certificate) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let Some(der) = certificate_der(call, &certificate) else {
+        return Ok(None);
+    };
+    let Some(info) = der::subject_public_key_info(&der) else {
+        return Ok(None);
+    };
+    let key = call.alloc_object(PUBLIC_KEY);
+    let bytes = byte_array(call, info);
+    call.write_field(&key, &public_key_field(), bytes);
+    Ok(Some(DexExecutionResult::Value(key)))
+}
+
+fn public_key_get_encoded(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(key) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(call
+        .read_field(key, &public_key_field())
+        .map(DexExecutionResult::Value))
+}
 
 fn encoded_field() -> crate::dex::DexFieldId {
     field(X509_CERTIFICATE_IMPL, "encoded", "[B")

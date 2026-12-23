@@ -85,7 +85,19 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: libcore FileLock.java#release, close
+            MethodSpec {
+                name: "release",
+                proto: "()V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "close",
+                proto: "()V",
+                handler: noop_void,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/nio/charset/Charset;",

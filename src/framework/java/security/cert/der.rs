@@ -100,6 +100,21 @@ fn general_names(content: &[u8]) -> Vec<GeneralName> {
     names
 }
 
+// cite: libcore Certificate.java#getPublicKey
+pub(crate) fn subject_public_key_info(certificate: &[u8]) -> Option<&[u8]> {
+    let (outer, _) = read_tlv(certificate)?;
+    let (tbs, _) = read_tlv(outer.content)?;
+    let mut rest = tbs.content;
+    if rest.first() == Some(&0xa0) {
+        rest = read_tlv(rest)?.1;
+    }
+    for _ in 0..5 {
+        rest = read_tlv(rest)?.1;
+    }
+    let (_, after) = read_tlv(rest)?;
+    Some(&rest[..rest.len() - after.len()])
+}
+
 // cite: libcore X509Certificate.java#getSubjectAlternativeNames
 pub(crate) fn first_element_len(input: &[u8]) -> Option<usize> {
     let (_, rest) = read_tlv(input)?;
@@ -145,4 +160,22 @@ pub(crate) fn subject_alternative_names(certificate: &[u8]) -> Option<Vec<Genera
         return Some(general_names(names.content));
     }
     Some(Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // cite: libcore X509Certificate.java#getPublicKey
+    #[test]
+    fn public_key_info_is_the_seventh_field_of_a_v3_certificate_rfc5280() {
+        let certificate = [
+            0x30, 0x13, 0x30, 0x11, 0xa0, 0x00, 0x02, 0x00, 0x30, 0x00, 0x30, 0x00, 0x30, 0x00,
+            0x30, 0x00, 0x30, 0x03, 0x05, 0x01, 0x07,
+        ];
+        assert_eq!(
+            subject_public_key_info(&certificate),
+            Some(&[0x30, 0x03, 0x05, 0x01, 0x07][..])
+        );
+    }
 }

@@ -177,6 +177,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)V",
                 handler: db_set_max_sql_cache_size,
             },
+            // cite: frameworks-base SQLiteDatabase.java#setForeignKeyConstraintsEnabled
+            MethodSpec {
+                name: "setForeignKeyConstraintsEnabled",
+                proto: "(Z)V",
+                handler: db_set_foreign_key_constraints_enabled,
+            },
             MethodSpec {
                 name: "compileStatement",
                 proto: "(Ljava/lang/String;)Landroid/database/sqlite/SQLiteStatement;",
@@ -506,6 +512,24 @@ fn db_set_max_sql_cache_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     Ok(call
         .vm()
         .fw_sqlite_database_int_configuration(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn db_set_foreign_key_constraints_enabled(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([database, DexValue::Int(enabled)]) = call.args() else {
+        return Ok(None);
+    };
+    let sql = if *enabled != 0 {
+        "PRAGMA foreign_keys=ON"
+    } else {
+        "PRAGMA foreign_keys=OFF"
+    };
+    let database = database.clone();
+    Ok(call
+        .vm()
+        .sqlite_execute_database_sql(&database, sql, &[])
         .map(|()| DexExecutionResult::Void))
 }
 

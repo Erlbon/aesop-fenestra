@@ -183,22 +183,30 @@ fn get_color_for_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     let receiver = receiver.clone();
-    let state_set_val = state_set_val.clone();
+    let state_set = if matches!(state_set_val, DexValue::Null) {
+        None
+    } else {
+        int_array_values(call, state_set_val)
+    };
     let default_color = *default_color;
+    color_for_state(call, &receiver, state_set, default_color)
+}
 
+// cite: frameworks-base ColorStateList.java#getColorForState
+pub(crate) fn color_for_state(
+    call: &mut FrameworkCall<'_>,
+    receiver: &DexValue,
+    state_set: Option<Vec<i32>>,
+    default_color: i32,
+) -> Result<Option<DexExecutionResult>> {
     if let (Some(specs_arr), Some(colors_arr)) = (
-        call.read_field(&receiver, &csl_field("mStateSpecs", "[[I")),
-        call.read_field(&receiver, &csl_field("mColors", "[I")),
+        call.read_field(receiver, &csl_field("mStateSpecs", "[[I")),
+        call.read_field(receiver, &csl_field("mColors", "[I")),
     ) {
         if let (Some(specs), Some(colors)) = (
             call.vm().array_to_vec(&specs_arr),
             int_array_values(call, &colors_arr),
         ) {
-            let state_set = if matches!(state_set_val, DexValue::Null) {
-                None
-            } else {
-                int_array_values(call, &state_set_val)
-            };
             for (spec_val, &color) in specs.iter().zip(colors.iter()) {
                 if matches!(spec_val, DexValue::Null) {
                     return Ok(Some(DexExecutionResult::Throw(
@@ -214,7 +222,7 @@ fn get_color_for_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         }
     }
 
-    if let Some(DexValue::Int(color)) = call.read_field(&receiver, &csl_default_color_field()) {
+    if let Some(DexValue::Int(color)) = call.read_field(receiver, &csl_default_color_field()) {
         return Ok(Some(DexExecutionResult::Int(color)));
     }
     Ok(Some(DexExecutionResult::Int(default_color)))

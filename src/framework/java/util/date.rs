@@ -50,6 +50,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(J)V",
                 handler: date_init_millis,
             },
+            // cite: libcore Date.java#before
+            MethodSpec {
+                name: "before",
+                proto: "(Ljava/util/Date;)Z",
+                handler: date_before,
+            },
             // cite: libcore Date.java#parse
             MethodSpec {
                 name: "parse",
@@ -237,7 +243,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(J)V",
                 handler: random_init,
             },
-            // cite: libcore Random.java#nextInt, nextFloat, nextDouble, nextBoolean, next
+            // cite: libcore Random.java#nextInt, nextLong, nextFloat, nextDouble, nextBoolean, next
+            MethodSpec {
+                name: "nextLong",
+                proto: "()J",
+                handler: random_next_long,
+            },
             MethodSpec {
                 name: "nextInt",
                 proto: "()I",
@@ -317,6 +328,21 @@ fn date_get_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Long(millis))))
+}
+
+fn date_before(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(other)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    let (Some(DexValue::Long(millis)), Some(DexValue::Long(other_millis))) = (
+        call.read_field(receiver, &date_millis_field()),
+        call.read_field(other, &date_millis_field()),
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        millis < other_millis,
+    ))))
 }
 
 fn date_parse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -620,7 +646,7 @@ fn random_next_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         .map(DexExecutionResult::Int))
 }
 
-fn random_next_u24(call: &mut FrameworkCall<'_>, receiver: &DexValue) -> u32 {
+fn random_next_bits(call: &mut FrameworkCall<'_>, receiver: &DexValue, bits: u32) -> u32 {
     let key = call.value_identity_key(receiver);
     let mut collections = call.collections_mut();
     let seed = collections
@@ -629,7 +655,18 @@ fn random_next_u24(call: &mut FrameworkCall<'_>, receiver: &DexValue) -> u32 {
         .or_insert(0x5DEECE66Du64 as i64);
     let next = ((*seed as u64).wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & ((1u64 << 48) - 1);
     *seed = next as i64;
-    (next >> 24) as u32
+    (next >> (48 - bits)) as u32
+}
+
+// cite: libcore Random.java#nextLong
+fn random_next_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let high = random_next_bits(call, &receiver, 32) as i32;
+    let low = random_next_bits(call, &receiver, 32) as i32;
+    let value = (i64::from(high) << 32).wrapping_add(i64::from(low));
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(value))))
 }
 
 // cite: libcore Random.java#nextFloat
@@ -637,7 +674,7 @@ fn random_next_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let bits = random_next_u24(call, &receiver);
+    let bits = random_next_bits(call, &receiver, 24);
     let val = (bits as f32) / ((1u32 << 24) as f32);
     Ok(Some(DexExecutionResult::Value(DexValue::Float(val))))
 }
@@ -647,8 +684,8 @@ fn random_next_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let hi = u64::from(random_next_u24(call, &receiver));
-    let lo = u64::from(random_next_u24(call, &receiver));
+    let hi = u64::from(random_next_bits(call, &receiver, 24));
+    let lo = u64::from(random_next_bits(call, &receiver, 24));
     let val = (((hi << 24) | lo) as f64) / ((1u64 << 48) as f64);
     Ok(Some(DexExecutionResult::Value(DexValue::Long(
         val.to_bits() as i64,
@@ -660,7 +697,7 @@ fn random_next_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let bit = (random_next_u24(call, &receiver) & 1) as i32;
+    let bit = (random_next_bits(call, &receiver, 24) & 1) as i32;
     Ok(Some(DexExecutionResult::Int(bit)))
 }
 

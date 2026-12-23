@@ -417,6 +417,26 @@ impl dyn FrameworkVm + '_ {
         Some(DexExecutionResult::Void)
     }
 
+    // cite: libcore FileDescriptor.java#sync
+    pub(crate) fn sync_guest_file(&self, guest_path: &str) -> DexExecutionResult {
+        let synced = self
+            .resolved_guest_path_result(guest_path, ExternalStorageAccess::Write)
+            .and_then(|path| {
+                path.open_append()
+                    .and_then(|file| file.sync_all())
+                    .map_err(|error| error.to_string())
+            });
+        match synced {
+            Ok(()) => DexExecutionResult::Void,
+            Err(detail) => DexExecutionResult::Throw(self.allocate_generated_exception(
+                DexGeneratedException {
+                    class_descriptor: "Ljava/io/SyncFailedException;".to_owned(),
+                    detail_message: Some(detail),
+                },
+            )),
+        }
+    }
+
     // cite: libcore OutputStream.java#flush
     pub(crate) fn output_stream_flush(&self, receiver: &DexValue) -> Option<DexExecutionResult> {
         if let Some(out) =
@@ -501,63 +521,128 @@ impl dyn FrameworkVm + '_ {
         }
 
         let candidates = self.array_to_vec(&unfiltered).unwrap_or_default();
+        let accept = self.filter_accept_method(&filter, &["Ljava/io/File;"])?;
 
-        let Some(filter_class) = value_class_descriptor(&filter).map(str::to_owned) else {
+        let mut kept = Vec::new();
+        for candidate in candidates {
+            if self.filter_accepts(&accept, &[filter.clone(), candidate.clone()], depth)? {
+                kept.push(candidate);
+            }
+        }
+
+        Ok(self.allocate_filled_array("[Ljava/io/File;".to_owned(), kept))
+    }
+
+    // cite: libcore File.java#list, listFiles
+    pub(crate) fn file_list_with_name_filter(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+        as_files: bool,
+    ) -> Result<DexValue> {
+        let [directory, filter] = invocation.arguments.as_slice() else {
             return Err(FenestraError::new(
-                "File.listFiles(FileFilter) requires an object-backed filter",
+                "File.list(FilenameFilter) expected a directory and a filter",
+            ));
+        };
+        let names_invocation = DexInvocation {
+            arguments: smallvec::smallvec![directory.clone()],
+            ..invocation.clone()
+        };
+        let (Some(names), Some(guest_path)) = (
+            self.file_list_names(&names_invocation),
+            file_path_from_value(self, directory),
+        ) else {
+            return Err(FenestraError::new(
+                "File.list(FilenameFilter) could not resolve the receiver's directory",
+            ));
+        };
+        if names == DexValue::Null {
+            return Ok(DexValue::Null);
+        }
+        let accept = match filter {
+            DexValue::Null => None,
+            _ => {
+                Some(self.filter_accept_method(filter, &["Ljava/io/File;", "Ljava/lang/String;"])?)
+            }
+        };
+
+        let mut kept = Vec::new();
+        for name in self.array_to_vec(&names).unwrap_or_default() {
+            if let Some(accept) = &accept {
+                let arguments = [filter.clone(), directory.clone(), name.clone()];
+                if !self.filter_accepts(accept, &arguments, depth)? {
+                    continue;
+                }
+            }
+            if as_files {
+                let child = self.string_text(&name).unwrap_or_default();
+                let path = resolve_file_parent_and_child(Some(&guest_path), &child);
+                kept.push(DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/io/File;:{path}"
+                ))));
+            } else {
+                kept.push(name);
+            }
+        }
+
+        let array = if as_files {
+            "[Ljava/io/File;"
+        } else {
+            "[Ljava/lang/String;"
+        };
+        Ok(self.allocate_filled_array(array.to_owned(), kept))
+    }
+
+    fn filter_accept_method(
+        &self,
+        filter: &DexValue,
+        parameters: &[&str],
+    ) -> Result<std::rc::Rc<ResolvedMethod>> {
+        let Some(filter_class) = value_class_descriptor(filter).map(str::to_owned) else {
+            return Err(FenestraError::new(
+                "File filter requires an object-backed filter",
             ));
         };
         let accept_method = DexMethodId {
             class_descriptor: filter_class.clone(),
             name: "accept".to_owned(),
             proto: crate::dex::DexProto {
-                shorty: "ZL".to_owned(),
+                shorty: format!("Z{}", "L".repeat(parameters.len())),
                 return_type: "Z".to_owned(),
-                parameters: vec!["Ljava/io/File;".to_owned()],
+                parameters: parameters.iter().map(|&p| p.to_owned()).collect(),
             },
         };
-        let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(&filter_class, &accept_method)?
-        else {
-            return Err(FenestraError::new(format!(
-                "File.listFiles(FileFilter) accept() was not found\nfilter class: {filter_class}"
-            )));
-        };
+        self.resolve_exact_method_in_class_hierarchy(&filter_class, &accept_method)?
+            .ok_or_else(|| {
+                FenestraError::new(format!(
+                    "File filter accept() was not found\nfilter class: {filter_class}"
+                ))
+            })
+    }
 
-        let mut kept = Vec::new();
-        for candidate in candidates {
-            let result = self.execute_method(
-                None,
-                &resolved,
-                Some(&[filter.clone(), candidate.clone()]),
-                depth + 1,
-            )?;
-            let accepted = match result {
-                DexExecutionResult::Int(value) => value != 0,
-                DexExecutionResult::Throw(exception) => {
-                    return Err(FenestraError::new(format!(
-                        "File.listFiles(FileFilter) accept() threw uncaught {}",
-                        self.describe_uncaught_throw(&exception)
-                    )));
-                }
-                DexExecutionResult::Value(_) | DexExecutionResult::Void => {
-                    return Err(FenestraError::new(
-                        "File.listFiles(FileFilter) accept() did not return a boolean",
-                    ));
-                }
-                DexExecutionResult::Parked(execution) => {
-                    self.discard_parked_execution(&execution);
-                    return Err(FenestraError::new(
-                        "File.listFiles(FileFilter) accept() did not complete normally",
-                    ));
-                }
-            };
-            if accepted {
-                kept.push(candidate);
+    fn filter_accepts(
+        &self,
+        accept: &ResolvedMethod,
+        arguments: &[DexValue],
+        depth: usize,
+    ) -> Result<bool> {
+        match self.execute_method(None, accept, Some(arguments), depth + 1)? {
+            DexExecutionResult::Int(value) => Ok(value != 0),
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                "File filter accept() threw uncaught {}",
+                self.describe_uncaught_throw(&exception)
+            ))),
+            DexExecutionResult::Value(_) | DexExecutionResult::Void => Err(FenestraError::new(
+                "File filter accept() did not return a boolean",
+            )),
+            DexExecutionResult::Parked(execution) => {
+                self.discard_parked_execution(&execution);
+                Err(FenestraError::new(
+                    "File filter accept() did not complete normally",
+                ))
             }
         }
-
-        Ok(self.allocate_filled_array("[Ljava/io/File;".to_owned(), kept))
     }
 
     pub(crate) fn file_list_files(&self, invocation: &DexInvocation) -> Option<DexValue> {
@@ -659,6 +744,13 @@ impl dyn FrameworkVm + '_ {
         let DexValue::String(text) = invocation.arguments.get(1)? else {
             return None;
         };
+        if let Some(stream) = self.resolve_writer_stream(writer) {
+            return matches!(
+                self.output_stream_write_slice(&stream, text.as_bytes()),
+                Some(DexExecutionResult::Void)
+            )
+            .then_some(());
+        }
         let guest_path = self.resolve_file_writer_path(writer)?;
         let path = self.resolved_guest_path(&guest_path, ExternalStorageAccess::Write)?;
 
@@ -667,6 +759,17 @@ impl dyn FrameworkVm + '_ {
         file.write_all(text.as_bytes()).ok()?;
 
         Some(())
+    }
+
+    // cite: libcore OutputStreamWriter.java#write
+    fn resolve_writer_stream(&self, writer: &DexValue) -> Option<DexValue> {
+        if let Some(stream) =
+            self.read_stored_instance_field(writer, &output_stream_writer_out_field())
+        {
+            return Some(stream);
+        }
+        let delegate = self.read_stored_instance_field(writer, &reader_delegate_field())?;
+        self.resolve_writer_stream(&delegate)
     }
 
     // cite: libcore FileReader.java#FileReader
@@ -1327,5 +1430,14 @@ impl dyn FrameworkVm + '_ {
             .and_then(|path| path.can_access(write).ok())
             .unwrap_or(false);
         Some(i32::from(allowed))
+    }
+}
+
+// cite: libcore OutputStreamWriter.java#OutputStreamWriter
+pub(crate) fn output_stream_writer_out_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/io/OutputStreamWriter;".to_owned(),
+        type_descriptor: "Ljava/io/OutputStream;".to_owned(),
+        name: "out".to_owned(),
     }
 }

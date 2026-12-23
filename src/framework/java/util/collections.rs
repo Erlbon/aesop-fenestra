@@ -1,4 +1,5 @@
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex::DexFieldId;
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
@@ -474,6 +475,12 @@ const SET_METHODS: &[MethodSpec] = &[
         proto: "([Ljava/lang/Object;)[Ljava/lang/Object;",
         handler: collection_to_array,
     },
+    // cite: libcore Set.java#toArray
+    MethodSpec {
+        name: "toArray",
+        proto: "()[Ljava/lang/Object;",
+        handler: collection_to_object_array,
+    },
 ];
 
 const ABSTRACT_SET_METHODS: &[MethodSpec] = &[
@@ -548,6 +555,18 @@ const HASH_SET_METHODS: &[MethodSpec] = &[
 ];
 
 const TREE_SET_METHODS: &[MethodSpec] = &[
+    // cite: libcore TreeSet.java#descendingSet
+    MethodSpec {
+        name: "descendingSet",
+        proto: "()Ljava/util/NavigableSet;",
+        handler: tree_set_descending_set,
+    },
+    // cite: libcore TreeSet.java#TreeSet
+    MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/util/Collection;)V",
+        handler: init_tree_set_from,
+    },
     MethodSpec {
         name: "<init>",
         proto: "()V",
@@ -1802,6 +1821,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: PRIORITY_QUEUE_METHODS,
     },
+    FrameworkClassSpec {
+        descriptor: DESCENDING_SET,
+        superclass: Some("Ljava/util/AbstractSet;"),
+        interfaces: &["Ljava/util/NavigableSet;"],
+        modifiers: 0,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: libcore TreeMap.java#DescendingSubMap, descendingKeyIterator
+            MethodSpec {
+                name: "iterator",
+                proto: "()Ljava/util/Iterator;",
+                handler: descending_set_iterator,
+            },
+        ],
+    },
 ];
 
 fn void_noop(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -2208,6 +2245,74 @@ fn init_tree_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         }
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore TreeSet.java#TreeSet
+fn init_tree_set_from(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [set, _] = invocation.arguments.as_slice() else {
+        return Ok(None);
+    };
+    let mut empty = invocation.clone();
+    empty.arguments = std::iter::once(set.clone()).collect();
+    if call.vm().initialize_tree_set(&empty).is_none() {
+        return Ok(None);
+    }
+    Ok(call
+        .vm()
+        .java_add_all_set_values(invocation, 0)
+        .ok()
+        .map(|_| DexExecutionResult::Void))
+}
+
+const DESCENDING_SET: &str = "Ljava/util/TreeSet$DescendingSet;";
+
+pub(crate) fn descending_source_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: DESCENDING_SET.to_owned(),
+        type_descriptor: "Ljava/util/TreeSet;".to_owned(),
+        name: "source".to_owned(),
+    }
+}
+
+// cite: libcore TreeSet.java#descendingSet
+fn tree_set_descending_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(source) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let view = call.alloc_object(DESCENDING_SET);
+    call.write_field(&view, &descending_source_field(), source);
+    Ok(Some(DexExecutionResult::Value(view)))
+}
+
+// cite: libcore TreeMap.java#descendingKeyIterator
+fn descending_set_iterator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(view) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Some(source) = call.read_field(view, &descending_source_field()) else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    let mut values = call.vm().collection_values_by_contract(&source, depth)?;
+    values.reverse();
+    let list = call.alloc_object("Ljava/util/ArrayList;");
+    call.collections_mut()
+        .list_entries
+        .insert_value(&list, values);
+    let invocation = DexInvocation {
+        kind: DexInvokeKind::Virtual,
+        range: false,
+        method_index: 0,
+        argument_registers: Default::default(),
+        arguments: smallvec::smallvec![list],
+    };
+    Ok(call
+        .vm()
+        .set_iterator(Some(&invocation))
+        .map(DexExecutionResult::Value))
 }
 
 fn tree_set_first(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

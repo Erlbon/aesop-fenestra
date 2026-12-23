@@ -374,6 +374,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;II)I",
                 handler: check_permission,
             },
+            // cite: frameworks-base ContextImpl.java#checkCallingOrSelfPermission
+            MethodSpec {
+                name: "checkCallingOrSelfPermission",
+                proto: "(Ljava/lang/String;)I",
+                handler: check_self_permission,
+            },
             MethodSpec {
                 name: "checkSelfPermission",
                 proto: "(Ljava/lang/String;)I",
@@ -390,6 +396,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getClassLoader",
                 proto: "()Ljava/lang/ClassLoader;",
                 handler: get_class_loader,
+            },
+            // cite: frameworks-base ContextImpl.java#getAttributionTag
+            MethodSpec {
+                name: "getAttributionTag",
+                proto: "()Ljava/lang/String;",
+                handler: get_attribution_tag,
             },
             // cite: frameworks-base Context.java#getMainLooper
             MethodSpec {
@@ -1067,6 +1079,10 @@ fn get_package_manager(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Landroid/content/pm/PackageManager;.bootstrap"),
     ))))
+}
+
+fn get_attribution_tag(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn get_class_loader(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

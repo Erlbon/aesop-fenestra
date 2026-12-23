@@ -29,9 +29,20 @@ const NUMBER_METHODS: &[MethodSpec] = &[
         proto: "()D",
         handler: double_double_value,
     },
+    // cite: libcore Number.java#shortValue
+    MethodSpec {
+        name: "shortValue",
+        proto: "()S",
+        handler: integer_short_value,
+    },
 ];
 
 const BOOLEAN_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "<init>",
+        proto: "(Z)V",
+        handler: boolean_init,
+    },
     MethodSpec {
         name: "valueOf",
         proto: "(Z)Ljava/lang/Boolean;",
@@ -41,6 +52,12 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
         name: "booleanValue",
         proto: "()Z",
         handler: boolean_boolean_value,
+    },
+    // cite: libcore Boolean.java#toString
+    MethodSpec {
+        name: "toString",
+        proto: "(Z)Ljava/lang/String;",
+        handler: boolean_to_string_static,
     },
     // cite: libcore Boolean.java#parseBoolean
     MethodSpec {
@@ -181,6 +198,12 @@ const INTEGER_METHODS: &[MethodSpec] = &[
         name: "toString",
         proto: "(I)Ljava/lang/String;",
         handler: integer_to_string_dec,
+    },
+    // cite: libcore Integer.java#shortValue
+    MethodSpec {
+        name: "shortValue",
+        proto: "()S",
+        handler: integer_short_value,
     },
 ];
 
@@ -605,7 +628,46 @@ fn boolean_boolean_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(java_primitives::boolean_boolean_value(invocation).map(DexExecutionResult::Int))
+    if let Some(value) = java_primitives::boolean_boolean_value(invocation) {
+        return Ok(Some(DexExecutionResult::Int(value)));
+    }
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(match call.read_field(receiver, &boolean_value_field()) {
+        Some(DexValue::Int(value)) => Some(DexExecutionResult::Int(value)),
+        _ => None,
+    })
+}
+
+fn boolean_value_field() -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: "Ljava/lang/Boolean;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "value".to_owned(),
+    }
+}
+
+// cite: libcore Boolean.java#Boolean
+fn boolean_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(value)]) = call.args() else {
+        return Ok(None);
+    };
+    let value = DexValue::Int(i32::from(*value != 0));
+    let receiver = receiver.clone();
+    call.write_field(&receiver, &boolean_value_field(), value);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Boolean.java#toString
+fn boolean_to_string_static(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(value)]) = call.args() else {
+        return Ok(None);
+    };
+    let text = if *value != 0 { "true" } else { "false" };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        text.into(),
+    ))))
 }
 
 // cite: libcore Boolean.java#parseBoolean
@@ -835,6 +897,17 @@ fn integer_int_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .vm()
         .integer_int_value(invocation)
         .map(DexExecutionResult::Int))
+}
+
+// cite: libcore Integer.java#shortValue
+fn integer_short_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .integer_int_value(invocation)
+        .map(|value| DexExecutionResult::Int(i32::from(value as i16))))
 }
 
 fn integer_number_of_leading_zeros(

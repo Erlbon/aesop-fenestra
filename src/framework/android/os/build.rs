@@ -80,11 +80,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC | ACC_STATIC,
         new_instance: None,
         enum_constants: &[],
-        static_fields: &[StaticFieldSpec {
-            name: "SDK_INT",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(35),
-        }],
+        // cite: frameworks-base Build.java#RELEASE, CODENAME, INCREMENTAL
+        static_fields: &[
+            StaticFieldSpec {
+                name: "SDK_INT",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(35),
+            },
+            StaticFieldSpec {
+                name: "RELEASE",
+                type_descriptor: "Ljava/lang/String;",
+                value: StaticFieldValue::Str("15"),
+            },
+            StaticFieldSpec {
+                name: "CODENAME",
+                type_descriptor: "Ljava/lang/String;",
+                value: StaticFieldValue::Str("REL"),
+            },
+            StaticFieldSpec {
+                name: "INCREMENTAL",
+                type_descriptor: "Ljava/lang/String;",
+                value: StaticFieldValue::Str("0"),
+            },
+        ],
         instance_fields: &[],
         methods: &[],
     },

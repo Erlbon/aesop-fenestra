@@ -21,11 +21,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     static_fields: &[],
     instance_fields: &[],
     methods: &[
-        // cite: libcore TimeUnit.java#toMillis, toNanos, toSeconds, convert
+        // cite: libcore TimeUnit.java#toMillis, toMicros, toNanos, toSeconds, convert
         MethodSpec {
             name: "toMillis",
             proto: "(J)J",
             handler: to_millis,
+        },
+        MethodSpec {
+            name: "toMicros",
+            proto: "(J)J",
+            handler: to_micros,
         },
         MethodSpec {
             name: "toNanos",
@@ -100,55 +105,34 @@ fn saturating_i128_to_i64(value: i128) -> i64 {
     value as i64
 }
 
-fn to_millis(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn to_unit(call: &mut FrameworkCall<'_>, target: &str) -> Result<Option<DexExecutionResult>> {
     let Some((unit, value)) = time_unit_argument(call) else {
         return Ok(None);
     };
-    let converted = match unit {
-        "NANOSECONDS" => value / 1_000_000,
-        "MICROSECONDS" => value / 1_000,
-        "MILLISECONDS" => value,
-        "SECONDS" => value.saturating_mul(1_000),
-        "MINUTES" => value.saturating_mul(60_000),
-        "HOURS" => value.saturating_mul(3_600_000),
-        "DAYS" => value.saturating_mul(86_400_000),
-        _ => return Ok(None),
+    let (Some(source_nanos), Some(target_nanos)) = (time_unit_nanos(unit), time_unit_nanos(target))
+    else {
+        return Ok(None);
     };
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(converted))))
+    let converted = i128::from(value) * i128::from(source_nanos) / i128::from(target_nanos);
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        saturating_i128_to_i64(converted),
+    ))))
+}
+
+fn to_millis(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    to_unit(call, "MILLISECONDS")
+}
+
+fn to_micros(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    to_unit(call, "MICROSECONDS")
 }
 
 fn to_seconds(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some((unit, value)) = time_unit_argument(call) else {
-        return Ok(None);
-    };
-    let converted = match unit {
-        "NANOSECONDS" => value / 1_000_000_000,
-        "MICROSECONDS" => value / 1_000_000,
-        "MILLISECONDS" => value / 1_000,
-        "SECONDS" => value,
-        "MINUTES" => value.saturating_mul(60),
-        "HOURS" => value.saturating_mul(3_600),
-        "DAYS" => value.saturating_mul(86_400),
-        _ => return Ok(None),
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(converted))))
+    to_unit(call, "SECONDS")
 }
 
 fn to_nanos(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some((unit, value)) = time_unit_argument(call) else {
-        return Ok(None);
-    };
-    let converted = match unit {
-        "NANOSECONDS" => value,
-        "MICROSECONDS" => value.saturating_mul(1_000),
-        "MILLISECONDS" => value.saturating_mul(1_000_000),
-        "SECONDS" => value.saturating_mul(1_000_000_000),
-        "MINUTES" => value.saturating_mul(60_000_000_000),
-        "HOURS" => value.saturating_mul(3_600_000_000_000),
-        "DAYS" => value.saturating_mul(86_400_000_000_000),
-        _ => return Ok(None),
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(converted))))
+    to_unit(call, "NANOSECONDS")
 }
 
 fn convert(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

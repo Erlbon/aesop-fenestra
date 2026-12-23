@@ -50,6 +50,9 @@ const CRC32_METHODS: &[MethodSpec] = &[
 
 const CHECKSUM_METHODS: &[MethodSpec] = CRC32_METHODS.split_at(1).1;
 
+const DEFLATER_OUTPUT_STREAM: &str = "Ljava/util/zip/DeflaterOutputStream;";
+const GZIP_OUTPUT_STREAM: &str = "Ljava/util/zip/GZIPOutputStream;";
+
 // cite: libcore CRC32.java#CRC32, update, getValue, reset
 // cite: libcore Checksum.java#Checksum
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -75,7 +78,96 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: CRC32_METHODS,
     },
+    // cite: libcore DeflaterOutputStream.java#DeflaterOutputStream
+    FrameworkClassSpec {
+        descriptor: DEFLATER_OUTPUT_STREAM,
+        superclass: Some("Ljava/io/FilterOutputStream;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    // cite: libcore GZIPOutputStream.java#GZIPOutputStream, finish
+    // cite: libcore DeflaterOutputStream.java#close, flush
+    FrameworkClassSpec {
+        descriptor: GZIP_OUTPUT_STREAM,
+        superclass: Some(DEFLATER_OUTPUT_STREAM),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/OutputStream;)V",
+                handler: gzip_output_stream_init,
+            },
+            MethodSpec {
+                name: "flush",
+                proto: "()V",
+                handler: gzip_output_stream_flush,
+            },
+            MethodSpec {
+                name: "finish",
+                proto: "()V",
+                handler: gzip_output_stream_finish,
+            },
+            MethodSpec {
+                name: "close",
+                proto: "()V",
+                handler: gzip_output_stream_finish,
+            },
+        ],
+    },
 ];
+
+fn gzip_out_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: GZIP_OUTPUT_STREAM.to_owned(),
+        type_descriptor: "Ljava/io/OutputStream;".to_owned(),
+        name: "out".to_owned(),
+    }
+}
+
+fn gzip_output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(out)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
+        return Ok(None);
+    };
+    if !call.write_field(&receiver, &gzip_out_field(), out) {
+        return Ok(None);
+    }
+    let key = call.value_identity_key(&receiver);
+    call.io_net_mut()
+        .byte_array_output_streams
+        .insert(key, Vec::new());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gzip_output_stream_flush(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gzip_output_stream_finish(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(&receiver);
+    let Some(plain) = call.io_net_mut().byte_array_output_streams.remove(&key) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    let Some(out) = call.read_field(&receiver, &gzip_out_field()) else {
+        return Ok(None);
+    };
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut encoder, &plain)?;
+    let compressed = encoder.finish()?;
+    Ok(call.vm().output_stream_write_slice(&out, &compressed))
+}
 
 fn crc_field() -> DexFieldId {
     DexFieldId {
@@ -225,6 +317,11 @@ const INFLATER_METHODS: &[MethodSpec] = &[
         handler: inflater_get_remaining,
     },
     MethodSpec {
+        name: "getBytesWritten",
+        proto: "()J",
+        handler: inflater_get_bytes_written,
+    },
+    MethodSpec {
         name: "inflate",
         proto: "([B)I",
         handler: inflater_inflate_all,
@@ -241,7 +338,7 @@ const INFLATER_METHODS: &[MethodSpec] = &[
     },
 ];
 
-// cite: libcore Inflater.java#Inflater, setInput, needsInput, finished, getRemaining, inflate, end
+// cite: libcore Inflater.java#Inflater, setInput, needsInput, finished, getRemaining, getBytesWritten, inflate, end
 pub(crate) const INFLATER_CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: DATA_FORMAT_EXCEPTION,
@@ -373,6 +470,16 @@ fn inflater_finished(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
 
 fn inflater_get_remaining(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     inflater_query(call, |state| (state.input.len() - state.consumed) as i32)
+}
+
+fn inflater_get_bytes_written(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    Ok(call.collections().inflaters.get(&key).map(|state| {
+        DexExecutionResult::Value(DexValue::Long(state.decompress.total_out() as i64))
+    }))
 }
 
 fn inflater_inflate_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

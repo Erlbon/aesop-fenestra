@@ -164,6 +164,42 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Ljava/lang/Object;JJ)J",
             handler: get_and_add_long,
         },
+        // cite: libcore Unsafe.java#getBoolean, putBoolean, putByte, getFloat, putFloat, getDouble, putDouble
+        MethodSpec {
+            name: "getBoolean",
+            proto: "(Ljava/lang/Object;J)Z",
+            handler: get_boolean,
+        },
+        MethodSpec {
+            name: "putBoolean",
+            proto: "(Ljava/lang/Object;JZ)V",
+            handler: put_boolean,
+        },
+        MethodSpec {
+            name: "getFloat",
+            proto: "(Ljava/lang/Object;J)F",
+            handler: get_float,
+        },
+        MethodSpec {
+            name: "putFloat",
+            proto: "(Ljava/lang/Object;JF)V",
+            handler: put_float,
+        },
+        MethodSpec {
+            name: "getDouble",
+            proto: "(Ljava/lang/Object;J)D",
+            handler: get_double,
+        },
+        MethodSpec {
+            name: "putDouble",
+            proto: "(Ljava/lang/Object;JD)V",
+            handler: put_double,
+        },
+        MethodSpec {
+            name: "putByte",
+            proto: "(Ljava/lang/Object;JB)V",
+            handler: put_byte,
+        },
     ],
 }];
 
@@ -350,4 +386,58 @@ fn get_and_add_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .vm()
         .unsafe_get_and_add_long(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
+}
+
+fn get_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    get_primitive(call, "Z")
+}
+
+fn put_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    put_primitive(call, "Z")
+}
+
+fn get_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    get_primitive(call, "F")
+}
+
+fn put_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    put_primitive(call, "F")
+}
+
+fn get_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    get_primitive(call, "D")
+}
+
+fn put_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    put_primitive(call, "D")
+}
+
+fn put_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    put_primitive(call, "B")
+}
+
+fn get_primitive(
+    call: &mut FrameworkCall<'_>,
+    type_descriptor: &str,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .unsafe_get_primitive(invocation, type_descriptor)
+        .map(DexExecutionResult::Value))
+}
+
+fn put_primitive(
+    call: &mut FrameworkCall<'_>,
+    type_descriptor: &str,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .unsafe_put_primitive(invocation, type_descriptor)
+        .map(|()| DexExecutionResult::Void))
 }

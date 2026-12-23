@@ -112,7 +112,55 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: libcore DecimalFormat.java#DecimalFormat, applyPattern
+    FrameworkClassSpec {
+        descriptor: "Ljava/text/DecimalFormat;",
+        superclass: Some("Ljava/text/NumberFormat;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "(Ljava/lang/String;)V",
+            handler: decimal_format_init,
+        }],
+    },
 ];
+
+// cite: libcore DecimalFormat.java#applyPattern
+fn plain_pattern_state(pattern: &str) -> Option<NumberFormatState> {
+    let (integer, fraction) = pattern.split_once('.').unwrap_or((pattern, ""));
+    let digits_only = |part: &str| part.chars().all(|c| c == '#' || c == '0');
+    let grouped = integer.contains(',');
+    if integer.is_empty()
+        || !integer.chars().all(|c| matches!(c, '#' | '0' | ','))
+        || integer.matches('0').count() > 1
+        || (grouped && integer.rsplit(',').next()?.len() != 3)
+        || !digits_only(fraction)
+    {
+        return None;
+    }
+    Some(NumberFormatState {
+        minimum_fraction_digits: u32::try_from(fraction.matches('0').count()).ok()?,
+        maximum_fraction_digits: u32::try_from(fraction.len()).ok()?,
+        grouping_used: grouped,
+    })
+}
+
+fn decimal_format_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(pattern) = call.arg(1).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    let (Some(receiver), Some(state)) = (call.arg(0), plain_pattern_state(&pattern)) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    call.text_mut().number_format_values.insert(key, state);
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn new_number_format(call: &FrameworkCall<'_>, state: NumberFormatState) -> DexValue {
     let id = call.vm().alloc_object_id();
@@ -402,6 +450,18 @@ mod tests {
             format_number(&state(0, 2, false), 1234567.891),
             "1234567.89"
         );
+    }
+
+    // cite: libcore DecimalFormat.java#applyPattern
+    #[test]
+    fn reads_digit_patterns_and_rejects_the_rest() {
+        let four = plain_pattern_state("#.####").unwrap();
+        assert_eq!(format_number(&four, 533.25), "533.25");
+        assert_eq!(format_number(&four, 0.5), "0.5");
+        let money = plain_pattern_state("#,##0.00").unwrap();
+        assert_eq!(format_number(&money, 1234.5), "1,234.50");
+        assert!(plain_pattern_state("000").is_none());
+        assert!(plain_pattern_state("#.#%").is_none());
     }
 
     // cite: libcore NumberFormat.java#format

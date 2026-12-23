@@ -26,6 +26,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: my_pid,
             },
+            // cite: frameworks-base Process.java#getStartElapsedRealtime
+            MethodSpec {
+                name: "getStartElapsedRealtime",
+                proto: "()J",
+                handler: process_start_time,
+            },
+            // cite: frameworks-base Process.java#myProcessName
+            MethodSpec {
+                name: "myProcessName",
+                proto: "()Ljava/lang/String;",
+                handler: my_process_name,
+            },
             // cite: frameworks-base Process.java#myUid
             MethodSpec {
                 name: "myUid",
@@ -167,6 +179,32 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
                 handler: return_self,
             },
+            // cite: frameworks-base StrictMode.java#detectAll, detectNetwork, detectResourceMismatches, detectUnbufferedIo, penaltyLog
+            MethodSpec {
+                name: "detectAll",
+                proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "detectNetwork",
+                proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "detectResourceMismatches",
+                proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "detectUnbufferedIo",
+                proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "penaltyLog",
+                proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
+                handler: return_self,
+            },
             MethodSpec {
                 name: "permitAll",
                 proto: "()Landroid/os/StrictMode$ThreadPolicy$Builder;",
@@ -189,6 +227,34 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/os/StrictMode$VmPolicy$Builder;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL | ACC_STATIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base StrictMode.java#Builder, permitUnsafeIntentLaunch, build
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/os/StrictMode$VmPolicy;)V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "permitUnsafeIntentLaunch",
+                proto: "()Landroid/os/StrictMode$VmPolicy$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "build",
+                proto: "()Landroid/os/StrictMode$VmPolicy;",
+                handler: get_vm_policy,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/os/Trace;",
@@ -256,8 +322,22 @@ fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Int(0)))
 }
 
+// cite: frameworks-base Process.java#myProcessName
+fn my_process_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
+        call.vm().bootstrap_process_name(),
+    )))))
+}
+
+// cite: frameworks-base Process.java#getStartElapsedRealtime
+fn process_start_time(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(0))))
+}
+
+pub(crate) const PROCESS_ID: i32 = 1000;
+
 fn my_pid(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(1000)))
+    Ok(Some(DexExecutionResult::Int(PROCESS_ID)))
 }
 
 fn my_uid(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
