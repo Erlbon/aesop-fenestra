@@ -919,9 +919,12 @@ impl dyn FrameworkVm + '_ {
 
             return match result {
                 DexExecutionResult::Void => Ok(()),
-                DexExecutionResult::Int(_)
-                | DexExecutionResult::Value(_)
-                | DexExecutionResult::Throw(_) => {
+                DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                    "inflated view constructor threw {}\nclass: {class_descriptor}\nmethod: {}",
+                    self.describe_uncaught_throw(&exception),
+                    resolved.method.display_signature()
+                ))),
+                DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {
                     Err(FenestraError::new(format!(
                         "inflated view constructor did not complete normally\nclass: {class_descriptor}\nmethod: {}",
                         resolved.method.display_signature()

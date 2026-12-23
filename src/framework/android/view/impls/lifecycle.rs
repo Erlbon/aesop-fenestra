@@ -90,6 +90,17 @@ impl dyn FrameworkVm + '_ {
         Some(visibility)
     }
 
+    pub(crate) fn view_value_is_shown(&self, view: &DexValue) -> bool {
+        let invocation = DexInvocation {
+            kind: DexInvokeKind::Virtual,
+            method_index: 0,
+            range: false,
+            argument_registers: Default::default(),
+            arguments: std::iter::once(view.clone()).collect(),
+        };
+        self.view_is_shown(&invocation) == Some(1)
+    }
+
     // cite: frameworks-base View.java#isShown
     pub(crate) fn view_is_shown(&self, invocation: &DexInvocation) -> Option<i32> {
         if invocation.arguments.len() != 1 {

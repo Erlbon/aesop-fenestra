@@ -2,11 +2,12 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::state::SurfaceHolderState;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
 
-// cite: frameworks-base SurfaceView.java#SurfaceView, getHolder, setZOrderOnTop, setZOrderMediaOverlay
+// cite: frameworks-base SurfaceView.java#SurfaceView, getHolder, setSurfaceLifecycle, SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT, setZOrderOnTop, setZOrderMediaOverlay
 // cite: frameworks-base SurfaceHolder.java#SurfaceHolder, Callback, Callback2, addCallback, removeCallback, setFormat, getSurface
 // cite: frameworks-base Surface.java#Surface, isValid, release
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -46,6 +47,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: get_holder,
             },
             MethodSpec {
+                name: "setSurfaceLifecycle",
+                proto: "(I)V",
+                handler: set_surface_lifecycle,
+            },
+            MethodSpec {
                 name: "setZOrderOnTop",
                 proto: "(Z)V",
                 handler: noop_void,
@@ -70,12 +76,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "addCallback",
                 proto: "(Landroid/view/SurfaceHolder$Callback;)V",
-                handler: noop_void,
+                handler: add_callback,
             },
             MethodSpec {
                 name: "removeCallback",
                 proto: "(Landroid/view/SurfaceHolder$Callback;)V",
-                handler: noop_void,
+                handler: remove_callback,
             },
             MethodSpec {
                 name: "setFormat",
@@ -155,6 +161,8 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
+const HOLDER_PREFIX: &str = "Landroid/view/SurfaceHolder;:";
+
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
 }
@@ -168,9 +176,77 @@ fn get_holder(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .arg(0)
         .map(|v| call.value_identity_key(v))
         .unwrap_or_default();
+    if let Some(view) = call.arg(0).cloned() {
+        with_holder(call, key.clone(), view, |_| {});
+    }
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!("Landroid/view/SurfaceHolder;:{key}")),
+        Rc::from(format!("{HOLDER_PREFIX}{key}")),
     ))))
+}
+
+fn with_holder(
+    call: &mut FrameworkCall<'_>,
+    key: String,
+    view: DexValue,
+    change: impl FnOnce(&mut SurfaceHolderState),
+) {
+    let mut gles = call.vm().framework().gles.borrow_mut();
+    change(
+        gles.surface_holders
+            .entry(key)
+            .or_insert_with(|| SurfaceHolderState {
+                view,
+                follows_attachment: false,
+                callbacks: Vec::new(),
+            }),
+    );
+}
+
+fn holder_key(value: Option<&DexValue>) -> Option<&str> {
+    match value {
+        Some(DexValue::Reference(holder)) => holder.strip_prefix(HOLDER_PREFIX),
+        _ => None,
+    }
+}
+
+fn add_callback(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(key), Some(callback)) = (holder_key(call.arg(0)), call.arg(1).cloned()) else {
+        return Ok(None);
+    };
+    let key = key.to_owned();
+    let mut gles = call.vm().framework().gles.borrow_mut();
+    let Some(holder) = gles.surface_holders.get_mut(&key) else {
+        return Ok(None);
+    };
+    if callback != DexValue::Null && holder.callbacks.iter().all(|(known, _)| *known != callback) {
+        holder.callbacks.push((callback, None));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn remove_callback(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(key), Some(callback)) = (holder_key(call.arg(0)), call.arg(1).cloned()) else {
+        return Ok(None);
+    };
+    let key = key.to_owned();
+    let mut gles = call.vm().framework().gles.borrow_mut();
+    let Some(holder) = gles.surface_holders.get_mut(&key) else {
+        return Ok(None);
+    };
+    holder.callbacks.retain(|(known, _)| *known != callback);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn set_surface_lifecycle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(view), Some(DexValue::Int(strategy))) = (call.arg(0).cloned(), call.arg(1).cloned())
+    else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(&view);
+    with_holder(call, key, view, |holder| {
+        holder.follows_attachment = strategy == 2;
+    });
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn get_surface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -53,6 +53,11 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         handler: character_is_letter_or_digit,
     },
     MethodSpec {
+        name: "isLetterOrDigit",
+        proto: "(I)Z",
+        handler: character_is_letter_or_digit,
+    },
+    MethodSpec {
         name: "toLowerCase",
         proto: "(C)C",
         handler: character_to_lower_case,
