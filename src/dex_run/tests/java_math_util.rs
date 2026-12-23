@@ -721,3 +721,96 @@ fn libcore_thread_pool_executor_shutdown_honors_abort_and_discard_policy() {
         Some(DexExecutionResult::Void)
     );
 }
+
+// cite: libcore ZonedDateTime.java#ofInstant, ofLocal
+// cite: libcore IcuZoneRulesProvider.java#generateZoneRules
+#[test]
+fn libcore_zoned_times_follow_oslo_summer_time_before_and_after_the_transition_table_ends() {
+    let program = DexProgram::new(Vec::new());
+    let vm = program.fw();
+    const INSTANT: &str = "Ljava/time/Instant;";
+    const LOCAL: &str = "Ljava/time/LocalDateTime;";
+    const ZONED: &str = "Ljava/time/ZonedDateTime;";
+    const ZONE: &str = "Ljava/time/ZoneId;";
+    let oslo = DexValue::String(std::rc::Rc::from("Europe/Oslo"));
+    let oslo = vm
+        .call_java_static(ZONE, "of", &[STRING], ZONE, &[oslo], 0)
+        .unwrap();
+    for (second, expected) in [
+        (1_750_000_000, "2025-06-15T17:06:40+02:00[Europe/Oslo]"),
+        (1_770_000_000, "2026-02-02T03:40+01:00[Europe/Oslo]"),
+        (2_540_000_000, "2050-06-28T05:33:20+02:00[Europe/Oslo]"),
+        (-1_600_000_000, "1919-04-20T12:33:20+01:00[Europe/Oslo]"),
+    ] {
+        let second = DexValue::Long(second);
+        let arguments = [second.clone(), second];
+        let instant = vm
+            .call_java_static(INSTANT, "ofEpochSecond", &["J"], INSTANT, &arguments, 0)
+            .unwrap();
+        let arguments = [instant, oslo.clone()];
+        let zoned = vm
+            .call_java_static(ZONED, "ofInstant", &[INSTANT, ZONE], ZONED, &arguments, 0)
+            .unwrap();
+        assert_eq!(text_of(&program, &zoned), expected);
+    }
+
+    let in_the_gap = DexValue::String(std::rc::Rc::from("2026-03-29T02:30:00"));
+    let sequence = "Ljava/lang/CharSequence;";
+    let local = vm
+        .call_java_static(LOCAL, "parse", &[sequence], LOCAL, &[in_the_gap], 0)
+        .unwrap();
+    let zoned = vm
+        .call_java_static(ZONED, "of", &[LOCAL, ZONE], ZONED, &[local, oslo], 0)
+        .unwrap();
+    assert_eq!(
+        text_of(&program, &zoned),
+        "2026-03-29T03:30+02:00[Europe/Oslo]"
+    );
+}
+
+// cite: libcore DateTimeFormatter.java#ofPattern, format, ofLocalizedDate
+#[test]
+fn libcore_date_formatter_writes_norwegian_names_and_rejects_impossible_dates() {
+    let program = DexProgram::new(Vec::new());
+    let vm = program.fw();
+    const DATE: &str = "Ljava/time/LocalDate;";
+    const FORMATTER: &str = "Ljava/time/format/DateTimeFormatter;";
+    const LOCALE: &str = "Ljava/util/Locale;";
+    let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
+    let parse = |value: &str| {
+        vm.call_java_static(
+            DATE,
+            "parse",
+            &["Ljava/lang/CharSequence;"],
+            DATE,
+            &[text(value)],
+            0,
+        )
+    };
+    let norwegian = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:nb-NO"));
+    let formatter = vm
+        .call_java_static(
+            FORMATTER,
+            "ofPattern",
+            &[STRING, LOCALE],
+            FORMATTER,
+            &[text("EEEE d. MMMM yyyy"), norwegian],
+            0,
+        )
+        .unwrap();
+    let formatted = vm
+        .call_java_method(
+            &formatter,
+            "format",
+            &["Ljava/time/temporal/TemporalAccessor;"],
+            STRING,
+            &[parse("2026-12-23").unwrap()],
+            0,
+        )
+        .unwrap();
+    assert_eq!(formatted, text("onsdag 23. desember 2026"));
+    assert!(parse("2026-02-30")
+        .unwrap_err()
+        .to_string()
+        .contains("DateTimeParseException"));
+}

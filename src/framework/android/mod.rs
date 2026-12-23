@@ -6,6 +6,7 @@ pub(crate) mod database;
 pub(crate) mod gesture;
 pub(crate) mod graphics;
 pub(crate) mod hardware;
+pub(crate) mod icu;
 pub(crate) mod location;
 pub(crate) mod media;
 pub(crate) mod net;
@@ -25,6 +26,7 @@ use super::FrameworkClassSpec;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     accounts::CLASSES,
+    icu::CLASSES,
     animation::CLASSES,
     app::action_bar::CLASSES,
     app::activity::CLASSES,

@@ -324,7 +324,10 @@ fn java_time_duration_and_local_time_format_contract() {
 
     let Some(DexExecutionResult::Value(duration)) = program.invoke_method(
         &of_millis,
-        Some(&test_invocation(vec![DexValue::Long(65_200)])),
+        Some(&test_invocation(vec![
+            DexValue::Long(65_200),
+            DexValue::Long(65_200),
+        ])),
     ) else {
         panic!("Duration.ofMillis should return a Duration");
     };
@@ -335,7 +338,10 @@ fn java_time_duration_and_local_time_format_contract() {
 
     let Some(DexExecutionResult::Value(local_time)) = program.invoke_method(
         &of_nano_of_day,
-        Some(&test_invocation(vec![DexValue::Long(65_200_000_000)])),
+        Some(&test_invocation(vec![
+            DexValue::Long(65_200_000_000),
+            DexValue::Long(65_200_000_000),
+        ])),
     ) else {
         panic!("LocalTime.ofNanoOfDay should return a LocalTime");
     };

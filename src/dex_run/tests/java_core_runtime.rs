@@ -755,7 +755,7 @@ fn builtin_system_nano_time_returns_monotonic_runtime_time() {
 }
 
 #[test]
-fn builtin_instant_now_uses_runtime_wall_clock() {
+fn libcore_instant_now_uses_runtime_wall_clock() {
     let program = DexProgram::new(Vec::new());
     {
         let mut runtime = program.runtime.vm.borrow_mut();
@@ -799,7 +799,7 @@ fn builtin_instant_now_uses_runtime_wall_clock() {
 }
 
 #[test]
-fn builtin_instant_of_epoch_milli_round_trips_negative_millis() {
+fn libcore_instant_of_epoch_milli_round_trips_negative_millis() {
     let program = DexProgram::new(Vec::new());
     let of_epoch_milli = DexMethodId {
         class_descriptor: "Ljava/time/Instant;".to_owned(),

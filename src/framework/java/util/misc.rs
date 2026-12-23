@@ -691,7 +691,9 @@ fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 }
 
 // cite: libcore Locale.java#ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN, toLanguageTag
-fn receiver_locale_subtags(call: &FrameworkCall<'_>) -> Option<(String, String, String)> {
+pub(crate) fn receiver_locale_subtags(
+    call: &FrameworkCall<'_>,
+) -> Option<(String, String, String)> {
     let receiver = call.arg(0)?;
     let tag = match receiver {
         DexValue::Reference(reference) => reference.strip_prefix("Ljava/util/Locale;:")?.to_owned(),

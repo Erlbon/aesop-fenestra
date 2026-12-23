@@ -7,6 +7,7 @@ pub(crate) mod helpers;
 pub(crate) mod java;
 pub(crate) mod java_calls;
 pub(crate) mod javax;
+pub(crate) mod jdk;
 pub(crate) mod libcore_io;
 pub(crate) mod libcore_math;
 pub(crate) mod model;
@@ -124,6 +125,7 @@ impl FrameworkRegistry {
                 androidx::ALL_CLASS_GROUPS,
                 java::ALL_CLASS_GROUPS,
                 javax::ALL_CLASS_GROUPS,
+                jdk::ALL_CLASS_GROUPS,
                 libcore_io::ALL_CLASS_GROUPS,
                 libcore_math::ALL_CLASS_GROUPS,
                 org::ALL_CLASS_GROUPS,

@@ -6,7 +6,6 @@ pub(crate) mod net;
 pub(crate) mod nio;
 pub(crate) mod security;
 pub(crate) mod text;
-pub(crate) mod time;
 pub(crate) mod util;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
@@ -49,7 +48,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::date_format::CLASSES,
     text::normalizer::CLASSES,
     text::number_format::CLASSES,
-    time::CLASSES,
     util::arrays_collections::CLASSES,
     util::collections::CLASSES,
     util::concurrent::atomic::CLASSES,
