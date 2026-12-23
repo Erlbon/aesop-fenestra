@@ -2826,23 +2826,17 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn unsafe_slot_read(&self, slot: &UnsafeSlot<'_>) -> Option<DexValue> {
-        match slot {
+        let value = match slot {
             UnsafeSlot::Field { target, field } => self
                 .read_stored_instance_field(target, field)
                 .or_else(|| self.read_bootstrap_instance_field(target, field))
                 .or_else(|| self.default_field_value(field)),
-            UnsafeSlot::Array {
-                target,
-                index,
-                component,
-            } => {
-                let value = self.read_array_value(target, *index)?;
-                if component.starts_with('L') || component.starts_with('[') {
-                    Some(atomic_reference_value(&value).unwrap_or(value))
-                } else {
-                    Some(value)
-                }
-            }
+            UnsafeSlot::Array { target, index, .. } => self.read_array_value(target, *index),
+        }?;
+        if slot.holds_reference() {
+            Some(atomic_reference_value(&value).unwrap_or(value))
+        } else {
+            Some(value)
         }
     }
 

@@ -1996,6 +1996,71 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
     );
 }
 
+// cite: libcore Unsafe.java#compareAndSwapObject, getObjectVolatile
+#[test]
+fn builtin_unsafe_object_field_holding_a_zero_constant_reads_and_swaps_as_null() {
+    let program = DexProgram::new(Vec::new());
+    let holder = program.allocate_object("Lexample/Holder;".to_owned());
+    let field = DexFieldId {
+        class_descriptor: "Lexample/Holder;".to_owned(),
+        type_descriptor: "Ljava/lang/Object;".to_owned(),
+        name: "_state".to_owned(),
+    };
+    assert!(program.write_stored_instance_field(&holder, &field, DexValue::Int(0)));
+    let Some(DexExecutionResult::Value(DexValue::Long(offset))) = program.invoke_builtin_method(
+        &unsafe_method("objectFieldOffset", "J", &["Ljava/lang/reflect/Field;"]),
+        Some(&test_invocation(vec![
+            unsafe_receiver(),
+            DexValue::Reference(std::rc::Rc::from(
+                "Ljava/lang/reflect/Field;:Lexample/Holder;:_state:Ljava/lang/Object;:0",
+            )),
+        ])),
+    ) else {
+        panic!("objectFieldOffset should return a long offset");
+    };
+    let slot = vec![
+        unsafe_receiver(),
+        holder.clone(),
+        DexValue::Long(offset),
+        DexValue::Long(offset),
+    ];
+    let ready = DexValue::Reference(std::rc::Rc::from("Lexample/State;.ready"));
+    let mut swap = slot.clone();
+    swap.extend([DexValue::Null, ready.clone()]);
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &unsafe_method(
+                "getObjectVolatile",
+                "Ljava/lang/Object;",
+                &["Ljava/lang/Object;", "J"],
+            ),
+            Some(&test_invocation(slot)),
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &unsafe_method(
+                "compareAndSwapObject",
+                "Z",
+                &[
+                    "Ljava/lang/Object;",
+                    "J",
+                    "Ljava/lang/Object;",
+                    "Ljava/lang/Object;",
+                ],
+            ),
+            Some(&test_invocation(swap)),
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.read_stored_instance_field(&holder, &field),
+        Some(ready)
+    );
+}
+
 // cite: libcore Unsafe.java#getIntVolatile, putIntVolatile, compareAndSwapInt, getLongVolatile, putLongVolatile, compareAndSwapLong
 #[test]
 fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
