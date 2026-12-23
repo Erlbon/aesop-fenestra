@@ -62,6 +62,12 @@ impl DexProgram {
         let registry = FrameworkRegistry::global();
         // cite: art interpreter_common.h#FindMethodToCall
         let receiver_class = invocation
+            .filter(|invocation| {
+                matches!(
+                    invocation.kind,
+                    DexInvokeKind::Virtual | DexInvokeKind::Interface
+                )
+            })
             .and_then(|invocation| invocation.arguments.first())
             .and_then(value_class_descriptor)
             .filter(|receiver| *receiver != method.class_descriptor);
