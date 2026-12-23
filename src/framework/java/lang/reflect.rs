@@ -280,6 +280,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Class;",
                 handler: field_get_type,
             },
+            // cite: libcore Field.java#getDeclaringClass
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: field_get_declaring_class,
+            },
             MethodSpec {
                 name: "getGenericType",
                 proto: "()Ljava/lang/reflect/Type;",
@@ -595,6 +601,13 @@ fn field_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     };
     Ok(reflection::reflect_field_get_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn field_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(reflection::reflect_field_get_declaring_class(invocation).map(DexExecutionResult::Value))
 }
 
 fn field_get_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

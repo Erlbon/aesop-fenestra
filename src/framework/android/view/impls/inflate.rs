@@ -818,6 +818,15 @@ impl dyn FrameworkVm + '_ {
                                 DexValue::Int(i32::from(enabled)),
                             );
                         }
+                        if let Some(colors) =
+                            self.xml_text_view_text_colors(&element, &descriptor)?
+                        {
+                            self.write_stored_instance_field(
+                                &view,
+                                &crate::framework::android::widget::text_view::text_view_text_color_list_field(),
+                                colors,
+                            );
+                        }
                     }
                     if let Some(initialization_depth) = initialization_depth {
                         // cite: frameworks-base LayoutInflater.java#createViewFromTag, createView, mConstructorSignature

@@ -940,7 +940,7 @@ fn set_text_size_sp(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .map(|()| DexExecutionResult::Void))
 }
 
-fn text_view_text_color_list_field() -> DexFieldId {
+pub(crate) fn text_view_text_color_list_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/TextView;".to_owned(),
         type_descriptor: "Landroid/content/res/ColorStateList;".to_owned(),
@@ -1117,10 +1117,17 @@ fn set_text_appearance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .write_text_view_text_appearance(invocation)
-        .map(|()| DexExecutionResult::Void))
+    let Some(()) = call.vm().write_text_view_text_appearance(invocation) else {
+        return Ok(None);
+    };
+    if let (Some(receiver), Some(DexValue::Int(style_id))) =
+        (invocation.arguments.first(), invocation.arguments.last())
+    {
+        if let Some(colors) = call.vm().text_appearance_text_colors(*style_id as u32)? {
+            call.write_field(receiver, &text_view_text_color_list_field(), colors);
+        }
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn add_text_changed_listener(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

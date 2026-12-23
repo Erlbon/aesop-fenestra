@@ -316,6 +316,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/Class;",
                 handler: load_class,
             },
+            // cite: libcore ClassLoader.java#getSystemClassLoader, createSystemClassLoader
+            MethodSpec {
+                name: "getSystemClassLoader",
+                proto: "()Ljava/lang/ClassLoader;",
+                handler: get_system_class_loader,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -391,6 +397,12 @@ fn get_simple_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     };
     Ok(reflection::class_get_simple_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn get_system_class_loader(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from("Ljava/lang/ClassLoader;.app"),
+    ))))
 }
 
 fn get_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -3154,6 +3154,20 @@ pub(crate) fn reflect_field_get_name(invocation: &DexInvocation) -> Option<Strin
     )
 }
 
+// cite: libcore Field.java#getDeclaringClass
+pub(crate) fn reflect_field_get_declaring_class(invocation: &DexInvocation) -> Option<DexValue> {
+    if invocation.arguments.len() != 1 {
+        return None;
+    }
+
+    let field = reflect_field_reference(&invocation.arguments[0])?.field;
+
+    Some(DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/Class;:{}",
+        field.class_descriptor
+    ))))
+}
+
 pub(crate) fn reflect_field_get_type(invocation: &DexInvocation) -> Option<DexValue> {
     if invocation.arguments.len() != 1 {
         return None;

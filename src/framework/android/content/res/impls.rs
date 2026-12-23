@@ -4359,6 +4359,21 @@ fn android_framework_typed_value_resource(
         })
 }
 
+fn xml_value_primitive(value: &binary_xml::XmlValue) -> Option<resource_table::ResourcePrimitive> {
+    match value {
+        binary_xml::XmlValue::Reference(id) => {
+            Some(resource_table::ResourcePrimitive::Reference(*id))
+        }
+        binary_xml::XmlValue::AttributeReference(id) => {
+            Some(resource_table::ResourcePrimitive::Attribute(*id))
+        }
+        binary_xml::XmlValue::Color(color) | binary_xml::XmlValue::Hex(color) => {
+            Some(resource_table::ResourcePrimitive::Color(*color))
+        }
+        _ => None,
+    }
+}
+
 fn android_framework_color_resource(resource_id: u32) -> Option<resource_table::ResourcePrimitive> {
     android_framework::color_resource(resource_id).map(resource_table::ResourcePrimitive::Color)
 }
@@ -4749,6 +4764,170 @@ impl dyn FrameworkVm + '_ {
             });
 
         Some(())
+    }
+
+    // cite: frameworks-base TextView.java#TextView, readTextAppearance
+    pub(crate) fn xml_text_view_text_colors(
+        &self,
+        element: &binary_xml::XmlStartElement,
+        descriptor: &str,
+    ) -> Result<Option<DexValue>> {
+        const TEXT_APPEARANCE: u32 = 0x0101_0034;
+        const TEXT_COLOR: u32 = 0x0101_0098;
+        let Some(theme) = self
+            .active_activity_receiver()
+            .and_then(|context| self.ensure_context_theme(&context))
+        else {
+            return Ok(None);
+        };
+        let style = element
+            .attribute("style")
+            .and_then(|attribute| self.xml_value_reference(&theme, &attribute.value));
+        let def_style_attr = if self.descriptor_matches_type(descriptor, "Landroid/widget/Button;")
+        {
+            0x0101_0048
+        } else if self.descriptor_matches_type(descriptor, "Landroid/widget/EditText;") {
+            0x0101_006e
+        } else {
+            0x0101_0084
+        };
+        let default_style = self.resolve_default_style_resource_id(&theme, def_style_attr, 0);
+        let from_styles = |attribute_id| {
+            style.into_iter().chain(default_style).find_map(|style_id| {
+                self.resolve_style_attribute(style_id, attribute_id, &mut HashSet::new())
+            })
+        };
+        let direct = element
+            .attribute("textColor")
+            .and_then(|attribute| xml_value_primitive(&attribute.value))
+            .or_else(|| from_styles(TEXT_COLOR));
+        if let Some(color) = direct {
+            return self.color_state_list_from_primitive(&theme, color);
+        }
+        let appearance = element
+            .attribute("textAppearance")
+            .and_then(|attribute| xml_value_primitive(&attribute.value))
+            .or_else(|| from_styles(TEXT_APPEARANCE))
+            .and_then(|value| self.resolve_attribute_primitive_in_theme(&theme, value));
+        match appearance {
+            Some(resource_table::ResourcePrimitive::Reference(style_id)) => {
+                self.style_text_colors_in_theme(&theme, style_id)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    // cite: frameworks-base TextView.java#setTextAppearance, readTextAppearance
+    pub(crate) fn text_appearance_text_colors(&self, style_id: u32) -> Result<Option<DexValue>> {
+        let Some(theme) = self
+            .active_activity_receiver()
+            .and_then(|context| self.ensure_context_theme(&context))
+        else {
+            return Ok(None);
+        };
+        self.style_text_colors_in_theme(&theme, style_id)
+    }
+
+    fn style_text_colors_in_theme(
+        &self,
+        theme: &DexValue,
+        style_id: u32,
+    ) -> Result<Option<DexValue>> {
+        match self.resolve_style_attribute(style_id, 0x0101_0098, &mut HashSet::new()) {
+            Some(color) => self.color_state_list_from_primitive(theme, color),
+            None => Ok(None),
+        }
+    }
+
+    fn xml_value_reference(&self, theme: &DexValue, value: &binary_xml::XmlValue) -> Option<u32> {
+        match self.resolve_attribute_primitive_in_theme(theme, xml_value_primitive(value)?)? {
+            resource_table::ResourcePrimitive::Reference(id) if id != 0 => Some(id),
+            _ => None,
+        }
+    }
+
+    // cite: frameworks-base TypedArray.java#getColorStateList
+    fn color_state_list_from_primitive(
+        &self,
+        theme: &DexValue,
+        value: resource_table::ResourcePrimitive,
+    ) -> Result<Option<DexValue>> {
+        let mut value = match self.resolve_attribute_primitive_in_theme(theme, value.clone()) {
+            Some(resolved) => resolved,
+            None => {
+                let resource_table::ResourcePrimitive::Attribute(attribute_id) = value else {
+                    return Ok(None);
+                };
+                match self.framework_theme_color(theme, attribute_id)? {
+                    Some(color) => resource_table::ResourcePrimitive::Color(color),
+                    None => return Ok(None),
+                }
+            }
+        };
+        if let resource_table::ResourcePrimitive::Reference(resource_id) = value {
+            let Some(resolved) = self.resolve_resource_primitive_references(
+                resource_id,
+                Some(android_framework_color_resource),
+            )?
+            else {
+                return Ok(None);
+            };
+            value = resolved;
+        }
+        let color = match value {
+            resource_table::ResourcePrimitive::String(path) if path.ends_with(".xml") => {
+                return self.inflate_color_state_list_xml(&path, Some(theme), 0);
+            }
+            resource_table::ResourcePrimitive::Color(color)
+            | resource_table::ResourcePrimitive::Hex(color) => color,
+            _ => return Ok(None),
+        };
+        let color_state_list =
+            self.allocate_object("Landroid/content/res/ColorStateList;".to_owned());
+        Ok(self
+            .write_stored_instance_field(
+                &color_state_list,
+                &color_state_list_default_color_field(),
+                DexValue::Int(color as i32),
+            )
+            .then_some(color_state_list))
+    }
+
+    // cite: frameworks-base AssetManager2.cpp#Theme::ApplyStyle
+    // cite: frameworks-base themes_material.xml#textColorPrimary, textColorSecondary
+    fn framework_theme_color(&self, theme: &DexValue, attribute_id: u32) -> Result<Option<u32>> {
+        let styles = self
+            .framework()
+            .resources
+            .borrow()
+            .themes
+            .get(&map_identity_key(theme))
+            .map(|theme| theme.styles.clone())
+            .unwrap_or_default();
+        let mut resolved = None;
+        for style in styles {
+            if resolved.is_some() && !style.force {
+                continue;
+            }
+            let mut current = Some(style.resource_id);
+            let mut visited = HashSet::new();
+            while let Some(style_id) = current.filter(|id| visited.insert(*id)) {
+                if let Some(color) =
+                    android_framework::framework_theme_color_attribute(style_id, attribute_id)
+                {
+                    resolved = Some(color);
+                    break;
+                }
+                current = match self
+                    .resolve_resource_value(style_id)?
+                    .map(|entry| entry.value)
+                {
+                    Some(resource_table::ResourcePrimitive::Bag(bag)) => bag.parent,
+                    _ => None,
+                };
+            }
+        }
+        Ok(resolved)
     }
 
     pub(crate) fn resolve_theme_attribute(
