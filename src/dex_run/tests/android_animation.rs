@@ -1,6 +1,5 @@
 use super::super::*;
 use super::helpers::{test_invocation, test_method};
-use crate::framework::vm::FrameworkVm;
 
 const ANIMATOR: &str = "Landroid/animation/Animator;";
 const VALUE_ANIMATOR: &str = "Landroid/animation/ValueAnimator;";
