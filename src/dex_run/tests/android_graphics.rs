@@ -5803,3 +5803,43 @@ fn view_snapshot_clips_a_render_node_to_its_round_rect_outline() {
         }]
     );
 }
+
+// cite: frameworks-base Path.java#addRect, transform
+#[test]
+fn path_transform_turns_an_added_rect_into_transformed_lines() {
+    let program = DexProgram::new(Vec::new());
+    let path = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Path;:t"));
+    let matrix = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Matrix;:t"));
+    program
+        .fw()
+        .framework()
+        .graphics
+        .borrow_mut()
+        .path_ops
+        .insert(
+            map_identity_key(&path),
+            vec![PathOp::Rect {
+                left: 1.0,
+                top: 2.0,
+                right: 3.0,
+                bottom: 4.0,
+                clockwise: true,
+            }],
+        );
+
+    assert!(program
+        .fw()
+        .path_transform(&test_invocation(vec![path.clone(), matrix]))
+        .is_some());
+
+    assert_eq!(
+        program.fw().framework().graphics.borrow().path_ops[&map_identity_key(&path)],
+        vec![
+            PathOp::MoveTo { x: 1.0, y: 2.0 },
+            PathOp::LineTo { x: 3.0, y: 2.0 },
+            PathOp::LineTo { x: 3.0, y: 4.0 },
+            PathOp::LineTo { x: 1.0, y: 4.0 },
+            PathOp::Close,
+        ]
+    );
+}
