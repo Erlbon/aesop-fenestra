@@ -183,7 +183,7 @@ fn builtin_char_sequence_to_string_returns_the_underlying_text() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "13.000"
@@ -210,7 +210,7 @@ fn builtin_break_iterator_get_line_instance_allocates_line_iterator_for_locale()
     let locale = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:default"));
 
     let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![locale.clone()])))
+        program.invoke_method(&method, Some(&test_invocation(vec![locale.clone()])))
     else {
         panic!("BreakIterator.getLineInstance(Locale) should allocate an iterator");
     };
@@ -264,21 +264,21 @@ fn builtin_break_iterator_next_walks_stored_boundaries_until_done() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![break_iterator.clone()]))
         ),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![break_iterator.clone()]))
         ),
         Some(DexExecutionResult::Int(9))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![break_iterator]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![break_iterator]))),
         Some(DexExecutionResult::Int(-1))
     );
 }
@@ -298,7 +298,7 @@ fn builtin_string_value_of_char_returns_one_character_string() {
     let invocation = test_invocation(vec![DexValue::Int('.' as i32)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(".")
         )))
@@ -319,13 +319,13 @@ fn builtin_string_value_of_int_returns_decimal_string() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(42)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(42)]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("42")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("-1")
         )))
@@ -347,7 +347,7 @@ fn builtin_string_value_of_long_returns_decimal_string() {
     let invocation = test_invocation(vec![DexValue::Long(42), DexValue::Long(42)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("42")
         )))
@@ -370,7 +370,7 @@ fn builtin_string_value_of_double_returns_decimal_string() {
     let invocation = test_invocation(vec![DexValue::Long(bits), DexValue::Long(bits)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("12.5")
         )))
@@ -399,13 +399,13 @@ fn builtin_string_value_of_object_returns_null_string_or_object_text() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("null")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "ready"
@@ -416,7 +416,7 @@ fn builtin_string_value_of_object_returns_null_string_or_object_text() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(object_text)
         )))
@@ -594,7 +594,7 @@ fn builtin_string_format_formats_object_array_arguments() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("\\u%04x")),
@@ -606,7 +606,7 @@ fn builtin_string_format_formats_object_array_arguments() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("%s-%d-%04X")),
@@ -622,7 +622,7 @@ fn builtin_string_format_formats_object_array_arguments() {
         vec![DexValue::Int(3), DexValue::Int(4)],
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method_with_locale,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US")),
@@ -710,7 +710,7 @@ fn builtin_string_constructor_reads_char_array_range() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 string.clone(),
@@ -722,37 +722,37 @@ fn builtin_string_constructor_reads_char_array_range() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &full_constructor,
             Some(&test_invocation(vec![full_string.clone(), array.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![string.clone()]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![string.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("\u{1f600}b")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![full_string]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![full_string]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("a\u{1f600}bc")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&test_invocation(vec![string.clone()]))),
+        program.invoke_method(&length, Some(&test_invocation(vec![string.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &char_at,
             Some(&test_invocation(vec![string.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0xd83d))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &equals,
             Some(&test_invocation(vec![
                 string,
@@ -820,19 +820,19 @@ fn builtin_string_equality_methods_compare_string_values() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&equals, Some(&equals_invocation)),
+        program.invoke_method(&equals, Some(&equals_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&equals_ignore_case, Some(&equals_ignore_case_invocation)),
+        program.invoke_method(&equals_ignore_case, Some(&equals_ignore_case_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&starts_with, Some(&starts_with_invocation)),
+        program.invoke_method(&starts_with, Some(&starts_with_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&ends_with, Some(&ends_with_invocation)),
+        program.invoke_method(&ends_with, Some(&ends_with_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -863,15 +863,15 @@ fn builtin_string_length_returns_utf16_code_unit_count() {
         test_invocation(vec![DexValue::String(std::rc::Rc::from(String::new()))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&invocation)),
+        program.invoke_method(&length, Some(&invocation)),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&invocation)),
+        program.invoke_method(&is_empty, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&empty_invocation)),
+        program.invoke_method(&is_empty, Some(&empty_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -890,7 +890,7 @@ fn builtin_string_hash_code_uses_java_utf16_algorithm() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "Aa"
@@ -899,7 +899,7 @@ fn builtin_string_hash_code_uses_java_utf16_algorithm() {
         Some(DexExecutionResult::Int(2112))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "BB"
@@ -908,7 +908,7 @@ fn builtin_string_hash_code_uses_java_utf16_algorithm() {
         Some(DexExecutionResult::Int(2112))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "√9"
@@ -932,15 +932,15 @@ fn builtin_text_utils_is_empty_handles_char_sequences() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 String::new()
@@ -949,7 +949,7 @@ fn builtin_text_utils_is_empty_handles_char_sequences() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "title"
@@ -958,7 +958,7 @@ fn builtin_text_utils_is_empty_handles_char_sequences() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/StringBuilder;:title")
@@ -986,14 +986,14 @@ fn builtin_text_utils_equals_handles_nulls_strings_and_references() {
     let builder = DexValue::Reference(std::rc::Rc::from("Ljava/lang/StringBuilder;:title"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Null, DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Null,
@@ -1003,7 +1003,7 @@ fn builtin_text_utils_equals_handles_nulls_strings_and_references() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("title")),
@@ -1013,7 +1013,7 @@ fn builtin_text_utils_equals_handles_nulls_strings_and_references() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), builder]))
         ),
@@ -1053,13 +1053,13 @@ fn builtin_string_substring_uses_utf16_code_unit_index() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&substring_from, Some(&from_invocation)),
+        program.invoke_method(&substring_from, Some(&from_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(".def")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&substring_range, Some(&range_invocation)),
+        program.invoke_method(&substring_range, Some(&range_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(".de")
         )))
@@ -1085,7 +1085,7 @@ fn builtin_string_sub_sequence_uses_utf16_code_unit_range() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(".de")
         )))
@@ -1110,7 +1110,7 @@ fn builtin_string_char_at_uses_utf16_code_unit_index() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0xd83d))
     );
 }
@@ -1147,11 +1147,11 @@ fn builtin_string_index_of_uses_utf16_code_unit_indices() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&default_from_method, Some(&default_from_invocation)),
+        program.invoke_method(&default_from_method, Some(&default_from_invocation)),
         Some(DexExecutionResult::Int(5))
     );
 }
@@ -1171,7 +1171,7 @@ fn builtin_string_compare_to_ignore_case_ignores_case_and_falls_back_to_length()
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("Report.pdf")),
@@ -1181,7 +1181,7 @@ fn builtin_string_compare_to_ignore_case_ignores_case_and_falls_back_to_length()
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("Apple")),
@@ -1191,7 +1191,7 @@ fn builtin_string_compare_to_ignore_case_ignores_case_and_falls_back_to_length()
         Some(DexExecutionResult::Int(i32::from(b'a') - i32::from(b'b')))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("FILE")),
@@ -1239,15 +1239,15 @@ fn builtin_string_last_index_of_string_uses_utf16_code_unit_indices() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&default_from_method, Some(&default_from_invocation)),
+        program.invoke_method(&default_from_method, Some(&default_from_invocation)),
         Some(DexExecutionResult::Int(9))
     );
     assert_eq!(
-        program.invoke_builtin_method(&default_from_method, Some(&not_found_invocation)),
+        program.invoke_method(&default_from_method, Some(&not_found_invocation)),
         Some(DexExecutionResult::Int(-1))
     );
 }
@@ -1289,15 +1289,15 @@ fn builtin_string_index_of_code_point_uses_utf16_code_unit_indices() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&dot_invocation)),
+        program.invoke_method(&method, Some(&dot_invocation)),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&emoji_invocation)),
+        program.invoke_method(&method, Some(&emoji_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&default_from_method, Some(&default_from_dot_invocation)),
+        program.invoke_method(&default_from_method, Some(&default_from_dot_invocation)),
         Some(DexExecutionResult::Int(5))
     );
 }
@@ -1326,11 +1326,11 @@ fn builtin_string_last_index_of_uses_utf16_code_unit_indices() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&dot_invocation)),
+        program.invoke_method(&method, Some(&dot_invocation)),
         Some(DexExecutionResult::Int(9))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&emoji_invocation)),
+        program.invoke_method(&method, Some(&emoji_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1358,11 +1358,11 @@ fn builtin_string_last_index_of_char_defaults_from_index_to_the_end_of_string() 
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(8))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&missing_invocation)),
+        program.invoke_method(&method, Some(&missing_invocation)),
         Some(DexExecutionResult::Int(-1))
     );
 }
@@ -1382,7 +1382,7 @@ fn builtin_string_contains_matches_a_char_sequence_substring() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("notes.txt")),
@@ -1392,7 +1392,7 @@ fn builtin_string_contains_matches_a_char_sequence_substring() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("notes.txt")),
@@ -1421,8 +1421,7 @@ fn builtin_string_split_comma_returns_stored_string_array() {
         DexValue::Int(-1),
     ]);
 
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("split should return an array");
     };
@@ -1456,8 +1455,7 @@ fn builtin_string_split_single_argument_removes_trailing_empty_parts_per_libcore
         DexValue::String(std::rc::Rc::from(",")),
     ]);
 
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("split should return an array");
     };
@@ -1477,7 +1475,7 @@ fn builtin_string_split_single_argument_removes_trailing_empty_parts_per_libcore
         DexValue::String(std::rc::Rc::from(",")),
     ]);
     let Some(DexExecutionResult::Value(empty_array)) =
-        program.invoke_builtin_method(&method, Some(&separators_only))
+        program.invoke_method(&method, Some(&separators_only))
     else {
         panic!("split should return an array");
     };
@@ -1488,7 +1486,7 @@ fn builtin_string_split_single_argument_removes_trailing_empty_parts_per_libcore
         DexValue::String(std::rc::Rc::from(",")),
     ]);
     let Some(DexExecutionResult::Value(whole_array)) =
-        program.invoke_builtin_method(&method, Some(&no_match))
+        program.invoke_method(&method, Some(&no_match))
     else {
         panic!("split should return an array");
     };
@@ -1518,7 +1516,7 @@ fn builtin_string_replace_chars_replaces_utf16_units() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("7*8")
         )))
@@ -1543,7 +1541,7 @@ fn builtin_string_concat_returns_combined_string() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("leftright")
         )))
@@ -1564,7 +1562,7 @@ fn builtin_string_to_lower_case_locale_returns_lowercase_text() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("MeditationTimer")),
@@ -1591,7 +1589,7 @@ fn builtin_string_to_upper_case_locale_returns_uppercase_text() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("MeditationTimer")),
@@ -1619,7 +1617,7 @@ fn builtin_string_to_lower_case_no_arg_returns_lowercase_text() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "Report.PDF"
@@ -1646,7 +1644,7 @@ fn builtin_string_to_upper_case_no_arg_returns_uppercase_text() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "report.pdf"
@@ -1701,17 +1699,17 @@ fn builtin_char_sequence_sub_sequence_uses_utf16_code_unit_indices() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&sub_sequence, Some(&sub_sequence_invocation)),
+        program.invoke_method(&sub_sequence, Some(&sub_sequence_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("bc")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&length_invocation)),
+        program.invoke_method(&length, Some(&length_invocation)),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&char_at, Some(&char_at_invocation)),
+        program.invoke_method(&char_at, Some(&char_at_invocation)),
         Some(DexExecutionResult::Int(0xd83d))
     );
 }
@@ -1752,11 +1750,11 @@ fn builtin_string_builder_append_code_point_appends_valid_unicode_scalar() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![builder.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![builder.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_code_point,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -1766,7 +1764,7 @@ fn builtin_string_builder_append_code_point_appends_valid_unicode_scalar() {
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_code_point,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -1776,7 +1774,7 @@ fn builtin_string_builder_append_code_point_appends_valid_unicode_scalar() {
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_code_point,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -1786,7 +1784,7 @@ fn builtin_string_builder_append_code_point_appends_valid_unicode_scalar() {
         None
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![builder]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![builder]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("A\u{1f600}")
         )))
@@ -2037,34 +2035,34 @@ fn builtin_string_builder_methods_return_basic_values() {
     let to_string_invocation = test_invocation(vec![builder.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&default_constructor, Some(&default_constructor_invocation)),
+        program.invoke_method(&default_constructor, Some(&default_constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(String::new())
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &capacity_constructor,
             Some(&capacity_constructor_invocation)
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(String::new())
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&string_constructor, Some(&string_constructor_invocation)),
+        program.invoke_method(&string_constructor, Some(&string_constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &char_sequence_constructor,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -2074,62 +2072,62 @@ fn builtin_string_builder_methods_return_basic_values() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("char-seed")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&string_constructor, Some(&string_constructor_invocation)),
+        program.invoke_method(&string_constructor, Some(&string_constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&append, Some(&append_invocation)),
+        program.invoke_method(&append, Some(&append_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&append_object, Some(&append_object_invocation)),
+        program.invoke_method(&append_object, Some(&append_object_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_char_sequence_as_appendable,
             Some(&append_char_sequence_as_appendable_invocation)
         ),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_char_sequence,
             Some(&append_char_sequence_invocation)
         ),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_char_sequence_range,
             Some(&append_char_sequence_range_invocation)
         ),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&append_char, Some(&append_char_invocation)),
+        program.invoke_method(&append_char, Some(&append_char_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&append_boolean, Some(&append_boolean_invocation)),
+        program.invoke_method(&append_boolean, Some(&append_boolean_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&append_float, Some(&append_float_invocation)),
+        program.invoke_method(&append_float, Some(&append_float_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&insert_char, Some(&insert_char_invocation)),
+        program.invoke_method(&insert_char, Some(&insert_char_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(format!(
                 "see!d-x{object_argument_text}cssb\u{1f600}_true1.5"
@@ -2141,17 +2139,17 @@ fn builtin_string_builder_methods_return_basic_values() {
         .rev()
         .collect();
     assert_eq!(
-        program.invoke_builtin_method(&reverse, Some(&to_string_invocation)),
+        program.invoke_method(&reverse, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(reversed_text.clone())
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&object_to_string, Some(&to_string_invocation)),
+        program.invoke_method(&object_to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(reversed_text)
         )))
@@ -2194,11 +2192,11 @@ fn builtin_string_builder_append_char_as_appendable_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![builder.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![builder.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_char_as_appendable,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -2208,7 +2206,7 @@ fn builtin_string_builder_append_char_as_appendable_returns_builder() {
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![builder]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![builder]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("x")
         )))
@@ -2242,7 +2240,7 @@ fn builtin_string_builder_length_returns_utf16_code_units() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -2252,7 +2250,7 @@ fn builtin_string_builder_length_returns_utf16_code_units() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&test_invocation(vec![builder]))),
+        program.invoke_method(&length, Some(&test_invocation(vec![builder]))),
         Some(DexExecutionResult::Int(3))
     );
 }
@@ -2282,13 +2280,13 @@ fn builtin_object_to_string_formats_boxed_wrapper_values() {
     };
 
     let Some(DexExecutionResult::Value(boxed)) =
-        program.invoke_builtin_method(&value_of, Some(&test_invocation(vec![DexValue::Int(1)])))
+        program.invoke_method(&value_of, Some(&test_invocation(vec![DexValue::Int(1)])))
     else {
         panic!("Integer.valueOf did not return a boxed reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&object_to_string, Some(&test_invocation(vec![boxed]))),
+        program.invoke_method(&object_to_string, Some(&test_invocation(vec![boxed]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("1")
         )))
@@ -2323,7 +2321,7 @@ fn builtin_string_builder_append_long_formats_decimal_value() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_long,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -2334,7 +2332,7 @@ fn builtin_string_builder_append_long_formats_decimal_value() {
         Some(DexExecutionResult::Value(builder.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![builder]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![builder]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("-42")
         )))
@@ -2356,7 +2354,7 @@ fn builtin_string_trim_and_format_float_precision_match_libcore() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &trim,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 " \t aesopfenestra \n "
@@ -2388,7 +2386,7 @@ fn builtin_string_trim_and_format_float_precision_match_libcore() {
             parameters: vec!["F".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(boxed_float)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(boxed_float)) = program.invoke_method(
         &float_value_of,
         Some(&test_invocation(vec![DexValue::Float(12.345)])),
     ) else {
@@ -2396,7 +2394,7 @@ fn builtin_string_trim_and_format_float_precision_match_libcore() {
     };
     let args = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), vec![boxed_float]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &format,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("fps=%.1f")),
@@ -2433,7 +2431,7 @@ fn builtin_standard_charsets_and_charset_for_name_resolve_utf8() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&name_method, Some(&test_invocation(vec![utf8]))),
+        program.invoke_method(&name_method, Some(&test_invocation(vec![utf8]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("UTF-8")
         )))
@@ -2449,7 +2447,7 @@ fn builtin_standard_charsets_and_charset_for_name_resolve_utf8() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_supported,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "UTF-8"

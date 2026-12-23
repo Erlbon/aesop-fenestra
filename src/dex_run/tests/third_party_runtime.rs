@@ -14,7 +14,7 @@ fn builtin_firebase_analytics_get_instance_returns_bootstrap_reference() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Lcom/google/firebase/analytics/FirebaseAnalytics;.bootstrap")
         )))
@@ -38,7 +38,7 @@ fn builtin_measurement_collection_worker_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -57,7 +57,7 @@ fn builtin_measurement_scheduler_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -76,7 +76,7 @@ fn builtin_coroutine_scope_context_returns_bootstrap_context() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("La8/i;.bootstrap")
         )))
@@ -119,12 +119,9 @@ fn builtin_coroutine_launch_helpers_return_bootstrap_job() {
         std::rc::Rc::from("Lw8/v1;.bootstrap"),
     )));
 
+    assert_eq!(program.invoke_method(&launch_default, None), expected);
     assert_eq!(
-        program.invoke_builtin_method(&launch_default, None),
-        expected
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&launch, None),
+        program.invoke_method(&launch, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Lw8/v1;.bootstrap")
         )))
@@ -149,7 +146,7 @@ fn builtin_package_info_wrapper_returns_bootstrap_package_info() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/pm/PackageInfo;.bootstrap")
         )))

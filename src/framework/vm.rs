@@ -341,7 +341,7 @@ pub(crate) trait FrameworkVm {
     fn default_private_storage(&self) -> PrivateStorageKind;
     fn resources(&self) -> Option<&[u8]>;
     fn resource_table(&self) -> Option<&std::sync::Arc<crate::resource_table::ResourceTable>>;
-    fn dex_files(&self) -> &[DexFile];
+    fn dex_files(&self) -> &[std::sync::Arc<DexFile>];
     fn manifest_providers(&self) -> &[crate::manifest::Provider];
     fn manifest_services(&self) -> &[crate::manifest::Service];
     fn manifest_receivers(&self) -> &[crate::manifest::Service];

@@ -52,15 +52,15 @@ fn builtin_android_log_is_loggable_returns_false() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&is_loggable, None),
+        program.invoke_method(&is_loggable, None),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&info, Some(&invocation)),
+        program.invoke_method(&info, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&error, Some(&error_invocation)),
+        program.invoke_method(&error, Some(&error_invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -97,7 +97,7 @@ fn builtin_android_trace_methods_are_noops() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &begin_section,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "Compose:initializeView"
@@ -106,11 +106,11 @@ fn builtin_android_trace_methods_are_noops() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&end_section, None),
+        program.invoke_method(&end_section, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_enabled, None),
+        program.invoke_method(&is_enabled, None),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -141,11 +141,11 @@ fn builtin_android_strict_mode_vm_policy_is_available() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&get_vm_policy, None),
+        program.invoke_method(&get_vm_policy, None),
         Some(DexExecutionResult::Value(policy.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_vm_policy, Some(&test_invocation(vec![policy]))),
+        program.invoke_method(&set_vm_policy, Some(&test_invocation(vec![policy]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -177,7 +177,7 @@ fn builtin_content_observer_constructor_stores_handler() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![observer.clone(), handler.clone()]))
         ),
@@ -203,7 +203,7 @@ fn builtin_animation_utils_current_time_uses_bootstrap_clock() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Long(0)))
     );
 }
@@ -244,18 +244,18 @@ fn builtin_android_vibrator_service_methods_are_noops() {
     let vibrator = DexValue::Reference(std::rc::Rc::from("Landroid/os/Vibrator;:default"));
 
     assert_eq!(
-        program.invoke_builtin_method(&get_default_vibrator, Some(&test_invocation(vec![manager]))),
+        program.invoke_method(&get_default_vibrator, Some(&test_invocation(vec![manager]))),
         Some(DexExecutionResult::Value(vibrator.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_vibrator,
             Some(&test_invocation(vec![vibrator.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &vibrate,
             Some(&test_invocation(vec![vibrator, DexValue::Long(20)]))
         ),
@@ -329,21 +329,21 @@ fn builtin_sound_pool_builder_and_playback_follow_aosp() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &builder_constructor,
             Some(&test_invocation(vec![builder.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_max_streams,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(4)]))
         ),
         Some(DexExecutionResult::Value(builder.clone()))
     );
     let Some(DexExecutionResult::Value(sound_pool)) =
-        program.invoke_builtin_method(&build, Some(&test_invocation(vec![builder])))
+        program.invoke_method(&build, Some(&test_invocation(vec![builder])))
     else {
         panic!("SoundPool.Builder.build did not return a SoundPool");
     };
@@ -352,7 +352,7 @@ fn builtin_sound_pool_builder_and_playback_follow_aosp() {
         Some("Landroid/media/SoundPool;")
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &load,
             Some(&test_invocation(vec![
                 sound_pool.clone(),
@@ -364,7 +364,7 @@ fn builtin_sound_pool_builder_and_playback_follow_aosp() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &play,
             Some(&test_invocation(vec![
                 sound_pool.clone(),
@@ -407,7 +407,7 @@ fn builtin_sound_pool_builder_and_playback_follow_aosp() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &load_afd,
             Some(&test_invocation(vec![
                 sound_pool.clone(),
@@ -418,7 +418,7 @@ fn builtin_sound_pool_builder_and_playback_follow_aosp() {
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &play,
             Some(&test_invocation(vec![
                 sound_pool,
@@ -460,11 +460,11 @@ fn builtin_accessibility_manager_reports_disabled_by_default() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&is_enabled, Some(&test_invocation(vec![manager.clone()]))),
+        program.invoke_method(&is_enabled, Some(&test_invocation(vec![manager.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_touch_exploration_enabled,
             Some(&test_invocation(vec![manager]))
         ),
@@ -539,11 +539,11 @@ fn builtin_accessibility_manager_tracks_state_listeners() {
         test_invocation(vec![manager.clone(), touch_exploration_listener.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&add_state, Some(&state_invocation)),
+        program.invoke_method(&add_state, Some(&state_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_state, Some(&state_invocation)),
+        program.invoke_method(&add_state, Some(&state_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -558,7 +558,7 @@ fn builtin_accessibility_manager_tracks_state_listeners() {
         Some(vec![state_listener])
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_touch_exploration, Some(&touch_invocation)),
+        program.invoke_method(&add_touch_exploration, Some(&touch_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -573,15 +573,15 @@ fn builtin_accessibility_manager_tracks_state_listeners() {
         Some(vec![touch_exploration_listener])
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove_state, Some(&state_invocation)),
+        program.invoke_method(&remove_state, Some(&state_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove_state, Some(&state_invocation)),
+        program.invoke_method(&remove_state, Some(&state_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove_touch_exploration, Some(&touch_invocation)),
+        program.invoke_method(&remove_touch_exploration, Some(&touch_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -656,11 +656,11 @@ fn builtin_sparse_array_stores_values_by_int_key() {
     let value = DexValue::Reference(std::rc::Rc::from("stored-value"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -671,39 +671,39 @@ fn builtin_sparse_array_stores_values_by_int_key() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &key_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Int(42))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -731,7 +731,7 @@ fn builtin_autofill_value_for_text_stores_trimmed_text_payload() {
         name: "mValue".to_owned(),
     };
 
-    let Some(DexExecutionResult::Value(text_value)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(text_value)) = program.invoke_method(
         &for_text,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             " \tMeditation\n",
@@ -753,7 +753,7 @@ fn builtin_autofill_value_for_text_stores_trimmed_text_payload() {
     );
 
     let Some(DexExecutionResult::Value(null_value)) =
-        program.invoke_builtin_method(&for_text, Some(&test_invocation(vec![DexValue::Null])))
+        program.invoke_method(&for_text, Some(&test_invocation(vec![DexValue::Null])))
     else {
         panic!("AutofillValue.forText(null) should return a value object");
     };
@@ -766,7 +766,7 @@ fn builtin_autofill_value_for_text_stores_trimmed_text_payload() {
         id: 41,
         class_descriptor: std::rc::Rc::from("Landroid/text/SpannableString;"),
     });
-    let Some(DexExecutionResult::Value(object_value)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(object_value)) = program.invoke_method(
         &for_text,
         Some(&test_invocation(vec![char_sequence.clone()])),
     ) else {
@@ -802,7 +802,7 @@ fn builtin_autofill_value_for_toggle_stores_boxed_boolean_payload() {
     };
 
     let Some(DexExecutionResult::Value(toggle_value)) =
-        program.invoke_builtin_method(&for_toggle, Some(&test_invocation(vec![DexValue::Int(1)])))
+        program.invoke_method(&for_toggle, Some(&test_invocation(vec![DexValue::Int(1)])))
     else {
         panic!("AutofillValue.forToggle should return a value object");
     };
@@ -843,7 +843,7 @@ fn builtin_autofill_manager_notify_view_visibility_changed_accepts_view_id_and_v
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager.clone(),
@@ -855,7 +855,7 @@ fn builtin_autofill_manager_notify_view_visibility_changed_accepts_view_id_and_v
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager,
@@ -897,7 +897,7 @@ fn builtin_autofill_manager_notify_value_changed_accepts_virtual_value() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager.clone(),
@@ -909,7 +909,7 @@ fn builtin_autofill_manager_notify_value_changed_accepts_virtual_value() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager,
@@ -921,7 +921,7 @@ fn builtin_autofill_manager_notify_value_changed_accepts_virtual_value() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -965,7 +965,7 @@ fn builtin_autofill_manager_notify_view_entered_accepts_virtual_bounds() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager.clone(),
@@ -977,7 +977,7 @@ fn builtin_autofill_manager_notify_view_entered_accepts_virtual_bounds() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 manager,
@@ -989,7 +989,7 @@ fn builtin_autofill_manager_notify_view_entered_accepts_virtual_bounds() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -1034,7 +1034,7 @@ fn builtin_input_method_manager_restart_input_and_show_soft_input_accept_view() 
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &restart_input,
             Some(&test_invocation(vec![manager.clone(), view]))
         ),
@@ -1045,7 +1045,7 @@ fn builtin_input_method_manager_restart_input_and_show_soft_input_accept_view() 
         class_descriptor: std::rc::Rc::from("Landroid/view/View;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &show_soft_input,
             Some(&test_invocation(vec![
                 manager.clone(),
@@ -1056,14 +1056,14 @@ fn builtin_input_method_manager_restart_input_and_show_soft_input_accept_view() 
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &restart_input,
             Some(&test_invocation(vec![manager.clone(), DexValue::Null]))
         ),
         None
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &show_soft_input,
             Some(&test_invocation(vec![
                 manager,
@@ -1162,11 +1162,11 @@ fn builtin_sparse_long_array_stores_long_values_by_int_key() {
     let array = DexValue::Reference(std::rc::Rc::from("sparse-long-array"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_with_default,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1178,7 +1178,7 @@ fn builtin_sparse_long_array_stores_long_values_by_int_key() {
         Some(DexExecutionResult::Value(DexValue::Long(99)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1190,53 +1190,53 @@ fn builtin_sparse_long_array_stores_long_values_by_int_key() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Value(DexValue::Long(123)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &key_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Int(42))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &index_of_key,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &index_of_key,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(7)])),
         ),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Value(DexValue::Long(123)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1319,11 +1319,11 @@ fn builtin_sparse_boolean_array_stores_boolean_values_by_int_key() {
     let array = DexValue::Reference(std::rc::Rc::from("sparse-boolean-array"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_with_default,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1334,7 +1334,7 @@ fn builtin_sparse_boolean_array_stores_boolean_values_by_int_key() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1345,39 +1345,39 @@ fn builtin_sparse_boolean_array_stores_boolean_values_by_int_key() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &key_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Int(42))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_at,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(0)])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(42)])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![array]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![array]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1401,14 +1401,14 @@ fn vibrator_are_all_primitives_supported_follows_empty_vibrator_info() {
     let single = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(1)]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![vibrator.clone(), empty]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![vibrator, single]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![vibrator, single]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1441,7 +1441,7 @@ fn bundle_char_sequence_round_trips() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -1451,7 +1451,7 @@ fn bundle_char_sequence_round_trips() {
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -1462,7 +1462,7 @@ fn bundle_char_sequence_round_trips() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![
                 bundle,
@@ -1493,7 +1493,7 @@ fn accessibility_manager_enabled_service_list_is_empty_without_service() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![manager, DexValue::Int(-1)]))
         ),
@@ -1526,13 +1526,13 @@ fn mime_type_map_singleton_resolves_known_and_unknown_extensions() {
         },
     };
     let Some(DexExecutionResult::Value(singleton)) =
-        program.invoke_builtin_method(&get_singleton, Some(&test_invocation(Vec::new())))
+        program.invoke_method(&get_singleton, Some(&test_invocation(Vec::new())))
     else {
         panic!("MimeTypeMap.getSingleton should return a value");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_mime_type,
             Some(&test_invocation(vec![
                 singleton.clone(),
@@ -1544,7 +1544,7 @@ fn mime_type_map_singleton_resolves_known_and_unknown_extensions() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_mime_type,
             Some(&test_invocation(vec![
                 singleton,
@@ -1591,7 +1591,7 @@ fn mime_type_map_has_mime_type_extension_and_reverse_lookup_round_trip() {
         DexValue::Reference(std::rc::Rc::from("Landroid/webkit/MimeTypeMap;.singleton"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_mime_type,
             Some(&test_invocation(vec![
                 singleton.clone(),
@@ -1601,7 +1601,7 @@ fn mime_type_map_has_mime_type_extension_and_reverse_lookup_round_trip() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_mime_type,
             Some(&test_invocation(vec![
                 singleton.clone(),
@@ -1611,7 +1611,7 @@ fn mime_type_map_has_mime_type_extension_and_reverse_lookup_round_trip() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_extension,
             Some(&test_invocation(vec![
                 singleton.clone(),
@@ -1621,7 +1621,7 @@ fn mime_type_map_has_mime_type_extension_and_reverse_lookup_round_trip() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_extension,
             Some(&test_invocation(vec![
                 singleton,
@@ -1647,7 +1647,7 @@ fn lru_call(
     arguments: Vec<DexValue>,
 ) -> Option<DexExecutionResult> {
     let method = test_method(owner, name, return_type, parameters);
-    program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+    program.invoke_method(&method, Some(&test_invocation(arguments)))
 }
 
 fn lru_new(program: &DexProgram, class: &str, max_size: i32) -> DexValue {

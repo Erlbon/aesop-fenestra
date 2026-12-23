@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::apk::{ApkArchive, CachedApk};
@@ -566,7 +567,7 @@ impl DexActivityRuntime {
 
 struct DexProgram {
     strict_missing: bool,
-    dex_files: Vec<DexFile>,
+    dex_files: Vec<Arc<DexFile>>,
     package_name: Option<String>,
     installed_packages: Vec<crate::install::InstalledPackageArtifact>,
     shared_self: RefCell<std::rc::Weak<DexProgram>>,
@@ -816,6 +817,11 @@ impl DexProgram {
         resources: Option<std::sync::Arc<ResourceTable>>,
         config: FenestraConfig,
     ) -> Self {
+        let dex_files: Vec<Arc<DexFile>> = dex_files
+            .into_iter()
+            .map(Arc::new)
+            .chain([Arc::clone(crate::java_library::dex_file())])
+            .collect();
         #[cfg(all(feature = "jit", not(target_family = "wasm")))]
         let (aot_cache_path, aot_dex_checksum) = if jit_dispatch_enabled()
             && !jit_cgdiff_enabled()
@@ -908,6 +914,15 @@ impl DexProgram {
         }
     }
 
+    fn library_dex_index(&self) -> usize {
+        self.dex_files.len() - 1
+    }
+
+    fn is_library_class(&self, class_descriptor: &str) -> bool {
+        self.load_class(class_descriptor)
+            .is_some_and(|class| class.dex_file_index == self.library_dex_index())
+    }
+
     fn load_class(&self, class_descriptor: &str) -> Option<Rc<LoadedClass>> {
         if let Some(cached) = self
             .caches
@@ -924,10 +939,11 @@ impl DexProgram {
         let class_def = if is_bootstrap_class_descriptor(class_descriptor) {
             None
         } else {
-            self.dex_files
-                .iter()
-                .enumerate()
-                .find_map(|(dex_file_index, dex_file)| {
+            let library_index = self.library_dex_index();
+            std::iter::once(library_index)
+                .chain(0..library_index)
+                .find_map(|dex_file_index| {
+                    let dex_file = &self.dex_files[dex_file_index];
                     dex_file
                         .find_class(class_descriptor)
                         .cloned()
@@ -1556,12 +1572,12 @@ impl DexProgram {
         if !visited.insert(class_descriptor.to_owned()) {
             return Ok(());
         }
+        if let Some(superclass) = self.superclass_descriptor(class_descriptor) {
+            self.collect_instance_layout_signatures(&superclass, visited, signatures)?;
+        }
         let Some(loaded_class) = self.load_class(class_descriptor) else {
             return Ok(());
         };
-        if let Some(superclass) = loaded_class.class_def.superclass_descriptor.as_deref() {
-            self.collect_instance_layout_signatures(superclass, visited, signatures)?;
-        }
         for encoded_field in &loaded_class.class_def.instance_fields {
             let field = self.field_id(loaded_class.dex_file_index, encoded_field.field_index)?;
             signatures.push(self.field_signature(&field));
@@ -5463,6 +5479,9 @@ impl DexProgram {
                 resolved = Some(method);
                 break;
             }
+            if platform_class_declares(&current_method) {
+                break;
+            }
 
             current_descriptor = self.superclass_descriptor(&descriptor);
         }
@@ -5499,6 +5518,11 @@ impl DexProgram {
 
         while let Some(descriptor) = current_descriptor {
             if visited_classes.contains(&descriptor) {
+                break;
+            }
+            let mut current_method = method.clone();
+            current_method.class_descriptor = descriptor.clone();
+            if platform_class_declares(&current_method) {
                 break;
             }
             visited_classes.push(descriptor.clone());
@@ -6102,6 +6126,18 @@ fn cache_resolved_frame_code_method(
     }
 }
 
+// cite: art class.cc#FindClassMethod
+fn platform_class_declares(method: &DexMethodId) -> bool {
+    is_bootstrap_class_descriptor(&method.class_descriptor)
+        && crate::framework::FrameworkRegistry::global()
+            .method(
+                &method.class_descriptor,
+                &method.name,
+                &method.proto.descriptor(),
+            )
+            .is_some()
+}
+
 fn frame_virtual_call_may_dispatch_guest_dex(method: &DexMethodId) -> bool {
     java_lang_object_virtual_method(method)
         || java_collection_interface_method(method)
@@ -6122,6 +6158,9 @@ fn frame_virtual_call_may_dispatch_guest_dex(method: &DexMethodId) -> bool {
 
 fn frame_invocation_requires_materialized_runtime_contract(method: &DexMethodId) -> bool {
     let class_descriptor = method.class_descriptor.as_str();
+    if crate::java_library::has_class(class_descriptor) {
+        return false;
+    }
     class_descriptor.starts_with("Ljava/")
         || class_descriptor.starts_with("Ljavax/")
         || class_descriptor.starts_with("Landroid/")

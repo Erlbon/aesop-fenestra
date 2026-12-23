@@ -30,7 +30,7 @@ fn invoke(
     receiver: &DexValue,
 ) -> DexValue {
     let method = test_method(owner, name, return_type, &[]);
-    match program.invoke_builtin_method(&method, Some(&test_invocation(vec![receiver.clone()]))) {
+    match program.invoke_method(&method, Some(&test_invocation(vec![receiver.clone()]))) {
         Some(DexExecutionResult::Value(value)) => value,
         other => panic!("{owner}.{name} should return a value, got {other:?}"),
     }
@@ -300,7 +300,7 @@ fn type_variable_equals_compares_name_and_declaration() {
             "Z",
             &["Ljava/lang/Object;"],
         );
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![left.clone(), right.clone()])),
         )

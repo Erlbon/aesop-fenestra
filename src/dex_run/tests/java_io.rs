@@ -42,7 +42,7 @@ fn libcore_file_parent_child_constructor_appends_an_absolute_child() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 file.clone(),
@@ -59,7 +59,7 @@ fn libcore_file_parent_child_constructor_appends_an_absolute_child() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent_file, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&get_parent_file, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
         )))
@@ -99,7 +99,7 @@ fn libcore_file_single_string_constructor_normalizes_pathname() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 file.clone(),
@@ -117,7 +117,7 @@ fn libcore_file_single_string_constructor_normalizes_pathname() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_absolute_path, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&get_absolute_path, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("/storage/emulated/0/Download/report.pdf")
         )))
@@ -142,11 +142,11 @@ fn libcore_file_is_hidden_checks_leading_dot_in_name() {
     let visible = file_value("/storage/emulated/0/Download");
 
     assert_eq!(
-        program.invoke_builtin_method(&is_hidden, Some(&test_invocation(vec![hidden]))),
+        program.invoke_method(&is_hidden, Some(&test_invocation(vec![hidden]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_hidden, Some(&test_invocation(vec![visible]))),
+        program.invoke_method(&is_hidden, Some(&test_invocation(vec![visible]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -180,13 +180,13 @@ fn libcore_file_get_name_returns_last_path_component() {
         DexValue::String(std::rc::Rc::from("/data/user/0/com.example/cache/room.db",)),
     ));
     assert_eq!(
-        program.invoke_builtin_method(&get_name, Some(&test_invocation(vec![reference]))),
+        program.invoke_method(&get_name, Some(&test_invocation(vec![reference]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("files")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_name, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&get_name, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("room.db")
         )))
@@ -209,14 +209,14 @@ fn libcore_file_get_absolute_file_uses_android_root_for_relative_paths() {
     let relative = file_value("relative.db");
 
     assert_eq!(
-        program.invoke_builtin_method(&get_absolute_file, Some(&test_invocation(vec![absolute]))),
+        program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![absolute]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files")
         )))
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&get_absolute_file, Some(&test_invocation(vec![relative]))),
+        program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![relative]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/io/File;:/relative.db")
         )))
@@ -238,7 +238,7 @@ fn libcore_file_get_absolute_path_never_exposes_the_host_working_directory() {
     let relative = file_value("relative.db");
 
     assert_eq!(
-        program.invoke_builtin_method(&get_absolute_path, Some(&test_invocation(vec![relative]))),
+        program.invoke_method(&get_absolute_path, Some(&test_invocation(vec![relative]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("/relative.db")
         )))
@@ -264,13 +264,13 @@ fn libcore_file_get_canonical_file_returns_only_a_guest_path() {
     let missing_file = file_value("/data/user/0/com.example/files/../cache/missing.db");
 
     assert_eq!(
-        program.invoke_builtin_method(&get_canonical_file, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&get_canonical_file, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_canonical_file,
             Some(&test_invocation(vec![missing_file]))
         ),
@@ -300,7 +300,7 @@ fn builtin_stat_fs_reports_positive_volume_stats_for_a_guest_path() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 stat_fs.clone(),
@@ -330,7 +330,7 @@ fn builtin_stat_fs_reports_positive_volume_stats_for_a_guest_path() {
             },
         };
         let Some(DexExecutionResult::Value(DexValue::Long(value))) =
-            program.invoke_builtin_method(&method, Some(&test_invocation(vec![stat_fs.clone()])))
+            program.invoke_method(&method, Some(&test_invocation(vec![stat_fs.clone()])))
         else {
             panic!("{name} should return a long value");
         };
@@ -357,7 +357,7 @@ fn builtin_stat_fs_constructor_throws_for_a_path_outside_the_guest_mount() {
         class_descriptor: std::rc::Rc::from("Landroid/os/StatFs;"),
     });
 
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &constructor,
         Some(&test_invocation(vec![
             stat_fs,
@@ -398,12 +398,12 @@ fn libcore_file_mkdirs_creates_only_inside_the_guest_mount() {
     let file = file_value("/data/user/0/com.example/files/nested");
 
     assert_eq!(
-        program.invoke_builtin_method(&mkdirs, Some(&test_invocation(vec![file.clone()]))),
+        program.invoke_method(&mkdirs, Some(&test_invocation(vec![file.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert!(path.is_dir());
     assert_eq!(
-        program.invoke_builtin_method(&is_directory, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&is_directory, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -426,7 +426,7 @@ fn libcore_file_create_temp_file_creates_unique_files_in_directory() {
     let mut created = Vec::new();
     for suffix in [DexValue::Null, DexValue::String(std::rc::Rc::from(".jar"))] {
         let Some(DexExecutionResult::Value(DexValue::Reference(reference))) = program
-            .invoke_builtin_method(
+            .invoke_method(
                 &create_temp_file,
                 Some(&test_invocation(vec![
                     DexValue::String(std::rc::Rc::from("repo")),
@@ -453,7 +453,7 @@ fn libcore_file_create_temp_file_creates_unique_files_in_directory() {
     }
     assert_ne!(created[0], created[1]);
 
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &create_temp_file,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("ab")),
@@ -486,7 +486,7 @@ fn libcore_file_exists_reports_guest_filesystem_presence() {
     let file = file_value("/data/user/0/com.example/files/preferences.preferences_pb");
 
     assert_eq!(
-        program.invoke_builtin_method(&exists, Some(&test_invocation(vec![file.clone()]))),
+        program.invoke_method(&exists, Some(&test_invocation(vec![file.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
 
@@ -495,7 +495,7 @@ fn libcore_file_exists_reports_guest_filesystem_presence() {
     fs::write(&path, b"datastore").expect("exists test file should be written");
 
     assert_eq!(
-        program.invoke_builtin_method(&exists, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&exists, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -537,12 +537,11 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
     );
     let read_program = fixture.program_with_external_storage_policy(read_policy);
     assert_eq!(
-        read_program
-            .invoke_builtin_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
+        read_program.invoke_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        read_program.invoke_builtin_method(
+        read_program.invoke_method(
             &input,
             Some(&test_invocation(vec![
                 object_value(301, "Ljava/io/FileInputStream;"),
@@ -552,7 +551,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
         Some(DexExecutionResult::Void)
     );
     assert!(matches!(
-        read_program.invoke_builtin_method(
+        read_program.invoke_method(
             &output,
             Some(&test_invocation(vec![
                 object_value(302, "Ljava/io/FileOutputStream;"),
@@ -576,12 +575,11 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
     );
     let write_program = fixture.program_with_external_storage_policy(write_policy);
     assert_eq!(
-        write_program
-            .invoke_builtin_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
+        write_program.invoke_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
         Some(DexExecutionResult::Int(0))
     );
     assert!(matches!(
-        write_program.invoke_builtin_method(
+        write_program.invoke_method(
             &input,
             Some(&test_invocation(vec![
                 object_value(303, "Ljava/io/FileInputStream;"),
@@ -591,7 +589,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
         Some(DexExecutionResult::Throw(_))
     ));
     assert_eq!(
-        write_program.invoke_builtin_method(
+        write_program.invoke_method(
             &output,
             Some(&test_invocation(vec![
                 object_value(304, "Ljava/io/FileOutputStream;"),
@@ -624,22 +622,22 @@ fn unix_filesystem_check_access_uses_read_and_write_modes() {
     fs::set_permissions(&host_path, fs::Permissions::from_mode(0o200))
         .expect("write-only permissions should apply");
     assert_eq!(
-        program.invoke_builtin_method(&can_read, Some(&test_invocation(vec![file.clone()]))),
+        program.invoke_method(&can_read, Some(&test_invocation(vec![file.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&can_write, Some(&test_invocation(vec![file.clone()]))),
+        program.invoke_method(&can_write, Some(&test_invocation(vec![file.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
 
     fs::set_permissions(&host_path, fs::Permissions::from_mode(0o400))
         .expect("read-only permissions should apply");
     assert_eq!(
-        program.invoke_builtin_method(&can_read, Some(&test_invocation(vec![file.clone()]))),
+        program.invoke_method(&can_read, Some(&test_invocation(vec![file.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&can_write, Some(&test_invocation(vec![file]))),
+        program.invoke_method(&can_write, Some(&test_invocation(vec![file]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -700,7 +698,7 @@ fn libcore_file_output_stream_opens_a_guest_file_and_stores_its_guest_path() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![stream.clone(), file]))
         ),
@@ -715,17 +713,17 @@ fn libcore_file_output_stream_opens_a_guest_file_and_stores_its_guest_path() {
         "Ljava/nio/channels/FileChannel;:{guest_path}"
     )));
     assert_eq!(
-        program.invoke_builtin_method(&get_channel, Some(&test_invocation(vec![stream]))),
+        program.invoke_method(&get_channel, Some(&test_invocation(vec![stream]))),
         Some(DexExecutionResult::Value(channel.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&lock, Some(&test_invocation(vec![channel.clone()]))),
+        program.invoke_method(&lock, Some(&test_invocation(vec![channel.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from(format!("Ljava/nio/channels/FileLock;:{guest_path}"))
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&close_channel, Some(&test_invocation(vec![channel]))),
+        program.invoke_method(&close_channel, Some(&test_invocation(vec![channel]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -761,7 +759,7 @@ fn libcore_file_input_stream_opens_a_guest_file_and_stores_its_guest_path() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![stream.clone(), file]))
         ),
@@ -800,7 +798,7 @@ fn libcore_file_input_stream_throws_for_a_missing_guest_file() {
     };
 
     let Some(DexExecutionResult::Throw(exception)) =
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![stream, file])))
+        program.invoke_method(&constructor, Some(&test_invocation(vec![stream, file])))
     else {
         panic!("missing file should throw FileNotFoundException");
     };
@@ -826,7 +824,7 @@ fn libcore_file_list_files_returns_guest_paths_instead_of_host_paths() {
     let program = fixture.program();
     let list_files = java_io_method("Ljava/io/File;", "listFiles", "[Ljava/io/File;", &[]);
 
-    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(
         &list_files,
         Some(&test_invocation(vec![file_value(
             "/data/user/0/com.example/files",
@@ -851,7 +849,7 @@ fn environment_sdcard_alias_and_primary_path_share_a_rename_mount() {
     let rename = java_io_method("Ljava/io/File;", "renameTo", "Z", &["Ljava/io/File;"]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
                 file_value("/sdcard/Android/data/com.example/files/source.txt"),
@@ -888,11 +886,11 @@ fn libcore_file_dot_components_preserve_os_resolution_failures() {
         "/data/user/0/com.example/files/regular/../victim.txt",
     ] {
         assert_eq!(
-            program.invoke_builtin_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
+            program.invoke_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
             Some(DexExecutionResult::Int(0))
         );
         assert!(matches!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &output,
                 Some(&test_invocation(vec![
                     object_value(200, "Ljava/io/FileOutputStream;"),
@@ -919,12 +917,12 @@ fn guest_mount_roots_cannot_be_deleted_or_renamed() {
         "/sdcard",
     ] {
         assert_eq!(
-            program.invoke_builtin_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
+            program.invoke_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
             Some(DexExecutionResult::Int(0))
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
                 file_value("/data/user/0/com.example"),
@@ -956,7 +954,7 @@ fn android_external_privacy_ancestor_cannot_be_renamed() {
     let exists = java_io_method("Ljava/io/File;", "exists", "Z", &[]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
                 file_value("/storage/emulated/0/Android"),
@@ -966,7 +964,7 @@ fn android_external_privacy_ancestor_cannot_be_renamed() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &exists,
             Some(&test_invocation(vec![file_value(
                 "/storage/emulated/0/moved/data/com.other/files/secret.txt",
@@ -1018,24 +1016,24 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
 
     for file in [direct_host.clone(), escaped.clone(), other_app] {
         assert_eq!(
-            program.invoke_builtin_method(&exists, Some(&test_invocation(vec![file.clone()]))),
+            program.invoke_method(&exists, Some(&test_invocation(vec![file.clone()]))),
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_builtin_method(&length, Some(&test_invocation(vec![file.clone()]))),
+            program.invoke_method(&length, Some(&test_invocation(vec![file.clone()]))),
             Some(DexExecutionResult::Value(DexValue::Long(0)))
         );
         assert_eq!(
-            program.invoke_builtin_method(&delete, Some(&test_invocation(vec![file.clone()]))),
+            program.invoke_method(&delete, Some(&test_invocation(vec![file.clone()]))),
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_builtin_method(&list_files, Some(&test_invocation(vec![file]))),
+            program.invoke_method(&list_files, Some(&test_invocation(vec![file]))),
             Some(DexExecutionResult::Value(DexValue::Null))
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &list_files,
             Some(&test_invocation(vec![file_value(
                 &outside.to_string_lossy()
@@ -1052,7 +1050,7 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
             (&writer, "Ljava/io/FileWriter;", 103),
         ] {
             assert!(matches!(
-                program.invoke_builtin_method(
+                program.invoke_method(
                     method,
                     Some(&test_invocation(vec![
                         object_value(id + path_index as u64 * 10, class),
@@ -1065,7 +1063,7 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
     }
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
                 file_value("/data/user/0/com.example/files/source.txt"),
@@ -1075,7 +1073,7 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
                 file_value("/data/user/0/com.example/files/source.txt"),
@@ -1119,15 +1117,14 @@ fn builtin_output_stream_constructors_return_void() {
     let baos = program.allocate_object("Ljava/io/ByteArrayOutputStream;".to_owned());
     let dos = program.allocate_object("Ljava/io/DataOutputStream;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &byte_array_output_stream,
             Some(&test_invocation(vec![baos.clone()])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program
-            .invoke_builtin_method(&data_output_stream, Some(&test_invocation(vec![dos, baos])),),
+        program.invoke_method(&data_output_stream, Some(&test_invocation(vec![dos, baos])),),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1230,11 +1227,11 @@ fn builtin_string_writer_buffers_writes_and_appends() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![writer.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![writer.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &write_string,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1244,7 +1241,7 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &write_range,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1256,7 +1253,7 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_char,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1266,7 +1263,7 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Value(writer.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &append_range,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1278,7 +1275,7 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Value(writer.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &writer_write_char,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1288,7 +1285,7 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &writer_append_char,
             Some(&test_invocation(vec![
                 writer.clone(),
@@ -1298,11 +1295,11 @@ fn builtin_string_writer_buffers_writes_and_appends() {
         Some(DexExecutionResult::Value(writer.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&writer_close, Some(&test_invocation(vec![writer.clone()]))),
+        program.invoke_method(&writer_close, Some(&test_invocation(vec![writer.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![writer]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![writer]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("alphacde!😀[]")
         )))
@@ -1358,7 +1355,7 @@ fn builtin_string_reader_reads_utf16_units_into_char_arrays() {
     let emoji_units: Vec<u16> = "\u{1f600}".encode_utf16().collect();
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 reader.clone(),
@@ -1368,11 +1365,11 @@ fn builtin_string_reader_reads_utf16_units_into_char_arrays() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
+        program.invoke_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
         Some(DexExecutionResult::Int('a' as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &reader_read_buffer,
             Some(&test_invocation(vec![
                 reader.clone(),
@@ -1392,7 +1389,7 @@ fn builtin_string_reader_reads_utf16_units_into_char_arrays() {
         Some(DexValue::Int(i32::from(emoji_units[1])))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &reader_read_buffer,
             Some(&test_invocation(vec![
                 reader.clone(),
@@ -1408,15 +1405,15 @@ fn builtin_string_reader_reads_utf16_units_into_char_arrays() {
         Some(DexValue::Int('b' as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
+        program.invoke_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&close, Some(&test_invocation(vec![reader.clone()]))),
+        program.invoke_method(&close, Some(&test_invocation(vec![reader.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&read_char, Some(&test_invocation(vec![reader]))),
+        program.invoke_method(&read_char, Some(&test_invocation(vec![reader]))),
         None
     );
 }
@@ -1498,32 +1495,32 @@ fn builtin_data_output_stream_int_writes_return_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&write_byte, Some(&int_invocation)),
+        program.invoke_method(&write_byte, Some(&int_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&write_short, Some(&int_invocation)),
+        program.invoke_method(&write_short, Some(&int_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&write_int, Some(&int_invocation)),
+        program.invoke_method(&write_int, Some(&int_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&write_boolean, Some(&int_invocation)),
+        program.invoke_method(&write_boolean, Some(&int_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&write_utf, Some(&string_invocation)),
+        program.invoke_method(&write_utf, Some(&string_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&flush, Some(&stream_invocation)),
+        program.invoke_method(&flush, Some(&stream_invocation)),
         Some(DexExecutionResult::Void)
     );
     // cite: libcore DataOutputStream.java#size
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&stream_invocation)),
+        program.invoke_method(&size, Some(&stream_invocation)),
         Some(DexExecutionResult::Int(22))
     );
 }
@@ -1547,7 +1544,7 @@ fn builtin_byte_array_output_stream_to_byte_array_returns_empty_byte_array() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert_eq!(
@@ -1576,7 +1573,7 @@ fn builtin_closeable_close_returns_void() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("stream"))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1684,14 +1681,14 @@ fn builtin_data_input_stream_reads_big_endian_int_and_long_then_throws_eof() {
     let source = program.allocate_object("Ljava/io/ByteArrayInputStream;".to_owned());
     let data_stream = program.allocate_object("Ljava/io/DataInputStream;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method("Ljava/io/ByteArrayInputStream;", "<init>", "V", &["[B"]),
             Some(&test_invocation(vec![source.clone(), buffer]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/io/DataInputStream;",
                 "<init>",
@@ -1703,20 +1700,20 @@ fn builtin_data_input_stream_reads_big_endian_int_and_long_then_throws_eof() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method("Ljava/io/DataInputStream;", "readInt", "I", &[]),
             Some(&test_invocation(vec![data_stream.clone()]))
         ),
         Some(DexExecutionResult::Int(0x0102))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method("Ljava/io/DataInputStream;", "readLong", "J", &[]),
             Some(&test_invocation(vec![data_stream.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(i64::MIN | 5)))
     );
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &test_method("Ljava/io/DataInputStream;", "readInt", "I", &[]),
         Some(&test_invocation(vec![data_stream])),
     ) else {
@@ -1750,7 +1747,7 @@ fn libcore_file_output_stream_append_flag_keeps_or_truncates_existing_content() 
         &["Ljava/io/File;", "Z"],
     );
     let open = |id: u64, name: &str, append: i32| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 object_value(id, "Ljava/io/FileOutputStream;"),
@@ -1801,7 +1798,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         &[],
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &construct,
             Some(&test_invocation(vec![
                 jar.clone(),
@@ -1811,7 +1808,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         ),
         Some(DexExecutionResult::Void)
     );
-    let missing = program.invoke_builtin_method(
+    let missing = program.invoke_method(
         &get_entry,
         Some(&test_invocation(vec![
             jar.clone(),
@@ -1819,7 +1816,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         ])),
     );
     assert_eq!(missing, Some(DexExecutionResult::Value(DexValue::Null)));
-    let Some(DexExecutionResult::Value(entry)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(entry)) = program.invoke_method(
         &get_entry,
         Some(&test_invocation(vec![
             jar,
@@ -1829,7 +1826,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         panic!("entry.json should be found");
     };
     let Some(DexExecutionResult::Value(signers)) =
-        program.invoke_builtin_method(&get_signers, Some(&test_invocation(vec![entry])))
+        program.invoke_method(&get_signers, Some(&test_invocation(vec![entry])))
     else {
         panic!("getCodeSigners should return a value");
     };

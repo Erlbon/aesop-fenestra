@@ -10,6 +10,59 @@ pub(super) fn test_invocation(arguments: Vec<DexValue>) -> DexInvocation {
     }
 }
 
+pub(super) const BIG_DECIMAL: &str = "Ljava/math/BigDecimal;";
+pub(super) const BIG_INTEGER: &str = "Ljava/math/BigInteger;";
+pub(super) const STRING: &str = "Ljava/lang/String;";
+
+pub(super) fn number(program: &DexProgram, class_descriptor: &str, text: &str) -> DexValue {
+    let text = DexValue::String(std::rc::Rc::from(text));
+    program
+        .fw()
+        .new_java_object(class_descriptor, &[STRING], &[text], 0)
+        .unwrap()
+}
+
+impl DexProgram {
+    // cite: art interpreter_common.h#DoInvoke, FindMethodToCall
+    pub(super) fn invoke_method(
+        &self,
+        method: &DexMethodId,
+        invocation: Option<&DexInvocation>,
+    ) -> Option<DexExecutionResult> {
+        let arguments = invocation.map_or(&[][..], |invocation| &invocation.arguments);
+        let fixed = self
+            .resolve_exact_method(method)
+            .unwrap()
+            .filter(|resolved| {
+                method.name == "<init>"
+                    || resolved.encoded_method.access_flags & DEX_ACC_STATIC != 0
+            });
+        let resolved = fixed.or_else(|| {
+            let receiver = arguments.first().and_then(value_class_descriptor)?;
+            self.resolve_exact_method_in_class_hierarchy(receiver, method)
+                .unwrap()
+                .or_else(|| {
+                    self.resolve_interface_method_in_class_hierarchy(receiver, method)
+                        .unwrap()
+                })
+        });
+        match resolved.filter(|resolved| {
+            resolved.dex_file_index == self.library_dex_index()
+                && resolved.encoded_method.code_offset != 0
+        }) {
+            Some(resolved) => {
+                self.ensure_class_initialized(&resolved.method.class_descriptor, 0)
+                    .unwrap();
+                Some(
+                    self.execute_method(None, &resolved, Some(arguments), 1)
+                        .unwrap(),
+                )
+            }
+            None => self.invoke_builtin_method(method, invocation),
+        }
+    }
+}
+
 pub(super) fn test_method(
     class_descriptor: &str,
     name: &str,

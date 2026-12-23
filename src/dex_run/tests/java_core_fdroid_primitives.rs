@@ -6,7 +6,7 @@ fn string_value(text: &str) -> DexValue {
 }
 
 fn invoke_int(program: &DexProgram, method: &DexMethodId, arguments: Vec<DexValue>) -> Option<i32> {
-    match program.invoke_builtin_method(method, Some(&test_invocation(arguments))) {
+    match program.invoke_method(method, Some(&test_invocation(arguments))) {
         Some(DexExecutionResult::Int(value)) => Some(value),
         _ => None,
     }
@@ -17,7 +17,7 @@ fn invoke_value(
     method: &DexMethodId,
     arguments: Vec<DexValue>,
 ) -> Option<DexValue> {
-    match program.invoke_builtin_method(method, Some(&test_invocation(arguments))) {
+    match program.invoke_method(method, Some(&test_invocation(arguments))) {
         Some(DexExecutionResult::Value(value)) => Some(value),
         _ => None,
     }
@@ -300,7 +300,7 @@ fn libcore_enum_map_stores_entries_by_enum_key() {
     let size = test_method("Ljava/util/EnumMap;", "size", "I", &[]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 map.clone(),
@@ -361,7 +361,7 @@ fn libcore_soft_reference_returns_its_referent() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![reference.clone(), referent.clone()]))
         ),
@@ -400,7 +400,7 @@ fn libcore_throwable_get_cause_and_localized_message_read_the_stored_state() {
     let bare = program.allocate_object("Ljava/lang/RuntimeException;".to_owned());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 exception.clone(),
@@ -452,7 +452,7 @@ fn libcore_collections_shuffle_permutes_the_list_in_place() {
             .insert(map_identity_key(&list), original.clone());
 
         assert_eq!(
-            program.invoke_builtin_method(&shuffle, Some(&test_invocation(vec![list.clone()]))),
+            program.invoke_method(&shuffle, Some(&test_invocation(vec![list.clone()]))),
             Some(DexExecutionResult::Void)
         );
         let mut shuffled = program
@@ -1065,7 +1065,7 @@ fn libcore_optional_of_nullable_wraps_and_reads_back_a_value() {
         Some(string_value("off"))
     );
     assert!(matches!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![absent]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![absent]))),
         Some(DexExecutionResult::Throw(_))
     ));
 }

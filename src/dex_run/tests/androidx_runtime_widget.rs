@@ -15,7 +15,7 @@ fn builtin_fragment_controller_dispatch_create_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -48,7 +48,7 @@ fn builtin_obfuscated_auto_night_constructor_stores_delegate() {
     let invocation = test_invocation(vec![receiver.clone(), delegate.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -75,7 +75,7 @@ fn builtin_appcompat_delegate_set_content_view_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -104,7 +104,7 @@ fn builtin_appcompat_delegate_find_view_by_id_returns_null_when_id_is_absent() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
@@ -131,7 +131,7 @@ fn builtin_linear_layout_manager_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -150,7 +150,7 @@ fn builtin_recycler_view_set_layout_manager_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -183,11 +183,11 @@ fn builtin_recycler_view_add_item_decoration_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&one_argument_method, None),
+        program.invoke_method(&one_argument_method, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&two_argument_method, None),
+        program.invoke_method(&two_argument_method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -216,11 +216,11 @@ fn builtin_recycler_view_set_adapter_returns_void() {
     let invocation = test_invocation(vec![recycler_view.clone(), adapter.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -252,11 +252,11 @@ fn builtin_recycler_view_scroll_methods_return_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&scroll_to_position, None),
+        program.invoke_method(&scroll_to_position, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&stop_scroll, None),
+        program.invoke_method(&stop_scroll, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -275,7 +275,7 @@ fn builtin_item_touch_helper_attach_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -373,37 +373,37 @@ fn builtin_tab_layout_remove_all_tabs_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&remove_all_tabs, None),
+        program.invoke_method(&remove_all_tabs, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&new_tab, None),
+        program.invoke_method(&new_tab, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Lcom/google/android/material/tabs/TabLayout$Tab;:1")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_tab, None),
+        program.invoke_method(&add_tab, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_tab_count, None),
+        program.invoke_method(&get_tab_count, None),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_selected_tab_position, None),
+        program.invoke_method(&get_selected_tab_position, None),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_scroll_position, None),
+        program.invoke_method(&set_scroll_position, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_content_description, Some(&setter_invocation)),
+        program.invoke_method(&set_content_description, Some(&setter_invocation)),
         Some(DexExecutionResult::Value(tab.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_icon, Some(&icon_invocation)),
+        program.invoke_method(&set_icon, Some(&icon_invocation)),
         Some(DexExecutionResult::Value(tab))
     );
 }
@@ -422,7 +422,7 @@ fn builtin_target_app_singleton_accessor_returns_reference() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Lt2/g;.default")
         )))
@@ -447,7 +447,7 @@ fn builtin_target_app_returns_bootstrap_crashlytics_component() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("La3/e;.bootstrap")
         )))

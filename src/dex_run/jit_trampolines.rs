@@ -28,7 +28,7 @@ pub(super) fn jit_sync_enabled() -> bool {
 }
 
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]
-pub(super) fn compute_dex_aot_checksum(dex_files: &[DexFile]) -> u64 {
+pub(super) fn compute_dex_aot_checksum(dex_files: &[Arc<DexFile>]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |bytes: &[u8]| {
         for &b in bytes {

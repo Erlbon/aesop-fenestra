@@ -52,25 +52,25 @@ fn builtin_atomic_boolean_stores_and_updates_state() {
     let object = DexValue::Reference(std::rc::Rc::from("atomic-bool"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![object.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![object.clone()]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![object.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![object.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 object.clone(),
@@ -81,7 +81,7 @@ fn builtin_atomic_boolean_stores_and_updates_state() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 object.clone(),
@@ -92,14 +92,14 @@ fn builtin_atomic_boolean_stores_and_updates_state() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_set,
             Some(&test_invocation(vec![object.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -125,7 +125,7 @@ fn builtin_executors_new_fixed_thread_pool_returns_executor_service() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.fixed/2")
         )))
@@ -147,7 +147,7 @@ fn builtin_executors_new_cached_thread_pool_returns_executor_service() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(Vec::new()))),
+        program.invoke_method(&method, Some(&test_invocation(Vec::new()))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.cached")
         )))
@@ -182,7 +182,7 @@ fn builtin_future_task_callable_constructor_stores_callable() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![task.clone(), callable.clone()]))
         ),
@@ -230,7 +230,7 @@ fn builtin_future_task_runnable_constructor_stores_runnable_and_fixed_result() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 task.clone(),
@@ -288,26 +288,26 @@ fn builtin_future_task_cancel_marks_incomplete_task_cancelled_and_done() {
     let task_invocation = test_invocation(vec![task.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&is_cancelled, Some(&task_invocation)),
+        program.invoke_method(&is_cancelled, Some(&task_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_done, Some(&task_invocation)),
+        program.invoke_method(&is_done, Some(&task_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancel,
             Some(&test_invocation(vec![task.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_cancelled, Some(&task_invocation)),
+        program.invoke_method(&is_cancelled, Some(&task_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_done, Some(&task_invocation)),
+        program.invoke_method(&is_done, Some(&task_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -346,14 +346,14 @@ fn builtin_future_task_cancel_returns_false_for_an_already_done_task() {
     assert!(program.write_stored_instance_field(&task, &done_field, DexValue::Int(1)));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancel,
             Some(&test_invocation(vec![task.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_cancelled, Some(&test_invocation(vec![task]))),
+        program.invoke_method(&is_cancelled, Some(&test_invocation(vec![task]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -450,7 +450,7 @@ fn future_task_get_throws_cancellation_exception_for_a_cancelled_task() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancel,
             Some(&test_invocation(vec![task.clone(), DexValue::Int(0)]))
         ),
@@ -496,7 +496,7 @@ fn thread_start_runs_future_task_target_and_marks_done() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 task.clone(),
@@ -531,7 +531,7 @@ fn thread_start_runs_future_task_target_and_marks_done() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&is_done, Some(&test_invocation(vec![task.clone()]))),
+        program.invoke_method(&is_done, Some(&test_invocation(vec![task.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -557,11 +557,11 @@ fn builtin_lock_support_park_nanos_accepts_wide_timeout_argument() {
     let invocation = test_invocation(vec![DexValue::Long(1_000), DexValue::Long(1_000)]);
 
     assert!(matches!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Parked(_))
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(0), DexValue::Long(0)]))
         ),
@@ -587,7 +587,7 @@ fn builtin_lock_support_park_nanos_with_blocker_accepts_nullable_blocker() {
     });
 
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 blocker,
@@ -598,7 +598,7 @@ fn builtin_lock_support_park_nanos_with_blocker_accepts_nullable_blocker() {
         Some(DexExecutionResult::Parked(_))
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Null,
@@ -628,11 +628,11 @@ fn builtin_lock_support_unpark_accepts_thread_or_null() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![thread]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![thread]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -659,7 +659,7 @@ fn builtin_lock_support_unpark_queues_parked_thread_resume() {
         .unwrap();
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![thread.clone()]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![thread.clone()]))),
         Some(DexExecutionResult::Void)
     );
 
@@ -688,7 +688,7 @@ fn lock_support_unpark_before_park_grants_a_permit() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![thread.clone()]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![thread.clone()]))),
         Some(DexExecutionResult::Void)
     );
 
@@ -772,19 +772,19 @@ fn builtin_reentrant_lock_supports_single_threaded_lock_flow() {
     let object = DexValue::Reference(std::rc::Rc::from("lock"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![object.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![object.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&lock, Some(&test_invocation(vec![object.clone()]))),
+        program.invoke_method(&lock, Some(&test_invocation(vec![object.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&try_lock, Some(&test_invocation(vec![object.clone()]))),
+        program.invoke_method(&try_lock, Some(&test_invocation(vec![object.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&unlock, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&unlock, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -876,27 +876,27 @@ fn builtin_atomic_integer_constructor_returns_void() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("counter"))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&invocation)),
+        program.invoke_method(&constructor, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&increment_and_get, Some(&invocation)),
+        program.invoke_method(&increment_and_get, Some(&invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&increment_and_get, Some(&invocation)),
+        program.invoke_method(&increment_and_get, Some(&invocation)),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_and_increment, Some(&invocation)),
+        program.invoke_method(&get_and_increment, Some(&invocation)),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&decrement_and_get, Some(&invocation)),
+        program.invoke_method(&decrement_and_get, Some(&invocation)),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("counter")),
@@ -906,11 +906,11 @@ fn builtin_atomic_integer_constructor_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&invocation)),
+        program.invoke_method(&get, Some(&invocation)),
         Some(DexExecutionResult::Int(10))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_and_get,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("counter")),
@@ -920,7 +920,7 @@ fn builtin_atomic_integer_constructor_returns_void() {
         Some(DexExecutionResult::Int(13))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_add,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("counter")),
@@ -930,7 +930,7 @@ fn builtin_atomic_integer_constructor_returns_void() {
         Some(DexExecutionResult::Int(13))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("counter")),
@@ -941,7 +941,7 @@ fn builtin_atomic_integer_constructor_returns_void() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&invocation)),
+        program.invoke_method(&get, Some(&invocation)),
         Some(DexExecutionResult::Int(20))
     );
 }
@@ -975,11 +975,11 @@ fn builtin_atomic_integer_int_constructor_stores_initial_value() {
         test_invocation(vec![DexValue::Reference(std::rc::Rc::from("counter"))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&invocation)),
+        program.invoke_method(&constructor, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&increment_and_get, Some(&counter_invocation)),
+        program.invoke_method(&increment_and_get, Some(&counter_invocation)),
         Some(DexExecutionResult::Int(42))
     );
 }
@@ -1003,11 +1003,11 @@ fn builtin_atomic_reference_constructor_stores_initial_value() {
     let null_invocation = test_invocation(vec![null_object.clone(), DexValue::Int(0)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&null_invocation)),
+        program.invoke_method(&method, Some(&null_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1090,30 +1090,30 @@ fn builtin_atomic_reference_get_and_set_round_trip_values() {
     let final_value = DexValue::Reference(std::rc::Rc::from("final"));
 
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&object_invocation)),
+        program.invoke_method(&get, Some(&object_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&object_invocation)),
+        program.invoke_method(&constructor, Some(&object_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&object_invocation)),
+        program.invoke_method(&get, Some(&object_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![object.clone(), value.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&object_invocation)),
+        program.invoke_method(&get, Some(&object_invocation)),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 object.clone(),
@@ -1124,7 +1124,7 @@ fn builtin_atomic_reference_get_and_set_round_trip_values() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 object.clone(),
@@ -1135,11 +1135,11 @@ fn builtin_atomic_reference_get_and_set_round_trip_values() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&object_invocation)),
+        program.invoke_method(&get, Some(&object_invocation)),
         Some(DexExecutionResult::Value(next_value))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_set,
             Some(&test_invocation(vec![object.clone(), final_value.clone()]))
         ),
@@ -1148,7 +1148,7 @@ fn builtin_atomic_reference_get_and_set_round_trip_values() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&object_invocation)),
+        program.invoke_method(&get, Some(&object_invocation)),
         Some(DexExecutionResult::Value(final_value))
     );
 }
@@ -1220,25 +1220,25 @@ fn builtin_atomic_reference_array_stores_slots() {
     let final_value = DexValue::Reference(std::rc::Rc::from("final"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&length, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1249,14 +1249,14 @@ fn builtin_atomic_reference_array_stores_slots() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1268,7 +1268,7 @@ fn builtin_atomic_reference_array_stores_slots() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 array.clone(),
@@ -1280,11 +1280,11 @@ fn builtin_atomic_reference_array_stores_slots() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![array, DexValue::Int(1)]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![array, DexValue::Int(1)]))),
         Some(DexExecutionResult::Value(next_value))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_set,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("atomic-array")),
@@ -1297,7 +1297,7 @@ fn builtin_atomic_reference_array_stores_slots() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("atomic-array")),
@@ -1400,7 +1400,7 @@ fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
     let next_value = DexValue::Reference(std::rc::Rc::from(
         "Landroidx/lifecycle/l;.c:Landroidx/lifecycle/l;",
     ));
-    let Some(DexExecutionResult::Value(created_updater)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(created_updater)) = program.invoke_method(
         &new_updater,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:LJ1/a;")),
@@ -1415,25 +1415,25 @@ fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
     let set_invocation = test_invocation(vec![created_updater, holder.clone(), next_value.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&invocation)),
+        program.invoke_method(&get, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert!(program.write_stored_instance_field(&holder, &field, value.clone()));
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&invocation)),
+        program.invoke_method(&get, Some(&invocation)),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&created_invocation)),
+        program.invoke_method(&get, Some(&created_invocation)),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set, Some(&set_invocation)),
+        program.invoke_method(&set, Some(&set_invocation)),
         Some(DexExecutionResult::Void)
     );
     // cite: libcore AtomicReferenceFieldUpdater.java#lazySet
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &lazy_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1444,7 +1444,7 @@ fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1456,7 +1456,7 @@ fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1468,18 +1468,18 @@ fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&created_invocation)),
+        program.invoke_method(&get, Some(&created_invocation)),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_set,
             Some(&test_invocation(vec![updater, holder, next_value.clone(),])),
         ),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&created_invocation)),
+        program.invoke_method(&get, Some(&created_invocation)),
         Some(DexExecutionResult::Value(next_value))
     );
 }
@@ -1585,7 +1585,7 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
         name: "state".to_owned(),
     };
 
-    let Some(DexExecutionResult::Value(updater)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(updater)) = program.invoke_method(
         &new_updater,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/Holder;")),
@@ -1596,14 +1596,14 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1618,7 +1618,7 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
         Some(DexValue::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1630,7 +1630,7 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1642,35 +1642,35 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &increment_and_get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Int(8))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_increment,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Int(8))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_decrement,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Int(9))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &decrement_and_get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_and_get,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1681,7 +1681,7 @@ fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
         Some(DexExecutionResult::Int(11))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![updater, holder]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![updater, holder]))),
         Some(DexExecutionResult::Int(11))
     );
 }
@@ -1764,7 +1764,7 @@ fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
         class_descriptor: std::rc::Rc::from("Lexample/Holder;"),
     });
 
-    let Some(DexExecutionResult::Value(updater)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(updater)) = program.invoke_method(
         &new_updater,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/Holder;")),
@@ -1775,14 +1775,14 @@ fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1794,7 +1794,7 @@ fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_set,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1808,28 +1808,28 @@ fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_increment,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(8)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(9)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &increment_and_get,
             Some(&test_invocation(vec![updater.clone(), holder.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(10)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_and_get,
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -1841,7 +1841,7 @@ fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
         Some(DexExecutionResult::Value(DexValue::Long(14)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![updater, holder]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![updater, holder]))),
         Some(DexExecutionResult::Value(DexValue::Long(14)))
     );
 }
@@ -1924,7 +1924,7 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
     let later = DexValue::Reference(std::rc::Rc::from("Lexample/State;.later"));
     let final_value = DexValue::Reference(std::rc::Rc::from("Lexample/State;.final"));
 
-    let Some(DexExecutionResult::Value(DexValue::Long(offset))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Long(offset))) = program.invoke_method(
         &object_field_offset,
         Some(&test_invocation(vec![
             unsafe_value.clone(),
@@ -1935,7 +1935,7 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_and_swap_object,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -1953,7 +1953,7 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
         Some(next)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_object_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -1970,7 +1970,7 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
         Some(later.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_set_object,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -1983,7 +1983,7 @@ fn builtin_unsafe_object_field_offset_drives_compare_and_swap_object() {
         Some(DexExecutionResult::Value(later))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_object_volatile,
             Some(&test_invocation(vec![
                 unsafe_value,
@@ -2125,13 +2125,13 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         "Ljava/lang/reflect/Field;:Lexample/Counter;:stamp:J:0",
     ));
 
-    let Some(DexExecutionResult::Value(DexValue::Long(int_off))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Long(int_off))) = program.invoke_method(
         &object_field_offset,
         Some(&test_invocation(vec![unsafe_value.clone(), int_field_ref])),
     ) else {
         panic!("expected int field offset");
     };
-    let Some(DexExecutionResult::Value(DexValue::Long(long_off))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Long(long_off))) = program.invoke_method(
         &object_field_offset,
         Some(&test_invocation(vec![unsafe_value.clone(), long_field_ref])),
     ) else {
@@ -2139,7 +2139,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2151,7 +2151,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cas_int,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2165,7 +2165,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cas_int,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2179,7 +2179,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_and_add_int,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2192,7 +2192,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_int_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2205,7 +2205,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2218,7 +2218,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_long_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2230,7 +2230,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Value(DexValue::Long(0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cas_long,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2246,7 +2246,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_long_volatile,
             Some(&test_invocation(vec![
                 unsafe_value.clone(),
@@ -2260,7 +2260,7 @@ fn builtin_unsafe_int_and_long_volatile_and_cas_update_instance_fields() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_long_volatile,
             Some(&test_invocation(vec![
                 unsafe_value,
@@ -2310,19 +2310,19 @@ fn builtin_weak_reference_get_returns_null_when_unset_and_referent_when_initiali
     let get_invocation = test_invocation(vec![weak_reference]);
 
     assert_eq!(
-        program.invoke_builtin_method(&weak_reference_get, None),
+        program.invoke_method(&weak_reference_get, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&reference_get, None),
+        program.invoke_method(&reference_get, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&weak_reference_get, Some(&get_invocation)),
+        program.invoke_method(&weak_reference_get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(referent))
     );
 }
@@ -2362,18 +2362,18 @@ fn builtin_reference_clear_makes_a_subsequent_get_return_null() {
     let referent = DexValue::Reference(std::rc::Rc::from("referent"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![weak_reference.clone(), referent]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&clear, Some(&test_invocation(vec![weak_reference.clone()]))),
+        program.invoke_method(&clear, Some(&test_invocation(vec![weak_reference.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &weak_reference_get,
             Some(&test_invocation(vec![weak_reference]))
         ),
@@ -2428,18 +2428,18 @@ fn builtin_reference_queue_and_queued_weak_reference_are_supported() {
     let referent = DexValue::Reference(std::rc::Rc::from("referent"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &queue_constructor,
             Some(&test_invocation(vec![queue.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&poll, Some(&test_invocation(vec![queue.clone()]))),
+        program.invoke_method(&poll, Some(&test_invocation(vec![queue.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &weak_reference_constructor,
             Some(&test_invocation(vec![
                 weak_reference.clone(),
@@ -2450,7 +2450,7 @@ fn builtin_reference_queue_and_queued_weak_reference_are_supported() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &weak_reference_get,
             Some(&test_invocation(vec![weak_reference]))
         ),
@@ -2481,7 +2481,7 @@ fn security_exception_constructors_and_message_match_libcore() {
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let ex_default = program.allocate_object("Ljava/lang/SecurityException;".to_owned());
@@ -2590,7 +2590,7 @@ fn concurrent_linked_queue_fifo_null_checks_and_collection_ops_match_libcore() {
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let q = program.allocate_object("Ljava/util/concurrent/ConcurrentLinkedQueue;".to_owned());
@@ -2825,7 +2825,7 @@ fn thread_pool_executor_schedules_worker_thread_and_guest_executor_is_not_hijack
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let pool = match invoke(
@@ -2926,14 +2926,11 @@ fn builtin_unsafe_array_base_offset_and_index_scale_follow_component_size() {
     ] {
         let arguments = vec![unsafe_receiver(), class_value(array)];
         assert_eq!(
-            expect_int(
-                program.invoke_builtin_method(&scale, Some(&test_invocation(arguments.clone())))
-            ),
+            expect_int(program.invoke_method(&scale, Some(&test_invocation(arguments.clone())))),
             expected_scale,
             "scale of {array}"
         );
-        let offset =
-            expect_int(program.invoke_builtin_method(&base, Some(&test_invocation(arguments))));
+        let offset = expect_int(program.invoke_method(&base, Some(&test_invocation(arguments))));
         assert!(
             offset > 0 && offset % expected_scale == 0,
             "base offset {offset} of {array}"
@@ -2941,7 +2938,7 @@ fn builtin_unsafe_array_base_offset_and_index_scale_follow_component_size() {
     }
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &scale,
             Some(&test_invocation(vec![
                 unsafe_receiver(),
@@ -2984,14 +2981,14 @@ fn builtin_unsafe_object_array_slots_follow_base_offset_and_index_scale() {
         &["Ljava/lang/Object;", "J", "Ljava/lang/Object;"],
     );
     let array_class = class_value("[Lexample/State;");
-    let base_offset = i64::from(expect_int(program.invoke_builtin_method(
+    let base_offset = i64::from(expect_int(program.invoke_method(
         &base,
         Some(&test_invocation(vec![
             unsafe_receiver(),
             array_class.clone(),
         ])),
     )));
-    let index_scale = i64::from(expect_int(program.invoke_builtin_method(
+    let index_scale = i64::from(expect_int(program.invoke_method(
         &scale,
         Some(&test_invocation(vec![unsafe_receiver(), array_class])),
     )));
@@ -3014,53 +3011,53 @@ fn builtin_unsafe_object_array_slots_follow_base_offset_and_index_scale() {
     let last = DexValue::Reference(std::rc::Rc::from("Lexample/State;.last"));
 
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(1), vec![]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        expect_int(program.invoke_builtin_method(
+        expect_int(program.invoke_method(
             &cas,
             Some(&arguments(slot(1), vec![DexValue::Int(0), ready.clone()]))
         )),
         1
     );
     assert_eq!(
-        expect_int(program.invoke_builtin_method(
+        expect_int(program.invoke_method(
             &cas,
             Some(&arguments(slot(1), vec![DexValue::Int(0), later.clone()]))
         )),
         0
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(1), vec![]))),
         Some(DexExecutionResult::Value(ready.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_and_set, Some(&arguments(slot(1), vec![later.clone()]))),
+        program.invoke_method(&get_and_set, Some(&arguments(slot(1), vec![later.clone()]))),
         Some(DexExecutionResult::Value(ready))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(1), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(1), vec![]))),
         Some(DexExecutionResult::Value(later))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&arguments(slot(2), vec![last.clone()]))),
+        program.invoke_method(&put, Some(&arguments(slot(2), vec![last.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(2), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(2), vec![]))),
         Some(DexExecutionResult::Value(last))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(0), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(0), vec![]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(3), vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(3), vec![]))),
         None
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&arguments(slot(0) + 1, vec![]))),
+        program.invoke_method(&get, Some(&arguments(slot(0) + 1, vec![]))),
         None
     );
 }
@@ -3090,11 +3087,11 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
     let offsets = |descriptor: &str| {
         let class = class_value(descriptor);
         (
-            i64::from(expect_int(program.invoke_builtin_method(
+            i64::from(expect_int(program.invoke_method(
                 &base,
                 Some(&test_invocation(vec![unsafe_receiver(), class.clone()])),
             ))),
-            i64::from(expect_int(program.invoke_builtin_method(
+            i64::from(expect_int(program.invoke_method(
                 &scale,
                 Some(&test_invocation(vec![unsafe_receiver(), class])),
             ))),
@@ -3117,15 +3114,15 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         test_invocation(values)
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&int_args(int_slot, vec![]))),
+        program.invoke_method(&get_int, Some(&int_args(int_slot, vec![]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_int, Some(&int_args(int_slot, vec![DexValue::Int(7)]))),
+        program.invoke_method(&put_int, Some(&int_args(int_slot, vec![DexValue::Int(7)]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        expect_int(program.invoke_builtin_method(
+        expect_int(program.invoke_method(
             &cas_int,
             Some(&int_args(
                 int_slot,
@@ -3135,7 +3132,7 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         1
     );
     assert_eq!(
-        expect_int(program.invoke_builtin_method(
+        expect_int(program.invoke_method(
             &cas_int,
             Some(&int_args(
                 int_slot,
@@ -3145,19 +3142,19 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         0
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_int, Some(&int_args(int_slot, vec![DexValue::Int(5)]))),
+        program.invoke_method(&add_int, Some(&int_args(int_slot, vec![DexValue::Int(5)]))),
         Some(DexExecutionResult::Int(9))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&int_args(int_slot, vec![]))),
+        program.invoke_method(&get_int, Some(&int_args(int_slot, vec![]))),
         Some(DexExecutionResult::Int(14))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&int_args(int_base, vec![]))),
+        program.invoke_method(&get_int, Some(&int_args(int_base, vec![]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_long, Some(&int_args(int_slot, vec![]))),
+        program.invoke_method(&get_long, Some(&int_args(int_slot, vec![]))),
         None
     );
 
@@ -3177,7 +3174,7 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         test_invocation(values)
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_long,
             Some(&long_args(
                 long_slot,
@@ -3187,11 +3184,11 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_long, Some(&long_args(long_slot, vec![]))),
+        program.invoke_method(&get_long, Some(&long_args(long_slot, vec![]))),
         Some(DexExecutionResult::Value(DexValue::Long(5)))
     );
     assert_eq!(
-        expect_int(program.invoke_builtin_method(
+        expect_int(program.invoke_method(
             &cas_long,
             Some(&long_args(
                 long_slot,
@@ -3206,7 +3203,7 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         1
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_long,
             Some(&long_args(
                 long_slot,
@@ -3216,11 +3213,11 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
         Some(DexExecutionResult::Value(DexValue::Long(8)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_long, Some(&long_args(long_slot, vec![]))),
+        program.invoke_method(&get_long, Some(&long_args(long_slot, vec![]))),
         Some(DexExecutionResult::Value(DexValue::Long(10)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&long_args(long_slot, vec![]))),
+        program.invoke_method(&get_int, Some(&long_args(long_slot, vec![]))),
         None
     );
 }
@@ -3253,14 +3250,14 @@ fn builtin_atomic_reference_field_updater_treats_dex_zero_as_null() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method("get", "LL", "Ljava/lang/Object;", 1),
             Some(&test_invocation(vec![updater.clone(), holder.clone()])),
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method("compareAndSet", "ZLLL", "Z", 3),
             Some(&test_invocation(vec![
                 updater.clone(),
@@ -3285,7 +3282,7 @@ fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative
         &["I"],
     );
     let create = |size: i32| {
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(size)])))
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(size)])))
     };
 
     assert_eq!(

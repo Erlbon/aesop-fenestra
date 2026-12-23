@@ -36,7 +36,7 @@ fn builtin_collections_synchronized_map_returns_same_map_reference() {
     let invocation = test_invocation(vec![map.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(map))
     );
 }
@@ -60,7 +60,7 @@ fn builtin_collections_unmodifiable_map_returns_same_map_reference() {
     let invocation = test_invocation(vec![map.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(map))
     );
 }
@@ -79,7 +79,7 @@ fn builtin_abstract_map_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -110,7 +110,7 @@ fn runtime_object_equals_compares_managed_map_entries() {
 
     for map in [left.clone(), right.clone()] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &put,
                 Some(&test_invocation(vec![
                     map,
@@ -130,7 +130,7 @@ fn runtime_object_equals_compares_managed_map_entries() {
         1
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 right.clone(),
@@ -170,7 +170,7 @@ fn builtin_hash_map_contains_value_uses_equals_and_null() {
     );
     let string = |text: &str| DexValue::String(std::rc::Rc::from(text));
     for (key, value) in [("a", string("alpha")), ("b", DexValue::Null)] {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![map.clone(), string(key), value])),
         );
@@ -181,7 +181,7 @@ fn builtin_hash_map_contains_value_uses_equals_and_null() {
         (DexValue::Null, 1),
     ] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &contains_value,
                 Some(&test_invocation(vec![map.clone(), needle.clone()]))
             ),
@@ -193,7 +193,7 @@ fn builtin_hash_map_contains_value_uses_equals_and_null() {
         "Ljava/util/HashMap;:empty-contains-value",
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &contains_value,
             Some(&test_invocation(vec![empty, DexValue::Null]))
         ),
@@ -446,158 +446,158 @@ fn builtin_hash_map_put_stores_value_for_later_get() {
     let weak_empty_invocation = test_invocation(vec![weak_map]);
 
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
+        program.invoke_method(&map_size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&contains_key, Some(&get_invocation)),
+        program.invoke_method(&contains_key, Some(&get_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&put_invocation)),
+        program.invoke_method(&put, Some(&put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&contains_key, Some(&get_invocation)),
+        program.invoke_method(&contains_key, Some(&get_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
+        program.invoke_method(&map_size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_size, Some(&size_invocation)),
+        program.invoke_method(&hash_map_size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&replace_invocation)),
+        program.invoke_method(&put, Some(&replace_invocation)),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_put, Some(&linked_put_invocation)),
+        program.invoke_method(&map_put, Some(&linked_put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&linked_get_invocation)),
+        program.invoke_method(&get, Some(&linked_get_invocation)),
         Some(DexExecutionResult::Value(linked_value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&linked_size_invocation)),
+        program.invoke_method(&map_size, Some(&linked_size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &hash_map_copy_constructor,
             Some(&copy_constructor_invocation),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&copied_get_invocation)),
+        program.invoke_method(&get, Some(&copied_get_invocation)),
         Some(DexExecutionResult::Value(linked_value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&copied_size_invocation)),
+        program.invoke_method(&map_size, Some(&copied_size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &linked_hash_map_copy_constructor,
             Some(&linked_copy_constructor_invocation),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&copied_linked_get_invocation)),
+        program.invoke_method(&get, Some(&copied_linked_get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("replacement")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&copied_linked_size_invocation)),
+        program.invoke_method(&map_size, Some(&copied_linked_size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_put_all, Some(&put_all_invocation)),
+        program.invoke_method(&hash_map_put_all, Some(&put_all_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&put_all_get_invocation)),
+        program.invoke_method(&get, Some(&put_all_get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("replacement")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&put_all_size_invocation)),
+        program.invoke_method(&map_size, Some(&put_all_size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_remove, Some(&put_all_remove_invocation)),
+        program.invoke_method(&hash_map_remove, Some(&put_all_remove_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("replacement")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&put_all_size_invocation)),
+        program.invoke_method(&map_size, Some(&put_all_size_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_clear, Some(&clear_invocation)),
+        program.invoke_method(&hash_map_clear, Some(&clear_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
+        program.invoke_method(&map_size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&abstract_map_put, Some(&abstract_put_invocation)),
+        program.invoke_method(&abstract_map_put, Some(&abstract_put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&abstract_get_invocation)),
+        program.invoke_method(&get, Some(&abstract_get_invocation)),
         Some(DexExecutionResult::Value(abstract_value))
     );
     assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
+        program.invoke_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_put, Some(&weak_put_invocation)),
+        program.invoke_method(&weak_hash_map_put, Some(&weak_put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
+        program.invoke_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_get, Some(&weak_get_invocation)),
+        program.invoke_method(&weak_hash_map_get, Some(&weak_get_invocation)),
         Some(DexExecutionResult::Value(weak_value))
     );
 
     let Some(DexExecutionResult::Value(key_set)) =
-        program.invoke_builtin_method(&weak_hash_map_key_set, Some(&weak_empty_invocation))
+        program.invoke_method(&weak_hash_map_key_set, Some(&weak_empty_invocation))
     else {
         panic!("WeakHashMap.keySet should return a set");
     };
     let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_builtin_method(&set_iterator, Some(&test_invocation(vec![key_set])))
+        program.invoke_method(&set_iterator, Some(&test_invocation(vec![key_set])))
     else {
         panic!("WeakHashMap keySet should return an iterator");
     };
     assert_eq!(
-        program.invoke_builtin_method(&iterator_next, Some(&test_invocation(vec![iterator]))),
+        program.invoke_method(&iterator_next, Some(&test_invocation(vec![iterator]))),
         Some(DexExecutionResult::Value(weak_key))
     );
 }
@@ -722,52 +722,52 @@ fn builtin_map_entry_set_iterates_stored_entries() {
     let entry_invocation = test_invocation(vec![entry.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&map_put, Some(&put_invocation)),
+        program.invoke_method(&map_put, Some(&put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&entry_set, Some(&entry_set_invocation)),
+        program.invoke_method(&entry_set, Some(&entry_set_invocation)),
         Some(DexExecutionResult::Value(set.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_entry_set, Some(&entry_set_invocation)),
+        program.invoke_method(&hash_map_entry_set, Some(&entry_set_invocation)),
         Some(DexExecutionResult::Value(set.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_size, Some(&set_iterator_invocation)),
+        program.invoke_method(&set_size, Some(&set_iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_iterator, Some(&set_iterator_invocation)),
+        program.invoke_method(&set_iterator, Some(&set_iterator_invocation)),
         Some(DexExecutionResult::Value(iterator.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
+        program.invoke_method(&next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(entry))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_key, Some(&entry_invocation)),
+        program.invoke_method(&get_key, Some(&entry_invocation)),
         Some(DexExecutionResult::Value(key))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&entry_invocation)),
+        program.invoke_method(&get_value, Some(&entry_invocation)),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(0))
     );
 
     let Some(DexExecutionResult::Value(values_collection)) =
-        program.invoke_builtin_method(&hash_map_values, Some(&entry_set_invocation))
+        program.invoke_method(&hash_map_values, Some(&entry_set_invocation))
     else {
         panic!("values should return a collection");
     };
-    let Some(DexExecutionResult::Value(values_iterator)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(values_iterator)) = program.invoke_method(
         &collection_iterator,
         Some(&test_invocation(vec![values_collection])),
     ) else {
@@ -776,11 +776,11 @@ fn builtin_map_entry_set_iterates_stored_entries() {
     let values_iterator_invocation = test_invocation(vec![values_iterator]);
 
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&values_iterator_invocation)),
+        program.invoke_method(&has_next, Some(&values_iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&values_iterator_invocation)),
+        program.invoke_method(&next, Some(&values_iterator_invocation)),
         Some(DexExecutionResult::Value(value))
     );
 }
@@ -806,13 +806,13 @@ fn builtin_collections_empty_map_returns_empty_map() {
             parameters: Vec::new(),
         },
     };
-    let result = program.invoke_builtin_method(&empty_map, None);
+    let result = program.invoke_method(&empty_map, None);
     let Some(DexExecutionResult::Value(map)) = result else {
         panic!("emptyMap did not return a map reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&test_invocation(vec![map]))),
+        program.invoke_method(&map_size, Some(&test_invocation(vec![map]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -840,7 +840,7 @@ fn tree_map_navigable_entries_and_keys_match_libcore() {
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let map = program.allocate_object("Ljava/util/TreeMap;".to_owned());
@@ -961,7 +961,7 @@ fn builtin_hash_map_put_if_absent_get_or_default_and_replace_follow_map_contract
         let call = |method: &DexMethodId, rest: Vec<DexValue>| {
             let mut arguments = vec![map.clone()];
             arguments.extend(rest);
-            program.invoke_builtin_method(method, Some(&test_invocation(arguments)))
+            program.invoke_method(method, Some(&test_invocation(arguments)))
         };
 
         assert_eq!(
@@ -1075,16 +1075,16 @@ fn builtin_map_matches_guest_keys_by_their_equals_method_only() {
     ] {
         let stored = program.allocate_object(class.to_owned());
         let lookup = program.allocate_object(class.to_owned());
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![map.clone(), stored, value.clone()])),
         );
         assert_eq!(
-            program.invoke_builtin_method(&get, Some(&test_invocation(vec![map.clone(), lookup]))),
+            program.invoke_method(&get, Some(&test_invocation(vec![map.clone(), lookup]))),
             Some(expected)
         );
         let clear = method("clear", "V", "V", &[]);
-        program.invoke_builtin_method(&clear, Some(&test_invocation(vec![map.clone()])));
+        program.invoke_method(&clear, Some(&test_invocation(vec![map.clone()])));
     }
 }
 
@@ -1149,7 +1149,7 @@ fn simple_immutable_entry_answers_map_entry_key_and_value() {
     let entry = program.allocate_object("Ljava/util/AbstractMap$SimpleImmutableEntry;".to_owned());
     let key = DexValue::String(std::rc::Rc::from("key"));
     let value = DexValue::String(std::rc::Rc::from("value"));
-    program.invoke_builtin_method(
+    program.invoke_method(
         &test_method(
             "Ljava/util/AbstractMap$SimpleImmutableEntry;",
             "<init>",
@@ -1165,7 +1165,7 @@ fn simple_immutable_entry_answers_map_entry_key_and_value() {
 
     for (name, expected) in [("getKey", key), ("getValue", value)] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &test_method("Ljava/util/Map$Entry;", name, object, &[]),
                 Some(&test_invocation(vec![entry.clone()])),
             ),

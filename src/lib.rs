@@ -52,6 +52,7 @@ mod input_dispatcher;
 mod inspect;
 mod install;
 mod jar_signature;
+mod java_library;
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]
 mod jit;
 mod launch;

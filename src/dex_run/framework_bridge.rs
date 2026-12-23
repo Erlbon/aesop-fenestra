@@ -88,18 +88,22 @@ impl DexProgram {
                 return Ok(Some(result));
             }
         }
-        let platform_call = self.load_class(&method.class_descriptor).is_none();
+        let platform_call = self.load_class(&method.class_descriptor).is_none()
+            || self.is_library_class(&method.class_descriptor);
+        // cite: art class.cc#FindClassMethod
         let inherited = receiver_class
             .filter(|_| platform_call)
             .and_then(|receiver| {
                 let mut class = receiver.to_owned();
                 for _ in 0..64 {
                     if registry.is_framework_class(&class) {
-                        break;
+                        if let Some(handler) = owned_by(&class) {
+                            return Some(handler);
+                        }
                     }
                     class = self.superclass_descriptor(&class)?;
                 }
-                owned_by(&class)
+                None
             });
         if let Some(handler) = inherited {
             if let Some(result) = handler(&mut call)? {
@@ -1327,7 +1331,7 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.resources.as_ref()
     }
 
-    fn dex_files(&self) -> &[crate::dex::DexFile] {
+    fn dex_files(&self) -> &[std::sync::Arc<crate::dex::DexFile>] {
         &self.dex_files
     }
 

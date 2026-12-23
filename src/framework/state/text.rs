@@ -13,9 +13,6 @@ pub(crate) struct TextState {
     pub(crate) regex_patterns: HashMap<String, String>,
     pub(crate) regex_matchers: HashMap<String, RegexMatcherState>,
     pub(crate) number_format_values: HashMap<String, NumberFormatState>,
-    pub(crate) big_decimal_values: HashMap<String, String>,
-    pub(crate) big_integer_values: HashMap<String, String>,
-    pub(crate) math_context_values: HashMap<String, MathContextRuntimeValue>,
     pub(crate) html_converters: HashMap<String, HtmlConverterState>,
 }
 
@@ -39,9 +36,6 @@ impl TextState {
             regex_patterns: HashMap::new(),
             regex_matchers: HashMap::new(),
             number_format_values: HashMap::new(),
-            big_decimal_values: HashMap::new(),
-            big_integer_values: HashMap::new(),
-            math_context_values: HashMap::new(),
             html_converters: HashMap::new(),
         }
     }
@@ -94,10 +88,4 @@ pub(crate) struct RegexMatcherState {
 pub(crate) struct RegexMatchRange {
     pub(crate) start: usize,
     pub(crate) end: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MathContextRuntimeValue {
-    pub(crate) precision: i32,
-    pub(crate) rounding_mode: String,
 }

@@ -58,7 +58,7 @@ fn builtin_set_remove_removes_matching_value() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove,
             Some(&test_invocation(vec![set.clone(), remove_value]))
         ),
@@ -75,7 +75,7 @@ fn builtin_set_remove_removes_matching_value() {
         Some(&vec![keep])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove,
             Some(&test_invocation(vec![
                 set,
@@ -111,21 +111,21 @@ fn builtin_set_add_returns_false_for_existing_value() {
     let value = DexValue::Reference(std::rc::Rc::from("value"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![set.clone(), value.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![set.clone(), value.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![set.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -460,7 +460,7 @@ fn java_identity_hash_map_equals_keeps_identity_key_semantics() {
     let value = DexValue::String(std::rc::Rc::from("value"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![
                 left.clone(),
@@ -471,7 +471,7 @@ fn java_identity_hash_map_equals_keeps_identity_key_semantics() {
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put,
             Some(&test_invocation(vec![right.clone(), second_key, value]))
         ),
@@ -622,14 +622,14 @@ fn builtin_hash_set_capacity_constructor_initializes_empty_set() {
     let set = program.allocate_object("Ljava/util/HashSet;".to_owned());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![set.clone(), DexValue::Int(8)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![set.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
@@ -643,7 +643,7 @@ fn builtin_hash_set_capacity_constructor_initializes_empty_set() {
         Some(&Vec::new())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![set, DexValue::Int(-1)]))
         ),
@@ -709,18 +709,17 @@ fn builtin_collections_singleton_set_stores_one_value() {
         },
     };
     let value = DexValue::Reference(std::rc::Rc::from("fragment"));
-    let result =
-        program.invoke_builtin_method(&singleton_set, Some(&test_invocation(vec![value.clone()])));
+    let result = program.invoke_method(&singleton_set, Some(&test_invocation(vec![value.clone()])));
     let Some(DexExecutionResult::Value(set)) = result else {
         panic!("singleton did not return a set reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&set_size, Some(&test_invocation(vec![set.clone()]))),
+        program.invoke_method(&set_size, Some(&test_invocation(vec![set.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_contains,
             Some(&test_invocation(vec![set.clone(), value.clone()]))
         ),
@@ -728,18 +727,18 @@ fn builtin_collections_singleton_set_stores_one_value() {
     );
 
     let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_builtin_method(&set_iterator, Some(&test_invocation(vec![set])))
+        program.invoke_method(&set_iterator, Some(&test_invocation(vec![set])))
     else {
         panic!("singleton set did not return an iterator");
     };
     let iterator_invocation = test_invocation(vec![iterator]);
 
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
+        program.invoke_method(&next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(value))
     );
 }
@@ -770,13 +769,13 @@ fn builtin_collections_new_set_from_map_returns_empty_set() {
         class_descriptor: std::rc::Rc::from("Ljava/util/IdentityHashMap;"),
     });
     let result =
-        program.invoke_builtin_method(&new_set_from_map, Some(&test_invocation(vec![backing_map])));
+        program.invoke_method(&new_set_from_map, Some(&test_invocation(vec![backing_map])));
     let Some(DexExecutionResult::Value(set)) = result else {
         panic!("newSetFromMap did not return a set reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&set_size, Some(&test_invocation(vec![set]))),
+        program.invoke_method(&set_size, Some(&test_invocation(vec![set]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -855,7 +854,7 @@ fn builtin_linked_hash_set_constructor_initializes_empty_storage() {
     let set = program.allocate_object("Ljava/util/LinkedHashSet;".to_owned());
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![set.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![set.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -949,31 +948,31 @@ fn java_linked_hash_set_collection_constructor_copies_values() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![target.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![target.clone()]))),
         Some(DexExecutionResult::Int(2))
     );
 
     let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_builtin_method(&iterator_method, Some(&test_invocation(vec![target])))
+        program.invoke_method(&iterator_method, Some(&test_invocation(vec![target])))
     else {
         panic!("LinkedHashSet(Collection) did not return an iterator");
     };
     let iterator_invocation = test_invocation(vec![iterator]);
 
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
+        program.invoke_method(&next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(first))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
+        program.invoke_method(&next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(second))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1077,58 +1076,58 @@ fn builtin_collection_add_feeds_set_iteration() {
     let copy_on_write_iterator_invocation = test_invocation(vec![copy_on_write_iterator.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&add, Some(&add_invocation)),
+        program.invoke_method(&add, Some(&add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&set_invocation)),
+        program.invoke_method(&size, Some(&set_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&iterator_method, Some(&set_invocation)),
+        program.invoke_method(&iterator_method, Some(&set_invocation)),
         Some(DexExecutionResult::Value(iterator.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
+        program.invoke_method(&next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
+        program.invoke_method(&has_next, Some(&iterator_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&abstract_collection_add, Some(&abstract_add_invocation)),
+        program.invoke_method(&abstract_collection_add, Some(&abstract_add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&abstract_set_invocation)),
+        program.invoke_method(&size, Some(&abstract_set_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&copy_on_write_add, Some(&copy_on_write_add_invocation)),
+        program.invoke_method(&copy_on_write_add, Some(&copy_on_write_add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&copy_on_write_set_invocation)),
+        program.invoke_method(&size, Some(&copy_on_write_set_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &copy_on_write_iterator_method,
             Some(&copy_on_write_set_invocation)
         ),
         Some(DexExecutionResult::Value(copy_on_write_iterator.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&copy_on_write_iterator_invocation)),
+        program.invoke_method(&has_next, Some(&copy_on_write_iterator_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&copy_on_write_iterator_invocation)),
+        program.invoke_method(&next, Some(&copy_on_write_iterator_invocation)),
         Some(DexExecutionResult::Value(copy_on_write_value))
     );
 }
@@ -1202,7 +1201,7 @@ fn builtin_tree_set_constructor_stores_comparator_and_feeds_set_iteration() {
     let iterator = DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;:iterator:1"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![tree_set.clone(), comparator.clone()])),
         ),
@@ -1226,23 +1225,23 @@ fn builtin_tree_set_constructor_stores_comparator_and_feeds_set_iteration() {
         1
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![tree_set.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![tree_set.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&first, Some(&test_invocation(vec![tree_set.clone()]))),
+        program.invoke_method(&first, Some(&test_invocation(vec![tree_set.clone()]))),
         Some(DexExecutionResult::Value(value.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&iterator_method, Some(&test_invocation(vec![tree_set]))),
+        program.invoke_method(&iterator_method, Some(&test_invocation(vec![tree_set]))),
         Some(DexExecutionResult::Value(iterator.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&test_invocation(vec![iterator.clone()]))),
+        program.invoke_method(&has_next, Some(&test_invocation(vec![iterator.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&test_invocation(vec![iterator]))),
+        program.invoke_method(&next, Some(&test_invocation(vec![iterator]))),
         Some(DexExecutionResult::Value(value))
     );
 }
@@ -1274,11 +1273,11 @@ fn tree_set_add_without_comparator_reports_missing_natural_ordering() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![tree_set.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![tree_set.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![
                 tree_set.clone(),
@@ -1350,12 +1349,11 @@ fn builtin_collection_remove_all_removes_matching_values() {
     let removed = DexValue::Reference(std::rc::Rc::from("removed"));
 
     assert_eq!(
-        program
-            .invoke_builtin_method(&add, Some(&test_invocation(vec![collection.clone(), kept])),),
+        program.invoke_method(&add, Some(&test_invocation(vec![collection.clone(), kept])),),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![collection.clone(), removed.clone()])),
         ),
@@ -1363,13 +1361,13 @@ fn builtin_collection_remove_all_removes_matching_values() {
     );
 
     let Some(DexExecutionResult::Value(removed_collection)) =
-        program.invoke_builtin_method(&singleton, Some(&test_invocation(vec![removed])))
+        program.invoke_method(&singleton, Some(&test_invocation(vec![removed])))
     else {
         panic!("singleton did not return a set reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove_all,
             Some(&test_invocation(vec![
                 collection.clone(),
@@ -1379,7 +1377,7 @@ fn builtin_collection_remove_all_removes_matching_values() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![collection.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![collection.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -1394,7 +1392,7 @@ fn builtin_collection_remove_all_removes_matching_values() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![target]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![target]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1426,11 +1424,11 @@ fn builtin_set_add_stores_value_for_later_size() {
     let size_invocation = test_invocation(vec![set]);
 
     assert_eq!(
-        program.invoke_builtin_method(&add, Some(&add_invocation)),
+        program.invoke_method(&add, Some(&add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&size_invocation)),
+        program.invoke_method(&size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1468,27 +1466,27 @@ fn builtin_set_add_all_adds_projected_collection_values_once() {
     let target = program.allocate_object("Ljava/util/LinkedHashSet;".to_owned());
     let value = DexValue::String(std::rc::Rc::from("route"));
     let Some(DexExecutionResult::Value(source)) =
-        program.invoke_builtin_method(&singleton, Some(&test_invocation(vec![value])))
+        program.invoke_method(&singleton, Some(&test_invocation(vec![value])))
     else {
         panic!("singleton did not return a set reference");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_all,
             Some(&test_invocation(vec![target.clone(), source.clone()])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_all,
             Some(&test_invocation(vec![target.clone(), source])),
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![target]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![target]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1523,11 +1521,11 @@ fn builtin_appcompat_array_set_add_stores_value_for_later_size() {
     let size_invocation = test_invocation(vec![set]);
 
     assert_eq!(
-        program.invoke_builtin_method(&add, Some(&add_invocation)),
+        program.invoke_method(&add, Some(&add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&size_invocation)),
+        program.invoke_method(&size, Some(&size_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1577,19 +1575,19 @@ fn builtin_collection_is_empty_reads_collection_storage() {
     let add_invocation = test_invocation(vec![collection.clone(), value.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&collection_invocation)),
+        program.invoke_method(&is_empty, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&add, Some(&add_invocation)),
+        program.invoke_method(&add, Some(&add_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&collection_invocation)),
+        program.invoke_method(&is_empty, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&collection_invocation)),
+        program.invoke_method(&size, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 
@@ -1613,22 +1611,22 @@ fn builtin_collection_is_empty_reads_collection_storage() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&abstract_is_empty, Some(&collection_invocation)),
+        program.invoke_method(&abstract_is_empty, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&abstract_size, Some(&collection_invocation)),
+        program.invoke_method(&abstract_size, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &abstract_remove,
             Some(&test_invocation(vec![collection.clone(), value])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&abstract_is_empty, Some(&collection_invocation)),
+        program.invoke_method(&abstract_is_empty, Some(&collection_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1729,14 +1727,14 @@ fn builtin_collection_retain_all_keeps_only_matching_values() {
     let removed = DexValue::Reference(std::rc::Rc::from("removed"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![collection.clone(), kept.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![collection.clone(), removed]))
         ),
@@ -1744,20 +1742,20 @@ fn builtin_collection_retain_all_keeps_only_matching_values() {
     );
 
     let Some(DexExecutionResult::Value(retained_set)) =
-        program.invoke_builtin_method(&singleton, Some(&test_invocation(vec![kept])))
+        program.invoke_method(&singleton, Some(&test_invocation(vec![kept])))
     else {
         panic!("Collections.singleton should return a set");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &retain_all,
             Some(&test_invocation(vec![collection.clone(), retained_set]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![collection]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![collection]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1790,13 +1788,13 @@ fn builtin_list_last_index_of_finds_the_final_occurrence() {
 
     for value in [target.clone(), other, target.clone()] {
         assert_eq!(
-            program.invoke_builtin_method(&add, Some(&test_invocation(vec![list.clone(), value]))),
+            program.invoke_method(&add, Some(&test_invocation(vec![list.clone(), value]))),
             Some(DexExecutionResult::Int(1))
         );
     }
 
     assert_eq!(
-        program.invoke_builtin_method(&last_index_of, Some(&test_invocation(vec![list, target]))),
+        program.invoke_method(&last_index_of, Some(&test_invocation(vec![list, target]))),
         Some(DexExecutionResult::Int(2))
     );
 }
@@ -1856,11 +1854,11 @@ fn libcore_arrays_stream_supports_to_array_count_and_rejects_reuse() {
     };
 
     let Some(DexExecutionResult::Value(stream)) =
-        program.invoke_builtin_method(&arrays_stream, Some(&test_invocation(vec![source.clone()])))
+        program.invoke_method(&arrays_stream, Some(&test_invocation(vec![source.clone()])))
     else {
         panic!("Arrays.stream should return a Stream");
     };
-    let Some(DexExecutionResult::Value(out_arr)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(out_arr)) = program.invoke_method(
         &stream_to_array,
         Some(&test_invocation(vec![stream.clone()])),
     ) else {
@@ -1874,14 +1872,14 @@ fn libcore_arrays_stream_supports_to_array_count_and_rejects_reuse() {
             DexValue::String(std::rc::Rc::from("c")),
         ])
     );
-    let reuse = program.invoke_builtin_method(&stream_count, Some(&test_invocation(vec![stream])));
+    let reuse = program.invoke_method(&stream_count, Some(&test_invocation(vec![stream])));
     assert!(matches!(
         reuse,
         Some(DexExecutionResult::Throw(DexValue::Object(ref obj)))
             if obj.class_descriptor.as_ref() == "Ljava/lang/IllegalStateException;"
     ));
 
-    let Some(DexExecutionResult::Value(slice_stream)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(slice_stream)) = program.invoke_method(
         &arrays_stream_range,
         Some(&test_invocation(vec![
             source,
@@ -1892,12 +1890,12 @@ fn libcore_arrays_stream_supports_to_array_count_and_rejects_reuse() {
         panic!("Arrays.stream(T[], int, int) should return a Stream");
     };
     assert_eq!(
-        program.invoke_builtin_method(&stream_count, Some(&test_invocation(vec![slice_stream]))),
+        program.invoke_method(&stream_count, Some(&test_invocation(vec![slice_stream]))),
         Some(DexExecutionResult::Value(DexValue::Long(2)))
     );
 
     let null_stream =
-        program.invoke_builtin_method(&arrays_stream, Some(&test_invocation(vec![DexValue::Null])));
+        program.invoke_method(&arrays_stream, Some(&test_invocation(vec![DexValue::Null])));
     assert!(matches!(
         null_stream,
         Some(DexExecutionResult::Throw(DexValue::Object(ref obj)))
@@ -1908,7 +1906,7 @@ fn libcore_arrays_stream_supports_to_array_count_and_rejects_reuse() {
         "[Ljava/lang/String;".to_owned(),
         vec![DexValue::String(std::rc::Rc::from("x"))],
     );
-    let oob_stream = program.invoke_builtin_method(
+    let oob_stream = program.invoke_method(
         &arrays_stream_range,
         Some(&test_invocation(vec![
             bad_source.clone(),
@@ -1950,14 +1948,14 @@ fn libcore_arrays_stream_supports_to_array_count_and_rejects_reuse() {
         },
     };
     for bad_method in [&stream_map, &stream_filter, &stream_to_typed] {
-        let Some(DexExecutionResult::Value(fresh)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(fresh)) = program.invoke_method(
             &arrays_stream,
             Some(&test_invocation(vec![bad_source.clone()])),
         ) else {
             panic!("Arrays.stream should allocate stream");
         };
         assert!(matches!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 bad_method,
                 Some(&test_invocation(vec![fresh, DexValue::Null])),
             ),
@@ -2040,7 +2038,7 @@ fn libcore_uuid_object_constructor_formats_canonical_string_and_equality() {
 
     let obj = program.allocate_object("Ljava/util/UUID;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &uuid_init,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -2054,20 +2052,20 @@ fn libcore_uuid_object_constructor_formats_canonical_string_and_equality() {
     );
     let expected = "12345678-9abc-def0-fedc-ba9876543210";
     assert_eq!(
-        program.invoke_builtin_method(&uuid_to_string, Some(&test_invocation(vec![obj.clone()]))),
+        program.invoke_method(&uuid_to_string, Some(&test_invocation(vec![obj.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(expected)
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&uuid_msb, Some(&test_invocation(vec![obj.clone()]))),
+        program.invoke_method(&uuid_msb, Some(&test_invocation(vec![obj.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Long(msb)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&uuid_lsb, Some(&test_invocation(vec![obj.clone()]))),
+        program.invoke_method(&uuid_lsb, Some(&test_invocation(vec![obj.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Long(lsb)))
     );
-    let Some(DexExecutionResult::Value(parsed)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(parsed)) = program.invoke_method(
         &uuid_from_string,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             expected,
@@ -2076,7 +2074,7 @@ fn libcore_uuid_object_constructor_formats_canonical_string_and_equality() {
         panic!("UUID.fromString should parse canonical string");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &uuid_equals,
             Some(&test_invocation(vec![obj.clone(), parsed.clone()]))
         ),
@@ -2085,7 +2083,7 @@ fn libcore_uuid_object_constructor_formats_canonical_string_and_equality() {
     let hilo = msb ^ lsb;
     let expected_hash = ((hilo >> 32) as i32) ^ (hilo as i32);
     assert_eq!(
-        program.invoke_builtin_method(&uuid_hash, Some(&test_invocation(vec![obj]))),
+        program.invoke_method(&uuid_hash, Some(&test_invocation(vec![obj]))),
         Some(DexExecutionResult::Int(expected_hash))
     );
 }
@@ -2113,35 +2111,35 @@ fn enum_set_of_and_none_of_build_sets_that_behave_as_sets() {
     let second = DexValue::Reference(std::rc::Rc::from("second"));
 
     let Some(DexExecutionResult::Value(set)) =
-        program.invoke_builtin_method(&of, Some(&test_invocation(vec![first.clone()])))
+        program.invoke_method(&of, Some(&test_invocation(vec![first.clone()])))
     else {
         panic!("EnumSet.of should return a set");
     };
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![set.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&contains, Some(&test_invocation(vec![set.clone(), first]))),
+        program.invoke_method(&contains, Some(&test_invocation(vec![set.clone(), first]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&add, Some(&test_invocation(vec![set.clone(), second]))),
+        program.invoke_method(&add, Some(&test_invocation(vec![set.clone(), second]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![set]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![set]))),
         Some(DexExecutionResult::Int(2))
     );
 
     let class = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/E;"));
     let Some(DexExecutionResult::Value(empty)) =
-        program.invoke_builtin_method(&none_of, Some(&test_invocation(vec![class])))
+        program.invoke_method(&none_of, Some(&test_invocation(vec![class])))
     else {
         panic!("EnumSet.noneOf should return a set");
     };
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![empty]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![empty]))),
         Some(DexExecutionResult::Int(0))
     );
 }

@@ -30,11 +30,11 @@ fn builtin_thread_local_initial_value_is_null_and_get_keeps_it() {
     let invocation = test_invocation(vec![thread_local.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&initial_value, Some(&invocation)),
+        program.invoke_method(&initial_value, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&invocation)),
+        program.invoke_method(&get, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
@@ -89,27 +89,27 @@ fn builtin_thread_local_stores_value_per_instance() {
     let set_invocation = test_invocation(vec![thread_local.clone(), value.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set, Some(&set_invocation)),
+        program.invoke_method(&set, Some(&set_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(value))
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove, Some(&get_invocation)),
+        program.invoke_method(&remove, Some(&get_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
+        program.invoke_method(&get, Some(&get_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -148,7 +148,7 @@ fn builtin_json_array_serializes_collection_with_boxed_numbers() {
     };
 
     for value in ["EUR", "GBP"] {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &list_add,
             Some(&test_invocation(vec![
                 list.clone(),
@@ -156,7 +156,7 @@ fn builtin_json_array_serializes_collection_with_boxed_numbers() {
             ])),
         );
     }
-    program.invoke_builtin_method(
+    program.invoke_method(
         &list_add,
         Some(&test_invocation(vec![
             list.clone(),
@@ -165,11 +165,11 @@ fn builtin_json_array_serializes_collection_with_boxed_numbers() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&init, Some(&test_invocation(vec![array.clone(), list]))),
+        program.invoke_method(&init, Some(&test_invocation(vec![array.clone(), list]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![array]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![array]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("[\"EUR\",\"GBP\",42]")
         )))
@@ -190,7 +190,7 @@ fn builtin_json_object_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -283,33 +283,33 @@ fn builtin_json_object_put_int_stores_value_and_returns_object() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&put_int, Some(&put_int_invocation)),
+        program.invoke_method(&put_int, Some(&put_int_invocation)),
         Some(DexExecutionResult::Value(object.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_object, Some(&put_object_invocation)),
+        program.invoke_method(&put_object, Some(&put_object_invocation)),
         Some(DexExecutionResult::Value(object))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_long, Some(&put_long_invocation)),
+        program.invoke_method(&put_long, Some(&put_long_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("json")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&length_invocation)),
+        program.invoke_method(&length, Some(&length_invocation)),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_null, Some(&present_invocation)),
+        program.invoke_method(&is_null, Some(&present_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_null, Some(&missing_invocation)),
+        program.invoke_method(&is_null, Some(&missing_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&length_invocation)),
+        program.invoke_method(&to_string, Some(&length_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("{\"country\":\"US\",\"duration\":42,\"elapsed\":7}")
         )))
@@ -400,21 +400,21 @@ fn builtin_json_object_to_string_serializes_nested_json_objects() {
     let to_string_invocation = test_invocation(vec![parent]);
 
     assert_eq!(
-        program.invoke_builtin_method(&put_int, Some(&child_put_invocation)),
+        program.invoke_method(&put_int, Some(&child_put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Object(DexObjectRef {
             id: 2,
             class_descriptor: std::rc::Rc::from("Lorg/json/JSONObject;")
         })))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_object, Some(&parent_put_invocation)),
+        program.invoke_method(&put_object, Some(&parent_put_invocation)),
         Some(DexExecutionResult::Value(DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Lorg/json/JSONObject;")
         })))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("{\"child\":{\"count\":3}}")
         )))
@@ -464,7 +464,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -476,7 +476,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -486,7 +486,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -496,7 +496,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
         Some(DexExecutionResult::Int(44100))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &opt_int_default,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -507,7 +507,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_long,
             Some(&test_invocation(vec![
                 obj.clone(),
@@ -516,7 +516,7 @@ fn builtin_json_object_get_and_opt_int_long_contract() {
         ),
         Some(DexExecutionResult::Value(DexValue::Long(9_000_000_000)))
     );
-    let Some(DexExecutionResult::Throw(ex)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(ex)) = program.invoke_method(
         &get_int,
         Some(&test_invocation(vec![
             obj,
@@ -572,7 +572,7 @@ fn builtin_json_array_parses_string_and_reads_back_elements() {
         },
     };
 
-    program.invoke_builtin_method(
+    program.invoke_method(
         &init_string,
         Some(&test_invocation(vec![
             array.clone(),
@@ -581,11 +581,11 @@ fn builtin_json_array_parses_string_and_reads_back_elements() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&test_invocation(vec![array.clone()]))),
+        program.invoke_method(&length, Some(&test_invocation(vec![array.clone()]))),
         Some(DexExecutionResult::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_string,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(1)]))
         ),
@@ -594,14 +594,14 @@ fn builtin_json_array_parses_string_and_reads_back_elements() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_null,
             Some(&test_invocation(vec![array.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_null,
             Some(&test_invocation(vec![array, DexValue::Int(9)]))
         ),
@@ -651,16 +651,16 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
             ],
         },
     };
-    program.invoke_builtin_method(&list_init, Some(&test_invocation(vec![list_a.clone()])));
-    program.invoke_builtin_method(&list_init, Some(&test_invocation(vec![list_b.clone()])));
-    program.invoke_builtin_method(
+    program.invoke_method(&list_init, Some(&test_invocation(vec![list_a.clone()])));
+    program.invoke_method(&list_init, Some(&test_invocation(vec![list_b.clone()])));
+    program.invoke_method(
         &list_add,
         Some(&test_invocation(vec![
             list_a.clone(),
             DexValue::String(std::rc::Rc::from("x")),
         ])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &list_add,
         Some(&test_invocation(vec![
             list_b.clone(),
@@ -668,7 +668,7 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         ])),
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &objects_equals,
             Some(&test_invocation(vec![list_a, list_b]))
         ),
@@ -724,14 +724,14 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
             parameters: Vec::new(),
         },
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &json_init,
         Some(&test_invocation(vec![
             json.clone(),
             DexValue::String(std::rc::Rc::from(r#"{"flag":true}"#)),
         ])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &json_put_obj,
         Some(&test_invocation(vec![
             json.clone(),
@@ -740,7 +740,7 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         ])),
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &json_get_int,
             Some(&test_invocation(vec![
                 json.clone(),
@@ -750,7 +750,7 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         Some(DexExecutionResult::Int(42))
     );
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &json_get_int,
             Some(&test_invocation(vec![
                 json.clone(),
@@ -760,7 +760,7 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         Some(DexExecutionResult::Throw(_))
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &json_opt_int,
             Some(&test_invocation(vec![
                 json.clone(),
@@ -771,7 +771,7 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         Some(DexExecutionResult::Int(7))
     );
     let Some(DexExecutionResult::Value(DexValue::String(serialized))) =
-        program.invoke_builtin_method(&json_to_string, Some(&test_invocation(vec![json])))
+        program.invoke_method(&json_to_string, Some(&test_invocation(vec![json])))
     else {
         panic!("JSONObject.toString should return JSON");
     };
@@ -790,14 +790,14 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         },
     };
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &deque_add_first,
             Some(&test_invocation(vec![array_deque, DexValue::Null]))
         ),
         Some(DexExecutionResult::Throw(_))
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &deque_add_first,
             Some(&test_invocation(vec![linked_list, DexValue::Null]))
         ),
@@ -823,24 +823,24 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         },
     };
     let Some(DexExecutionResult::Value(dst_buf)) =
-        program.invoke_builtin_method(&alloc_buf, Some(&test_invocation(vec![DexValue::Int(2)])))
+        program.invoke_method(&alloc_buf, Some(&test_invocation(vec![DexValue::Int(2)])))
     else {
         panic!("ByteBuffer.allocate should return a buffer");
     };
     let Some(DexExecutionResult::Value(src_buf)) =
-        program.invoke_builtin_method(&alloc_buf, Some(&test_invocation(vec![DexValue::Int(4)])))
+        program.invoke_method(&alloc_buf, Some(&test_invocation(vec![DexValue::Int(4)])))
     else {
         panic!("ByteBuffer.allocate should return a buffer");
     };
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_buf,
             Some(&test_invocation(vec![dst_buf.clone(), DexValue::Null]))
         ),
         Some(DexExecutionResult::Throw(_))
     ));
     assert!(matches!(
-        program.invoke_builtin_method(&put_buf, Some(&test_invocation(vec![dst_buf, src_buf]))),
+        program.invoke_method(&put_buf, Some(&test_invocation(vec![dst_buf, src_buf]))),
         Some(DexExecutionResult::Throw(_))
     ));
 }

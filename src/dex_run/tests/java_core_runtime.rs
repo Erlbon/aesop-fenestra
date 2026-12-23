@@ -252,31 +252,31 @@ fn builtin_object_constructor_returns_void() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&equals, Some(&same_invocation)),
+        program.invoke_method(&equals, Some(&same_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&equals, Some(&different_invocation)),
+        program.invoke_method(&equals, Some(&different_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&to_string_invocation)),
+        program.invoke_method(&to_string, Some(&to_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("TraceTag")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(object_string)
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &notify_all,
             Some(&test_invocation(vec![DexValue::Object(DexObjectRef {
                 id: 8,
@@ -286,7 +286,7 @@ fn builtin_object_constructor_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&notify_all, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&notify_all, Some(&test_invocation(vec![DexValue::Null]))),
         None
     );
 }
@@ -313,13 +313,13 @@ fn builtin_objects_to_string_returns_null_literal_or_object_string() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("null")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(object_string)
         )))
@@ -353,7 +353,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("alpha")),
@@ -363,7 +363,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:12")),
@@ -373,7 +373,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Float;:80000000")),
@@ -384,7 +384,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &integer_constructor,
             Some(&test_invocation(vec![
                 integer_object.clone(),
@@ -394,7 +394,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![
                 integer_object,
@@ -405,7 +405,7 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:1")),
@@ -536,15 +536,15 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&illegal_state, None),
+        program.invoke_method(&illegal_state, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&runtime_exception, None),
+        program.invoke_method(&runtime_exception, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &illegal_argument,
             Some(&test_invocation(vec![
                 argument_exception.clone(),
@@ -554,7 +554,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancellation,
             Some(&test_invocation(vec![
                 exception.clone(),
@@ -564,7 +564,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &no_such_element,
             Some(&test_invocation(vec![
                 missing_element.clone(),
@@ -582,7 +582,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         class_descriptor: std::rc::Rc::from("Lrv1;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancellation,
             Some(&test_invocation(vec![
                 subclass_cancellation.clone(),
@@ -598,7 +598,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
     let object_backed_message =
         DexValue::Reference(std::rc::Rc::from("Ljava/lang/String;:message"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cancellation,
             Some(&test_invocation(vec![
                 exception.clone(),
@@ -620,7 +620,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(DexValue::String(std::rc::Rc::from("missing")))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &error_with_cause,
             Some(&test_invocation(vec![
                 fatal_error.clone(),
@@ -639,7 +639,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(argument_exception.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init_cause,
             Some(&test_invocation(vec![
                 exception.clone(),
@@ -652,7 +652,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         program.read_stored_instance_field(&exception, &cause_field),
         Some(argument_exception)
     );
-    let Some(DexExecutionResult::Value(empty_suppressed_array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(empty_suppressed_array)) = program.invoke_method(
         &get_suppressed,
         Some(&test_invocation(vec![exception.clone()])),
     ) else {
@@ -669,7 +669,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(Vec::new())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_suppressed,
             Some(&test_invocation(vec![
                 fatal_error.clone(),
@@ -694,7 +694,7 @@ fn builtin_throwable_string_constructors_store_message_when_invoked() {
         Some(vec![exception.clone()])
     );
     let Some(DexExecutionResult::Value(returned_suppressed_array)) =
-        program.invoke_builtin_method(&get_suppressed, Some(&test_invocation(vec![fatal_error])))
+        program.invoke_method(&get_suppressed, Some(&test_invocation(vec![fatal_error])))
     else {
         panic!("getSuppressed should return a Throwable array after addSuppressed");
     };
@@ -729,7 +729,7 @@ fn builtin_system_current_time_millis_returns_boot_wall_clock_plus_uptime() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Long(1_000_123)))
     );
 }
@@ -749,7 +749,7 @@ fn builtin_system_nano_time_returns_monotonic_runtime_time() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Long(123_000_000)))
     );
 }
@@ -775,25 +775,25 @@ fn builtin_instant_now_uses_runtime_wall_clock() {
     let get_epoch_second = instant_get_epoch_second_method();
     let get_nano = instant_get_nano_method();
 
-    let Some(DexExecutionResult::Value(instant)) = program.invoke_builtin_method(&now, None) else {
+    let Some(DexExecutionResult::Value(instant)) = program.invoke_method(&now, None) else {
         panic!("Instant.now should return an Instant");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &to_epoch_milli,
             Some(&test_invocation(vec![instant.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(1_234_567)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_epoch_second,
             Some(&test_invocation(vec![instant.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(1234)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_nano, Some(&test_invocation(vec![instant]))),
+        program.invoke_method(&get_nano, Some(&test_invocation(vec![instant]))),
         Some(DexExecutionResult::Int(567_000_000))
     );
 }
@@ -814,7 +814,7 @@ fn builtin_instant_of_epoch_milli_round_trips_negative_millis() {
     let get_epoch_second = instant_get_epoch_second_method();
     let get_nano = instant_get_nano_method();
 
-    let Some(DexExecutionResult::Value(instant)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(instant)) = program.invoke_method(
         &of_epoch_milli,
         Some(&test_invocation(vec![
             DexValue::Long(-1),
@@ -824,21 +824,21 @@ fn builtin_instant_of_epoch_milli_round_trips_negative_millis() {
         panic!("Instant.ofEpochMilli should return an Instant");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &to_epoch_milli,
             Some(&test_invocation(vec![instant.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(-1)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_epoch_second,
             Some(&test_invocation(vec![instant.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(-1)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_nano, Some(&test_invocation(vec![instant]))),
+        program.invoke_method(&get_nano, Some(&test_invocation(vec![instant]))),
         Some(DexExecutionResult::Int(999_000_000))
     );
 }
@@ -869,7 +869,7 @@ fn builtin_system_get_property_returns_known_or_default_values() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_property,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "line.separator"
@@ -880,7 +880,7 @@ fn builtin_system_get_property_returns_known_or_default_values() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_property,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "aesopfenestra.unknown"
@@ -889,7 +889,7 @@ fn builtin_system_get_property_returns_known_or_default_values() {
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_property_with_default,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("aesopfenestra.unknown")),
@@ -943,7 +943,7 @@ fn builtin_system_arraycopy_copies_array_entries_with_overlap() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 source,
@@ -969,7 +969,7 @@ fn builtin_system_arraycopy_copies_array_entries_with_overlap() {
         ])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 overlap.clone(),
@@ -1015,11 +1015,11 @@ fn builtin_system_identity_hash_code_returns_stable_identity_hash() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![object]))),
         Some(DexExecutionResult::Int(stable_hash_i32("object:23")))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Thread;:main")
@@ -1060,7 +1060,7 @@ fn builtin_print_stream_println_returns_void() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1095,7 +1095,7 @@ fn builtin_runtime_get_runtime_returns_bootstrap_reference() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Runtime;.bootstrap")
         )))
@@ -1115,7 +1115,7 @@ fn builtin_runtime_available_processors_returns_positive_count() {
         },
     };
 
-    let Some(DexExecutionResult::Int(value)) = program.invoke_builtin_method(&method, None) else {
+    let Some(DexExecutionResult::Int(value)) = program.invoke_method(&method, None) else {
         panic!("availableProcessors should return an int");
     };
 
@@ -1137,7 +1137,7 @@ fn builtin_runtime_max_memory_equals_the_memory_class_in_bytes() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Long(256 * 1024 * 1024)))
     );
 }
@@ -1363,43 +1363,43 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         test_invocation(vec![DexValue::Long(half_bits), DexValue::Long(half_bits)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&min, Some(&invocation)),
+        program.invoke_method(&min, Some(&invocation)),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&max, Some(&invocation)),
+        program.invoke_method(&max, Some(&invocation)),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(&min_long, Some(&long_invocation)),
+        program.invoke_method(&min_long, Some(&long_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(-4)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&max_long, Some(&long_invocation)),
+        program.invoke_method(&max_long, Some(&long_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(9)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&abs, Some(&negative_invocation)),
+        program.invoke_method(&abs, Some(&negative_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             7.5_f64.to_bits() as i64
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&log, Some(&double_invocation)),
+        program.invoke_method(&log, Some(&double_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(expected_log_bits)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&exp, Some(&double_invocation)),
+        program.invoke_method(&exp, Some(&double_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(expected_exp_bits)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&log10, Some(&double_invocation)),
+        program.invoke_method(&log10, Some(&double_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             expected_log10_bits
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ulp,
             Some(&test_invocation(vec![
                 DexValue::Long(1.0_f64.to_bits() as i64),
@@ -1411,7 +1411,7 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ulp,
             Some(&test_invocation(vec![
                 DexValue::Long(0.0_f64.to_bits() as i64),
@@ -1421,7 +1421,7 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         Some(DexExecutionResult::Value(DexValue::Long(1)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &sqrt,
             Some(&test_invocation(vec![
                 DexValue::Long(9.0_f64.to_bits() as i64),
@@ -1433,11 +1433,11 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&pow, Some(&pow_invocation)),
+        program.invoke_method(&pow, Some(&pow_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(expected_pow_bits)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &hypot,
             Some(&test_invocation(vec![
                 DexValue::Long(3.0_f64.to_bits() as i64),
@@ -1451,13 +1451,13 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_radians, Some(&angle_invocation)),
+        program.invoke_method(&to_radians, Some(&angle_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             radians.to_bits() as i64
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &to_degrees,
             Some(&test_invocation(vec![
                 DexValue::Long(radians.to_bits() as i64),
@@ -1469,7 +1469,7 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &sin,
             Some(&test_invocation(vec![
                 DexValue::Long(radians.to_bits() as i64),
@@ -1481,13 +1481,13 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&asin, Some(&half_invocation)),
+        program.invoke_method(&asin, Some(&half_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             0.5_f64.asin().to_bits() as i64
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cos,
             Some(&test_invocation(vec![
                 DexValue::Long(radians.to_bits() as i64),
@@ -1499,13 +1499,13 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&acos, Some(&half_invocation)),
+        program.invoke_method(&acos, Some(&half_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             0.5_f64.acos().to_bits() as i64
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &tan,
             Some(&test_invocation(vec![
                 DexValue::Long(radians.to_bits() as i64),
@@ -1517,7 +1517,7 @@ fn builtin_math_min_and_max_return_integer_extrema() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&atan, Some(&half_invocation)),
+        program.invoke_method(&atan, Some(&half_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(
             0.5_f64.atan().to_bits() as i64
         )))
@@ -1540,7 +1540,7 @@ fn builtin_math_ceil_double_matches_java_behavior() {
     for (input, expected) in [(1.2_f64, 2.0_f64), (-1.2_f64, -1.0_f64)] {
         let bits = input.to_bits() as i64;
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &ceil,
                 Some(&test_invocation(vec![
                     DexValue::Long(bits),
@@ -1570,7 +1570,7 @@ fn builtin_math_floor_double_matches_java_behavior() {
     for (input, expected) in [(1.2_f64, 1.0_f64), (-1.2_f64, -2.0_f64)] {
         let bits = input.to_bits() as i64;
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &floor,
                 Some(&test_invocation(vec![
                     DexValue::Long(bits),
@@ -1606,7 +1606,7 @@ fn builtin_math_rint_double_matches_java_behavior() {
     ] {
         let bits = input.to_bits() as i64;
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &rint,
                 Some(&test_invocation(vec![
                     DexValue::Long(bits),
@@ -1643,7 +1643,7 @@ fn builtin_math_min_and_max_float_match_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &min,
             Some(&test_invocation(vec![
                 DexValue::Float(0.5),
@@ -1653,7 +1653,7 @@ fn builtin_math_min_and_max_float_match_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Float(0.5)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &max,
             Some(&test_invocation(vec![
                 DexValue::Float(0.5),
@@ -1663,7 +1663,7 @@ fn builtin_math_min_and_max_float_match_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Float(1.0)))
     );
 
-    let Some(DexExecutionResult::Value(DexValue::Float(min_zero))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Float(min_zero))) = program.invoke_method(
         &min,
         Some(&test_invocation(vec![
             DexValue::Float(0.0),
@@ -1672,7 +1672,7 @@ fn builtin_math_min_and_max_float_match_java_behavior() {
     ) else {
         panic!("Math.min(0.0f, -0.0f) did not return a float");
     };
-    let Some(DexExecutionResult::Value(DexValue::Float(max_zero))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Float(max_zero))) = program.invoke_method(
         &max,
         Some(&test_invocation(vec![
             DexValue::Float(0.0),
@@ -1681,15 +1681,13 @@ fn builtin_math_min_and_max_float_match_java_behavior() {
     ) else {
         panic!("Math.max(0.0f, -0.0f) did not return a float");
     };
-    let Some(DexExecutionResult::Value(DexValue::Float(nan_value))) = program
-        .invoke_builtin_method(
-            &min,
-            Some(&test_invocation(vec![
-                DexValue::Float(f32::NAN),
-                DexValue::Float(1.0),
-            ])),
-        )
-    else {
+    let Some(DexExecutionResult::Value(DexValue::Float(nan_value))) = program.invoke_method(
+        &min,
+        Some(&test_invocation(vec![
+            DexValue::Float(f32::NAN),
+            DexValue::Float(1.0),
+        ])),
+    ) else {
         panic!("Math.min(NaN, 1.0f) did not return a float");
     };
 
@@ -1719,19 +1717,17 @@ fn builtin_math_signum_float_matches_java_behavior() {
         (f32::INFINITY, 1.0_f32),
         (f32::NEG_INFINITY, -1.0_f32),
     ] {
-        let Some(DexExecutionResult::Value(DexValue::Float(value))) = program
-            .invoke_builtin_method(
-                &method,
-                Some(&test_invocation(vec![DexValue::Float(input)])),
-            )
-        else {
+        let Some(DexExecutionResult::Value(DexValue::Float(value))) = program.invoke_method(
+            &method,
+            Some(&test_invocation(vec![DexValue::Float(input)])),
+        ) else {
             panic!("Math.signum(float) did not return a float");
         };
 
         assert_eq!(value.to_bits(), expected.to_bits());
     }
 
-    let Some(DexExecutionResult::Value(DexValue::Float(value))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Float(value))) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![DexValue::Int(
             f32::NAN.to_bits() as i32
@@ -1759,7 +1755,7 @@ fn builtin_math_max_double_matches_java_behavior() {
     let one_bits = 1.0_f64.to_bits() as i64;
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(half_bits),
@@ -1774,7 +1770,7 @@ fn builtin_math_max_double_matches_java_behavior() {
     let positive_zero_bits = 0.0_f64.to_bits() as i64;
     let negative_zero_bits = (-0.0_f64).to_bits() as i64;
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(negative_zero_bits),
@@ -1789,17 +1785,15 @@ fn builtin_math_max_double_matches_java_behavior() {
     );
 
     let nan_bits = f64::NAN.to_bits() as i64;
-    let Some(DexExecutionResult::Value(DexValue::Long(result_bits))) = program
-        .invoke_builtin_method(
-            &method,
-            Some(&test_invocation(vec![
-                DexValue::Long(nan_bits),
-                DexValue::Long(nan_bits),
-                DexValue::Long(one_bits),
-                DexValue::Long(one_bits),
-            ])),
-        )
-    else {
+    let Some(DexExecutionResult::Value(DexValue::Long(result_bits))) = program.invoke_method(
+        &method,
+        Some(&test_invocation(vec![
+            DexValue::Long(nan_bits),
+            DexValue::Long(nan_bits),
+            DexValue::Long(one_bits),
+            DexValue::Long(one_bits),
+        ])),
+    ) else {
         panic!("Math.max(NaN, 1.0d) did not return double bits");
     };
     assert!(f64::from_bits(result_bits as u64).is_nan());
@@ -1819,22 +1813,22 @@ fn builtin_math_round_float_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(-1.5)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(-1.5)]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Float(f32::NAN)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Float(f32::INFINITY)]))
         ),
@@ -1856,7 +1850,7 @@ fn builtin_math_round_double_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(1.5_f64.to_bits() as i64),
@@ -1866,7 +1860,7 @@ fn builtin_math_round_double_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(2)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long((-1.5_f64).to_bits() as i64),
@@ -1876,7 +1870,7 @@ fn builtin_math_round_double_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(-1)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(f64::NAN.to_bits() as i64),
@@ -1886,7 +1880,7 @@ fn builtin_math_round_double_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(f64::INFINITY.to_bits() as i64),
@@ -1911,11 +1905,11 @@ fn builtin_math_abs_float_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(-1.5)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(-1.5)]))),
         Some(DexExecutionResult::Value(DexValue::Float(1.5)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(
                 (-0.25_f32).to_bits() as i32
@@ -1939,11 +1933,11 @@ fn builtin_math_abs_int_matches_java_overflow_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-7)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-7)]))),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(i32::MIN)]))
         ),
@@ -1965,19 +1959,19 @@ fn builtin_integer_number_of_leading_zeros_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(1)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(1)]))),
         Some(DexExecutionResult::Int(31))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(6)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(6)]))),
         Some(DexExecutionResult::Int(29))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1996,15 +1990,15 @@ fn builtin_integer_bit_count_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(7)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(7)]))),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-1)]))),
         Some(DexExecutionResult::Int(32))
     );
 }
@@ -2023,15 +2017,15 @@ fn builtin_integer_lowest_one_bit_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(12)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(12)]))),
         Some(DexExecutionResult::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(i32::MIN)]))
         ),
@@ -2053,15 +2047,15 @@ fn builtin_integer_highest_one_bit_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(24)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(24)]))),
         Some(DexExecutionResult::Int(16))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(i32::MIN)]))
         ),
@@ -2083,15 +2077,15 @@ fn builtin_integer_hash_code_returns_the_integer_value() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(37)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(37)]))),
         Some(DexExecutionResult::Int(37))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-4)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-4)]))),
         Some(DexExecutionResult::Int(-4))
     );
 }
@@ -2110,19 +2104,19 @@ fn builtin_integer_signum_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(-42)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(-42)]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(42)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(42)]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(i32::MIN)]))
         ),
@@ -2144,28 +2138,28 @@ fn builtin_long_number_of_trailing_zeros_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(0), DexValue::Long(0)]))
         ),
         Some(DexExecutionResult::Int(64))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(1), DexValue::Long(1)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(8), DexValue::Long(8)]))
         ),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(-8),
@@ -2190,21 +2184,21 @@ fn builtin_long_number_of_leading_zeros_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(0), DexValue::Long(0)]))
         ),
         Some(DexExecutionResult::Int(64))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(1), DexValue::Long(1)]))
         ),
         Some(DexExecutionResult::Int(63))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(1_i64 << 62),
@@ -2214,7 +2208,7 @@ fn builtin_long_number_of_leading_zeros_matches_java_behavior() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(-1),
@@ -2239,7 +2233,7 @@ fn builtin_long_compare_unsigned_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(-1),
@@ -2251,7 +2245,7 @@ fn builtin_long_compare_unsigned_matches_java_behavior() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(2),
@@ -2263,7 +2257,7 @@ fn builtin_long_compare_unsigned_matches_java_behavior() {
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(7),
@@ -2290,14 +2284,14 @@ fn builtin_long_hash_code_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(3), DexValue::Long(3)]))
         ),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(0x0000_0001_0000_0002),
@@ -2307,7 +2301,7 @@ fn builtin_long_hash_code_matches_java_behavior() {
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(-1),
@@ -2332,7 +2326,7 @@ fn builtin_long_signum_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(-20),
@@ -2342,14 +2336,14 @@ fn builtin_long_signum_matches_java_behavior() {
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Long(0), DexValue::Long(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(20),
@@ -2374,7 +2368,7 @@ fn builtin_long_rotate_left_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(1),
@@ -2385,7 +2379,7 @@ fn builtin_long_rotate_left_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(8)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(8),
@@ -2396,7 +2390,7 @@ fn builtin_long_rotate_left_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(4)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(0x4000_0000_0000_0000),
@@ -2422,7 +2416,7 @@ fn builtin_long_rotate_right_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(8),
@@ -2433,7 +2427,7 @@ fn builtin_long_rotate_right_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(1)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(4),
@@ -2444,7 +2438,7 @@ fn builtin_long_rotate_right_matches_java_behavior() {
         Some(DexExecutionResult::Value(DexValue::Long(8)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(i64::MIN),
@@ -2472,7 +2466,7 @@ fn builtin_float_int_bits_to_float_preserves_ieee_bits() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(
                 1.5_f32.to_bits() as i32
@@ -2481,7 +2475,7 @@ fn builtin_float_int_bits_to_float_preserves_ieee_bits() {
         Some(DexExecutionResult::Value(DexValue::Float(1.5)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(
                 f32::INFINITY.to_bits() as i32
@@ -2515,18 +2509,18 @@ fn builtin_float_to_int_bits_matches_java_behavior() {
     let custom_nan_bits = 0x7f80_0001_u32 as i32;
 
     assert_eq!(
-        program.invoke_builtin_method(&raw, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
+        program.invoke_method(&raw, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
         Some(DexExecutionResult::Int(1.5_f32.to_bits() as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &raw,
             Some(&test_invocation(vec![DexValue::Int(custom_nan_bits)]))
         ),
         Some(DexExecutionResult::Int(custom_nan_bits))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &canonical,
             Some(&test_invocation(vec![DexValue::Int(custom_nan_bits)]))
         ),
@@ -2549,11 +2543,11 @@ fn builtin_float_hash_code_matches_java_behavior() {
     let custom_nan_bits = 0x7f80_0001_u32 as i32;
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(1.5)]))),
         Some(DexExecutionResult::Int(1.5_f32.to_bits() as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(custom_nan_bits)]))
         ),
@@ -2575,7 +2569,7 @@ fn builtin_float_compare_matches_java_behavior() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Float(1.0),
@@ -2585,7 +2579,7 @@ fn builtin_float_compare_matches_java_behavior() {
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Float(-0.0),
@@ -2595,7 +2589,7 @@ fn builtin_float_compare_matches_java_behavior() {
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Float(f32::NAN),
@@ -2605,7 +2599,7 @@ fn builtin_float_compare_matches_java_behavior() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Int(f32::NAN.to_bits() as i32),
@@ -2630,11 +2624,11 @@ fn builtin_float_is_nan_accepts_float_and_raw_bits() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(1.0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(1.0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(
                 f32::NAN.to_bits() as i32
@@ -2658,18 +2652,18 @@ fn builtin_float_is_infinite_accepts_float_and_raw_bits() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Float(1.0)]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Float(1.0)]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Float(f32::INFINITY)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Int(
                 f32::NEG_INFINITY.to_bits() as i32
@@ -2695,7 +2689,7 @@ fn builtin_double_is_nan_accepts_raw_wide_bits() {
     let nan_bits = f64::NAN.to_bits() as i64;
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(finite_bits),
@@ -2705,7 +2699,7 @@ fn builtin_double_is_nan_accepts_raw_wide_bits() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(nan_bits),
@@ -2731,7 +2725,7 @@ fn builtin_double_to_string_formats_decimal() {
     let bits = 1.5_f64.to_bits() as i64;
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(bits),
@@ -2760,7 +2754,7 @@ fn builtin_double_to_raw_long_bits_preserves_ieee_payload() {
     let custom_nan_bits = 0x7ff0_0000_0000_0001_u64 as i64;
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(finite_bits),
@@ -2770,7 +2764,7 @@ fn builtin_double_to_raw_long_bits_preserves_ieee_payload() {
         Some(DexExecutionResult::Value(DexValue::Long(finite_bits)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(custom_nan_bits),
@@ -2815,15 +2809,15 @@ fn builtin_decimal_format_symbols_return_root_separators() {
     let symbols_invocation = test_invocation(vec![symbols.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_instance, None),
+        program.invoke_method(&get_instance, None),
         Some(DexExecutionResult::Value(symbols))
     );
     assert_eq!(
-        program.invoke_builtin_method(&decimal_separator, Some(&symbols_invocation)),
+        program.invoke_method(&decimal_separator, Some(&symbols_invocation)),
         Some(DexExecutionResult::Int('.' as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&grouping_separator, Some(&symbols_invocation)),
+        program.invoke_method(&grouping_separator, Some(&symbols_invocation)),
         Some(DexExecutionResult::Int(',' as i32))
     );
 }
@@ -2852,11 +2846,11 @@ fn builtin_system_clock_methods_return_runtime_uptime() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&elapsed_realtime, None),
+        program.invoke_method(&elapsed_realtime, None),
         Some(DexExecutionResult::Value(DexValue::Long(456)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&uptime_millis, None),
+        program.invoke_method(&uptime_millis, None),
         Some(DexExecutionResult::Value(DexValue::Long(456)))
     );
 }
@@ -2876,7 +2870,7 @@ fn builtin_sdk_extensions_get_extension_version_returns_zero() {
     let invocation = test_invocation(vec![DexValue::Int(30)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -2896,7 +2890,7 @@ fn builtin_looper_get_main_looper_returns_bootstrap_reference() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Value(DexValue::Reference(
                 std::rc::Rc::from("Landroid/os/Looper;:main")
             )))
@@ -2922,8 +2916,7 @@ fn builtin_looper_my_looper_is_null_on_a_thread_without_a_looper() {
         class_descriptor: std::rc::Rc::from("Ljava/lang/Thread;"),
     });
 
-    let result =
-        program.with_current_guest_thread(worker, || program.invoke_builtin_method(&method, None));
+    let result = program.with_current_guest_thread(worker, || program.invoke_method(&method, None));
 
     assert_eq!(result, Some(DexExecutionResult::Value(DexValue::Null)));
 }
@@ -2945,7 +2938,7 @@ fn builtin_looper_get_thread_returns_main_thread_reference() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Thread;:main")
         )))
@@ -2966,7 +2959,7 @@ fn builtin_thread_current_thread_returns_main_thread_reference() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Thread;:main")
         )))
@@ -2987,7 +2980,7 @@ fn builtin_thread_interrupted_returns_false_without_interrupt_state() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -3008,7 +3001,7 @@ fn builtin_thread_is_interrupted_returns_false_without_interrupt_state() {
     let thread = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main"));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![thread]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![thread]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -3056,15 +3049,15 @@ fn builtin_thread_uncaught_exception_handler_methods_return_bootstrap_handler() 
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&get_handler, Some(&test_invocation(vec![thread.clone()]))),
+        program.invoke_method(&get_handler, Some(&test_invocation(vec![thread.clone()]))),
         Some(DexExecutionResult::Value(handler.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_default_handler, None),
+        program.invoke_method(&get_default_handler, None),
         Some(DexExecutionResult::Value(handler.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &uncaught_exception,
             Some(&test_invocation(vec![handler, thread, throwable]))
         ),
@@ -3106,7 +3099,7 @@ fn builtin_thread_constructors_return_void() {
 
         assert_eq!(method.proto.descriptor(), descriptor);
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Void)
         );
     }
@@ -3147,7 +3140,7 @@ fn builtin_thread_constructor_stores_target_and_name() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 thread.clone(),
@@ -3191,7 +3184,7 @@ fn builtin_thread_start_marks_thread_started() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&start, Some(&test_invocation(vec![thread.clone()]))),
+        program.invoke_method(&start, Some(&test_invocation(vec![thread.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3223,7 +3216,7 @@ fn builtin_thread_set_daemon_stores_flag() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_daemon,
             Some(&test_invocation(vec![thread.clone(), DexValue::Int(7)]))
         ),
@@ -3262,7 +3255,7 @@ fn builtin_thread_set_context_class_loader_stores_loader() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_context_class_loader,
             Some(&test_invocation(vec![thread.clone(), loader.clone()]))
         ),
@@ -3297,7 +3290,7 @@ fn builtin_thread_set_name_stores_name() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_name,
             Some(&test_invocation(vec![
                 thread.clone(),
@@ -3331,7 +3324,7 @@ fn builtin_thread_get_id_returns_main_thread_id() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(1)))
     );
 }
@@ -3450,42 +3443,42 @@ fn builtin_handler_constructors_store_looper_and_post_delayed_queues_runnable() 
     let message_object = DexValue::Reference(std::rc::Rc::from("listener"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&default_constructor, Some(&default_constructor_invocation)),
+        program.invoke_method(&default_constructor, Some(&default_constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_looper, Some(&get_looper_invocation)),
+        program.invoke_method(&get_looper, Some(&get_looper_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/Looper;:main")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_looper, Some(&default_get_looper_invocation)),
+        program.invoke_method(&get_looper, Some(&default_get_looper_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/Looper;:main")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&post_delayed, Some(&post_invocation)),
+        program.invoke_method(&post_delayed, Some(&post_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&post_delayed, Some(&second_post_invocation)),
+        program.invoke_method(&post_delayed, Some(&second_post_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&post, Some(&immediate_post_invocation)),
+        program.invoke_method(&post, Some(&immediate_post_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&post_at_front, Some(&front_post_invocation)),
+        program.invoke_method(&post_at_front, Some(&front_post_invocation)),
         Some(DexExecutionResult::Int(1))
     );
-    let Some(DexExecutionResult::Value(message)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(message)) = program.invoke_method(
         &obtain_message,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("handler")),
@@ -3567,7 +3560,7 @@ fn builtin_handler_constructors_store_looper_and_post_delayed_queues_runnable() 
         ]
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove_callbacks, Some(&remove_invocation)),
+        program.invoke_method(&remove_callbacks, Some(&remove_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3647,7 +3640,7 @@ fn aosp_messagequeue_androidx_androiduidispatcher_remove_callbacks_uses_runnable
     }
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove_callbacks,
             Some(&test_invocation(vec![handler, remove_dispatcher.clone()]))
         ),
@@ -3720,7 +3713,7 @@ fn long_compare_returns_sign_of_ordering() {
         },
     };
     let compare = |left: i64, right: i64| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(left),
@@ -3751,14 +3744,14 @@ fn integer_max_and_min_mirror_math() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &build("max"),
             Some(&test_invocation(vec![DexValue::Int(-3), DexValue::Int(7)]))
         ),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &build("min"),
             Some(&test_invocation(vec![DexValue::Int(-3), DexValue::Int(7)]))
         ),
@@ -3780,7 +3773,7 @@ fn math_abs_long_mirrors_libcore() {
         },
     };
     let invoke = |value: i64| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(value),
@@ -3808,7 +3801,7 @@ fn system_get_security_manager_is_null_and_inheritable_thread_local_constructs()
     // cite: libcore System.java#getSecurityManager
     // cite: libcore InheritableThreadLocal.java#InheritableThreadLocal
     let program = DexProgram::new(Vec::new());
-    let manager = program.invoke_builtin_method(
+    let manager = program.invoke_method(
         &test_method(
             "Ljava/lang/System;",
             "getSecurityManager",
@@ -3819,7 +3812,7 @@ fn system_get_security_manager_is_null_and_inheritable_thread_local_constructs()
     );
     assert_eq!(manager, Some(DexExecutionResult::Value(DexValue::Null)));
     let local = program.allocate_object("Ljava/lang/InheritableThreadLocal;".to_owned());
-    let constructed = program.invoke_builtin_method(
+    let constructed = program.invoke_method(
         &test_method("Ljava/lang/InheritableThreadLocal;", "<init>", "V", &[]),
         Some(&test_invocation(vec![local])),
     );
@@ -3840,11 +3833,11 @@ fn parse_long_date_parse_and_equals_ignore_case_null_follow_libcore() {
         &["Ljava/lang/String;"],
     );
     assert_eq!(
-        program.invoke_builtin_method(&parse_long, Some(&test_invocation(vec![text("2595")]))),
+        program.invoke_method(&parse_long, Some(&test_invocation(vec![text("2595")]))),
         Some(DexExecutionResult::Value(DexValue::Long(2595)))
     );
     assert!(matches!(
-        program.invoke_builtin_method(&parse_long, Some(&test_invocation(vec![text("25x")]))),
+        program.invoke_method(&parse_long, Some(&test_invocation(vec![text("25x")]))),
         Some(DexExecutionResult::Throw(_))
     ));
     let equals_ignore_case = test_method(
@@ -3854,7 +3847,7 @@ fn parse_long_date_parse_and_equals_ignore_case_null_follow_libcore() {
         &["Ljava/lang/String;"],
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &equals_ignore_case,
             Some(&test_invocation(vec![text("GET"), DexValue::Int(0)]))
         ),
@@ -3862,7 +3855,7 @@ fn parse_long_date_parse_and_equals_ignore_case_null_follow_libcore() {
     );
     let date_parse = test_method("Ljava/util/Date;", "parse", "J", &["Ljava/lang/String;"]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &date_parse,
             Some(&test_invocation(vec![text(
                 "Thu, 17 Dec 2026 09:00:00 GMT"
@@ -3887,7 +3880,7 @@ fn tree_map_with_case_insensitive_order_matches_keys_through_the_comparator() {
     ));
     let call = |name: &str, proto_return: &str, parameters: &[&str], arguments: Vec<DexValue>| {
         let method = test_method("Ljava/util/TreeMap;", name, proto_return, parameters);
-        program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+        program.invoke_method(&method, Some(&test_invocation(arguments)))
     };
 
     assert_eq!(
@@ -3960,9 +3953,9 @@ fn crc32_and_short_reverse_bytes_follow_libcore() {
     let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
     let update = test_method("Ljava/util/zip/CRC32;", "update", "V", &["I"]);
     let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
-    program.invoke_builtin_method(&init, Some(&test_invocation(vec![crc.clone()])));
+    program.invoke_method(&init, Some(&test_invocation(vec![crc.clone()])));
     for byte in b"123456789" {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &update,
             Some(&test_invocation(vec![
                 crc.clone(),
@@ -3971,19 +3964,19 @@ fn crc32_and_short_reverse_bytes_follow_libcore() {
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&test_invocation(vec![crc]))),
+        program.invoke_method(&get_value, Some(&test_invocation(vec![crc]))),
         Some(DexExecutionResult::Value(DexValue::Long(0xCBF4_3926)))
     );
     let reverse = test_method("Ljava/lang/Short;", "reverseBytes", "S", &["S"]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &reverse,
             Some(&test_invocation(vec![DexValue::Int(0x0102)]))
         ),
         Some(DexExecutionResult::Int(0x0201))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &reverse,
             Some(&test_invocation(vec![DexValue::Int(0x00ff)]))
         ),
@@ -4011,11 +4004,11 @@ fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
             .collect(),
     );
     let output = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 3]);
-    program.invoke_builtin_method(
+    program.invoke_method(
         &method("<init>", "V", &["Z"]),
         Some(&test_invocation(vec![inflater.clone(), DexValue::Int(1)])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &method("setInput", "V", &["[B", "I", "I"]),
         Some(&test_invocation(vec![
             inflater.clone(),
@@ -4027,7 +4020,7 @@ fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
     let inflate = method("inflate", "I", &["[B", "I", "I"]);
     let mut text = Vec::new();
     for _ in 0..4 {
-        let Some(DexExecutionResult::Int(count)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Int(count)) = program.invoke_method(
             &inflate,
             Some(&test_invocation(vec![
                 inflater.clone(),
@@ -4048,14 +4041,14 @@ fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
     }
     assert_eq!(text, b"hello");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method("finished", "Z", &[]),
             Some(&test_invocation(vec![inflater.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method("getRemaining", "I", &[]),
             Some(&test_invocation(vec![inflater]))
         ),
@@ -4085,12 +4078,12 @@ fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
         test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
     };
     let call_bool = |name: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method(name, "Z", &[]),
             Some(&test_invocation(vec![inflater.clone()])),
         ) == Some(DexExecutionResult::Int(1))
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &method("<init>", "V", &["Z"]),
         Some(&test_invocation(vec![inflater.clone(), DexValue::Int(1)])),
     );
@@ -4111,7 +4104,7 @@ fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
                 .map(|byte| DexValue::Int(i32::from(*byte as i8)))
                 .collect(),
         );
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method("setInput", "V", &["[B", "I", "I"]),
             Some(&test_invocation(vec![
                 inflater.clone(),
@@ -4121,7 +4114,7 @@ fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
             ])),
         );
         while !call_bool("needsInput") && !call_bool("finished") {
-            let Some(DexExecutionResult::Int(count)) = program.invoke_builtin_method(
+            let Some(DexExecutionResult::Int(count)) = program.invoke_method(
                 &inflate,
                 Some(&test_invocation(vec![
                     inflater.clone(),
@@ -4141,7 +4134,7 @@ fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
             }
         }
         if call_bool("finished") {
-            at_finish = program.invoke_builtin_method(
+            at_finish = program.invoke_method(
                 &method("getRemaining", "I", &[]),
                 Some(&test_invocation(vec![inflater.clone()])),
             );
@@ -4166,7 +4159,7 @@ fn message_digest_update_in_chunks_equals_one_shot_digest_without_guest_copies()
         "Ljava/security/MessageDigest;",
         &["Ljava/lang/String;"],
     );
-    let Some(DexExecutionResult::Value(digest)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(digest)) = program.invoke_method(
         &get_instance,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "SHA-256",
@@ -4183,10 +4176,10 @@ fn message_digest_update_in_chunks_equals_one_shot_digest_without_guest_copies()
                 .map(|byte| DexValue::Int(i32::from(*byte)))
                 .collect(),
         );
-        program.invoke_builtin_method(&update, Some(&test_invocation(vec![digest.clone(), array])));
+        program.invoke_method(&update, Some(&test_invocation(vec![digest.clone(), array])));
     }
     let Some(DexExecutionResult::Value(result)) =
-        program.invoke_builtin_method(&finish, Some(&test_invocation(vec![digest])))
+        program.invoke_method(&finish, Some(&test_invocation(vec![digest])))
     else {
         panic!("digest should return a byte array");
     };
@@ -4216,7 +4209,7 @@ fn crc32_update_range_over_chunks_equals_the_one_shot_crc() {
     let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
     let update = test_method("Ljava/util/zip/Checksum;", "update", "V", &["[B", "I", "I"]);
     let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
-    program.invoke_builtin_method(&init, Some(&test_invocation(vec![crc.clone()])));
+    program.invoke_method(&init, Some(&test_invocation(vec![crc.clone()])));
     let array = program.allocate_filled_array(
         "[B".to_owned(),
         data.iter()
@@ -4225,7 +4218,7 @@ fn crc32_update_range_over_chunks_equals_the_one_shot_crc() {
     );
     for start in (0..data.len()).step_by(4098) {
         let length = 4098.min(data.len() - start);
-        program.invoke_builtin_method(
+        program.invoke_method(
             &update,
             Some(&test_invocation(vec![
                 crc.clone(),
@@ -4238,7 +4231,7 @@ fn crc32_update_range_over_chunks_equals_the_one_shot_crc() {
     let mut expected = flate2::Crc::new();
     expected.update(&data);
     assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&test_invocation(vec![crc]))),
+        program.invoke_method(&get_value, Some(&test_invocation(vec![crc]))),
         Some(DexExecutionResult::Value(DexValue::Long(i64::from(
             expected.sum()
         ))))
@@ -4258,24 +4251,24 @@ fn heap_byte_buffer_array_aliases_the_buffer_contents() {
     let array_method = test_method("Ljava/nio/ByteBuffer;", "array", "[B", &[]);
     let get = test_method("Ljava/nio/ByteBuffer;", "get", "B", &["I"]);
     let Some(DexExecutionResult::Value(buffer)) =
-        program.invoke_builtin_method(&allocate, Some(&test_invocation(vec![DexValue::Int(4)])))
+        program.invoke_method(&allocate, Some(&test_invocation(vec![DexValue::Int(4)])))
     else {
         panic!("allocate should return a buffer");
     };
     let Some(DexExecutionResult::Value(first)) =
-        program.invoke_builtin_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
+        program.invoke_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
     else {
         panic!("array should return the backing array");
     };
     let Some(DexExecutionResult::Value(second)) =
-        program.invoke_builtin_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
+        program.invoke_method(&array_method, Some(&test_invocation(vec![buffer.clone()])))
     else {
         panic!("array should return the backing array");
     };
     assert_eq!(first, second);
     assert!(program.array_set(&first, 1, DexValue::Int(7)));
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![buffer, DexValue::Int(1)]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![buffer, DexValue::Int(1)]))),
         Some(DexExecutionResult::Int(7))
     );
 }
@@ -4311,7 +4304,7 @@ fn package_manager_system_available_features_is_an_array_consistent_with_has_sys
         "Landroid/content/pm/PackageManager;.bootstrap",
     ));
     let Some(DexExecutionResult::Value(features)) =
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![manager])))
+        program.invoke_method(&method, Some(&test_invocation(vec![manager])))
     else {
         panic!("features array expected");
     };
@@ -4343,7 +4336,7 @@ fn package_manager_system_available_features_is_an_array_consistent_with_has_sys
         ("android.hardware.camera", 0),
     ] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &has_feature,
                 Some(&test_invocation(vec![
                     manager.clone(),
@@ -4385,7 +4378,7 @@ fn arrays_copy_of_range_bytes_copies_and_zero_pads() {
     let method = test_method("Ljava/util/Arrays;", "copyOfRange", "[B", &["[B", "I", "I"]);
     let source =
         program.allocate_filled_array("[B".to_owned(), (1..=4).map(DexValue::Int).collect());
-    let Some(DexExecutionResult::Value(copy)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(copy)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             source,
@@ -4411,7 +4404,7 @@ fn arrays_copy_of_range_bytes_copies_and_zero_pads() {
 fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
     // cite: libcore DigestInputStream.java#read
     let program = DexProgram::new(Vec::new());
-    let Some(DexExecutionResult::Value(digest)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(digest)) = program.invoke_method(
         &test_method(
             "Ljava/security/MessageDigest;",
             "getInstance",
@@ -4432,12 +4425,12 @@ fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
             .collect(),
     );
     let inner = program.allocate_object("Ljava/io/ByteArrayInputStream;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &test_method("Ljava/io/ByteArrayInputStream;", "<init>", "V", &["[B"]),
         Some(&test_invocation(vec![inner.clone(), content])),
     );
     let stream = program.allocate_object("Ljava/security/DigestInputStream;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &test_method(
             "Ljava/security/DigestInputStream;",
             "<init>",
@@ -4452,7 +4445,7 @@ fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
     );
     let buffer = program.allocate_filled_array("[B".to_owned(), vec![DexValue::Int(0); 8]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/security/DigestInputStream;",
                 "read",
@@ -4469,7 +4462,7 @@ fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/security/DigestInputStream;",
                 "read",
@@ -4485,7 +4478,7 @@ fn digest_input_stream_updates_the_digest_with_the_bytes_read() {
         ),
         Some(DexExecutionResult::Int(-1))
     );
-    let Some(DexExecutionResult::Value(result)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(result)) = program.invoke_method(
         &test_method("Ljava/security/MessageDigest;", "digest", "[B", &[]),
         Some(&test_invocation(vec![digest])),
     ) else {
@@ -4519,7 +4512,7 @@ fn builtin_math_min_double_matches_java_behavior() {
     };
     let min = |left: f64, right: f64| {
         let (left, right) = (left.to_bits() as i64, right.to_bits() as i64);
-        let Some(DexExecutionResult::Value(DexValue::Long(bits))) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(DexValue::Long(bits))) = program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Long(left),
@@ -4553,7 +4546,7 @@ fn package_installer_commit_without_data_reports_invalid_failure_once() {
                 parameters: params.iter().map(|p| (*p).to_owned()).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
     let installer = program.allocate_object("Landroid/content/pm/PackageInstaller;".to_owned());
     let params_class = "Landroid/content/pm/PackageInstaller$SessionParams;";
@@ -4655,7 +4648,7 @@ fn unregister_receiver_removes_the_registration_and_rejects_an_unknown_receiver(
                 parameters: params.iter().map(|p| (*p).to_owned()).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
     let context = program.allocate_object("Landroid/content/Context;".to_owned());
     let receiver = program.allocate_object("Landroid/content/BroadcastReceiver;".to_owned());
@@ -4699,7 +4692,7 @@ fn intent_without_extras_returns_null_for_parcelable_and_string_list_extras() {
                 parameters: params.iter().map(|p| (*p).to_owned()).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     assert_eq!(
@@ -4729,7 +4722,7 @@ fn builtin_process_is_isolated_uid_covers_both_isolated_ranges_for_every_user() 
     let program = DexProgram::new(Vec::new());
     let is_isolated = |uid: i32| {
         let method = test_method("Landroid/os/Process;", "isIsolated", "Z", &["I"]);
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(uid)])))
+        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(uid)])))
     };
 
     assert_eq!(is_isolated(99000), Some(DexExecutionResult::Int(1)));
@@ -4740,7 +4733,7 @@ fn builtin_process_is_isolated_uid_covers_both_isolated_ranges_for_every_user() 
 
     let own = test_method("Landroid/os/Process;", "isIsolated", "Z", &[]);
     assert_eq!(
-        program.invoke_builtin_method(&own, None),
+        program.invoke_method(&own, None),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -4765,11 +4758,11 @@ fn builtin_thread_default_uncaught_exception_handler_returns_the_one_that_was_se
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&set, Some(&test_invocation(vec![handler.clone()]))),
+        program.invoke_method(&set, Some(&test_invocation(vec![handler.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(Vec::new()))),
+        program.invoke_method(&get, Some(&test_invocation(Vec::new()))),
         Some(DexExecutionResult::Value(handler))
     );
 }
@@ -4788,7 +4781,7 @@ fn builtin_default_database_error_handler_constructor_returns_void() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&init, Some(&test_invocation(vec![handler]))),
+        program.invoke_method(&init, Some(&test_invocation(vec![handler]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -4829,13 +4822,13 @@ fn builtin_result_receiver_without_a_handler_calls_the_overriding_on_receive_res
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![receiver.clone(), DexValue::Null]))
         ),
         Some(DexExecutionResult::Void)
     );
-    let sent = program.invoke_builtin_method(
+    let sent = program.invoke_method(
         &send,
         Some(&test_invocation(vec![
             receiver,
@@ -4861,7 +4854,7 @@ fn builtin_unsafe_get_unsafe_denies_application_callers() {
     let program = DexProgram::new(Vec::new());
     let method = test_method("Lsun/misc/Unsafe;", "getUnsafe", "Lsun/misc/Unsafe;", &[]);
 
-    let result = program.invoke_builtin_method(&method, Some(&test_invocation(Vec::new())));
+    let result = program.invoke_method(&method, Some(&test_invocation(Vec::new())));
 
     let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = result else {
         panic!("getUnsafe should throw, got {result:?}");
@@ -4886,7 +4879,7 @@ fn builtin_class_get_declared_fields_lists_framework_static_fields() {
     let class = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lsun/misc/Unsafe;"));
 
     let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![class])))
+        program.invoke_method(&method, Some(&test_invocation(vec![class])))
     else {
         panic!("getDeclaredFields should return an array");
     };
@@ -4960,7 +4953,7 @@ fn do_privileged(
         &[action_type],
     );
     let action = program.allocate_object_descriptor(class);
-    program.invoke_builtin_method(&method, Some(&test_invocation(vec![action])))
+    program.invoke_method(&method, Some(&test_invocation(vec![action])))
 }
 
 // cite: libcore AccessController.java#doPrivileged
@@ -5007,7 +5000,7 @@ fn builtin_access_controller_wraps_an_exception_action_failure() {
         &[],
     );
     let Some(DexExecutionResult::Value(cause)) =
-        program.invoke_builtin_method(&get_exception, Some(&test_invocation(vec![wrapper])))
+        program.invoke_method(&get_exception, Some(&test_invocation(vec![wrapper])))
     else {
         panic!("getException should return the cause");
     };
@@ -5060,7 +5053,7 @@ fn builtin_file_observer_constructs_and_stops_but_start_watching_is_a_missing_pr
     let program = DexProgram::new(Vec::new());
     let observer = program.allocate_object_descriptor("Landroid/os/FileObserver;");
     let call = |name: &str, parameters: &[&str], arguments: Vec<DexValue>| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method("Landroid/os/FileObserver;", name, "V", parameters),
             Some(&test_invocation(arguments)),
         )

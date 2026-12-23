@@ -1535,12 +1535,12 @@ fn builtin_array_clone_copies_values_to_distinct_array() {
     let invocation = test_invocation(vec![array.clone()]);
 
     let Some(DexExecutionResult::Value(cloned)) =
-        program.invoke_builtin_method(&array_clone, Some(&invocation))
+        program.invoke_method(&array_clone, Some(&invocation))
     else {
         panic!("array clone did not return a cloned array");
     };
     let Some(DexExecutionResult::Value(object_cloned)) =
-        program.invoke_builtin_method(&object_clone, Some(&invocation))
+        program.invoke_method(&object_clone, Some(&invocation))
     else {
         panic!("Object.clone did not return a cloned array");
     };
@@ -1574,7 +1574,7 @@ fn art_array_clone_preserves_receiver_runtime_class() {
     );
 
     let Some(DexExecutionResult::Value(cloned)) =
-        program.invoke_builtin_method(&array_clone, Some(&test_invocation(vec![array.clone()])))
+        program.invoke_method(&array_clone, Some(&test_invocation(vec![array.clone()])))
     else {
         panic!("array clone did not return a cloned array");
     };

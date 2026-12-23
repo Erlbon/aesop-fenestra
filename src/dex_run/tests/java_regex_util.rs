@@ -77,7 +77,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         },
     };
 
-    let Some(DexExecutionResult::Value(pattern)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(pattern)) = program.invoke_method(
         &compile,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             r"\d+".to_owned(),
@@ -90,7 +90,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         Some("Ljava/util/regex/Pattern;")
     );
 
-    let Some(DexExecutionResult::Value(matcher)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(matcher)) = program.invoke_method(
         &matcher_method,
         Some(&test_invocation(vec![
             pattern.clone(),
@@ -104,7 +104,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         Some("Ljava/util/regex/Matcher;")
     );
 
-    let Some(DexExecutionResult::Value(returned_pattern)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(returned_pattern)) = program.invoke_method(
         &matcher_pattern,
         Some(&test_invocation(vec![matcher.clone()])),
     ) else {
@@ -114,7 +114,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         value_class_descriptor(&returned_pattern),
         Some("Ljava/util/regex/Pattern;")
     );
-    let Some(DexExecutionResult::Value(returned_pattern_matcher)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(returned_pattern_matcher)) = program.invoke_method(
         &matcher_method,
         Some(&test_invocation(vec![
             returned_pattern,
@@ -124,7 +124,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         panic!("returned Pattern should create a Matcher object");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &find,
             Some(&test_invocation(vec![returned_pattern_matcher]))
         ),
@@ -132,35 +132,35 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&find, Some(&test_invocation(vec![matcher.clone()]))),
+        program.invoke_method(&find, Some(&test_invocation(vec![matcher.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&group, Some(&test_invocation(vec![matcher.clone()]))),
+        program.invoke_method(&group, Some(&test_invocation(vec![matcher.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("12")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&start, Some(&test_invocation(vec![matcher.clone()]))),
+        program.invoke_method(&start, Some(&test_invocation(vec![matcher.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&end, Some(&test_invocation(vec![matcher.clone()]))),
+        program.invoke_method(&end, Some(&test_invocation(vec![matcher.clone()]))),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&find, Some(&test_invocation(vec![matcher.clone()]))),
+        program.invoke_method(&find, Some(&test_invocation(vec![matcher.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&group, Some(&test_invocation(vec![matcher]))),
+        program.invoke_method(&group, Some(&test_invocation(vec![matcher]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("34")
         )))
     );
 
-    let Some(DexExecutionResult::Value(matcher_from)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(matcher_from)) = program.invoke_method(
         &matcher_method,
         Some(&test_invocation(vec![
             pattern,
@@ -170,7 +170,7 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         panic!("Pattern.matcher should return a Matcher object");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &find_from,
             Some(&test_invocation(vec![
                 matcher_from.clone(),
@@ -180,17 +180,17 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&group, Some(&test_invocation(vec![matcher_from.clone()]))),
+        program.invoke_method(&group, Some(&test_invocation(vec![matcher_from.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("34")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&start, Some(&test_invocation(vec![matcher_from.clone()]))),
+        program.invoke_method(&start, Some(&test_invocation(vec![matcher_from.clone()]))),
         Some(DexExecutionResult::Int(6))
     );
     assert_eq!(
-        program.invoke_builtin_method(&end, Some(&test_invocation(vec![matcher_from]))),
+        program.invoke_method(&end, Some(&test_invocation(vec![matcher_from]))),
         Some(DexExecutionResult::Int(8))
     );
 }
@@ -227,14 +227,13 @@ fn builtin_calendar_computes_gregorian_fields_from_millis() {
             parameters: vec!["I".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(cal)) = program.invoke_builtin_method(&get_instance, None)
-    else {
+    let Some(DexExecutionResult::Value(cal)) = program.invoke_method(&get_instance, None) else {
         panic!("Calendar.getInstance() should return a Calendar object");
     };
     assert!(matches!(cal, DexValue::Object(_)));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_time_in_millis,
             Some(&test_invocation(vec![
                 cal.clone(),
@@ -244,28 +243,28 @@ fn builtin_calendar_computes_gregorian_fields_from_millis() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![cal.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(2024))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![cal.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Int(11))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![cal.clone(), DexValue::Int(5)]))
         ),
         Some(DexExecutionResult::Int(10))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![
                 cal.clone(),
@@ -275,14 +274,14 @@ fn builtin_calendar_computes_gregorian_fields_from_millis() {
         Some(DexExecutionResult::Int(12))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![cal.clone(), DexValue::Int(12)]))
         ),
         Some(DexExecutionResult::Int(10))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![cal, DexValue::Int(13)]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![cal, DexValue::Int(13)]))),
         Some(DexExecutionResult::Int(15))
     );
 }
@@ -302,7 +301,7 @@ fn builtin_kotlin_platform_random_returns_bootstrap_random() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Value(DexValue::Reference(
                 std::rc::Rc::from("Ljava/util/Random;.bootstrap")
             )))
@@ -338,21 +337,18 @@ fn libcore_random_next_int_bound_uses_next_31_seed_sequence() {
     let invalid_bound = test_invocation(vec![random, DexValue::Int(0)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(47904))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(54489))
     );
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invalid_bound)),
-        None
-    );
+    assert_eq!(program.invoke_method(&method, Some(&invalid_bound)), None);
 }
 
 // cite: libcore Random.java#Random, nextInt, next
@@ -382,11 +378,11 @@ fn libcore_random_next_int_no_arg_uses_next_32_seed_sequence() {
     let invocation = test_invocation(vec![random]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&next_int, Some(&invocation)),
+        program.invoke_method(&next_int, Some(&invocation)),
         Some(DexExecutionResult::Int(-1155484576))
     );
 }
@@ -406,7 +402,7 @@ fn pattern_quote_wraps_literal_and_escapes_embedded_terminator() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "a.b"
@@ -417,7 +413,7 @@ fn pattern_quote_wraps_literal_and_escapes_embedded_terminator() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "a\\Eb"
@@ -443,7 +439,7 @@ fn pattern_compile_with_flags_accepts_quoted_navigation_deep_link_pattern() {
         },
     };
 
-    let result = program.invoke_builtin_method(
+    let result = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from(
@@ -500,7 +496,7 @@ fn builtin_matcher_matches_forces_lazy_optional_group_to_span_whole_input() {
         },
     };
 
-    let Some(DexExecutionResult::Value(pattern)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(pattern)) = program.invoke_method(
         &compile,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "(.+?)?",
@@ -508,7 +504,7 @@ fn builtin_matcher_matches_forces_lazy_optional_group_to_span_whole_input() {
     ) else {
         panic!("Pattern.compile did not return a pattern");
     };
-    let Some(DexExecutionResult::Value(matcher)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(matcher)) = program.invoke_method(
         &matcher_method,
         Some(&test_invocation(vec![
             pattern,
@@ -519,7 +515,7 @@ fn builtin_matcher_matches_forces_lazy_optional_group_to_span_whole_input() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&matches, Some(&test_invocation(vec![matcher]))),
+        program.invoke_method(&matches, Some(&test_invocation(vec![matcher]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -530,7 +526,7 @@ fn matcher_region_looking_at_with_default_and_kotlin_match_at_bounds() {
     let program = DexProgram::new(Vec::new());
     let call = |class: &str, name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
         program
-            .invoke_builtin_method(
+            .invoke_method(
                 &test_method(class, name, ret, params),
                 Some(&test_invocation(args)),
             )
@@ -631,7 +627,7 @@ fn pattern_supports_lookbehind_and_backreferences() {
                 parameters: vec!["Ljava/lang/String;".to_owned()],
             },
         };
-        let Some(DexExecutionResult::Value(pattern)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(pattern)) = program.invoke_method(
             &compile,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 pattern,
@@ -639,7 +635,7 @@ fn pattern_supports_lookbehind_and_backreferences() {
         ) else {
             panic!("Pattern.compile should accept {pattern}");
         };
-        let Some(DexExecutionResult::Value(matcher)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(matcher)) = program.invoke_method(
             &matcher,
             Some(&test_invocation(vec![
                 pattern,
@@ -648,7 +644,7 @@ fn pattern_supports_lookbehind_and_backreferences() {
         ) else {
             panic!("Pattern.matcher should return a Matcher");
         };
-        program.invoke_builtin_method(
+        program.invoke_method(
             &replace_all,
             Some(&test_invocation(vec![
                 matcher,

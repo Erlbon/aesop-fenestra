@@ -25,7 +25,7 @@ fn call(
     id: &DexMethodId,
     arguments: Vec<DexValue>,
 ) -> Option<DexExecutionResult> {
-    program.invoke_builtin_method(id, Some(&test_invocation(arguments)))
+    program.invoke_method(id, Some(&test_invocation(arguments)))
 }
 
 fn value(result: Option<DexExecutionResult>) -> DexValue {

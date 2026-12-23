@@ -16,7 +16,7 @@ fn builtin_ui_mode_manager_returns_normal_mode() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Int(1))
         );
     }
@@ -39,7 +39,7 @@ fn builtin_app_ops_permission_to_op_returns_null() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -64,7 +64,7 @@ fn builtin_location_manager_reports_providers_disabled() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -83,7 +83,7 @@ fn builtin_fragment_manager_find_fragment_by_tag_returns_null() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -135,12 +135,12 @@ fn builtin_fragment_transaction_flow_returns_expected_values() {
         },
     };
 
-    let tx = match program.invoke_builtin_method(&begin, Some(&test_invocation(vec![fm.clone()]))) {
+    let tx = match program.invoke_method(&begin, Some(&test_invocation(vec![fm.clone()]))) {
         Some(DexExecutionResult::Value(v)) => v,
         other => panic!("expected FragmentTransaction object, got {other:?}"),
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![
                 tx.clone(),
@@ -151,15 +151,15 @@ fn builtin_fragment_transaction_flow_returns_expected_values() {
         Some(DexExecutionResult::Value(tx.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&commit, Some(&test_invocation(vec![tx]))),
+        program.invoke_method(&commit, Some(&test_invocation(vec![tx]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&execute, Some(&test_invocation(vec![fm.clone()]))),
+        program.invoke_method(&execute, Some(&test_invocation(vec![fm.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&execute, Some(&test_invocation(vec![fm]))),
+        program.invoke_method(&execute, Some(&test_invocation(vec![fm]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -178,7 +178,7 @@ fn builtin_fragment_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -893,7 +893,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 left.clone(),
@@ -904,7 +904,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 right.clone(),
@@ -915,25 +915,25 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&ordinal, Some(&test_invocation(vec![right.clone()]))),
+        program.invoke_method(&ordinal, Some(&test_invocation(vec![right.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![left.clone(), right.clone()]))
         ),
         Some(DexExecutionResult::Int(-2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to_object,
             Some(&test_invocation(vec![right.clone(), left.clone()]))
         ),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&name, Some(&test_invocation(vec![left]))),
+        program.invoke_method(&name, Some(&test_invocation(vec![left]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("LEFT")
         )))
@@ -944,7 +944,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         class_descriptor: std::rc::Rc::from("Lexample/State;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_of,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),
@@ -961,7 +961,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
     };
     program.write_stored_static_field(&right_field, right_field_value());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_of,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),
@@ -971,7 +971,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Value(right_field_value()))
     );
 
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &value_of,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),

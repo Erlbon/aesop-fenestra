@@ -33,11 +33,11 @@ fn builtin_base_adapter_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &item_view_type,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("adapter")),
@@ -47,7 +47,7 @@ fn builtin_base_adapter_constructor_returns_void() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &view_type_count,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("adapter")
@@ -111,19 +111,19 @@ fn builtin_data_set_observer_constructor_and_callbacks_return_void() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&on_changed, None),
+        program.invoke_method(&on_changed, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&on_invalidated, None),
+        program.invoke_method(&on_invalidated, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &register_observer,
             Some(&test_invocation(vec![adapter.clone(), observer.clone()]))
         ),
@@ -134,7 +134,7 @@ fn builtin_data_set_observer_constructor_and_callbacks_return_void() {
         Some(observer.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &unregister_observer,
             Some(&test_invocation(vec![adapter.clone(), observer]))
         ),
@@ -236,21 +236,21 @@ fn builtin_abs_list_view_cache_color_hint_round_trips() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_cache_color_hint,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_cache_color_hint,
             Some(&test_invocation(vec![list_view.clone(), DexValue::Int(16)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_cache_color_hint,
             Some(&test_invocation(vec![list_view]))
         ),
@@ -258,7 +258,7 @@ fn builtin_abs_list_view_cache_color_hint_round_trips() {
     );
     let list_view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ListView;:popup"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_scroll_listener,
             Some(&test_invocation(vec![
                 list_view.clone(),
@@ -272,7 +272,7 @@ fn builtin_abs_list_view_cache_color_hint_round_trips() {
         Some(scroll_listener)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_list_padding_top,
             Some(&test_invocation(vec![list_view]))
         ),
@@ -280,21 +280,21 @@ fn builtin_abs_list_view_cache_color_hint_round_trips() {
     );
     let list_view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ListView;:popup"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_divider_height,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_divider_height,
             Some(&test_invocation(vec![list_view.clone(), DexValue::Int(3)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_divider_height, Some(&test_invocation(vec![list_view]))),
+        program.invoke_method(&get_divider_height, Some(&test_invocation(vec![list_view]))),
         Some(DexExecutionResult::Int(3))
     );
     let list_view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ListView;:popup"));
@@ -302,28 +302,28 @@ fn builtin_abs_list_view_cache_color_hint_round_trips() {
         "Landroid/graphics/drawable/Drawable;:divider",
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_divider,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_divider,
             Some(&test_invocation(vec![list_view.clone(), divider.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_divider,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(divider))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_in_touch_mode, Some(&test_invocation(vec![list_view]))),
+        program.invoke_method(&is_in_touch_mode, Some(&test_invocation(vec![list_view]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -345,7 +345,7 @@ fn builtin_horizontal_scroll_view_full_scroll_records_requested_edge() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &full_scroll,
             Some(&test_invocation(vec![
                 scroll_view.clone(),
@@ -359,7 +359,7 @@ fn builtin_horizontal_scroll_view_full_scroll_records_requested_edge() {
         Some(DexValue::Int(i32::MAX))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &full_scroll,
             Some(&test_invocation(vec![
                 scroll_view.clone(),
@@ -399,21 +399,21 @@ fn builtin_adapter_view_adapter_round_trips() {
     let adapter = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ListAdapter;:popup"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_adapter,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_adapter,
             Some(&test_invocation(vec![list_view.clone(), adapter.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_adapter, Some(&test_invocation(vec![list_view]))),
+        program.invoke_method(&get_adapter, Some(&test_invocation(vec![list_view]))),
         Some(DexExecutionResult::Value(adapter))
     );
 }
@@ -484,14 +484,14 @@ fn builtin_adapter_view_item_listeners_round_trip() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_click_listener,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_click_listener,
             Some(&test_invocation(vec![
                 list_view.clone(),
@@ -501,21 +501,21 @@ fn builtin_adapter_view_item_listeners_round_trip() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_click_listener,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(click_listener))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_selected_listener,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_selected_listener,
             Some(&test_invocation(vec![
                 list_view.clone(),
@@ -525,28 +525,28 @@ fn builtin_adapter_view_item_listeners_round_trip() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_selected_listener,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Value(selected_listener))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_selected_item_position,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_selection,
             Some(&test_invocation(vec![list_view.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_selected_item_position,
             Some(&test_invocation(vec![list_view]))
         ),
@@ -568,7 +568,7 @@ fn builtin_view_widget_context_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("frame")),
@@ -732,15 +732,15 @@ fn builtin_popup_window_constructor_returns_void() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_background, Some(&test_invocation(vec![popup.clone()]))),
+        program.invoke_method(&get_background, Some(&test_invocation(vec![popup.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_overlap_anchor,
             Some(&test_invocation(vec![popup.clone(), DexValue::Int(1)]))
         ),
@@ -751,32 +751,32 @@ fn builtin_popup_window_constructor_returns_void() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_background,
             Some(&test_invocation(vec![popup.clone(), drawable.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_background, Some(&test_invocation(vec![popup.clone()]))),
+        program.invoke_method(&get_background, Some(&test_invocation(vec![popup.clone()]))),
         Some(DexExecutionResult::Value(drawable))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_input_method_mode,
             Some(&test_invocation(vec![popup.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_input_method_mode,
             Some(&test_invocation(vec![popup.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_input_method_mode,
             Some(&test_invocation(vec![popup.clone()]))
         ),
@@ -784,7 +784,7 @@ fn builtin_popup_window_constructor_returns_void() {
     );
     // cite: frameworks-base PopupWindow.java#getMaxAvailableHeight
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_max_available_height,
             Some(&test_invocation(vec![
                 popup.clone(),
@@ -796,14 +796,14 @@ fn builtin_popup_window_constructor_returns_void() {
         None
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_background,
             Some(&test_invocation(vec![popup.clone(), DexValue::Null]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_max_available_height,
             Some(&test_invocation(vec![
                 popup.clone(),
@@ -815,28 +815,28 @@ fn builtin_popup_window_constructor_returns_void() {
         Some(DexExecutionResult::Int(748))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_window_layout_type,
             Some(&test_invocation(vec![popup.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_window_layout_type,
             Some(&test_invocation(vec![popup.clone(), DexValue::Int(1002)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_window_layout_type,
             Some(&test_invocation(vec![popup.clone()]))
         ),
         Some(DexExecutionResult::Int(1002))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_is_clipped_to_screen,
             Some(&test_invocation(vec![popup.clone(), DexValue::Int(1)]))
         ),
@@ -847,7 +847,7 @@ fn builtin_popup_window_constructor_returns_void() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_epicenter_bounds,
             Some(&test_invocation(vec![popup.clone()]))
         ),
@@ -855,21 +855,21 @@ fn builtin_popup_window_constructor_returns_void() {
     );
     let epicenter = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Rect;:popup"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_epicenter_bounds,
             Some(&test_invocation(vec![popup.clone(), epicenter.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_epicenter_bounds,
             Some(&test_invocation(vec![popup.clone()]))
         ),
         Some(DexExecutionResult::Value(epicenter))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_content_view,
             Some(&test_invocation(vec![popup.clone()]))
         ),
@@ -877,21 +877,21 @@ fn builtin_popup_window_constructor_returns_void() {
     );
     let content_view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:popup-content"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![popup.clone(), content_view.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_content_view,
             Some(&test_invocation(vec![popup.clone()]))
         ),
         Some(DexExecutionResult::Value(content_view))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_showing, Some(&test_invocation(vec![popup]))),
+        program.invoke_method(&is_showing, Some(&test_invocation(vec![popup]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1034,7 +1034,7 @@ fn popup_window_available_height_subtracts_background_padding() {
 
     let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Landroid/graphics/drawable/InsetDrawable;",
                 "<init>",
@@ -1086,7 +1086,7 @@ fn popup_menu_constructor_records_anchor_and_get_menu_returns_a_menu_reference()
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 popup.clone(),
@@ -1106,7 +1106,7 @@ fn popup_menu_constructor_records_anchor_and_get_menu_returns_a_menu_reference()
             parameters: Vec::new(),
         },
     };
-    let menu = program.invoke_builtin_method(&get_menu, Some(&test_invocation(vec![popup])));
+    let menu = program.invoke_method(&get_menu, Some(&test_invocation(vec![popup])));
     let Some(DexExecutionResult::Value(DexValue::Reference(menu_ref))) = menu else {
         panic!("getMenu should return a Menu reference");
     };
@@ -1151,7 +1151,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ctor,
             Some(&test_invocation(vec![
                 adapter.clone(),
@@ -1173,7 +1173,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_count, Some(&test_invocation(vec![adapter.clone()]))),
+        program.invoke_method(&get_count, Some(&test_invocation(vec![adapter.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
     let get_item = DexMethodId {
@@ -1186,7 +1186,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_item,
             Some(&test_invocation(vec![adapter.clone(), DexValue::Int(1)]))
         ),
@@ -1204,7 +1204,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_position,
             Some(&test_invocation(vec![
                 adapter.clone(),
@@ -1260,11 +1260,11 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
             parameters: Vec::new(),
         },
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_choice_mode,
         Some(&test_invocation(vec![list_view.clone(), DexValue::Int(1)])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_item_checked,
         Some(&test_invocation(vec![
             list_view.clone(),
@@ -1272,7 +1272,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
             DexValue::Int(1),
         ])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_item_checked,
         Some(&test_invocation(vec![
             list_view.clone(),
@@ -1281,32 +1281,32 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         ])),
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_item_checked,
             Some(&test_invocation(vec![list_view.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_item_checked,
             Some(&test_invocation(vec![list_view.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_checked_pos,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
         Some(DexExecutionResult::Int(2))
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &clear_choices,
         Some(&test_invocation(vec![list_view.clone()])),
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_checked_pos,
             Some(&test_invocation(vec![list_view.clone()]))
         ),
@@ -1331,7 +1331,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
             parameters: Vec::new(),
         },
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_indicators,
         Some(&test_invocation(vec![
             list_view.clone(),
@@ -1340,7 +1340,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
         ])),
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_indicators, Some(&test_invocation(vec![list_view]))),
+        program.invoke_method(&get_indicators, Some(&test_invocation(vec![list_view]))),
         Some(DexExecutionResult::Int(3))
     );
 }
@@ -1362,7 +1362,7 @@ fn number_picker_clamps_set_values_and_wraps_when_its_arrow_is_clicked() {
         .fw()
         .allocate_object("Landroid/widget/NumberPicker;".to_owned());
     let call = |id: DexMethodId, arguments: Vec<DexValue>| {
-        program.invoke_builtin_method(&id, Some(&test_invocation(arguments)))
+        program.invoke_method(&id, Some(&test_invocation(arguments)))
     };
     let init = method(
         "<init>",

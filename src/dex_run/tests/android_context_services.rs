@@ -20,7 +20,7 @@ fn builtin_context_get_system_service_returns_named_reference() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/PowerManager;:power")
         )))
@@ -46,7 +46,7 @@ fn frameworks_system_service_registry_returns_connectivity_manager() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/net/ConnectivityManager;:connectivity")
         )))
@@ -75,7 +75,7 @@ fn frameworks_system_service_registry_returns_typed_accessibility_manager() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert!(program.value_matches_type(
@@ -107,7 +107,7 @@ fn frameworks_system_service_registry_returns_clipboard_manager() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert!(program.value_matches_type(&expected, "Landroid/content/ClipboardManager;"));
@@ -137,7 +137,7 @@ fn frameworks_system_service_registry_returns_system_vibrator_manager() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert!(program.value_matches_type(&expected, "Landroid/os/VibratorManager;"));
@@ -165,7 +165,7 @@ fn frameworks_system_service_registry_returns_window_manager_impl() {
         DexValue::Reference(std::rc::Rc::from("Landroid/view/WindowManagerImpl;:window"));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert!(program.value_matches_type(&expected, "Landroid/view/WindowManager;"));
@@ -191,7 +191,7 @@ fn builtin_context_get_system_service_class_returns_typed_service_reference() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/autofill/AutofillManager;:autofill")
         )))
@@ -220,7 +220,7 @@ fn frameworks_context_system_service_by_class_uses_runtime_service_type() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/SystemVibratorManager;:vibrator_manager")
         )))
@@ -241,7 +241,7 @@ fn builtin_context_get_main_looper_returns_main_looper() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/Looper;:main")
         )))
@@ -263,7 +263,7 @@ fn builtin_context_get_class_loader_returns_application_loader() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/ClassLoader;.app")
         )))
@@ -322,24 +322,24 @@ fn java_time_duration_and_local_time_format_contract() {
         },
     };
 
-    let Some(DexExecutionResult::Value(duration)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(duration)) = program.invoke_method(
         &of_millis,
         Some(&test_invocation(vec![DexValue::Long(65_200)])),
     ) else {
         panic!("Duration.ofMillis should return a Duration");
     };
     assert_eq!(
-        program.invoke_builtin_method(&to_nanos, Some(&test_invocation(vec![duration]))),
+        program.invoke_method(&to_nanos, Some(&test_invocation(vec![duration]))),
         Some(DexExecutionResult::Value(DexValue::Long(65_200_000_000)))
     );
 
-    let Some(DexExecutionResult::Value(local_time)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(local_time)) = program.invoke_method(
         &of_nano_of_day,
         Some(&test_invocation(vec![DexValue::Long(65_200_000_000)])),
     ) else {
         panic!("LocalTime.ofNanoOfDay should return a LocalTime");
     };
-    let Some(DexExecutionResult::Value(formatter)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(formatter)) = program.invoke_method(
         &of_pattern,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "mm:ss.S",
@@ -348,7 +348,7 @@ fn java_time_duration_and_local_time_format_contract() {
         panic!("DateTimeFormatter.ofPattern should return a formatter");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &format_time,
             Some(&test_invocation(vec![local_time, formatter])),
         ),
@@ -378,7 +378,7 @@ fn audio_record_and_media_codec_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &min_buf,
             Some(&test_invocation(vec![
                 DexValue::Int(16_000),
@@ -411,7 +411,7 @@ fn audio_record_and_media_codec_contract() {
             parameters: vec!["Ljava/lang/String;".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(fmt)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(fmt)) = program.invoke_method(
         &create_format,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("audio/mp4a-latm")),
@@ -422,7 +422,7 @@ fn audio_record_and_media_codec_contract() {
         panic!("MediaFormat.createAudioFormat should return a format");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 fmt.clone(),
@@ -476,7 +476,7 @@ fn audio_record_and_media_codec_contract() {
             ],
         },
     };
-    let Some(DexExecutionResult::Value(codec)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(codec)) = program.invoke_method(
         &create_encoder,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "audio/mp4a-latm",
@@ -485,7 +485,7 @@ fn audio_record_and_media_codec_contract() {
         panic!("MediaCodec.createEncoderByType should return a codec");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &configure,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -498,12 +498,12 @@ fn audio_record_and_media_codec_contract() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&start, Some(&test_invocation(vec![codec.clone()]))),
+        program.invoke_method(&start, Some(&test_invocation(vec![codec.clone()]))),
         Some(DexExecutionResult::Void)
     );
     let info = program.allocate_object("Landroid/media/MediaCodec$BufferInfo;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &dequeue_out,
             Some(&test_invocation(vec![codec, info, DexValue::Long(0)])),
         ),
@@ -529,14 +529,14 @@ fn objects_equals_and_array_deque_methods_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &equals,
             Some(&test_invocation(vec![DexValue::Null, DexValue::Null])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &equals,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("a")),
@@ -546,7 +546,7 @@ fn objects_equals_and_array_deque_methods_contract() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &equals,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("a")),
@@ -594,15 +594,15 @@ fn objects_equals_and_array_deque_methods_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&init, Some(&test_invocation(vec![deque.clone()]))),
+        program.invoke_method(&init, Some(&test_invocation(vec![deque.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![deque.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![deque.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_first,
             Some(&test_invocation(vec![
                 deque.clone(),
@@ -612,11 +612,11 @@ fn objects_equals_and_array_deque_methods_contract() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![deque.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![deque.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_first, Some(&test_invocation(vec![deque]))),
+        program.invoke_method(&get_first, Some(&test_invocation(vec![deque]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("head")
         )))
@@ -688,7 +688,7 @@ fn intent_component_flags_and_context_null_permission_contracts() {
         },
     };
 
-    program.invoke_builtin_method(
+    program.invoke_method(
         &init_class,
         Some(&test_invocation(vec![
             intent.clone(),
@@ -697,23 +697,23 @@ fn intent_component_flags_and_context_null_permission_contracts() {
         ])),
     );
     assert!(matches!(
-        program.invoke_builtin_method(&get_component, Some(&test_invocation(vec![intent.clone()]))),
+        program.invoke_method(&get_component, Some(&test_invocation(vec![intent.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Object(_)))
     ));
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_flags,
         Some(&test_invocation(vec![intent.clone(), DexValue::Int(0x10)])),
     );
-    program.invoke_builtin_method(
+    program.invoke_method(
         &add_flags,
         Some(&test_invocation(vec![intent.clone(), DexValue::Int(0x04)])),
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_flags, Some(&test_invocation(vec![intent]))),
+        program.invoke_method(&get_flags, Some(&test_invocation(vec![intent]))),
         Some(DexExecutionResult::Int(0x14))
     );
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &check_self_permission,
             Some(&test_invocation(vec![context, DexValue::Null]))
         ),
@@ -816,7 +816,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
 
     let record = program.allocate_object("Landroid/media/AudioRecord;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_init,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -830,7 +830,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&ar_start, Some(&test_invocation(vec![record.clone()]))),
+        program.invoke_method(&ar_start, Some(&test_invocation(vec![record.clone()]))),
         Some(DexExecutionResult::Void)
     );
 
@@ -848,7 +848,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
 
     let short_buf = program.allocate_array("[S".to_owned(), 4).unwrap();
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts_mode,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -863,7 +863,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
 
     manual.push_interleaved_f32(&[0.5, -0.5, 1.0, -1.0]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts_mode,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -887,7 +887,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
     manual.push_interleaved_f32(&[0.5, -1.0]);
     let byte_buf = program.allocate_array("[B".to_owned(), 4).unwrap();
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_bytes_mode,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -920,7 +920,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
             parameters: vec!["I".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(direct_bb)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(direct_bb)) = program.invoke_method(
         &alloc_direct,
         Some(&test_invocation(vec![DexValue::Int(8)])),
     ) else {
@@ -928,7 +928,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
     };
     manual.push_interleaved_f32(&[1.0, -0.5]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_bb_mode,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -950,12 +950,12 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
     }
 
     assert_eq!(
-        program.invoke_builtin_method(&ar_stop, Some(&test_invocation(vec![record]))),
+        program.invoke_method(&ar_stop, Some(&test_invocation(vec![record]))),
         Some(DexExecutionResult::Void)
     );
 
     let float_rec = program.allocate_object("Landroid/media/AudioRecord;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &ar_init,
         Some(&test_invocation(vec![
             float_rec.clone(),
@@ -966,7 +966,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
             DexValue::Int(6400),
         ])),
     );
-    program.invoke_builtin_method(&ar_start, Some(&test_invocation(vec![float_rec.clone()])));
+    program.invoke_method(&ar_start, Some(&test_invocation(vec![float_rec.clone()])));
     let fkey = crate::framework::helpers::map_identity_key(&float_rec);
     let fmanual = std::sync::Arc::new(crate::audio::AudioCaptureStream::new_manual(16_000, 1));
     program
@@ -981,7 +981,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
     fmanual.push_interleaved_f32(&[0.25, -0.75]);
     let float_buf = program.allocate_array("[F".to_owned(), 2).unwrap();
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_floats_mode,
             Some(&test_invocation(vec![
                 float_rec.clone(),
@@ -1001,10 +1001,10 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
         program.fw().read_array_value(&float_buf, 1),
         Some(DexValue::Int((-0.75f32).to_bits() as i32))
     );
-    program.invoke_builtin_method(&ar_stop, Some(&test_invocation(vec![float_rec])));
+    program.invoke_method(&ar_stop, Some(&test_invocation(vec![float_rec])));
 
     let pcm8_rec = program.allocate_object("Landroid/media/AudioRecord;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &ar_init,
         Some(&test_invocation(vec![
             pcm8_rec.clone(),
@@ -1015,7 +1015,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
             DexValue::Int(1600),
         ])),
     );
-    program.invoke_builtin_method(&ar_start, Some(&test_invocation(vec![pcm8_rec.clone()])));
+    program.invoke_method(&ar_start, Some(&test_invocation(vec![pcm8_rec.clone()])));
     let p8key = crate::framework::helpers::map_identity_key(&pcm8_rec);
     let p8manual = std::sync::Arc::new(crate::audio::AudioCaptureStream::new_manual(16_000, 1));
     program
@@ -1030,7 +1030,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
     p8manual.push_interleaved_f32(&[0.0, 1.0, -1.0]);
     let pcm8_buf = program.allocate_array("[B".to_owned(), 3).unwrap();
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_bytes_mode,
             Some(&test_invocation(vec![
                 pcm8_rec.clone(),
@@ -1054,7 +1054,7 @@ fn audio_record_capture_stream_reads_pcm16_pcm8_float_and_direct_byte_buffer() {
         program.fw().read_array_value(&pcm8_buf, 2),
         Some(DexValue::Int(i32::from(1u8 as i8)))
     );
-    program.invoke_builtin_method(&ar_stop, Some(&test_invocation(vec![pcm8_rec])));
+    program.invoke_method(&ar_stop, Some(&test_invocation(vec![pcm8_rec])));
 }
 
 // cite: frameworks-base AudioRecord.java#read, READ_BLOCKING, stop, release
@@ -1105,7 +1105,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
     };
 
     let record = program.allocate_object("Landroid/media/AudioRecord;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &ar_init,
         Some(&test_invocation(vec![
             record.clone(),
@@ -1116,7 +1116,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
             DexValue::Int(3200),
         ])),
     );
-    program.invoke_builtin_method(&ar_start, Some(&test_invocation(vec![record.clone()])));
+    program.invoke_method(&ar_start, Some(&test_invocation(vec![record.clone()])));
 
     let key = crate::framework::helpers::map_identity_key(&record);
     let manual = std::sync::Arc::new(crate::audio::AudioCaptureStream::new_manual(16_000, 1));
@@ -1137,7 +1137,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
     });
 
     let blocked = program.with_current_guest_thread(worker.clone(), || {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -1170,7 +1170,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
 
     manual.push_interleaved_f32(&[0.5, -0.5, 0.25, -0.25]);
     let resumed = program.with_current_guest_thread(worker.clone(), || {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -1193,7 +1193,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
         .is_empty());
 
     let blocked_again = program.with_current_guest_thread(worker.clone(), || {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts,
             Some(&test_invocation(vec![
                 record.clone(),
@@ -1210,7 +1210,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
         .unwrap();
 
     assert_eq!(
-        program.invoke_builtin_method(&ar_stop, Some(&test_invocation(vec![record.clone()]))),
+        program.invoke_method(&ar_stop, Some(&test_invocation(vec![record.clone()]))),
         Some(DexExecutionResult::Void)
     );
     {
@@ -1221,7 +1221,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
     }
 
     let after_stop = program.with_current_guest_thread(worker, || {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ar_read_shorts,
             Some(&test_invocation(vec![
                 record,
@@ -1273,7 +1273,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         },
     };
     let uuid_obj = program.allocate_object("Ljava/util/UUID;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &uuid_init,
         Some(&test_invocation(vec![
             uuid_obj.clone(),
@@ -1291,7 +1291,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&string_value_of, Some(&test_invocation(vec![uuid_obj]))),
+        program.invoke_method(&string_value_of, Some(&test_invocation(vec![uuid_obj]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("01234567-89ab-cdef-fedc-ba9876543210")
         )))
@@ -1328,7 +1328,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             parameters: vec!["Ljava/lang/String;".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(fmt)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(fmt)) = program.invoke_method(
         &create_format,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("audio/mp4a-latm")),
@@ -1338,7 +1338,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
     ) else {
         panic!("MediaFormat.createAudioFormat should return MediaFormat");
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &set_int,
         Some(&test_invocation(vec![
             fmt.clone(),
@@ -1470,7 +1470,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         },
     };
 
-    let Some(DexExecutionResult::Value(codec)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(codec)) = program.invoke_method(
         &create_enc,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "audio/mp4a-latm",
@@ -1478,7 +1478,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
     ) else {
         panic!("MediaCodec.createEncoderByType should return codec");
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &configure,
         Some(&test_invocation(vec![
             codec.clone(),
@@ -1488,11 +1488,11 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             DexValue::Int(1),
         ])),
     );
-    program.invoke_builtin_method(&start_codec, Some(&test_invocation(vec![codec.clone()])));
+    program.invoke_method(&start_codec, Some(&test_invocation(vec![codec.clone()])));
 
     let info = program.allocate_object("Landroid/media/MediaCodec$BufferInfo;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &dequeue_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -1503,11 +1503,11 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         Some(DexExecutionResult::Int(-2))
     );
     let Some(DexExecutionResult::Value(out_fmt)) =
-        program.invoke_builtin_method(&get_out_fmt, Some(&test_invocation(vec![codec.clone()])))
+        program.invoke_method(&get_out_fmt, Some(&test_invocation(vec![codec.clone()])))
     else {
         panic!("getOutputFormat should return MediaFormat");
     };
-    let Some(DexExecutionResult::Value(csd_bb)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(csd_bb)) = program.invoke_method(
         &get_bb,
         Some(&test_invocation(vec![
             out_fmt.clone(),
@@ -1587,7 +1587,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
 
     let bad_mux = program.allocate_object("Landroid/media/MediaMuxer;".to_owned());
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mux_init,
             Some(&test_invocation(vec![
                 bad_mux.clone(),
@@ -1598,7 +1598,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         Some(DexExecutionResult::Throw(_))
     ));
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mux_init,
             Some(&test_invocation(vec![
                 bad_mux,
@@ -1612,7 +1612,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
     let muxer = program.allocate_object("Landroid/media/MediaMuxer;".to_owned());
     let guest_out_path = "/data/user/0/com.example/files/recorded.m4a";
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mux_init,
             Some(&test_invocation(vec![
                 muxer.clone(),
@@ -1623,18 +1623,18 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mux_add,
             Some(&test_invocation(vec![muxer.clone(), out_fmt]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&mux_start, Some(&test_invocation(vec![muxer.clone()]))),
+        program.invoke_method(&mux_start, Some(&test_invocation(vec![muxer.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert!(matches!(
-        program.invoke_builtin_method(&mux_start, Some(&test_invocation(vec![muxer.clone()]))),
+        program.invoke_method(&mux_start, Some(&test_invocation(vec![muxer.clone()]))),
         Some(DexExecutionResult::Throw(_))
     ));
 
@@ -1649,14 +1649,14 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
 
     let mut written_samples = 0usize;
     for chunk in pcm_bytes.chunks(2048) {
-        let Some(DexExecutionResult::Int(in_idx)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Int(in_idx)) = program.invoke_method(
             &dequeue_in,
             Some(&test_invocation(vec![codec.clone(), DexValue::Long(0)])),
         ) else {
             panic!("dequeueInputBuffer should return slot");
         };
         assert!(in_idx >= 0);
-        let Some(DexExecutionResult::Value(in_bb)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(in_bb)) = program.invoke_method(
             &get_in,
             Some(&test_invocation(vec![codec.clone(), DexValue::Int(in_idx)])),
         ) else {
@@ -1669,7 +1669,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             buf.storage.borrow_mut()[..chunk.len()].copy_from_slice(chunk);
         }
         let pts_us = ((written_samples as i64) * 1_000_000) / 32_000;
-        program.invoke_builtin_method(
+        program.invoke_method(
             &queue_in,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -1682,7 +1682,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         );
         written_samples += chunk.len() / 2;
 
-        while let Some(DexExecutionResult::Int(out_idx)) = program.invoke_builtin_method(
+        while let Some(DexExecutionResult::Int(out_idx)) = program.invoke_method(
             &dequeue_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -1693,7 +1693,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             if out_idx < 0 {
                 break;
             }
-            let Some(DexExecutionResult::Value(out_bb)) = program.invoke_builtin_method(
+            let Some(DexExecutionResult::Value(out_bb)) = program.invoke_method(
                 &get_out,
                 Some(&test_invocation(vec![
                     codec.clone(),
@@ -1702,7 +1702,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             ) else {
                 panic!("getOutputBuffer should return ByteBuffer");
             };
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &mux_write,
                 Some(&test_invocation(vec![
                     muxer.clone(),
@@ -1711,7 +1711,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
                     info.clone(),
                 ])),
             );
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &rel_out,
                 Some(&test_invocation(vec![
                     codec.clone(),
@@ -1722,13 +1722,13 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         }
     }
 
-    let Some(DexExecutionResult::Int(eos_in_idx)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Int(eos_in_idx)) = program.invoke_method(
         &dequeue_in,
         Some(&test_invocation(vec![codec.clone(), DexValue::Long(0)])),
     ) else {
         panic!("dequeueInputBuffer for EOS should return slot");
     };
-    program.invoke_builtin_method(
+    program.invoke_method(
         &queue_in,
         Some(&test_invocation(vec![
             codec.clone(),
@@ -1740,7 +1740,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         ])),
     );
     let mut saw_eos = false;
-    while let Some(DexExecutionResult::Int(out_idx)) = program.invoke_builtin_method(
+    while let Some(DexExecutionResult::Int(out_idx)) = program.invoke_method(
         &dequeue_out,
         Some(&test_invocation(vec![
             codec.clone(),
@@ -1760,7 +1760,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
             Some(DexValue::Int(f)) => f,
             _ => 0,
         };
-        let Some(DexExecutionResult::Value(out_bb)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Value(out_bb)) = program.invoke_method(
             &get_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -1769,7 +1769,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         ) else {
             panic!("getOutputBuffer should return ByteBuffer");
         };
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mux_write,
             Some(&test_invocation(vec![
                 muxer.clone(),
@@ -1778,7 +1778,7 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
                 info.clone(),
             ])),
         );
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rel_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -1793,10 +1793,10 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
     }
     assert!(saw_eos, "expected BUFFER_FLAG_END_OF_STREAM output");
 
-    program.invoke_builtin_method(&mux_stop, Some(&test_invocation(vec![muxer.clone()])));
-    program.invoke_builtin_method(&mux_release, Some(&test_invocation(vec![muxer])));
-    program.invoke_builtin_method(&stop_codec, Some(&test_invocation(vec![codec.clone()])));
-    program.invoke_builtin_method(&release_codec, Some(&test_invocation(vec![codec])));
+    program.invoke_method(&mux_stop, Some(&test_invocation(vec![muxer.clone()])));
+    program.invoke_method(&mux_release, Some(&test_invocation(vec![muxer])));
+    program.invoke_method(&stop_codec, Some(&test_invocation(vec![codec.clone()])));
+    program.invoke_method(&release_codec, Some(&test_invocation(vec![codec])));
 
     let m4a_bytes = std::fs::read(files_dir.join("recorded.m4a"))
         .expect("recorded.m4a should exist in sandboxed app files dir");
@@ -1838,7 +1838,7 @@ fn aosp_media_codec_and_muxer_state_machine_validation() {
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let Some(DexExecutionResult::Value(codec)) = invoke(
@@ -2032,7 +2032,7 @@ fn media_extractor_and_media_codec_aac_decode_roundtrip_on_muxed_m4a() {
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&m, Some(&test_invocation(args)))
+        program.invoke_method(&m, Some(&test_invocation(args)))
     };
 
     let extractor = program.allocate_object("Landroid/media/MediaExtractor;".to_owned());
@@ -2359,7 +2359,7 @@ fn media_session_playback_state_remote_callback_list_and_file_to_string_contract
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&m, Some(&test_invocation(args)))
+        program.invoke_method(&m, Some(&test_invocation(args)))
     };
 
     let ctx = program.allocate_object("Landroid/content/Context;".to_owned());
@@ -2644,7 +2644,7 @@ fn frameworks_system_service_registry_returns_location_manager() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/location/LocationManager;:location")
         )))

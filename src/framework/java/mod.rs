@@ -2,7 +2,6 @@ use super::FrameworkClassSpec;
 
 pub(crate) mod io;
 pub(crate) mod lang;
-pub(crate) mod math;
 pub(crate) mod net;
 pub(crate) mod nio;
 pub(crate) mod security;
@@ -29,7 +28,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     lang::thread::CLASSES,
     lang::thread_local::CLASSES,
     lang::throwable::CLASSES,
-    math::CLASSES,
     net::CLASSES,
     net::errors::CLASSES,
     net::inet::CLASSES,

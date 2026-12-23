@@ -24,11 +24,11 @@ fn builtin_application_constructor_and_on_create_return_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&on_create, None),
+        program.invoke_method(&on_create, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -65,15 +65,15 @@ fn builtin_activity_base_lifecycle_methods_return_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&on_create, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&on_create, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&on_start, None),
+        program.invoke_method(&on_start, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&on_resume, None),
+        program.invoke_method(&on_resume, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -96,7 +96,7 @@ fn builtin_activity_lifecycle_callback_registration_returns_void() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![activity.clone(), callback.clone()]))
         ),
@@ -129,7 +129,7 @@ fn builtin_activity_get_fragment_manager_returns_reference() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/app/FragmentManager;")
         )))
@@ -155,7 +155,7 @@ fn builtin_activity_get_window_returns_activity_scoped_window() {
         ),
     });
 
-    let result = program.invoke_builtin_method(&method, Some(&test_invocation(vec![activity])));
+    let result = program.invoke_method(&method, Some(&test_invocation(vec![activity])));
     let Some(DexExecutionResult::Value(DexValue::Reference(window))) = result else {
         panic!("Activity.getWindow should return a window reference");
     };
@@ -176,7 +176,7 @@ fn builtin_activity_get_layout_inflater_returns_bootstrap_inflater() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/LayoutInflater;.bootstrap")
         )))
@@ -207,27 +207,27 @@ fn builtin_activity_get_intent_allocates_per_activity_and_honors_set_intent_null
             parameters: vec!["Landroid/content/Intent;".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(intent_a)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(intent_a)) = program.invoke_method(
         &get_intent,
         Some(&test_invocation(vec![activity_a.clone()])),
     ) else {
         panic!("getIntent should return Intent object");
     };
     let Some(DexExecutionResult::Value(intent_b)) =
-        program.invoke_builtin_method(&get_intent, Some(&test_invocation(vec![activity_b])))
+        program.invoke_method(&get_intent, Some(&test_invocation(vec![activity_b])))
     else {
         panic!("getIntent should return Intent object");
     };
     assert_ne!(intent_a, intent_b);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_intent,
             Some(&test_invocation(vec![activity_a.clone(), DexValue::Null])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_intent, Some(&test_invocation(vec![activity_a])),),
+        program.invoke_method(&get_intent, Some(&test_invocation(vec![activity_a])),),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -264,19 +264,19 @@ fn builtin_activity_get_application_returns_bootstrap_application() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&get_application, None),
+        program.invoke_method(&get_application, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/app/Application;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_component_name, None),
+        program.invoke_method(&get_component_name, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/ComponentName;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_on_back_invoked_dispatcher, None),
+        program.invoke_method(&get_on_back_invoked_dispatcher, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/window/OnBackInvokedDispatcher;.bootstrap")
         )))
@@ -309,7 +309,7 @@ fn builtin_activity_get_application_uses_manifest_application_class() {
     };
 
     let Some(DexExecutionResult::Value(application)) =
-        program.invoke_builtin_method(&get_application, None)
+        program.invoke_method(&get_application, None)
     else {
         panic!("getApplication should return an application reference");
     };
@@ -319,7 +319,7 @@ fn builtin_activity_get_application_uses_manifest_application_class() {
         DexValue::Reference(std::rc::Rc::from("Lcom/example/App;.bootstrap"))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_class, Some(&test_invocation(vec![application]))),
+        program.invoke_method(&get_class, Some(&test_invocation(vec![application]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/App;")
         )))
@@ -340,7 +340,7 @@ fn builtin_activity_get_resources_returns_bootstrap_resources() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Resources;.bootstrap")
         )))
@@ -362,7 +362,7 @@ fn builtin_activity_get_title_resolves_label_not_package_name() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(String::new())
         )))
@@ -383,7 +383,7 @@ fn builtin_activity_get_last_non_configuration_instance_returns_null() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -402,7 +402,7 @@ fn builtin_activity_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -591,7 +591,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     // cite: frameworks-base Dialog.java#Dialog
@@ -607,17 +607,17 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(DexValue::Int(16973835))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_context, Some(&test_invocation(vec![dialog.clone()]))),
+        program.invoke_method(&get_context, Some(&test_invocation(vec![dialog.clone()]))),
         Some(DexExecutionResult::Value(dialog_context))
     );
     let window_result =
-        program.invoke_builtin_method(&get_window, Some(&test_invocation(vec![dialog.clone()])));
+        program.invoke_method(&get_window, Some(&test_invocation(vec![dialog.clone()])));
     let Some(DexExecutionResult::Value(DexValue::Reference(window))) = window_result else {
         panic!("Dialog.getWindow should return a window reference");
     };
     assert!(window.starts_with("Landroid/view/Window;:dialog:"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_cancelable,
             Some(&test_invocation(vec![dialog.clone(), DexValue::Int(0)]))
         ),
@@ -628,7 +628,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_canceled_on_touch_outside,
             Some(&test_invocation(vec![dialog.clone(), DexValue::Int(1)]))
         ),
@@ -639,7 +639,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_on_cancel_listener,
             Some(&test_invocation(vec![
                 dialog.clone(),
@@ -653,7 +653,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(cancel_listener)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_on_dismiss_listener,
             Some(&test_invocation(vec![
                 dialog.clone(),
@@ -667,7 +667,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(dismiss_listener)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_showing, Some(&test_invocation(vec![dialog.clone()]))),
+        program.invoke_method(&is_showing, Some(&test_invocation(vec![dialog.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert!(program.write_stored_instance_field(&dialog, &controller_field, controller.clone()));
@@ -693,7 +693,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         DexValue::String(std::rc::Rc::from("09b8f2c5-727e-4eab-b439-d2110e320527"))
     ));
     assert_eq!(
-        program.invoke_builtin_method(&show, Some(&test_invocation(vec![dialog.clone()]))),
+        program.invoke_method(&show, Some(&test_invocation(vec![dialog.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -701,7 +701,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_showing, Some(&test_invocation(vec![dialog.clone()]))),
+        program.invoke_method(&is_showing, Some(&test_invocation(vec![dialog.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -728,7 +728,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
     assert!(program.fw().dialog_overlays().is_empty());
     assert_eq!(program.fw().dialog_content_layouts(), vec![2131492910]);
     assert_eq!(
-        program.invoke_builtin_method(&is_showing, Some(&test_invocation(vec![dialog]))),
+        program.invoke_method(&is_showing, Some(&test_invocation(vec![dialog]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -756,7 +756,7 @@ fn builtin_activity_set_theme_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -785,7 +785,7 @@ fn builtin_context_set_theme_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -804,7 +804,7 @@ fn builtin_activity_is_finishing_returns_false() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -856,31 +856,31 @@ fn frameworks_phone_window_decor_view_has_decor_view_runtime_type() {
     let decor = decor_view_reference();
 
     assert_eq!(
-        program.invoke_builtin_method(&get_decor_view, None),
+        program.invoke_method(&get_decor_view, None),
         Some(DexExecutionResult::Value(decor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&peek_decor_view, None),
+        program.invoke_method(&peek_decor_view, None),
         Some(DexExecutionResult::Value(decor.clone()))
     );
     assert!(program.value_matches_type(&decor, "Landroid/widget/FrameLayout;"));
     assert!(program.value_matches_type(&decor, "Landroid/view/ViewGroup;"));
     assert!(program.value_matches_type(&decor, "Landroid/view/View;"));
     assert_eq!(
-        program.invoke_builtin_method(&get_callback, Some(&test_invocation(vec![window.clone()]))),
+        program.invoke_method(&get_callback, Some(&test_invocation(vec![window.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/Window$Callback;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_callback,
             Some(&test_invocation(vec![window.clone(), callback.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_callback, Some(&test_invocation(vec![window]))),
+        program.invoke_method(&get_callback, Some(&test_invocation(vec![window]))),
         Some(DexExecutionResult::Value(callback))
     );
 }
@@ -903,7 +903,7 @@ fn activity_window_attributes_have_base_application_type_aosp_activity_thread() 
     };
 
     let Some(DexExecutionResult::Value(attributes)) =
-        program.invoke_builtin_method(&get_attributes, Some(&test_invocation(vec![window])))
+        program.invoke_method(&get_attributes, Some(&test_invocation(vec![window])))
     else {
         panic!("getAttributes should return the window's layout params");
     };
@@ -943,21 +943,21 @@ fn builtin_window_attributes_are_window_scoped_and_replaceable() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&get_attributes, Some(&test_invocation(vec![window.clone()]))),
+        program.invoke_method(&get_attributes, Some(&test_invocation(vec![window.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/WindowManager$LayoutParams;:window:reference:Landroid/view/Window;:activity:object:15"
                 .to_owned())
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_attributes,
             Some(&test_invocation(vec![window.clone(), replacement.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_attributes, Some(&test_invocation(vec![window]))),
+        program.invoke_method(&get_attributes, Some(&test_invocation(vec![window]))),
         Some(DexExecutionResult::Value(replacement))
     );
 }
@@ -997,7 +997,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![layout_params.clone()]))
         ),
@@ -1032,7 +1032,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
         Some(DexValue::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_title,
             Some(&test_invocation(vec![layout_params.clone()]))
         ),
@@ -1041,7 +1041,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_title,
             Some(&test_invocation(vec![
                 layout_params.clone(),
@@ -1051,7 +1051,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_title,
             Some(&test_invocation(vec![layout_params.clone()]))
         ),
@@ -1060,7 +1060,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_title,
             Some(&test_invocation(vec![
                 layout_params.clone(),
@@ -1070,7 +1070,7 @@ fn builtin_window_manager_layout_params_default_constructor_initializes_android_
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_title, Some(&test_invocation(vec![layout_params]))),
+        program.invoke_method(&get_title, Some(&test_invocation(vec![layout_params]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(String::new())
         )))
@@ -1091,7 +1091,7 @@ fn builtin_window_callback_on_content_changed_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1110,7 +1110,7 @@ fn builtin_window_callback_on_create_panel_view_returns_null() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -1137,7 +1137,7 @@ fn builtin_window_callback_on_create_panel_menu_returns_true() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -1169,7 +1169,7 @@ fn builtin_window_callback_on_prepare_panel_returns_true() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -1256,7 +1256,7 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
         .borrow_mut()
         .action_bar_home_as_up = false;
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_menu_item_selected,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -1278,7 +1278,7 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
         .borrow_mut()
         .action_bar_home_as_up = true;
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_menu_item_selected,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -1294,7 +1294,7 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_menu_item_selected,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -1315,7 +1315,7 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
         "com.example.MainActivity".to_owned(),
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_menu_item_selected,
             Some(&test_invocation(vec![
                 activity,
@@ -1349,7 +1349,7 @@ fn builtin_window_add_flags_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1396,28 +1396,28 @@ fn builtin_window_bar_colors_round_trip() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_status_bar_color,
             Some(&test_invocation(vec![window.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_status_bar_color,
             Some(&test_invocation(vec![window.clone(), DexValue::Int(-1)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_status_bar_color,
             Some(&test_invocation(vec![window.clone()]))
         ),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_navigation_bar_color,
             Some(&test_invocation(vec![
                 window.clone(),
@@ -1427,7 +1427,7 @@ fn builtin_window_bar_colors_round_trip() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_navigation_bar_color,
             Some(&test_invocation(vec![window]))
         ),
@@ -1450,7 +1450,7 @@ fn builtin_window_set_decor_fits_system_windows_stores_state() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![window.clone(), DexValue::Int(0)]))
         ),
@@ -1461,7 +1461,7 @@ fn builtin_window_set_decor_fits_system_windows_stores_state() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![window.clone(), DexValue::Int(1)]))
         ),
@@ -1515,29 +1515,29 @@ fn builtin_window_contrast_enforced_round_trips() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&is_status, Some(&test_invocation(vec![window.clone()]))),
+        program.invoke_method(&is_status, Some(&test_invocation(vec![window.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_status,
             Some(&test_invocation(vec![window.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_status, Some(&test_invocation(vec![window.clone()]))),
+        program.invoke_method(&is_status, Some(&test_invocation(vec![window.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_navigation,
             Some(&test_invocation(vec![window.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_navigation, Some(&test_invocation(vec![window]))),
+        program.invoke_method(&is_navigation, Some(&test_invocation(vec![window]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1559,7 +1559,7 @@ fn builtin_window_get_insets_controller_returns_window_scoped_controller() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![window]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![window]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/WindowInsetsController;:window:reference:Landroid/view/Window;:activity:object:15"
                 .to_owned())
@@ -1593,7 +1593,7 @@ fn builtin_window_insets_controller_system_bars_appearance_uses_mask() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_appearance,
             Some(&test_invocation(vec![
                 controller.clone(),
@@ -1604,7 +1604,7 @@ fn builtin_window_insets_controller_system_bars_appearance_uses_mask() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_appearance,
             Some(&test_invocation(vec![
                 controller.clone(),
@@ -1615,7 +1615,7 @@ fn builtin_window_insets_controller_system_bars_appearance_uses_mask() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_appearance, Some(&test_invocation(vec![controller]))),
+        program.invoke_method(&get_appearance, Some(&test_invocation(vec![controller]))),
         Some(DexExecutionResult::Int(0b1001))
     );
 }
@@ -1637,7 +1637,7 @@ fn builtin_window_insets_controller_show_accepts_type_mask() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &show,
             Some(&test_invocation(vec![controller, DexValue::Int(8)]))
         ),
@@ -1665,7 +1665,7 @@ fn builtin_window_find_view_by_id_returns_null_when_id_is_absent() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
@@ -1692,7 +1692,7 @@ fn builtin_window_set_content_view_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1737,7 +1737,7 @@ fn builtin_activity_set_content_view_attaches_view_to_content_root() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -1748,13 +1748,13 @@ fn builtin_activity_set_content_view_attaches_view_to_content_root() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent, Some(&test_invocation(vec![view.clone()]))),
+        program.invoke_method(&get_parent, Some(&test_invocation(vec![view.clone()]))),
         Some(DexExecutionResult::Value(view_reference(
             ANDROID_CONTENT_VIEW_ID
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_layout_params, Some(&test_invocation(vec![view]))),
+        program.invoke_method(&get_layout_params, Some(&test_invocation(vec![view]))),
         Some(DexExecutionResult::Value(layout_params))
     );
 
@@ -1772,7 +1772,7 @@ fn builtin_activity_set_content_view_attaches_view_to_content_root() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![
                 activity,
@@ -1884,21 +1884,20 @@ fn builtin_window_manager_get_default_display_returns_bootstrap_display() {
         DexValue::Reference(std::rc::Rc::from("Landroid/view/WindowManager;:main"));
 
     assert_eq!(
-        program.invoke_builtin_method(&get_default_display, None),
+        program.invoke_method(&get_default_display, None),
         Some(DexExecutionResult::Value(display.clone()))
     );
-    let metrics = match program.invoke_builtin_method(
+    let metrics = match program.invoke_method(
         &get_current_window_metrics,
         Some(&test_invocation(vec![window_manager])),
     ) {
         Some(DexExecutionResult::Value(value)) => value,
         result => panic!("unexpected WindowManager.getCurrentWindowMetrics result: {result:?}"),
     };
-    let bounds =
-        match program.invoke_builtin_method(&get_bounds, Some(&test_invocation(vec![metrics]))) {
-            Some(DexExecutionResult::Value(value)) => value,
-            result => panic!("unexpected WindowMetrics.getBounds result: {result:?}"),
-        };
+    let bounds = match program.invoke_method(&get_bounds, Some(&test_invocation(vec![metrics]))) {
+        Some(DexExecutionResult::Value(value)) => value,
+        result => panic!("unexpected WindowMetrics.getBounds result: {result:?}"),
+    };
     assert_eq!(
         program.read_stored_instance_field(&bounds, &rect_int_field("left")),
         Some(DexValue::Int(0))
@@ -1916,11 +1915,11 @@ fn builtin_window_manager_get_default_display_returns_bootstrap_display() {
         Some(DexValue::Int(BOOTSTRAP_DISPLAY_HEIGHT))
     );
     assert_eq!(
-        program.invoke_builtin_method(&point_constructor, None),
+        program.invoke_method(&point_constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_size,
             Some(&test_invocation(vec![display.clone(), point.clone()])),
         ),
@@ -1935,26 +1934,26 @@ fn builtin_window_manager_get_default_display_returns_bootstrap_display() {
         Some(DexValue::Int(BOOTSTRAP_DISPLAY_HEIGHT))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_real_size,
             Some(&test_invocation(vec![display.clone(), point.clone()])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_width, Some(&test_invocation(vec![display.clone()]))),
+        program.invoke_method(&get_width, Some(&test_invocation(vec![display.clone()]))),
         Some(DexExecutionResult::Int(BOOTSTRAP_DISPLAY_WIDTH))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_height, Some(&test_invocation(vec![display.clone()]))),
+        program.invoke_method(&get_height, Some(&test_invocation(vec![display.clone()]))),
         Some(DexExecutionResult::Int(BOOTSTRAP_DISPLAY_HEIGHT))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_rotation, Some(&test_invocation(vec![display]))),
+        program.invoke_method(&get_rotation, Some(&test_invocation(vec![display]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_refresh_rate,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Landroid/view/Display;.bootstrap")
@@ -1990,18 +1989,18 @@ fn activity_requested_orientation_defaults_to_unspecified_and_round_trips() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&getter, Some(&test_invocation(vec![activity.clone()]))),
+        program.invoke_method(&getter, Some(&test_invocation(vec![activity.clone()]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &setter,
             Some(&test_invocation(vec![activity.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&getter, Some(&test_invocation(vec![activity]))),
+        program.invoke_method(&getter, Some(&test_invocation(vec![activity]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -2030,21 +2029,21 @@ fn builtin_boolean_hash_code_matches_java_constants() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &static_hash_code,
             Some(&test_invocation(vec![DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(1231))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &static_hash_code,
             Some(&test_invocation(vec![DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(1237))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &instance_hash_code,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Boolean;:true")
@@ -2072,7 +2071,7 @@ fn builtin_accessibility_manager_recommended_timeout_defaults_to_original() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 manager,
@@ -2116,14 +2115,14 @@ fn builtin_dialog_single_arg_constructor_delegates_to_default_theme() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![dialog.clone(), context.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_context, Some(&test_invocation(vec![dialog]))),
+        program.invoke_method(&get_context, Some(&test_invocation(vec![dialog]))),
         Some(DexExecutionResult::Value(context))
     );
 }
@@ -2167,18 +2166,18 @@ fn builtin_dialog_set_content_view_by_resource_inflates_and_links_decor() {
         crate::framework::helpers::map_identity_key(&dialog)
     )));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![dialog, DexValue::Int(2131492910)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent, Some(&test_invocation(vec![content_view]))),
+        program.invoke_method(&get_parent, Some(&test_invocation(vec![content_view]))),
         Some(DexExecutionResult::Value(expected_content.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent, Some(&test_invocation(vec![expected_content]))),
+        program.invoke_method(&get_parent, Some(&test_invocation(vec![expected_content]))),
         Some(DexExecutionResult::Value(expected_decor))
     );
 }
@@ -2213,7 +2212,7 @@ fn builtin_dialog_find_view_by_id_returns_registered_inflated_child() {
         .insert((map_identity_key(&dialog), 16908310), child.clone());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![dialog, DexValue::Int(16908310)]))
         ),
@@ -2251,7 +2250,7 @@ fn builtin_dialog_find_view_by_id_resolves_through_unshown_content_view() {
     let child = layout_child_reference(2130968578, 2131034134, "Landroid/widget/Button;");
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![
                 dialog.clone(),
@@ -2269,7 +2268,7 @@ fn builtin_dialog_find_view_by_id_resolves_through_unshown_content_view() {
         .insert((map_identity_key(&root), 2131034134), child.clone());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &find_view_by_id,
             Some(&test_invocation(vec![dialog, DexValue::Int(2131034134)]))
         ),
@@ -2300,21 +2299,21 @@ fn builtin_dialog_lifecycle_hooks_and_back_dispatcher_no_op_correctly() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &void_method("onCreate", "(Landroid/os/Bundle;)V"),
             Some(&test_invocation(vec![dialog.clone(), DexValue::Null]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &void_method("onStart", "()V"),
             Some(&test_invocation(vec![dialog.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &void_method("onStop", "()V"),
             Some(&test_invocation(vec![dialog.clone()]))
         ),
@@ -2331,7 +2330,7 @@ fn builtin_dialog_lifecycle_hooks_and_back_dispatcher_no_op_correctly() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_dispatcher, Some(&test_invocation(vec![dialog]))),
+        program.invoke_method(&get_dispatcher, Some(&test_invocation(vec![dialog]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/window/OnBackInvokedDispatcher;.bootstrap")
         )))
@@ -2378,18 +2377,18 @@ fn builtin_dialog_set_content_view_links_content_view_to_decor() {
         crate::framework::helpers::map_identity_key(&dialog)
     )));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_content_view,
             Some(&test_invocation(vec![dialog, content_view.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent, Some(&test_invocation(vec![content_view]))),
+        program.invoke_method(&get_parent, Some(&test_invocation(vec![content_view]))),
         Some(DexExecutionResult::Value(expected_content.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_parent, Some(&test_invocation(vec![expected_content]))),
+        program.invoke_method(&get_parent, Some(&test_invocation(vec![expected_content]))),
         Some(DexExecutionResult::Value(expected_decor))
     );
 }
@@ -2414,11 +2413,11 @@ fn display_and_window_metrics_share_configured_non_default_dimensions() {
     let get_height = display_int_getter("getHeight");
 
     assert_eq!(
-        program.invoke_builtin_method(&get_width, None),
+        program.invoke_method(&get_width, None),
         Some(DexExecutionResult::Int(600))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_height, None),
+        program.invoke_method(&get_height, None),
         Some(DexExecutionResult::Int(1000))
     );
 
@@ -2466,7 +2465,7 @@ fn fragment_committed_during_activity_on_create_stops_at_created_until_activity_
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let activity = program.allocate_object("Landroid/app/Activity;".to_owned());
@@ -2648,7 +2647,7 @@ fn fragment_manager_resumed_transactions_concurrent_drafts_back_stack_and_finish
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let activity = program.allocate_object("Landroid/app/Activity;".to_owned());
@@ -2906,7 +2905,7 @@ fn context_get_system_service_activity_returns_activity_manager_per_aosp() {
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let ctx = DexValue::Reference(std::rc::Rc::from("Landroid/app/Activity;:ctx"));
@@ -3012,7 +3011,7 @@ fn package_manager_resolve_content_provider_matches_authorities_and_metadata_fla
                 parameters: vec!["Ljava/lang/String;".to_owned(), "I".to_owned()],
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
     let pm = DexValue::Reference(std::rc::Rc::from("Landroid/content/pm/PackageManager;:pm"));
 
@@ -3091,7 +3090,7 @@ fn resources_get_integer_animators_and_view_properties_match_aosp() {
                 parameters: parameters.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let res = DexValue::Reference(std::rc::Rc::from(
@@ -3273,16 +3272,16 @@ fn frameworks_activity_window_attaches_activity_as_default_callback_and_handles_
     };
 
     let Some(DexExecutionResult::Value(window)) =
-        program.invoke_builtin_method(&get_window, Some(&test_invocation(vec![activity.clone()])))
+        program.invoke_method(&get_window, Some(&test_invocation(vec![activity.clone()])))
     else {
         panic!("Activity.getWindow should return a window");
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_callback, Some(&test_invocation(vec![window]))),
+        program.invoke_method(&get_callback, Some(&test_invocation(vec![window]))),
         Some(DexExecutionResult::Value(activity.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_prepare_panel,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -3294,7 +3293,7 @@ fn frameworks_activity_window_attaches_activity_as_default_callback_and_handles_
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_menu_item_selected,
             Some(&test_invocation(vec![
                 activity,
@@ -3343,7 +3342,7 @@ fn frameworks_notification_stack_channel_builder_pending_intent_and_remote_views
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let ctx = program.allocate_object("Landroid/app/Activity;".to_owned());
@@ -3589,7 +3588,7 @@ fn aosp_intent_typed_bundle_extras_pending_intent_flags_and_message_obtain() {
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
@@ -3844,7 +3843,7 @@ fn builtin_paint_set_argb_packs_the_color_and_alpha() {
     let program = DexProgram::new(Vec::new());
     let paint = program.allocate_object("Landroid/graphics/Paint;".to_owned());
     let call = |class: &str, name: &str, ret: &str, params: &[&str], args: Vec<DexValue>| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(class, name, ret, params),
             Some(&test_invocation(args)),
         )
@@ -3884,7 +3883,7 @@ fn builtin_display_get_metrics_copies_the_system_metrics() {
     let metrics = program.allocate_object("Landroid/util/DisplayMetrics;".to_owned());
     let display = DexValue::Reference(std::rc::Rc::from("Landroid/view/Display;.bootstrap"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Landroid/view/Display;",
                 "getMetrics",
