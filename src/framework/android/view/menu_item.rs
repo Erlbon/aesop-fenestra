@@ -1,3 +1,4 @@
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
@@ -16,7 +17,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: frameworks-base Menu.java#add
+            MethodSpec {
+                name: "add",
+                proto: "(I)Landroid/view/MenuItem;",
+                handler: add_title_resource,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/view/MenuItem;",
@@ -91,4 +99,27 @@ fn on_menu_item_click(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .dispatch_menu_item_declared_on_click_handler(invocation, call.depth())?;
     Ok(Some(DexExecutionResult::Int(handled)))
+}
+
+// cite: frameworks-base MenuBuilder.java#add, addInternal
+fn add_title_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_menu, DexValue::Int(title_resource)]) = call.args() else {
+        return Ok(None);
+    };
+    let title_resource = *title_resource;
+    let item = call.alloc_object("Landroid/view/MenuItem;");
+    call.write_field(
+        &item,
+        &title_resource_field(),
+        DexValue::Int(title_resource),
+    );
+    Ok(Some(DexExecutionResult::Value(item)))
+}
+
+fn title_resource_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/MenuItem;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "mTitleRes".to_owned(),
+    }
 }
