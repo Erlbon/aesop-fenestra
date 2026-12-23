@@ -257,42 +257,52 @@ fn builtin_string_value_of_object_returns_null_string_or_object_text() {
 
 // cite: libcore Enum.java#toString
 // cite: libcore Object.java#toString
+// cite: libcore String.java#valueOf
 // cite: libcore StringBuilder.java#append
+// cite: libcore StringBuffer.java#append
 #[test]
-fn dex_string_builder_append_object_joins_enum_names_and_respects_a_dex_to_string() {
+fn dex_string_builder_and_buffer_append_object_use_the_text_of_the_object() {
     use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
     const BUILDER: &str = "Ljava/lang/StringBuilder;";
+    const BUFFER: &str = "Ljava/lang/StringBuffer;";
+    const OBJECT: &str = "Ljava/lang/Object;";
     const STRING: &str = "Ljava/lang/String;";
     const ENUM: &str = "Ljava/lang/Enum;";
+    const JOIN_BUILDER: &[&str] = &[BUILDER, OBJECT];
+    const JOIN_BUFFER: &[&str] = &[BUFFER, OBJECT];
+    let join_method = |owner: &'static str, parameters: &'static [&'static str]| TestMethod {
+        name: "join",
+        return_type: STRING,
+        parameters,
+        constructor: false,
+        registers: 3,
+        code: vec![
+            Op::InvokeVirtual {
+                owner,
+                name: "append",
+                return_type: owner,
+                parameters: &[OBJECT],
+                registers: &[1, 2],
+            },
+            Op::InvokeVirtual {
+                owner,
+                name: "toString",
+                return_type: STRING,
+                parameters: &[],
+                registers: &[1],
+            },
+            Op::MoveResultObject(0),
+            Op::ReturnObject(0),
+        ],
+    };
     let joiner = TestClass {
         descriptor: "Ltest/Joiner;",
-        superclass: "Ljava/lang/Object;",
+        superclass: OBJECT,
         static_fields: &[],
-        methods: vec![TestMethod {
-            name: "join",
-            return_type: STRING,
-            parameters: &[BUILDER, "Ljava/lang/Object;"],
-            constructor: false,
-            registers: 3,
-            code: vec![
-                Op::InvokeVirtual {
-                    owner: BUILDER,
-                    name: "append",
-                    return_type: BUILDER,
-                    parameters: &["Ljava/lang/Object;"],
-                    registers: &[1, 2],
-                },
-                Op::InvokeVirtual {
-                    owner: BUILDER,
-                    name: "toString",
-                    return_type: STRING,
-                    parameters: &[],
-                    registers: &[1],
-                },
-                Op::MoveResultObject(0),
-                Op::ReturnObject(0),
-            ],
-        }],
+        methods: vec![
+            join_method(BUILDER, JOIN_BUILDER),
+            join_method(BUFFER, JOIN_BUFFER),
+        ],
     };
     let colour = TestClass {
         descriptor: "Ltest/Colour;",
@@ -339,41 +349,36 @@ fn dex_string_builder_append_object_joins_enum_names_and_respects_a_dex_to_strin
         "android.content.Context@{:x}",
         stable_hash_i32(&map_identity_key(&context)) as u32
     );
-    let join = program
-        .resolve_exact_method(&test_method(
-            "Ltest/Joiner;",
-            "join",
-            STRING,
-            &[BUILDER, "Ljava/lang/Object;"],
-        ))
-        .expect("resolve join")
-        .expect("join exists");
+    let values = [
+        enum_constant("Ltest/Shade;", "DARK"),
+        context,
+        enum_constant("Ltest/Colour;", "RED"),
+        DexValue::Int(0),
+    ];
+    let expected = ["dark grey", context_text.as_str(), "RED", "null"]
+        .map(|text| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(text))));
 
-    for (value, expected) in [
-        (enum_constant("Ltest/Shade;", "DARK"), "dark grey"),
-        (context, context_text.as_str()),
-        (enum_constant("Ltest/Colour;", "RED"), "RED"),
-    ] {
-        let builder = program.allocate_object(BUILDER.to_owned());
-        assert_eq!(
-            program.invoke_builtin_method(
-                &test_method(BUILDER, "<init>", "V", &[]),
-                Some(&test_invocation(vec![builder.clone()])),
-            ),
-            Some(DexExecutionResult::Void)
-        );
-        let arguments = [
-            program.allocate_object("Ltest/Joiner;".to_owned()),
-            builder,
-            value,
-        ];
-
-        assert_eq!(
+    for (owner, parameters) in [(BUILDER, JOIN_BUILDER), (BUFFER, JOIN_BUFFER)] {
+        let join = program
+            .resolve_exact_method(&test_method("Ltest/Joiner;", "join", STRING, parameters))
+            .expect("resolve join")
+            .expect("join exists");
+        let joined = values.clone().map(|value| {
+            let buffer = program.allocate_object(owner.to_owned());
+            assert_eq!(
+                program.invoke_builtin_method(
+                    &test_method(owner, "<init>", "V", &[]),
+                    Some(&test_invocation(vec![buffer.clone()])),
+                ),
+                Some(DexExecutionResult::Void)
+            );
+            let receiver = program.allocate_object("Ltest/Joiner;".to_owned());
             program
-                .execute_method(None, &join, Some(&arguments), 0)
-                .expect("join runs"),
-            DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(expected)))
-        );
+                .execute_method(None, &join, Some(&[receiver, buffer, value]), 0)
+                .expect("join runs")
+        });
+
+        assert_eq!(joined, expected, "{owner}");
     }
 }
 
