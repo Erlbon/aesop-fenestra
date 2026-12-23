@@ -1,5 +1,5 @@
 use crate::dex::DexFieldId;
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_PUBLIC,
@@ -27,6 +27,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "rgb",
             proto: "(III)I",
             handler: rgb,
+        },
+        // cite: frameworks-base Color.java#parseColor, sColorNameMap
+        MethodSpec {
+            name: "parseColor",
+            proto: "(Ljava/lang/String;)I",
+            handler: parse_color,
         },
         // cite: frameworks-base Color.java#alpha
         MethodSpec {
@@ -60,6 +66,65 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
     ],
 }];
+
+// cite: frameworks-base Color.java#sColorNameMap
+const COLOR_NAMES: &[(&str, u32)] = &[
+    ("black", 0xFF000000),
+    ("darkgray", 0xFF444444),
+    ("gray", 0xFF888888),
+    ("lightgray", 0xFFCCCCCC),
+    ("white", 0xFFFFFFFF),
+    ("red", 0xFFFF0000),
+    ("green", 0xFF00FF00),
+    ("blue", 0xFF0000FF),
+    ("yellow", 0xFFFFFF00),
+    ("cyan", 0xFF00FFFF),
+    ("magenta", 0xFFFF00FF),
+    ("aqua", 0xFF00FFFF),
+    ("fuchsia", 0xFFFF00FF),
+    ("darkgrey", 0xFF444444),
+    ("grey", 0xFF888888),
+    ("lightgrey", 0xFFCCCCCC),
+    ("lime", 0xFF00FF00),
+    ("maroon", 0xFF800000),
+    ("navy", 0xFF000080),
+    ("olive", 0xFF808000),
+    ("purple", 0xFF800080),
+    ("silver", 0xFFC0C0C0),
+    ("teal", 0xFF008080),
+];
+
+// cite: frameworks-base Color.java#parseColor
+fn parse_color_text(text: &str) -> Option<i32> {
+    if let Some(digits) = text.strip_prefix('#') {
+        let color = i64::from_str_radix(digits, 16).ok()?;
+        return match text.len() {
+            7 => Some((color | 0xFF00_0000) as i32),
+            9 => Some(color as i32),
+            _ => None,
+        };
+    }
+    let name = text.to_lowercase();
+    COLOR_NAMES
+        .iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, color)| *color as i32)
+}
+
+fn parse_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    Ok(Some(match parse_color_text(&text) {
+        Some(color) => DexExecutionResult::Int(color),
+        None => DexExecutionResult::Throw(call.vm().allocate_generated_exception(
+            DexGeneratedException {
+                class_descriptor: "Ljava/lang/IllegalArgumentException;".to_owned(),
+                detail_message: Some("Unknown color".to_owned()),
+            },
+        )),
+    }))
+}
 
 // cite: frameworks-base Color.java#colorToHSV, RGBToHSV
 fn color_to_hsv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -181,4 +246,19 @@ fn blue(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Int(*color & 0xff)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // cite: frameworks-base Color.java#parseColor
+    #[test]
+    fn parses_hex_and_named_colors_aosp_color_parse_color() {
+        assert_eq!(parse_color_text("#102030"), Some(0xFF102030_u32 as i32));
+        assert_eq!(parse_color_text("#80102030"), Some(0x80102030_u32 as i32));
+        assert_eq!(parse_color_text("Teal"), Some(0xFF008080_u32 as i32));
+        assert_eq!(parse_color_text("#123"), None);
+        assert_eq!(parse_color_text("nope"), None);
+    }
 }

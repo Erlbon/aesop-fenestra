@@ -33,6 +33,16 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         handler: character_char_count,
     },
     MethodSpec {
+        name: "isLetter",
+        proto: "(C)Z",
+        handler: character_is_letter,
+    },
+    MethodSpec {
+        name: "isLetter",
+        proto: "(I)Z",
+        handler: character_is_letter,
+    },
+    MethodSpec {
         name: "isDigit",
         proto: "(C)Z",
         handler: character_is_digit,
@@ -96,9 +106,24 @@ fn letter_or_digit_regex() -> &'static Regex {
     PATTERN.get_or_init(|| Regex::new(r"^[\p{L}\p{Nd}]$").expect("static pattern"))
 }
 
+fn letter_regex() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| Regex::new(r"^\p{L}$").expect("static pattern"))
+}
+
 fn matches_category(pattern: &Regex, character: char) -> bool {
     let mut buffer = [0u8; 4];
     pattern.is_match(character.encode_utf8(&mut buffer))
+}
+
+// cite: libcore Character.java#isLetter
+fn character_is_letter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(code_point) = single_int_argument(call) else {
+        return Ok(None);
+    };
+    let is_letter = scalar_value(code_point)
+        .is_some_and(|character| matches_category(letter_regex(), character));
+    Ok(Some(DexExecutionResult::Int(i32::from(is_letter))))
 }
 
 // cite: libcore Character.java#isDigit

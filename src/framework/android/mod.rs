@@ -147,6 +147,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::static_layout::CLASSES,
     util::android_exception::CLASSES,
     util::base64::CLASSES,
+    util::json_reader::CLASSES,
     util::close_guard::CLASSES,
     util::display_metrics::CLASSES,
     util::float_math::CLASSES,

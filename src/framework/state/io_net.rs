@@ -14,6 +14,8 @@ pub(crate) type SharedTcpStream = Arc<Mutex<TcpStream>>;
 pub(crate) struct IoNetState {
     pub(crate) input_stream_values: HashMap<String, InputStreamState>,
     pub(crate) byte_array_output_streams: HashMap<String, Vec<u8>>,
+    pub(crate) json_readers:
+        HashMap<String, crate::framework::android::util::json_reader::JsonReaderState>,
     pub(crate) sax_attributes: HashMap<String, Vec<(String, String)>>,
     pub(crate) server_sockets: HashMap<String, TcpListener>,
     pub(crate) sockets: HashMap<String, SharedTcpStream>,
@@ -47,6 +49,7 @@ impl IoNetState {
         Self {
             input_stream_values: HashMap::new(),
             byte_array_output_streams: HashMap::new(),
+            json_readers: HashMap::new(),
             sax_attributes: HashMap::new(),
             server_sockets: HashMap::new(),
             sockets: HashMap::new(),

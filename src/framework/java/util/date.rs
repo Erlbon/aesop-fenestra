@@ -50,6 +50,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(J)V",
                 handler: date_init_millis,
             },
+            // cite: libcore Date.java#before
+            MethodSpec {
+                name: "before",
+                proto: "(Ljava/util/Date;)Z",
+                handler: date_before,
+            },
             // cite: libcore Date.java#parse
             MethodSpec {
                 name: "parse",
@@ -322,6 +328,21 @@ fn date_get_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Long(millis))))
+}
+
+fn date_before(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(other)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    let (Some(DexValue::Long(millis)), Some(DexValue::Long(other_millis))) = (
+        call.read_field(receiver, &date_millis_field()),
+        call.read_field(other, &date_millis_field()),
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        millis < other_millis,
+    ))))
 }
 
 fn date_parse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

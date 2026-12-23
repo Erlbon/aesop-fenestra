@@ -53,6 +53,12 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
         proto: "()Z",
         handler: boolean_boolean_value,
     },
+    // cite: libcore Boolean.java#toString
+    MethodSpec {
+        name: "toString",
+        proto: "(Z)Ljava/lang/String;",
+        handler: boolean_to_string_static,
+    },
     // cite: libcore Boolean.java#parseBoolean
     MethodSpec {
         name: "parseBoolean",
@@ -651,6 +657,17 @@ fn boolean_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     let receiver = receiver.clone();
     call.write_field(&receiver, &boolean_value_field(), value);
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Boolean.java#toString
+fn boolean_to_string_static(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(value)]) = call.args() else {
+        return Ok(None);
+    };
+    let text = if *value != 0 { "true" } else { "false" };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        text.into(),
+    ))))
 }
 
 // cite: libcore Boolean.java#parseBoolean
