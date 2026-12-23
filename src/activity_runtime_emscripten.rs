@@ -144,6 +144,10 @@ impl ActivityRuntimeWorker {
         self.runtime.click_dialog_item(dialog_index, item_index)
     }
 
+    pub(crate) fn close_window(&self) -> Result<()> {
+        self.runtime.close_window()
+    }
+
     pub(crate) fn take_host_actions(&self) -> Result<Vec<dex_run::DexHostAction>> {
         Ok(self.runtime.take_host_actions())
     }

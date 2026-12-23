@@ -1,6 +1,7 @@
 use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::adapter_view_selected_position_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -854,20 +855,38 @@ fn spinner_set_adapter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .write_adapter_view_adapter(invocation)
-        .map(|()| DexExecutionResult::Void))
+    let [spinner, _] = invocation.arguments.as_slice() else {
+        return Ok(None);
+    };
+    if call.vm().write_adapter_view_adapter(invocation).is_none() {
+        return Ok(None);
+    }
+    call.write_field(
+        spinner,
+        &adapter_view_selected_position_field(),
+        DexValue::Int(0),
+    );
+    call.vm()
+        .show_spinner_selection(spinner, call.depth() + 1)?;
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn spinner_set_selection(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
+    if call
         .vm()
         .write_adapter_view_selected_position(invocation)
-        .map(|()| DexExecutionResult::Void))
+        .is_none()
+    {
+        return Ok(None);
+    }
+    if let Some(spinner) = invocation.arguments.first() {
+        call.vm()
+            .show_spinner_selection(spinner, call.depth() + 1)?;
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn toast_field(name: &str, type_descriptor: &str) -> DexFieldId {

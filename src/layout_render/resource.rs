@@ -180,6 +180,7 @@ pub fn summarize_activity_layouts(
                 collect_adapter_rows_elements_cached(
                     adapter,
                     list_frame,
+                    stacks_from_bottom(&tree, view_id),
                     window_height,
                     Some(resources),
                     Some(&theme),

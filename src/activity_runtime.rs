@@ -115,6 +115,9 @@ enum ActivityRuntimeCommand {
     TakeHostActions {
         response: mpsc::Sender<Result<Vec<dex_run::DexHostAction>>>,
     },
+    CloseWindow {
+        response: mpsc::Sender<Result<()>>,
+    },
     RegisterLayoutState {
         batch: LayoutRegistrationBatch,
         response: mpsc::Sender<Result<()>>,
@@ -336,6 +339,12 @@ impl ActivityRuntimeWorker {
             item_index,
             response,
         })?;
+        receive_activity_runtime_response(receiver)
+    }
+
+    pub(crate) fn close_window(&self) -> Result<()> {
+        let (response, receiver) = mpsc::channel();
+        self.send(ActivityRuntimeCommand::CloseWindow { response })?;
         receive_activity_runtime_response(receiver)
     }
 
@@ -611,6 +620,9 @@ fn run_activity_runtime_worker(
                     response,
                     runtime.click_dialog_item(dialog_index, item_index),
                 );
+            }
+            ActivityRuntimeCommand::CloseWindow { response } => {
+                send_activity_runtime_response(response, runtime.close_window());
             }
             ActivityRuntimeCommand::TakeHostActions { response } => {
                 send_activity_runtime_response(response, Ok(runtime.take_host_actions()));

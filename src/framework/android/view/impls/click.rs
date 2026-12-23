@@ -1,4 +1,6 @@
 use crate::framework::android::app::list_activity::ITEM_CLICK_LISTENER;
+use crate::framework::android::widget::number_picker::STEP_LISTENER;
+use crate::framework::android::widget::spinner_selection::DROP_DOWN_LISTENER;
 use crate::framework::prelude::*;
 
 // cite: frameworks-base MotionEvent.java#ACTION_DOWN, ACTION_UP, ACTION_MOVE
@@ -1264,6 +1266,16 @@ impl dyn FrameworkVm + '_ {
                 "View.performClick requires an object-backed OnClickListener\nlistener: {listener}"
             )));
         };
+
+        if listener_descriptor == DROP_DOWN_LISTENER {
+            self.open_spinner_choices(&view, depth)?;
+            return Ok(1);
+        }
+
+        if listener_descriptor == STEP_LISTENER {
+            self.step_number_picker(&listener, depth)?;
+            return Ok(1);
+        }
 
         let on_click_method = DexMethodId {
             class_descriptor: listener_descriptor.to_owned(),

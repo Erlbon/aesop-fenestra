@@ -23,6 +23,7 @@ const WIDGET_TAG_NAMES: &[(&str, &str)] = &[
     ("Landroid/widget/TableLayout;", "TableLayout"),
     ("Landroid/widget/TableRow;", "TableRow"),
     ("Landroid/widget/ListView;", "ListView"),
+    ("Landroid/widget/NumberPicker;", "NumberPicker"),
     ("Landroid/widget/ScrollView;", "ScrollView"),
     ("Landroid/widget/Space;", "Space"),
     (
@@ -36,7 +37,7 @@ const WIDGET_TAG_NAMES: &[(&str, &str)] = &[
 impl dyn FrameworkVm + '_ {
     // cite: frameworks-base ViewGroup.java#addView, findViewTraversal
     pub(crate) fn dynamic_container_children_snapshot(&self) -> Vec<DexDynamicViewGroup> {
-        let reachable = self.content_reachable_view_keys();
+        let reachable = self.window_reachable_view_keys();
         let enforce_reachable = reachable.len() > 1;
         let entries: Vec<(String, Vec<DexValue>)> = self
             .framework()

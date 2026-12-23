@@ -356,7 +356,7 @@ fn run_installed(
         width: window_request.width,
         height: window_request.height,
     });
-    let click_handler = host_window::ActivityClickHandler::new(host_context);
+    let click_handler = host_window::ActivityClickHandler::new(host_context.clone());
     trace::event(
         "window",
         format!(
@@ -365,7 +365,10 @@ fn run_installed(
         ),
     );
     trace::report_stats();
-    host_window::open_activity_window(&window_request, Some(click_handler))
+    let shown = host_window::open_activity_window(&window_request, Some(click_handler));
+    // cite: frameworks-base ActivityThread.java#handleStopActivity
+    let stopped = host_context.activity_runtime.close_window();
+    shown.and(stopped)
 }
 
 fn configured_frame_interval_nanos(config: &WinedroidConfig) -> Option<i64> {

@@ -1316,6 +1316,13 @@ impl dyn FrameworkVm + '_ {
     }
 
     pub(crate) fn resolve_string_resource_text(&self, resource_id: u32) -> Result<Option<String>> {
+        // cite: frameworks-base public-final.xml#cancel, ok
+        // cite: frameworks-base strings.xml#cancel, ok
+        match resource_id {
+            0x0104_0000 => return Ok(Some("Cancel".to_owned())),
+            0x0104_000a => return Ok(Some("OK".to_owned())),
+            _ => {}
+        }
         let Some(value) = self.resolve_resource_primitive_references(resource_id, None)? else {
             return Ok(None);
         };

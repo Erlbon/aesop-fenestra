@@ -182,6 +182,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     widget::adapter::CLASSES,
     widget::adapter_view::CLASSES,
     widget::array_adapter::CLASSES,
+    widget::number_picker::CLASSES,
     widget::controls::CLASSES,
     widget::abs_list_view::CLASSES,
     widget::list_view::CLASSES,

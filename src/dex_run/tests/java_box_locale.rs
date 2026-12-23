@@ -935,3 +935,27 @@ fn string_format_plus_flag_signs_non_negative_integers() {
         Some("+4 -2 +0".to_owned())
     );
 }
+
+// cite: art interpreter_common.h#FindMethodToCall
+// cite: libcore SecureRandom.java#SecureRandom
+#[test]
+fn a_call_through_random_runs_the_secure_random_receiver() {
+    let program = DexProgram::new(Vec::new());
+    let next_int = DexMethodId {
+        class_descriptor: "Ljava/util/Random;".to_owned(),
+        name: "nextInt".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "I".to_owned(),
+            return_type: "I".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let draw = || {
+        let random = program
+            .fw()
+            .allocate_object("Ljava/security/SecureRandom;".to_owned());
+        program.invoke_builtin_method(&next_int, Some(&test_invocation(vec![random])))
+    };
+    let draws = [draw(), draw(), draw()];
+    assert!(draws.iter().any(|drawn| *drawn != draws[0]));
+}

@@ -432,6 +432,10 @@ impl DexActivityRuntime {
             .click_dialog_item(dialog_index, item_index, 0)
     }
 
+    pub fn close_window(&self) -> Result<()> {
+        self.program.fw().stop_active_activity(0)
+    }
+
     pub fn take_host_actions(&self) -> Vec<DexHostAction> {
         self.program.take_host_actions()
     }

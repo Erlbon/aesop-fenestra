@@ -1,3 +1,4 @@
+use crate::framework::android::view::impls::helpers::adapter_view_selected_position_field;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::env;
 
@@ -783,6 +784,25 @@ impl dyn FrameworkVm + '_ {
             None,
             depth + 1,
         )
+    }
+
+    // cite: frameworks-base Activity.java#performPause, performStop
+    pub(crate) fn stop_active_activity(&self, depth: usize) -> Result<()> {
+        let Some(receiver) = self.active_activity_receiver() else {
+            return Ok(());
+        };
+        let Some(class_descriptor) = value_class_descriptor(&receiver) else {
+            return Ok(());
+        };
+        for method_name in ["onPause", "onStop"] {
+            self.dispatch_optional_activity_lifecycle_callback(
+                class_descriptor,
+                &receiver,
+                method_name,
+                depth + 1,
+            )?;
+        }
+        Ok(())
     }
 
     fn dispatch_optional_activity_lifecycle_callback(
@@ -2146,35 +2166,46 @@ impl dyn FrameworkVm + '_ {
                 listener,
                 which,
             } => {
-                if let Some(class_descriptor) = value_class_descriptor(&listener) {
-                    let method = DexMethodId {
-                        class_descriptor: class_descriptor.to_owned(),
-                        name: "onClick".to_owned(),
-                        proto: crate::dex::DexProto {
-                            shorty: "VLI".to_owned(),
-                            return_type: "V".to_owned(),
-                            parameters: vec![
-                                "Landroid/content/DialogInterface;".to_owned(),
-                                "I".to_owned(),
-                            ],
-                        },
-                    };
-                    if let Some(resolved) =
-                        self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
-                    {
-                        let _ = self.execute_method(
-                            None,
-                            &resolved,
-                            Some(&[listener, dialog, DexValue::Int(which)]),
-                            0,
-                        )?;
-                    }
-                }
+                self.dispatch_dialog_interface_click(dialog, listener, which)?;
             }
             RuntimeDialogButtonAction::Dismiss => {}
         }
 
         Ok(1)
+    }
+
+    // cite: frameworks-base DialogInterface.java#onClick
+    fn dispatch_dialog_interface_click(
+        &self,
+        dialog: DexValue,
+        listener: DexValue,
+        which: i32,
+    ) -> Result<()> {
+        if let Some(class_descriptor) = value_class_descriptor(&listener) {
+            let method = DexMethodId {
+                class_descriptor: class_descriptor.to_owned(),
+                name: "onClick".to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: "VLI".to_owned(),
+                    return_type: "V".to_owned(),
+                    parameters: vec![
+                        "Landroid/content/DialogInterface;".to_owned(),
+                        "I".to_owned(),
+                    ],
+                },
+            };
+            if let Some(resolved) =
+                self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+            {
+                let _ = self.execute_method(
+                    None,
+                    &resolved,
+                    Some(&[listener, dialog, DexValue::Int(which)]),
+                    0,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn click_dialog_item(
@@ -2212,6 +2243,21 @@ impl dyn FrameworkVm + '_ {
                 value,
             } => {
                 self.set_list_preference_value(&preference_key, &value, depth + 1)?;
+            }
+            RuntimeDialogItemAction::DialogInterfaceClick {
+                dialog,
+                listener,
+                which,
+            } => {
+                self.dispatch_dialog_interface_click(dialog, listener, which)?;
+            }
+            RuntimeDialogItemAction::SpinnerSelection { spinner, position } => {
+                self.write_stored_instance_field(
+                    &spinner,
+                    &adapter_view_selected_position_field(),
+                    DexValue::Int(position),
+                );
+                self.show_spinner_selection(&spinner, depth + 1)?;
             }
         }
 
@@ -2435,9 +2481,29 @@ impl dyn FrameworkVm + '_ {
 
     // cite: frameworks-base ViewGroup.java#findViewTraversal
     pub(crate) fn content_reachable_view_keys(&self) -> HashSet<String> {
+        self.view_keys_reachable_from(vec![map_identity_key(&view_reference(
+            ANDROID_CONTENT_VIEW_ID,
+        ))])
+    }
+
+    // cite: frameworks-base Dialog.java#show
+    // cite: frameworks-base ViewGroup.java#findViewTraversal
+    pub(crate) fn window_reachable_view_keys(&self) -> HashSet<String> {
+        let mut roots = vec![map_identity_key(&view_reference(ANDROID_CONTENT_VIEW_ID))];
+        roots.extend(
+            self.framework()
+                .app
+                .borrow()
+                .active_dialog_overlays
+                .iter()
+                .map(|overlay| map_identity_key(&dialog_decor_view_reference(&overlay.dialog_key))),
+        );
+        self.view_keys_reachable_from(roots)
+    }
+
+    fn view_keys_reachable_from(&self, mut stack: Vec<String>) -> HashSet<String> {
         let runtime = self.framework().view.borrow();
         let mut visited = HashSet::new();
-        let mut stack = vec![map_identity_key(&view_reference(ANDROID_CONTENT_VIEW_ID))];
         while let Some(key) = stack.pop() {
             if !visited.insert(key.clone()) {
                 continue;
@@ -2975,6 +3041,35 @@ fn alert_controller_dialog_overlay(
             action: RuntimeDialogItemAction::None,
         });
     }
+    let field_value = |suffix: &str| {
+        controller_fields.iter().find_map(|(field, value)| {
+            (field.ends_with(suffix) && dex_value_is_object_like(value)).then(|| value.clone())
+        })
+    };
+    // cite: frameworks-base AlertController.java#createListView
+    if let (Some(adapter), Some(listener)) = (
+        field_value(".mAdapter:Landroid/widget/ListAdapter;"),
+        field_value(".mOnClickListener:Landroid/content/DialogInterface$OnClickListener;"),
+    ) {
+        let count = runtime.spinner_item_count(&adapter, 0).ok()?;
+        for which in 0..count {
+            let item = runtime.spinner_item(&adapter, which, 0).ok()?;
+            let text = match runtime_char_sequence_text(runtime, &item) {
+                Some(text) => text,
+                None => runtime.string_value_of_object(&item, 0).ok()?,
+            };
+            items.push(RuntimeDialogItem {
+                text,
+                selected: false,
+                enabled: true,
+                action: RuntimeDialogItemAction::DialogInterfaceClick {
+                    dialog: dialog.clone(),
+                    listener: listener.clone(),
+                    which,
+                },
+            });
+        }
+    }
     let mut buttons = Vec::new();
     for (text_suffix, msg_suffix, which) in [
         (
@@ -3017,7 +3112,7 @@ fn alert_controller_dialog_overlay(
     Some(RuntimeDialogOverlay {
         dialog_key: dialog_key.to_owned(),
         title,
-        content_layouts: Vec::new(),
+        content_layouts: dialog_content_layouts(runtime, dialog_key, &BTreeSet::new()),
         items,
         buttons,
         input_value: None,
