@@ -3,6 +3,8 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::core_impl::throwable_detail_message_field;
+use crate::framework::javax::net::ssl::values::field;
 use crate::framework::state::NumberFormatState;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
 
@@ -22,7 +24,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
     FrameworkClassSpec {
-        descriptor: "Ljava/text/ParseException;",
+        descriptor: PARSE_EXCEPTION,
         superclass: Some("Ljava/lang/Exception;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
@@ -30,7 +32,100 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore ParseException.java#ParseException, getErrorOffset
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;I)V",
+                handler: parse_exception_init,
+            },
+            MethodSpec {
+                name: "getErrorOffset",
+                proto: "()I",
+                handler: parse_exception_get_error_offset,
+            },
+        ],
+    },
+    // cite: libcore ParsePosition.java#ParsePosition, getIndex, setIndex, getErrorIndex, setErrorIndex
+    FrameworkClassSpec {
+        descriptor: PARSE_POSITION,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(I)V",
+                handler: parse_position_set_index,
+            },
+            MethodSpec {
+                name: "getIndex",
+                proto: "()I",
+                handler: parse_position_get_index,
+            },
+            MethodSpec {
+                name: "setIndex",
+                proto: "(I)V",
+                handler: parse_position_set_index,
+            },
+            MethodSpec {
+                name: "getErrorIndex",
+                proto: "()I",
+                handler: parse_position_get_error_index,
+            },
+            MethodSpec {
+                name: "setErrorIndex",
+                proto: "(I)V",
+                handler: parse_position_set_error_index,
+            },
+        ],
+    },
+    // cite: libcore FieldPosition.java#FieldPosition, getField, getBeginIndex, getEndIndex, setBeginIndex, setEndIndex
+    FrameworkClassSpec {
+        descriptor: FIELD_POSITION,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(I)V",
+                handler: field_position_init,
+            },
+            MethodSpec {
+                name: "getField",
+                proto: "()I",
+                handler: field_position_get_field,
+            },
+            MethodSpec {
+                name: "getBeginIndex",
+                proto: "()I",
+                handler: field_position_get_begin_index,
+            },
+            MethodSpec {
+                name: "getEndIndex",
+                proto: "()I",
+                handler: field_position_get_end_index,
+            },
+            MethodSpec {
+                name: "setBeginIndex",
+                proto: "(I)V",
+                handler: field_position_set_begin_index,
+            },
+            MethodSpec {
+                name: "setEndIndex",
+                proto: "(I)V",
+                handler: field_position_set_end_index,
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/text/NumberFormat;",
@@ -122,13 +217,164 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "<init>",
-            proto: "(Ljava/lang/String;)V",
-            handler: decimal_format_init,
-        }],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;)V",
+                handler: decimal_format_init,
+            },
+            // cite: libcore DecimalFormat.java#getPositivePrefix, getPositiveSuffix, getNegativePrefix, getNegativeSuffix
+            MethodSpec {
+                name: "getPositivePrefix",
+                proto: "()Ljava/lang/String;",
+                handler: plain_pattern_affix,
+            },
+            MethodSpec {
+                name: "getPositiveSuffix",
+                proto: "()Ljava/lang/String;",
+                handler: plain_pattern_affix,
+            },
+            MethodSpec {
+                name: "getNegativePrefix",
+                proto: "()Ljava/lang/String;",
+                handler: plain_pattern_negative_prefix,
+            },
+            MethodSpec {
+                name: "getNegativeSuffix",
+                proto: "()Ljava/lang/String;",
+                handler: plain_pattern_affix,
+            },
+        ],
     },
 ];
+
+const PARSE_EXCEPTION: &str = "Ljava/text/ParseException;";
+const PARSE_POSITION: &str = "Ljava/text/ParsePosition;";
+const FIELD_POSITION: &str = "Ljava/text/FieldPosition;";
+
+fn store_int(
+    call: &FrameworkCall<'_>,
+    class: &str,
+    name: &str,
+    argument: usize,
+) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(DexValue::Int(value))) = (call.arg(0), call.arg(argument)) else {
+        return Ok(None);
+    };
+    call.write_field(receiver, &field(class, name, "I"), DexValue::Int(*value));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn stored_int(
+    call: &FrameworkCall<'_>,
+    class: &str,
+    name: &str,
+    initial: i32,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let value = match call.read_field(receiver, &field(class, name, "I")) {
+        Some(DexValue::Int(value)) => value,
+        _ => initial,
+    };
+    Ok(Some(DexExecutionResult::Int(value)))
+}
+
+// cite: libcore ParseException.java#ParseException
+fn parse_exception_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([exception, message, _]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        exception,
+        &throwable_detail_message_field(),
+        message.clone(),
+    );
+    store_int(call, PARSE_EXCEPTION, "errorOffset", 2)
+}
+
+fn parse_exception_get_error_offset(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, PARSE_EXCEPTION, "errorOffset", 0)
+}
+
+fn parse_position_set_index(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    store_int(call, PARSE_POSITION, "index", 1)
+}
+
+fn parse_position_get_index(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, PARSE_POSITION, "index", 0)
+}
+
+fn parse_position_set_error_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    store_int(call, PARSE_POSITION, "errorIndex", 1)
+}
+
+fn parse_position_get_error_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, PARSE_POSITION, "errorIndex", -1)
+}
+
+fn field_position_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    store_int(call, FIELD_POSITION, "field", 1)
+}
+
+fn field_position_get_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, FIELD_POSITION, "field", 0)
+}
+
+fn field_position_set_begin_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    store_int(call, FIELD_POSITION, "beginIndex", 1)
+}
+
+fn field_position_get_begin_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, FIELD_POSITION, "beginIndex", 0)
+}
+
+fn field_position_set_end_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    store_int(call, FIELD_POSITION, "endIndex", 1)
+}
+
+fn field_position_get_end_index(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    stored_int(call, FIELD_POSITION, "endIndex", 0)
+}
+
+fn affix(call: &FrameworkCall<'_>, text: &str) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    Ok(call
+        .text()
+        .number_format_values
+        .contains_key(&key)
+        .then(|| DexExecutionResult::Value(DexValue::String(Rc::from(text)))))
+}
+
+// cite: libcore DecimalFormat.java#getPositivePrefix, getPositiveSuffix, getNegativeSuffix
+fn plain_pattern_affix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    affix(call, "")
+}
+
+// cite: libcore DecimalFormat.java#getNegativePrefix, applyPattern
+fn plain_pattern_negative_prefix(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    affix(call, "-")
+}
 
 // cite: libcore DecimalFormat.java#applyPattern
 fn plain_pattern_state(pattern: &str) -> Option<NumberFormatState> {
@@ -164,7 +410,7 @@ fn decimal_format_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 fn new_number_format(call: &FrameworkCall<'_>, state: NumberFormatState) -> DexValue {
     let id = call.vm().alloc_object_id();
-    let reference = DexValue::Reference(Rc::from(format!("Ljava/text/NumberFormat;:{id}")));
+    let reference = DexValue::Reference(Rc::from(format!("Ljava/text/DecimalFormat;:{id}")));
     let key = call.value_identity_key(&reference);
     call.text_mut().number_format_values.insert(key, state);
     reference
@@ -279,14 +525,10 @@ fn parse_number(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
             Rc::from(format!("Ljava/lang/Double;:{:016x}", value.to_bits())),
         )))),
         None => {
-            let exception = call.alloc_object("Ljava/text/ParseException;");
+            let exception = call.alloc_object(PARSE_EXCEPTION);
             call.write_field(
                 &exception,
-                &DexFieldId {
-                    class_descriptor: "Ljava/lang/Throwable;".to_owned(),
-                    type_descriptor: "Ljava/lang/String;".to_owned(),
-                    name: "detailMessage".to_owned(),
-                },
+                &throwable_detail_message_field(),
                 DexValue::String(Rc::from(format!("Unparseable number: \"{text}\""))),
             );
             Ok(Some(DexExecutionResult::Throw(exception)))

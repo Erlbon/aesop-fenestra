@@ -1217,3 +1217,251 @@ fn a_call_through_random_runs_the_secure_random_receiver() {
     let draws = [draw(), draw(), draw()];
     assert!(draws.iter().any(|drawn| *drawn != draws[0]));
 }
+
+// cite: libcore Locale.java#getInstance, getVariant, hasExtensions, getUnicodeLocaleType, hashCode, toString, equals
+// cite: libcore BaseLocale.java#getInstance, hashCode
+#[test]
+fn locales_answer_like_the_reference_library() {
+    let program = DexProgram::new(Vec::new());
+    let locale_call = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/util/Locale;", signature, arguments)
+    };
+    let created = |outcome: Option<DexExecutionResult>| match outcome {
+        Some(DexExecutionResult::Value(locale)) => locale,
+        other => panic!("no locale: {other:?}"),
+    };
+    let tagged = |tag: &str| {
+        created(locale_call(
+            "forLanguageTag(Ljava/lang/String;)Ljava/util/Locale;",
+            vec![string_value(tag)],
+        ))
+    };
+    let instance = |language: &str, country: &str, variant: &str| {
+        created(locale_call(
+            "getInstance(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/util/Locale;",
+            [language, country, variant].map(string_value).to_vec(),
+        ))
+    };
+    let string_type = "Ljava/lang/String;";
+    for (locale, text, language, variant, extensions, hash, calendar) in [
+        (tagged("en-US"), "en_US", "en", "", 0, 96_636_889, None),
+        (
+            instance("JA", "jp", "JP"),
+            "ja_JP_JP_#u-ca-japanese",
+            "ja",
+            "JP",
+            1,
+            1_703_425_729,
+            Some("japanese"),
+        ),
+        (
+            instance("no", "NO", "NY"),
+            "no_NO_NY",
+            "no",
+            "NY",
+            0,
+            104_974_025,
+            None,
+        ),
+        (
+            tagged("zh-Hant-TW"),
+            "zh_TW_#Hant",
+            "zh",
+            "",
+            0,
+            -2_024_847_154,
+            None,
+        ),
+        (
+            tagged("de-DE-POSIX"),
+            "de_DE_POSIX",
+            "de",
+            "POSIX",
+            0,
+            171_745_761,
+            None,
+        ),
+        (
+            tagged("ar-EG-u-ca-islamic-nu-latn"),
+            "ar_EG_#u-ca-islamic-nu-latn",
+            "ar",
+            "",
+            1,
+            -707_591_916,
+            Some("islamic"),
+        ),
+        (instance("", "", ""), "", "", "", 0, 0, None),
+        (instance("", "US", ""), "_US", "", "", 0, 84_258, None),
+    ] {
+        let ask = |signature: &str| locale_call(signature, vec![locale.clone()]);
+        assert_eq!(
+            ask(&format!("toString(){string_type}")),
+            string_outcome(text)
+        );
+        assert_eq!(
+            ask(&format!("getLanguage(){string_type}")),
+            string_outcome(language)
+        );
+        assert_eq!(
+            ask(&format!("getVariant(){string_type}")),
+            string_outcome(variant)
+        );
+        assert_eq!(
+            ask("hasExtensions()Z"),
+            Some(DexExecutionResult::Int(extensions))
+        );
+        assert_eq!(
+            ask("hashCode()I"),
+            Some(DexExecutionResult::Int(hash)),
+            "{text}"
+        );
+        let calendar_type = locale_call(
+            &format!("getUnicodeLocaleType({string_type}){string_type}"),
+            vec![locale.clone(), string_value("ca")],
+        );
+        assert_eq!(
+            calendar_type,
+            Some(DexExecutionResult::Value(
+                calendar.map_or(DexValue::Null, string_value)
+            ))
+        );
+    }
+    let ill_formed = locale_call(
+        &format!("getUnicodeLocaleType({string_type}){string_type}"),
+        vec![tagged("en"), string_value("calendar")],
+    );
+    assert_eq!(
+        thrown_text(&program, ill_formed),
+        "java.lang.IllegalArgumentException: Ill-formed Unicode locale key: calendar"
+    );
+    let default = created(locale_call(
+        "getDefault(Ljava/util/Locale$Category;)Ljava/util/Locale;",
+        vec![DexValue::Reference(std::rc::Rc::from(
+            "Ljava/util/Locale$Category;:FORMAT",
+        ))],
+    ));
+    assert_eq!(
+        locale_call(
+            "equals(Ljava/lang/Object;)Z",
+            vec![default, instance("en", "US", "")]
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+}
+
+// cite: libcore DecimalFormatSymbols.java#getInstance, getZeroDigit, getMinusSign, getInfinity, getNaN
+// cite: libcore DecimalFormat.java#getPositivePrefix, getNegativePrefix
+// cite: libcore ParsePosition.java#ParsePosition, getErrorIndex
+// cite: libcore FieldPosition.java#setBeginIndex, getEndIndex
+// cite: libcore ParseException.java#ParseException, getErrorOffset
+#[test]
+fn text_helpers_answer_like_libcore() {
+    let program = DexProgram::new(Vec::new());
+    let symbols_class = "Ljava/text/DecimalFormatSymbols;";
+    let symbols = |locale: &str| {
+        let locale = DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
+        call_builtin(
+            &program,
+            symbols_class,
+            "getInstance(Ljava/util/Locale;)Ljava/text/DecimalFormatSymbols;",
+            vec![locale],
+        )
+    };
+    let Some(DexExecutionResult::Value(english)) = symbols("en-GB") else {
+        panic!("English symbols are known");
+    };
+    for (signature, character) in [("getZeroDigit()C", '0'), ("getMinusSign()C", '-')] {
+        assert_eq!(
+            call_builtin(&program, symbols_class, signature, vec![english.clone()]),
+            Some(DexExecutionResult::Int(character as i32))
+        );
+    }
+    for (signature, text) in [
+        ("getInfinity()Ljava/lang/String;", "\u{221e}"),
+        ("getNaN()Ljava/lang/String;", "NaN"),
+    ] {
+        assert_eq!(
+            call_builtin(&program, symbols_class, signature, vec![english.clone()]),
+            string_outcome(text)
+        );
+    }
+    assert_eq!(symbols("de-DE"), None);
+
+    let Some(DexExecutionResult::Value(format)) = call_builtin(
+        &program,
+        "Ljava/text/NumberFormat;",
+        "getNumberInstance(Ljava/util/Locale;)Ljava/text/NumberFormat;",
+        vec![DexValue::Reference(std::rc::Rc::from(
+            "Ljava/util/Locale;:US",
+        ))],
+    ) else {
+        panic!("a number format");
+    };
+    assert_eq!(
+        value_class_descriptor(&format),
+        Some("Ljava/text/DecimalFormat;")
+    );
+    for (signature, affix) in [
+        ("getPositivePrefix()Ljava/lang/String;", ""),
+        ("getNegativePrefix()Ljava/lang/String;", "-"),
+        ("getNegativeSuffix()Ljava/lang/String;", ""),
+    ] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/text/DecimalFormat;",
+                signature,
+                vec![format.clone()]
+            ),
+            string_outcome(affix)
+        );
+    }
+
+    let position_class = "Ljava/text/ParsePosition;";
+    let position = program.allocate_object_descriptor(position_class);
+    let ask = |class: &str, signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, class, signature, arguments)
+    };
+    ask(
+        position_class,
+        "<init>(I)V",
+        vec![position.clone(), DexValue::Int(4)],
+    );
+    for (signature, value) in [("getIndex()I", 4), ("getErrorIndex()I", -1)] {
+        assert_eq!(
+            ask(position_class, signature, vec![position.clone()]),
+            Some(DexExecutionResult::Int(value))
+        );
+    }
+    let field_class = "Ljava/text/FieldPosition;";
+    let field = program.allocate_object_descriptor(field_class);
+    ask(
+        field_class,
+        "setEndIndex(I)V",
+        vec![field.clone(), DexValue::Int(9)],
+    );
+    for (signature, value) in [("getBeginIndex()I", 0), ("getEndIndex()I", 9)] {
+        assert_eq!(
+            ask(field_class, signature, vec![field.clone()]),
+            Some(DexExecutionResult::Int(value))
+        );
+    }
+    let exception = program.allocate_object_descriptor("Ljava/text/ParseException;");
+    ask(
+        "Ljava/text/ParseException;",
+        "<init>(Ljava/lang/String;I)V",
+        vec![exception.clone(), string_value("bad"), DexValue::Int(3)],
+    );
+    assert_eq!(
+        ask(
+            "Ljava/text/ParseException;",
+            "getErrorOffset()I",
+            vec![exception.clone()]
+        ),
+        Some(DexExecutionResult::Int(3))
+    );
+    assert_eq!(
+        program.fw().string_value_of_object(&exception, 0).unwrap(),
+        "java.text.ParseException: bad"
+    );
+}
