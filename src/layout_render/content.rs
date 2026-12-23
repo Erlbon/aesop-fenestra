@@ -23,17 +23,17 @@ pub(crate) fn node_render_content_cached(
 ) -> Result<Option<NodeRenderContent>> {
     // cite: frameworks-base View.java#draw, drawBackground
     let background_corner_radius =
-        dimension_attribute(node, "winedroidBackgroundCornerRadius").unwrap_or(0);
+        dimension_attribute(node, "aesopfenestraBackgroundCornerRadius").unwrap_or(0);
     let background_border_color = node_color_attribute_cached(
         node,
         resources,
         theme,
         cache,
-        &["winedroidBackgroundBorderColor"],
+        &["aesopfenestraBackgroundBorderColor"],
         DrawableBackgroundTintHandling::SkipWhenDrawableBacked,
     )?;
     let background_border_width =
-        dimension_attribute(node, "winedroidBackgroundBorderWidth").unwrap_or(0);
+        dimension_attribute(node, "aesopfenestraBackgroundBorderWidth").unwrap_or(0);
     // cite: frameworks-base TextView.java#readTextAppearance, setRawTextSize
     let text_size = dimension_attribute(node, "textSize");
     // cite: frameworks-base TextView.java#getCompoundPaddingLeft, getCompoundPaddingRight

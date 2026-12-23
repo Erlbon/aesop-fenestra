@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
 const EI_CLASS: usize = 4;
@@ -105,7 +105,7 @@ impl ElfHeader {
         require_range(data, 0, 16, "ELF ident")?;
 
         if &data[0..4] != ELF_MAGIC {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "file does not start with an ELF magic header",
             ));
         }
@@ -150,7 +150,7 @@ fn parse_class(value: u8) -> Result<ElfClass> {
     match value {
         ELFCLASS32 => Ok(ElfClass::Elf32),
         ELFCLASS64 => Ok(ElfClass::Elf64),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "unsupported ELF class value {value}"
         ))),
     }
@@ -160,7 +160,7 @@ fn parse_endian(value: u8) -> Result<ElfEndian> {
     match value {
         ELFDATA2LSB => Ok(ElfEndian::Little),
         ELFDATA2MSB => Ok(ElfEndian::Big),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "unsupported ELF endian value {value}"
         ))),
     }
@@ -194,7 +194,7 @@ fn read_program_headers(data: &[u8], header: &ElfHeader) -> Result<Vec<ProgramHe
     let entry_size = usize::from(header.program_header_entry_size);
     let table_size = entry_size
         .checked_mul(usize::from(header.program_header_count))
-        .ok_or_else(|| WinedroidError::new("program header table size overflow"))?;
+        .ok_or_else(|| FenestraError::new("program header table size overflow"))?;
     require_range(data, table_offset, table_size, "program header table")?;
 
     let mut headers = Vec::with_capacity(usize::from(header.program_header_count));
@@ -272,10 +272,10 @@ fn read_needed_libraries(
 
         let name_offset = strtab_offset
             .checked_add(usize_from_u64(entry.value, "DT_NEEDED string offset")?)
-            .ok_or_else(|| WinedroidError::new("DT_NEEDED string offset overflow"))?;
+            .ok_or_else(|| FenestraError::new("DT_NEEDED string offset overflow"))?;
 
         if name_offset >= strtab_offset + strtab_size {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "DT_NEEDED string offset points outside the dynamic string table",
             ));
         }
@@ -308,7 +308,7 @@ fn read_dynamic_entries(
     require_range(data, dynamic_offset, dynamic_size, "dynamic segment")?;
 
     if dynamic_size % entry_size != 0 {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "dynamic segment size is not aligned to dynamic entry size",
         ));
     }
@@ -327,7 +327,7 @@ fn read_dynamic_entries(
         entries.push(entry);
     }
 
-    Err(WinedroidError::new(
+    Err(FenestraError::new(
         "dynamic segment does not contain a DT_NULL terminator",
     ))
 }
@@ -362,9 +362,7 @@ fn virtual_address_to_file_offset(
         }
 
         let Some(memory_end) = header.virtual_address.checked_add(header.memory_size) else {
-            return Err(WinedroidError::new(
-                "PT_LOAD virtual address range overflow",
-            ));
+            return Err(FenestraError::new("PT_LOAD virtual address range overflow"));
         };
 
         if virtual_address < header.virtual_address || virtual_address >= memory_end {
@@ -374,7 +372,7 @@ fn virtual_address_to_file_offset(
         let relative_offset = virtual_address - header.virtual_address;
 
         if relative_offset >= header.file_size {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "virtual address maps outside PT_LOAD file contents",
             ));
         }
@@ -382,10 +380,10 @@ fn virtual_address_to_file_offset(
         return header
             .offset
             .checked_add(relative_offset)
-            .ok_or_else(|| WinedroidError::new("mapped file offset overflow"));
+            .ok_or_else(|| FenestraError::new("mapped file offset overflow"));
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "virtual address 0x{virtual_address:x} is not covered by a PT_LOAD segment"
     )))
 }
@@ -394,14 +392,14 @@ fn read_null_terminated_string(data: &[u8], offset: usize) -> Result<String> {
     for end in offset..data.len() {
         if data[end] == 0 {
             let value = std::str::from_utf8(&data[offset..end]).map_err(|error| {
-                WinedroidError::with_source("ELF string is not valid UTF-8", error)
+                FenestraError::with_source("ELF string is not valid UTF-8", error)
             })?;
 
             return Ok(value.to_owned());
         }
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "ELF string at offset {offset} is not null-terminated"
     )))
 }
@@ -485,17 +483,16 @@ fn read_i64(data: &[u8], offset: usize, endian: ElfEndian) -> Result<i64> {
 }
 
 fn usize_from_u64(value: u64, label: &str) -> Result<usize> {
-    usize::try_from(value)
-        .map_err(|_| WinedroidError::new(format!("{label} does not fit in usize")))
+    usize::try_from(value).map_err(|_| FenestraError::new(format!("{label} does not fit in usize")))
 }
 
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
     let end = offset
         .checked_add(length)
-        .ok_or_else(|| WinedroidError::new(format!("{label} range overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} range overflow")))?;
 
     if end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} at offset {offset} extends past the end of the file"
         )));
     }

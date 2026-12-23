@@ -1351,11 +1351,11 @@ impl dyn FrameworkVm + '_ {
             | DexExecutionResult::Void => Ok(None),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Fragment.onCreateView parked without a guest-thread scheduler\nclass: {class_descriptor}"
                 )))
             }
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "Fragment.onCreateView did not complete normally\nclass: {class_descriptor}\nresult: {other}"
             ))),
         }
@@ -1407,11 +1407,11 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Fragment lifecycle method parked without a guest-thread scheduler\nclass: {class_descriptor}\nmethod: {name}"
                 )))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "Fragment lifecycle method did not complete normally\nclass: {class_descriptor}\nmethod: {name}\nresult: {result}"
             ))),
         }

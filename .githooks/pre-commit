@@ -30,7 +30,7 @@ done
 
 if echo "$staged" | grep -E '\.rs$|Cargo\.(toml|lock)$' >/dev/null; then
   cargo fmt --check || { echo "pre-commit: cargo fmt --check failed; run cargo fmt" >&2; fail=1; }
-  features="${WINEDROID_HOOK_FEATURES:-jit,gpu,audio}"
+  features="${AESOP_FENESTRA_HOOK_FEATURES:-jit,gpu,audio}"
   cargo check --no-default-features --features "$features" --all-targets --quiet || { echo "pre-commit: cargo check failed" >&2; fail=1; }
 fi
 

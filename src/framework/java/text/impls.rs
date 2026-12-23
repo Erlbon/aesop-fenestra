@@ -4422,7 +4422,7 @@ pub(crate) fn print_stream_write(invocation: &DexInvocation) -> Option<()> {
 pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
     match key {
         "file.separator" => Some("/".to_owned()),
-        "java.vm.name" => Some("Winedroid".to_owned()),
+        "java.vm.name" => Some("Aesop Fenestra".to_owned()),
         "line.separator" => Some("\n".to_owned()),
         "os.name" => Some(std::env::consts::OS.to_owned()),
         "path.separator" => Some(":".to_owned()),

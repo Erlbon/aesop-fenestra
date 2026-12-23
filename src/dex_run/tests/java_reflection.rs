@@ -2191,7 +2191,7 @@ impl DexInvocationHandler for ClassCastBuiltinThrowHandler<'_> {
         let result = self
             .program
             .invoke_builtin_method(&method, Some(&invocation))
-            .ok_or_else(|| WinedroidError::new("Class.cast builtin did not handle invocation"))?;
+            .ok_or_else(|| FenestraError::new("Class.cast builtin did not handle invocation"))?;
 
         Ok(invocation_result_from_execution(result))
     }

@@ -29,7 +29,7 @@ impl DexProgram {
 
         while let Some(class_descriptor) = current {
             if visited.iter().any(|seen| seen == &class_descriptor) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "builtin method receiver hierarchy contains a cycle\nclass: {class_descriptor}\nmethod: {}",
                     method.display_signature()
                 )));

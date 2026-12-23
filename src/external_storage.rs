@@ -6,8 +6,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::capability_fs::Directory;
-use crate::error::{Result, WinedroidError};
-use crate::prefix::WinedroidPrefix;
+use crate::error::{FenestraError, Result};
+use crate::prefix::FenestraPrefix;
 
 pub const GUEST_PRIMARY_EXTERNAL_ROOT: &str = "/storage/emulated/0";
 
@@ -44,7 +44,7 @@ impl PartialEq for ScreenshotDirectory {
 impl ScreenshotDirectory {
     pub fn save(&self, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         self.root.mkdir_all(&self.components).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to create screenshot directory `{}`",
                     self.display_path.display()
@@ -54,10 +54,10 @@ impl ScreenshotDirectory {
         })?;
         let mut components = self.components.to_vec();
         components.push(CString::new(name).map_err(|error| {
-            WinedroidError::with_source("screenshot filename contains NUL", error)
+            FenestraError::with_source("screenshot filename contains NUL", error)
         })?);
         let mut file = self.root.open_truncate(&components).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to create screenshot `{}`",
                     self.display_path.join(name).display()
@@ -66,7 +66,7 @@ impl ScreenshotDirectory {
             )
         })?;
         file.write_all(bytes).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to write screenshot `{}`",
                     self.display_path.join(name).display()
@@ -80,7 +80,7 @@ impl ScreenshotDirectory {
     #[cfg(test)]
     pub(crate) fn from_host_root(path: &Path) -> Result<Self> {
         let root = Directory::open_ambient(path).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to open screenshot test root `{}`", path.display()),
                 error,
             )
@@ -371,10 +371,10 @@ fn normalize_requested_permissions(
     requested_permissions
 }
 
-pub fn screenshots_dir(prefix: &WinedroidPrefix) -> Result<ScreenshotDirectory> {
+pub fn screenshots_dir(prefix: &FenestraPrefix) -> Result<ScreenshotDirectory> {
     let display_path = resolve_guest_path(prefix, SCREENSHOTS_GUEST_PATH)?;
     let root = Directory::open_ambient(&prefix.storage_root()).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to acquire shared storage capability `{}`",
                 prefix.storage_root().display()
@@ -392,9 +392,9 @@ pub fn screenshots_dir(prefix: &WinedroidPrefix) -> Result<ScreenshotDirectory> 
     })
 }
 
-pub fn provision_shared_storage(prefix: &WinedroidPrefix) -> Result<()> {
+pub fn provision_shared_storage(prefix: &FenestraPrefix) -> Result<()> {
     fs::create_dir_all(prefix.root()).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to create prefix directory `{}`",
                 prefix.root().display()
@@ -405,7 +405,7 @@ pub fn provision_shared_storage(prefix: &WinedroidPrefix) -> Result<()> {
     let storage_root = prefix.storage_root();
     create_real_directory(&storage_root)?;
     let storage = Directory::open_ambient(&storage_root).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to acquire shared storage capability `{}`",
                 storage_root.display()
@@ -419,7 +419,7 @@ pub fn provision_shared_storage(prefix: &WinedroidPrefix) -> Result<()> {
         storage
             .mkdir_all(&guest_path_components(&guest_path)?)
             .map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to provision shared path `{guest_path}`"),
                     error,
                 )
@@ -429,11 +429,11 @@ pub fn provision_shared_storage(prefix: &WinedroidPrefix) -> Result<()> {
     Ok(())
 }
 
-pub fn provision_app_external_storage(prefix: &WinedroidPrefix, package_name: &str) -> Result<()> {
+pub fn provision_app_external_storage(prefix: &FenestraPrefix, package_name: &str) -> Result<()> {
     let storage_root = prefix.storage_root();
     create_real_directory(&storage_root)?;
     let storage = Directory::open_ambient(&storage_root).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to acquire shared storage capability `{}`",
                 storage_root.display()
@@ -445,7 +445,7 @@ pub fn provision_app_external_storage(prefix: &WinedroidPrefix, package_name: &s
         storage
             .mkdir_all(&guest_path_components(&guest_path)?)
             .map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to provision app external path `{guest_path}`"),
                     error,
                 )
@@ -465,9 +465,9 @@ fn app_external_guest_paths(package_name: &str) -> [String; 4] {
     ]
 }
 
-pub fn resolve_guest_path(prefix: &WinedroidPrefix, guest_path: &str) -> Result<PathBuf> {
+pub fn resolve_guest_path(prefix: &FenestraPrefix, guest_path: &str) -> Result<PathBuf> {
     let relative = strip_mount_prefix(guest_path).ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "guest path `{guest_path}` is not on the primary external volume `{GUEST_PRIMARY_EXTERNAL_ROOT}`"
         ))
     })?;
@@ -479,7 +479,7 @@ pub fn resolve_guest_path(prefix: &WinedroidPrefix, guest_path: &str) -> Result<
             Component::CurDir => {}
             Component::RootDir => {}
             Component::ParentDir | Component::Prefix(_) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "guest path `{guest_path}` escapes the external storage volume"
                 )));
             }
@@ -506,7 +506,7 @@ fn strip_mount_prefix(guest_path: &str) -> Option<&str> {
 
 fn guest_path_components(guest_path: &str) -> Result<Vec<CString>> {
     let relative = strip_mount_prefix(guest_path).ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "guest path `{guest_path}` is not on primary external storage"
         ))
     })?;
@@ -515,10 +515,7 @@ fn guest_path_components(guest_path: &str) -> Result<Vec<CString>> {
         .filter(|component| !component.is_empty())
         .map(|component| {
             CString::new(component).map_err(|error| {
-                WinedroidError::with_source(
-                    format!("guest path `{guest_path}` contains NUL"),
-                    error,
-                )
+                FenestraError::with_source(format!("guest path `{guest_path}` contains NUL"), error)
             })
         })
         .collect()
@@ -527,7 +524,7 @@ fn guest_path_components(guest_path: &str) -> Result<Vec<CString>> {
 fn create_real_directory(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "external storage path `{}` is not a real directory",
                 path.display()
             )));
@@ -535,7 +532,7 @@ fn create_real_directory(path: &Path) -> Result<()> {
         Ok(_) => return Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(WinedroidError::with_source(
+            return Err(FenestraError::with_source(
                 format!(
                     "failed to inspect external storage path `{}`",
                     path.display()
@@ -546,7 +543,7 @@ fn create_real_directory(path: &Path) -> Result<()> {
     }
 
     fs::create_dir(path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to create external storage directory `{}`",
                 path.display()
@@ -563,8 +560,8 @@ mod tests {
 
     use super::*;
 
-    fn test_prefix() -> WinedroidPrefix {
-        WinedroidPrefix::from_root(PathBuf::from("/prefix"))
+    fn test_prefix() -> FenestraPrefix {
+        FenestraPrefix::from_root(PathBuf::from("/prefix"))
     }
 
     #[test]
@@ -844,7 +841,7 @@ mod tests {
         fs::create_dir_all(&outside).expect("outside directory should exist");
         std::os::unix::fs::symlink(&outside, root.join("storage"))
             .expect("test storage symlink should exist");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
 
         assert!(provision_shared_storage(&prefix).is_err());
         assert!(!outside.join("Download").exists());
@@ -862,7 +859,7 @@ mod tests {
         fs::create_dir_all(&outside).expect("outside directory should exist");
         std::os::unix::fs::symlink(&outside, storage.join("Android"))
             .expect("test Android symlink should exist");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
 
         assert!(provision_app_external_storage(&prefix, "com.example").is_err());
         assert!(!outside.join("data").exists());
@@ -875,7 +872,7 @@ mod tests {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "winedroid-external-storage-{name}-{}-{id}",
+            "aesopfenestra-external-storage-{name}-{}-{id}",
             std::process::id()
         ));
         fs::remove_dir_all(&root).ok();

@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const RES_STRING_POOL_TYPE: u16 = 0x0001;
 const RES_XML_TYPE: u16 = 0x0003;
@@ -129,7 +129,7 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<Vec<XmlEvent>> {
     let root = read_chunk_header(data, 0)?;
 
     if root.chunk_type != RES_XML_TYPE {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "AndroidManifest.xml is not binary XML: root chunk type is 0x{:04x}",
             root.chunk_type
         )));
@@ -163,7 +163,7 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<Vec<XmlEvent>> {
             | RES_XML_CDATA_TYPE
             | RES_XML_RESOURCE_MAP_TYPE => {}
             unsupported_type => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "unsupported binary XML chunk type 0x{unsupported_type:04x} at offset {offset}"
                 )));
             }
@@ -264,13 +264,13 @@ pub fn parse_plain_xml(data: &[u8]) -> Result<Vec<XmlEvent>> {
         }
         if rest.starts_with(b"<!") {
             index += find_subsequence(rest, b">")
-                .ok_or_else(|| WinedroidError::new("unterminated XML markup declaration"))?
+                .ok_or_else(|| FenestraError::new("unterminated XML markup declaration"))?
                 + 1;
             continue;
         }
 
         let close = plain_xml_tag_close(&data[index + 1..])
-            .ok_or_else(|| WinedroidError::new("unterminated XML tag"))?;
+            .ok_or_else(|| FenestraError::new("unterminated XML tag"))?;
         let inner = &data[index + 1..index + 1 + close];
         index += 1 + close + 1;
 
@@ -344,7 +344,7 @@ fn parse_plain_xml_start_tag(inner: &[u8]) -> Result<(String, Vec<XmlAttribute>)
     }
     let name = String::from_utf8_lossy(&inner[..index]).into_owned();
     if name.is_empty() {
-        return Err(WinedroidError::new("XML start tag has no element name"));
+        return Err(FenestraError::new("XML start tag has no element name"));
     }
 
     let mut attributes = Vec::new();
@@ -381,10 +381,10 @@ fn parse_plain_xml_start_tag(inner: &[u8]) -> Result<(String, Vec<XmlAttribute>)
         }
 
         let Some(&quote) = inner.get(index) else {
-            return Err(WinedroidError::new("XML attribute is missing its value"));
+            return Err(FenestraError::new("XML attribute is missing its value"));
         };
         if quote != b'"' && quote != b'\'' {
-            return Err(WinedroidError::new("XML attribute value must be quoted"));
+            return Err(FenestraError::new("XML attribute value must be quoted"));
         }
         index += 1;
         let value_start = index;
@@ -392,7 +392,7 @@ fn parse_plain_xml_start_tag(inner: &[u8]) -> Result<(String, Vec<XmlAttribute>)
             index += 1;
         }
         if index >= inner.len() {
-            return Err(WinedroidError::new("unterminated XML attribute value"));
+            return Err(FenestraError::new("unterminated XML attribute value"));
         }
         let raw_value = String::from_utf8_lossy(&inner[value_start..index]).into_owned();
         index += 1;
@@ -453,7 +453,7 @@ fn decode_xml_entities(input: &str) -> String {
 fn require_string_pool<'a>(string_pool: &'a Option<StringPool>) -> Result<&'a StringPool> {
     string_pool
         .as_ref()
-        .ok_or_else(|| WinedroidError::new("binary XML element appeared before string pool"))
+        .ok_or_else(|| FenestraError::new("binary XML element appeared before string pool"))
 }
 
 fn parse_start_element(
@@ -464,7 +464,7 @@ fn parse_start_element(
     strings: &StringPool,
 ) -> Result<XmlEvent> {
     if header.header_size < 16 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "start element header is too small at offset {offset}"
         )));
     }
@@ -479,7 +479,7 @@ fn parse_start_element(
     let attribute_count = read_u16(data, extension_offset + 12)? as usize;
 
     if attribute_size < 20 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "attribute size is too small for element `{name}`"
         )));
     }
@@ -491,7 +491,7 @@ fn parse_start_element(
         let attribute_offset = attribute_base + index * attribute_size;
 
         if attribute_offset + 20 > chunk_end {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "attribute {index} for element `{name}` exceeds its chunk"
             )));
         }
@@ -515,7 +515,7 @@ fn parse_attribute(data: &[u8], offset: usize, strings: &StringPool) -> Result<X
     let data_value = read_u32(data, offset + 16)?;
 
     if value_size < 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "typed value for attribute `{name}` is too small"
         )));
     }
@@ -566,7 +566,7 @@ fn parse_end_element(
     strings: &StringPool,
 ) -> Result<XmlEvent> {
     if header.header_size < 16 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "end element header is too small at offset {offset}"
         )));
     }
@@ -597,14 +597,14 @@ fn read_chunk_header(data: &[u8], offset: usize) -> Result<ChunkHeader> {
     };
 
     if header.header_size < 8 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} has invalid header size {}",
             header.header_size
         )));
     }
 
     if header.size < u32::from(header.header_size) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} has invalid size {}",
             header.size
         )));
@@ -617,10 +617,10 @@ fn checked_chunk_end(data: &[u8], offset: usize, size: u32) -> Result<usize> {
     let size = size as usize;
     let chunk_end = offset
         .checked_add(size)
-        .ok_or_else(|| WinedroidError::new("chunk size overflow"))?;
+        .ok_or_else(|| FenestraError::new("chunk size overflow"))?;
 
     if chunk_end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "chunk at offset {offset} extends past the end of the file"
         )));
     }
@@ -636,7 +636,7 @@ struct StringPool {
 impl StringPool {
     fn parse(data: &[u8], offset: usize, chunk_end: usize, header: ChunkHeader) -> Result<Self> {
         if header.header_size < 28 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "string pool header is too small at offset {offset}"
             )));
         }
@@ -651,7 +651,7 @@ impl StringPool {
         require_range(data, offsets_start, string_count * 4, "string offsets")?;
 
         if string_data_start > chunk_end {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "string data for pool at offset {offset} starts outside its chunk"
             )));
         }
@@ -663,7 +663,7 @@ impl StringPool {
             let string_offset = string_data_start + relative_offset;
 
             if string_offset >= chunk_end {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "string {index} starts outside the string pool"
                 )));
             }
@@ -693,7 +693,7 @@ impl StringPool {
         self.strings
             .get(index as usize)
             .cloned()
-            .ok_or_else(|| WinedroidError::new(format!("string pool index {index} is invalid")))
+            .ok_or_else(|| FenestraError::new(format!("string pool index {index} is invalid")))
     }
 }
 
@@ -706,7 +706,7 @@ fn decode_utf8_string(data: &[u8]) -> Result<String> {
     require_range(data, value_offset, byte_length + 1, "UTF-8 string")?;
 
     if data[terminator_offset] != 0 {
-        return Err(WinedroidError::new("UTF-8 string is not null-terminated"));
+        return Err(FenestraError::new("UTF-8 string is not null-terminated"));
     }
 
     crate::resource_table::decode_string_pool_utf8(&data[value_offset..terminator_offset])
@@ -721,7 +721,7 @@ fn decode_utf16_string(data: &[u8]) -> Result<String> {
     require_range(data, value_offset, byte_length + 2, "UTF-16 string")?;
 
     if data[terminator_offset] != 0 || data[terminator_offset + 1] != 0 {
-        return Err(WinedroidError::new("UTF-16 string is not null-terminated"));
+        return Err(FenestraError::new("UTF-16 string is not null-terminated"));
     }
 
     let mut code_units = Vec::with_capacity(code_unit_count);
@@ -731,7 +731,7 @@ fn decode_utf16_string(data: &[u8]) -> Result<String> {
     }
 
     String::from_utf16(&code_units)
-        .map_err(|error| WinedroidError::with_source("invalid UTF-16 string", error))
+        .map_err(|error| FenestraError::with_source("invalid UTF-16 string", error))
 }
 
 fn read_utf8_length(data: &[u8], offset: usize) -> Result<(usize, usize)> {
@@ -783,10 +783,10 @@ fn read_u32(data: &[u8], offset: usize) -> Result<u32> {
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
     let end = offset
         .checked_add(length)
-        .ok_or_else(|| WinedroidError::new(format!("{label} range overflow")))?;
+        .ok_or_else(|| FenestraError::new(format!("{label} range overflow")))?;
 
     if end > data.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{label} at offset {offset} extends past the end of the file"
         )));
     }

@@ -153,12 +153,12 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         let preference = self.preference_value(preference_key).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "preference click target was not found\npreference key: {preference_key}"
             ))
         })?;
         let Some(class_descriptor) = value_class_descriptor(&preference).map(str::to_owned) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "preference click target has no class descriptor\npreference key: {preference_key}"
             )));
         };
@@ -179,7 +179,7 @@ impl dyn FrameworkVm + '_ {
             self.execute_method(None, &resolved, Some(&[preference]), depth + 1)?
         } else if let Some(listener) = preference_click_listener(self, preference_key) {
             let Some(listener_class) = value_class_descriptor(&listener).map(str::to_owned) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Preference click listener has no class descriptor\npreference key: {preference_key}"
                 )));
             };
@@ -195,7 +195,7 @@ impl dyn FrameworkVm + '_ {
             let Some(resolved) =
                 self.resolve_exact_method_in_class_hierarchy(&listener_class, &on_click_method)?
             else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Preference click listener onClick was not found\nclass: {listener_class}\nnext missing primitive: AndroidX Preference click dispatch"
                 )));
             };
@@ -207,7 +207,7 @@ impl dyn FrameworkVm + '_ {
                 depth + 1,
             )?
         } else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Preference click method was not found\nclass: {class_descriptor}\nnext missing primitive: AndroidX Preference click dispatch"
             )));
         };
@@ -229,12 +229,12 @@ impl dyn FrameworkVm + '_ {
             }
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "Preference click method did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Preference click method did not complete normally",
                 ))
             }
@@ -291,12 +291,12 @@ impl dyn FrameworkVm + '_ {
         };
 
         if entries.is_empty() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ListPreference click reached no entries\npreference key: {preference_key}\nclass: {class_descriptor}\nnext missing primitive: Android ListPreference entries"
             )));
         }
         if entries.len() != entry_values.len() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ListPreference entry and value arrays have different lengths\npreference key: {preference_key}\nentries: {}\nentry values: {}\nnext missing primitive: Android ListPreference entryValues",
                 entries.len(),
                 entry_values.len()
@@ -432,12 +432,12 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let preference = self.preference_value(preference_key).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "EditTextPreference commit target was not found\npreference key: {preference_key}"
             ))
         })?;
         let Some(class_descriptor) = value_class_descriptor(&preference) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "EditTextPreference commit target has no class descriptor\npreference key: {preference_key}"
             )));
         };
@@ -453,7 +453,7 @@ impl dyn FrameworkVm + '_ {
         };
         let resolved = self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?;
         let Some(resolved) = resolved else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "EditTextPreference setText was not found\nclass: {class_descriptor}\nnext missing primitive: AndroidX EditTextPreference text commit"
             )));
         };
@@ -471,12 +471,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "EditTextPreference setText did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "EditTextPreference setText did not complete normally",
                 ))
             }
@@ -490,12 +490,12 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let preference = self.preference_value(preference_key).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "ListPreference selection target was not found\npreference key: {preference_key}"
             ))
         })?;
         let Some(class_descriptor) = value_class_descriptor(&preference) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ListPreference selection target has no class descriptor\npreference key: {preference_key}"
             )));
         };
@@ -505,7 +505,7 @@ impl dyn FrameworkVm + '_ {
                 "Landroid/support/v7/preference/ListPreference;",
             )
         {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "dialog item target is not a ListPreference\npreference key: {preference_key}\nclass: {class_descriptor}"
             )));
         }
@@ -521,7 +521,7 @@ impl dyn FrameworkVm + '_ {
         };
         let resolved = self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?;
         let Some(resolved) = resolved else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ListPreference value setter was not found\npreference key: {preference_key}\nclass: {class_descriptor}\nnext missing primitive: AndroidX ListPreference value commit"
             )));
         };
@@ -539,12 +539,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
                 "ListPreference value setter did not complete normally",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "ListPreference value setter did not complete normally",
                 ))
             }
@@ -575,7 +575,7 @@ impl dyn FrameworkVm + '_ {
         self.dispatch_pending_main_loop(display_size.width(), display_size.height(), depth)?;
 
         self.active_activity_start().ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "Activity launch did not produce an active Activity start record\nactivity: {class_descriptor}\nnext missing primitive: ActivityThread launch dispatch"
             ))
         })
@@ -668,7 +668,7 @@ impl dyn FrameworkVm + '_ {
                 self.complete_parked_current_thread(execution.clone(), depth)?;
             }
             result => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Activity onCreate returned a value\nclass: {}\nmethod: {}\nresult: {}",
                     resolved.class_descriptor, method_signature, result
                 )));
@@ -845,7 +845,7 @@ impl dyn FrameworkVm + '_ {
                         },
                     )
                     .and_then(|value| self.char_sequence_text(&value));
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Activity lifecycle callback threw uncaught exception\nclass: {}\nmethod: {}\nresult: {}{}",
                     resolved.class_descriptor,
                     resolved.method.display_signature(),
@@ -859,7 +859,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {}
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "Activity lifecycle callback returned a value\nclass: {}\nmethod: {}\nresult: {}",
             resolved.class_descriptor,
             resolved.method.display_signature(),
@@ -934,7 +934,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(callback_descriptor) = value_class_descriptor(&callback) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Activity lifecycle callback dispatch requires an object-backed callback\ncallback: {callback}"
             )));
         };
@@ -978,7 +978,7 @@ impl dyn FrameworkVm + '_ {
                         },
                     )
                     .and_then(|value| self.char_sequence_text(&value));
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Activity lifecycle callback threw uncaught exception\nclass: {}\nmethod: {}\nresult: {}{}",
                     resolved.class_descriptor,
                     resolved.method.display_signature(),
@@ -992,7 +992,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {}
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "Activity lifecycle callback returned a value\nclass: {}\nmethod: {}\nresult: {}",
             resolved.class_descriptor,
             resolved.method.display_signature(),
@@ -1173,11 +1173,11 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Activity.onActivityResult parked without a guest-thread scheduler",
                 ))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "Activity.onActivityResult did not complete normally\nresult: {result}"
             ))),
         }
@@ -1204,7 +1204,7 @@ impl dyn FrameworkVm + '_ {
         allow_resume_recreate: bool,
     ) -> Result<()> {
         if invocation.arguments.len() != 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Activity.finish expected one receiver argument, got {}",
                 invocation.arguments.len()
             )));
@@ -1212,7 +1212,7 @@ impl dyn FrameworkVm + '_ {
 
         let receiver = &invocation.arguments[0];
         if !dex_value_is_object_like(receiver) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Activity.finish requires an object-backed Activity receiver\nreceiver: {receiver}"
             )));
         }
@@ -1222,7 +1222,7 @@ impl dyn FrameworkVm + '_ {
         let pending_result = {
             let mut app = self.framework().app.borrow_mut();
             let Some(active_activity) = app.activity_stack.last() else {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Activity.finish has no active Activity on the runtime stack",
                 ));
             };
@@ -1497,7 +1497,7 @@ impl dyn FrameworkVm + '_ {
                 let label = self
                     .resolve_string_resource_text(label_resource_id)?
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "toolbar title string resource 0x{label_resource_id:08x} was not found"
                         ))
                     })?;
@@ -1555,13 +1555,13 @@ impl dyn FrameworkVm + '_ {
         match result {
             DexExecutionResult::Void | DexExecutionResult::Int(_) => {}
             DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Activity.onCreateOptionsMenu did not complete normally",
                 ));
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Activity.onCreateOptionsMenu did not complete normally",
                 ));
             }
@@ -1615,11 +1615,11 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void | DexExecutionResult::Int(_) => Ok(()),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Activity.onPrepareOptionsMenu parked without a guest-thread scheduler",
                 ))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "Activity.onPrepareOptionsMenu did not complete normally\nresult: {result}"
             ))),
         }
@@ -1634,7 +1634,7 @@ impl dyn FrameworkVm + '_ {
         };
 
         let title = self.resolve_string_resource_text(label)?.ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "activity label string resource 0x{label:08x} was not found"
             ))
         })?;
@@ -2122,12 +2122,12 @@ impl dyn FrameworkVm + '_ {
         let (action, input_value, dialog_key) = {
             let mut app = self.framework().app.borrow_mut();
             let Some(dialog) = app.active_dialog_overlays.get(dialog_index) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "dialog button click referenced missing dialog\ndialog index: {dialog_index}"
                 )));
             };
             let Some(button) = dialog.buttons.get(button_index) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "dialog button click referenced missing button\ndialog index: {dialog_index}\nbutton index: {button_index}"
                 )));
             };
@@ -2217,7 +2217,7 @@ impl dyn FrameworkVm + '_ {
         let (dialog_key, action) = {
             let runtime = self.framework().app.borrow();
             let Some(dialog) = runtime.active_dialog_overlays.get(dialog_index) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "dialog item click referenced missing dialog\ndialog index: {dialog_index}"
                 )));
             };
@@ -2225,7 +2225,7 @@ impl dyn FrameworkVm + '_ {
                 if dialog.input_value.is_some() {
                     return Ok(0);
                 }
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "dialog item click referenced missing item\ndialog index: {dialog_index}\nitem index: {item_index}"
                 )));
             };
@@ -2743,13 +2743,13 @@ impl dyn FrameworkVm + '_ {
         method_name: &str,
     ) -> Result<()> {
         if view_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML onClick handler requires a positive Android view ID\nview id: {view_id}"
             )));
         }
 
         if method_name.is_empty() {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "XML onClick handler method name is empty",
             ));
         }
@@ -2771,7 +2771,7 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn write_view_text(&self, view_id: i32, text: &str) -> Result<()> {
         if view_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView text requires a positive Android view ID\nview id: {view_id}"
             )));
         }
@@ -2793,7 +2793,7 @@ impl dyn FrameworkVm + '_ {
             &text_view_text_field(),
             DexValue::String(std::rc::Rc::from(text.to_owned())),
         ) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "failed to store TextView text\nview id: {view_id}"
             )));
         }
@@ -2803,13 +2803,13 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn write_view_visibility_value(&self, view_id: i32, visibility: i32) -> Result<()> {
         if view_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View visibility requires a positive Android view ID\nview id: {view_id}"
             )));
         }
 
         if !matches!(visibility, 0 | 4 | 8) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "View visibility must be one of Android VISIBLE(0), INVISIBLE(4), or GONE(8)\nview id: {view_id}\nvisibility: {visibility}"
             )));
         }
@@ -2820,7 +2820,7 @@ impl dyn FrameworkVm + '_ {
             &view_visibility_field(),
             DexValue::Int(visibility),
         ) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "failed to store View visibility\nview id: {view_id}"
             )));
         }
@@ -2830,7 +2830,7 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn view_text(&self, view_id: i32) -> Result<Option<String>> {
         if view_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TextView text lookup requires a positive Android view ID\nview id: {view_id}"
             )));
         }
@@ -2851,7 +2851,7 @@ impl dyn FrameworkVm + '_ {
             return Ok(Some(text));
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "stored TextView text is not a string\nview id: {view_id}\nvalue: {value}"
         )))
     }
@@ -2926,7 +2926,7 @@ fn dialog_content_view_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/app/Dialog;".to_owned(),
         type_descriptor: "Landroid/view/View;".to_owned(),
-        name: "winedroidContentView".to_owned(),
+        name: "aesopfenestraContentView".to_owned(),
     }
 }
 
@@ -3993,7 +3993,7 @@ fn runtime_canvas_ops_snapshot(
 fn print_runtime_canvas_raw_op_summary_if_requested(ops: &[CanvasDrawOp]) {
     static RAW_OP_SUMMARY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*RAW_OP_SUMMARY
-        .get_or_init(|| env::var_os("WINEDROID_RUNTIME_CANVAS_RAW_OP_SUMMARY").is_some())
+        .get_or_init(|| env::var_os("AESOP_FENESTRA_RUNTIME_CANVAS_RAW_OP_SUMMARY").is_some())
     {
         return;
     }
@@ -4943,7 +4943,7 @@ impl dyn FrameworkVm + '_ {
             DexValue::String(text) => Ok(Some(text.clone().to_string())),
             DexValue::Int(resource_id) => {
                 let resource_id = u32::try_from(*resource_id).map_err(|error| {
-                    WinedroidError::with_source(
+                    FenestraError::with_source(
                         format!("ActionBar title resource ID is negative: {resource_id}"),
                         error,
                     )
@@ -4951,7 +4951,7 @@ impl dyn FrameworkVm + '_ {
                 let title = self
                     .resolve_string_resource_text(resource_id)?
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "ActionBar title string resource 0x{resource_id:08x} was not found"
                         ))
                     })?;

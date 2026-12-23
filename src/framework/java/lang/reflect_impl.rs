@@ -7,7 +7,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         if invocation.arguments.len() != 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Class.forName expected 1 argument, got {}",
                 invocation.arguments.len()
             )));
@@ -24,7 +24,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let DexValue::String(class_name) = &invocation.arguments[0] else {
-            return Err(WinedroidError::new("Class.forName name is not a String"));
+            return Err(FenestraError::new("Class.forName name is not a String"));
         };
 
         self.class_for_name_result(class_name, true, false, depth)
@@ -36,7 +36,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         if invocation.arguments.len() != 3 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Class.forName with loader expected 3 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -53,10 +53,10 @@ impl dyn FrameworkVm + '_ {
         }
 
         let DexValue::String(class_name) = &invocation.arguments[0] else {
-            return Err(WinedroidError::new("Class.forName name is not a String"));
+            return Err(FenestraError::new("Class.forName name is not a String"));
         };
         let DexValue::Int(initialize) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Class.forName initialize argument is not boolean-compatible",
             ));
         };
@@ -71,7 +71,7 @@ impl dyn FrameworkVm + '_ {
                 false
             }
             DexValue::Object(_) | DexValue::Reference(_) => {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Class.forName custom ClassLoader dispatch is not implemented yet\nnext missing primitive: Class.forName custom ClassLoader dispatch",
                 ));
             }
@@ -80,7 +80,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::Long(_)
             | DexValue::Float(_)
             | DexValue::String(_) => {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Class.forName loader argument is not a ClassLoader",
                 ));
             }
@@ -120,7 +120,7 @@ impl dyn FrameworkVm + '_ {
         if initialize {
             let descriptor =
                 class_reference_descriptor_from_value(&class_reference).ok_or_else(|| {
-                    WinedroidError::new("Class.forName produced an invalid Class reference")
+                    FenestraError::new("Class.forName produced an invalid Class reference")
                 })?;
             match self.ensure_class_initialized(descriptor, depth + 1)? {
                 ClassInitializationResult::Complete => {}
@@ -303,7 +303,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         if invocation.arguments.len() != 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Class.newInstance expected 1 argument, got {}",
                 invocation.arguments.len()
             )));
@@ -320,7 +320,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])
-            .ok_or_else(|| WinedroidError::new("Class.newInstance receiver is not a Class"))?;
+            .ok_or_else(|| FenestraError::new("Class.newInstance receiver is not a Class"))?;
         let pretty_class = class_new_instance_pretty_class(descriptor)?;
         let loaded_class = self.load_class(descriptor);
 
@@ -356,7 +356,7 @@ impl dyn FrameworkVm + '_ {
                         self.class_new_instance_bootstrap(descriptor, depth)
                     }
                 }
-                None => Err(WinedroidError::new(format!(
+                None => Err(FenestraError::new(format!(
                     "Class.newInstance bootstrap class metadata is not implemented yet\nclass: {descriptor}\nnext missing primitive: Class.newInstance class metadata {descriptor}"
                 ))),
             };
@@ -365,7 +365,7 @@ impl dyn FrameworkVm + '_ {
         let access_flags = loaded_class
             .as_ref()
             .map(|loaded| loaded.class_def.access_flags)
-            .ok_or_else(|| WinedroidError::new("Class.newInstance lost loaded class metadata"))?;
+            .ok_or_else(|| FenestraError::new("Class.newInstance lost loaded class metadata"))?;
 
         // cite: art java_lang_Class.cc#Class_newInstance
         if access_flags & (JAVA_ACC_INTERFACE | JAVA_ACC_ABSTRACT) != 0 {
@@ -379,7 +379,7 @@ impl dyn FrameworkVm + '_ {
         // cite: art java_lang_Class.cc#Class_newInstance
         if access_flags & JAVA_ACC_PUBLIC == 0 {
             let caller_descriptor = caller_descriptor.ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Class.newInstance cannot check access without the Java caller\nclass: {descriptor}"
                 ))
             })?;
@@ -419,7 +419,7 @@ impl dyn FrameworkVm + '_ {
         // cite: art java_lang_Class.cc#Class_newInstance
         if constructor.encoded_method.access_flags & JAVA_ACC_PUBLIC == 0 {
             let caller_descriptor = caller_descriptor.ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Class.newInstance cannot check constructor access without the Java caller\nclass: {descriptor}"
                 ))
             })?;
@@ -433,7 +433,7 @@ impl dyn FrameworkVm + '_ {
                     format!(
                         "void {}.<init>() is not accessible from {}",
                         descriptor_to_pretty_name(descriptor).ok_or_else(|| {
-                            WinedroidError::new(format!(
+                            FenestraError::new(format!(
                                 "Class.newInstance target descriptor is invalid\ndescriptor: {descriptor}"
                             ))
                         })?,
@@ -474,7 +474,7 @@ impl dyn FrameworkVm + '_ {
                 execution.replace_void_result_after_current_steps(receiver);
                 Ok(DexExecutionResult::Parked(execution))
             }
-            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Class.newInstance constructor returned a value",
             )),
         }
@@ -516,7 +516,7 @@ impl dyn FrameworkVm + '_ {
         }
         match self.invoke_builtin_method(&constructor, Some(&invocation)) {
             Some(DexExecutionResult::Void) => Ok(DexExecutionResult::Value(receiver)),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "Class.newInstance bootstrap constructor metadata is not implemented yet\nclass: {descriptor}\nnext missing primitive: Class.newInstance constructor metadata {descriptor}"
             ))),
             Some(DexExecutionResult::Throw(exception)) => Ok(DexExecutionResult::Throw(exception)),
@@ -525,7 +525,7 @@ impl dyn FrameworkVm + '_ {
                 Ok(DexExecutionResult::Parked(execution))
             }
             Some(DexExecutionResult::Int(_) | DexExecutionResult::Value(_)) => Err(
-                WinedroidError::new("Class.newInstance bootstrap constructor returned a value"),
+                FenestraError::new("Class.newInstance bootstrap constructor returned a value"),
             ),
         }
     }
@@ -1758,7 +1758,7 @@ impl dyn FrameworkVm + '_ {
             }
             ClassInitializationResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Method.invoke could not finish initializing the declaring class\nmethod: {}",
                     invocation.arguments[0]
                 )));
@@ -1826,7 +1826,7 @@ impl dyn FrameworkVm + '_ {
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Method.invoke target method did not complete normally\nmethod: {}",
                     invocation.arguments[0]
                 )))
@@ -1852,7 +1852,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Constructor.newInstance expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -1860,7 +1860,7 @@ impl dyn FrameworkVm + '_ {
 
         let (class_descriptor, parameter_key) =
             reflect_constructor_reference(&invocation.arguments[0]).ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Constructor.newInstance requires a constructor reference\nconstructor: {}",
                     invocation.arguments[0]
                 ))
@@ -1868,7 +1868,7 @@ impl dyn FrameworkVm + '_ {
         let parameters =
             self.reflect_constructor_parameter_descriptors(parameter_key)
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "Constructor.newInstance could not resolve constructor parameter types\nconstructor: {}",
                         invocation.arguments[0]
                     ))
@@ -1876,13 +1876,13 @@ impl dyn FrameworkVm + '_ {
         let arguments = self
             .reflect_method_argument_values(&invocation.arguments[1])
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Constructor.newInstance requires an Object[] argument list\narguments: {}",
                     invocation.arguments[1]
                 ))
             })?;
         if arguments.len() != parameters.len() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Constructor.newInstance argument count does not match parameter count\nconstructor: {}\narguments: {}\nparameters: {}",
                 invocation.arguments[0],
                 arguments.len(),
@@ -1895,7 +1895,7 @@ impl dyn FrameworkVm + '_ {
             name: "<init>".to_owned(),
             proto: crate::dex::DexProto {
                 shorty: proto_shorty("V", &parameters).ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "Constructor.newInstance could not build constructor shorty\nconstructor: {}",
                         invocation.arguments[0]
                     ))
@@ -1919,14 +1919,14 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
             | DexExecutionResult::Throw(_) => {
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Constructor.newInstance target constructor did not complete normally\nconstructor: {}",
                     invocation.arguments[0]
                 )))
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Constructor.newInstance target constructor did not complete normally\nconstructor: {}",
                     invocation.arguments[0]
                 )))
@@ -1940,7 +1940,7 @@ impl dyn FrameworkVm + '_ {
         constructor_method: &DexMethodId,
     ) -> Result<DexValue> {
         if !constructor_method.proto.parameters.is_empty() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Constructor.newInstance target constructor was not found\nconstructor: {}.{}",
                 constructor_method.class_descriptor,
                 constructor_method.display_signature()
@@ -1950,7 +1950,7 @@ impl dyn FrameworkVm + '_ {
         let class_exists = self.load_class(class_descriptor).is_some()
             || is_bootstrap_class_descriptor(class_descriptor);
         if !class_exists {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Constructor.newInstance target class was not found\nclass: {class_descriptor}"
             )));
         }
@@ -2232,7 +2232,7 @@ fn valid_dex_name_char(character: char) -> bool {
 
 fn class_new_instance_pretty_class(descriptor: &str) -> Result<String> {
     let name = descriptor_to_pretty_name(descriptor).ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "Class.newInstance target descriptor is invalid\ndescriptor: {descriptor}"
         ))
     })?;
@@ -2498,7 +2498,7 @@ impl dyn FrameworkVm + '_ {
                 }
                 ClassInitializationResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "Field.get could not finish initializing the declaring class\nfield: {}",
                         field.field.display_signature()
                     )));

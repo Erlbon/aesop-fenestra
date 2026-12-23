@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use crate::binary_xml::{XmlEvent, XmlStartElement, XmlValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const ACTION_MAIN: &str = "android.intent.action.MAIN";
 const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
@@ -125,13 +125,13 @@ impl AndroidManifest {
         let activities = self.launchable_activities();
 
         if activities.is_empty() {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "manifest does not declare a launchable activity",
             ));
         }
 
         if activities.len() > 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "manifest declares multiple launchable activities: {}",
                 activities.join(", ")
             )));
@@ -151,13 +151,13 @@ impl AndroidManifest {
 
         // cite: frameworks-base PackageParser.java#parseActivityAlias
         let Some(target) = activity.target_activity.as_deref() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "<activity-alias> {component} does not specify android:targetActivity"
             )));
         };
 
         if self.activity(target).is_none() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "<activity-alias> target activity {target} not found in manifest"
             )));
         }
@@ -557,15 +557,15 @@ fn read_permission(manifest: &mut AndroidManifest, element: &XmlStartElement) ->
 fn parse_release_sdk_version(attribute: &str, value: &str) -> Result<i32> {
     match value.parse::<i32>() {
         Ok(version) if version >= 0 => Ok(version),
-        Ok(_) => Err(WinedroidError::new(format!(
+        Ok(_) => Err(FenestraError::new(format!(
             "manifest {attribute} `{value}` is negative"
         ))),
         Err(_) if value.chars().all(|character| character.is_ascii_digit()) => {
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "manifest {attribute} `{value}` is outside the supported integer range"
             )))
         }
-        Err(_) => Err(WinedroidError::new(format!(
+        Err(_) => Err(FenestraError::new(format!(
             "manifest {attribute} `{value}` requires an unsupported development platform codename on this release build"
         ))),
     }
@@ -580,7 +580,7 @@ fn sdk_version_attribute(element: &XmlStartElement, name: &str) -> Result<Option
         XmlValue::Integer(value) => Ok(Some(value.to_string())),
         XmlValue::Hex(value) | XmlValue::Color(value) => Ok(Some((*value as i32).to_string())),
         XmlValue::Boolean(value) => Ok(Some(i32::from(*value).to_string())),
-        XmlValue::String(value) => Err(WinedroidError::new(format!(
+        XmlValue::String(value) => Err(FenestraError::new(format!(
             "manifest {name} `{value}` requires an unsupported development platform codename on this release build"
         ))),
         value => Err(unsupported_attribute_value(name, value)),
@@ -795,8 +795,8 @@ fn strict_integer_attribute(element: &XmlStartElement, name: &str) -> Result<Opt
     }
 }
 
-fn unsupported_attribute_value(name: &str, value: &XmlValue) -> WinedroidError {
-    WinedroidError::new(format!(
+fn unsupported_attribute_value(name: &str, value: &XmlValue) -> FenestraError {
+    FenestraError::new(format!(
         "manifest android:{name} has unsupported typed value `{}`",
         value.as_text()
     ))

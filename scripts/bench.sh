@@ -3,11 +3,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-WEATHER_APK="${WINEDROID_WEATHER_APK:-$HOME/apks/app.weatheroverview_1.apk}"
-OPENCALC_APK="${WINEDROID_OPENCALC_APK:-$HOME/apks/com.darkempire78.opencalculator_53.apk}"
-CANDLE_APK="${WINEDROID_CANDLE_APK:-$HOME/apks/com.elasticrock.candle_14.apk}"
-MEDTIMER_APK="${WINEDROID_MEDTIMER_APK:-$HOME/apks/com.exner.tools.meditationtimer_11.apk}"
-CURRENCY_APK="${WINEDROID_CURRENCY_APK:-$HOME/apks/org.billthefarmer.currency_158.apk}"
+WEATHER_APK="${AESOP_FENESTRA_WEATHER_APK:-$HOME/apks/app.weatheroverview_1.apk}"
+OPENCALC_APK="${AESOP_FENESTRA_OPENCALC_APK:-$HOME/apks/com.darkempire78.opencalculator_53.apk}"
+CANDLE_APK="${AESOP_FENESTRA_CANDLE_APK:-$HOME/apks/com.elasticrock.candle_14.apk}"
+MEDTIMER_APK="${AESOP_FENESTRA_MEDTIMER_APK:-$HOME/apks/com.exner.tools.meditationtimer_11.apk}"
+CURRENCY_APK="${AESOP_FENESTRA_CURRENCY_APK:-$HOME/apks/org.billthefarmer.currency_158.apk}"
 
 BENCH_RUNS="${BENCH_RUNS:-5}"
 BENCH_DEADLINE_SECONDS="${BENCH_DEADLINE_SECONDS:-120}"
@@ -84,39 +84,39 @@ if [ "$MODE" = "update" ] && [ -n "$APP_FILTER" ]; then
   exit 64
 fi
 
-WINEDROID_ENV_RESET=(
-  -u WINEDROID_TRACE
-  -u WINEDROID_DEX_TRACE
-  -u WINEDROID_METHOD_TRACE
-  -u WINEDROID_PREFIX
-  -u WINEDROID_HEADLESS
-  -u WINEDROID_AUTOMATION_SCRIPT
-  -u WINEDROID_AUTOMATION_LOG
-  -u WINEDROID_AUTOMATION_OPCODE_LOG
-  -u WINEDROID_AUTOMATION_USAGE_LOG
-  -u WINEDROID_AUTOMATION_RENDER_LOG
-  -u WINEDROID_AUTOMATION_METHOD_LOG
-  -u WINEDROID_AUTOMATION_INTERACTIVE
-  -u WINEDROID_WINDOW_AUTOCLOSE_MS
-  -u WINEDROID_WINDOW_AUTOCLICK_TARGETS
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_ID
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS
-  -u WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON
-  -u WINEDROID_WINDOW_NATIVE_CONTROLS
-  -u WINEDROID_RENDER_DUMP_PNG
-  -u WINEDROID_RENDER_SCROLL_Y
-  -u WINEDROID_UI_DUMP
-  -u WINEDROID_MISSING_PRIMITIVE_LOG
+AESOP_FENESTRA_ENV_RESET=(
+  -u AESOP_FENESTRA_TRACE
+  -u AESOP_FENESTRA_DEX_TRACE
+  -u AESOP_FENESTRA_METHOD_TRACE
+  -u AESOP_FENESTRA_PREFIX
+  -u AESOP_FENESTRA_HEADLESS
+  -u AESOP_FENESTRA_AUTOMATION_SCRIPT
+  -u AESOP_FENESTRA_AUTOMATION_LOG
+  -u AESOP_FENESTRA_AUTOMATION_OPCODE_LOG
+  -u AESOP_FENESTRA_AUTOMATION_USAGE_LOG
+  -u AESOP_FENESTRA_AUTOMATION_RENDER_LOG
+  -u AESOP_FENESTRA_AUTOMATION_METHOD_LOG
+  -u AESOP_FENESTRA_AUTOMATION_INTERACTIVE
+  -u AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON
+  -u AESOP_FENESTRA_WINDOW_NATIVE_CONTROLS
+  -u AESOP_FENESTRA_RENDER_DUMP_PNG
+  -u AESOP_FENESTRA_RENDER_SCROLL_Y
+  -u AESOP_FENESTRA_UI_DUMP
+  -u AESOP_FENESTRA_MISSING_PRIMITIVE_LOG
   -u WD_CGDIFF
   -u WD_NO_JIT
-  -u WINEDROID_DEX3OAT_GRAPH
-  -u WINEDROID_DEX3OAT_JIT
+  -u AESOP_FENESTRA_DEX3OAT_GRAPH
+  -u AESOP_FENESTRA_DEX3OAT_JIT
   -u WD_JIT_SYNC
   -u WD_NO_AOT_CACHE
   -u WD_JIT_THRESHOLD
 )
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winedroid-bench.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aesopfenestra-bench.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 fail() {
@@ -232,7 +232,7 @@ done
 
 echo "bench: release build"
 cargo build --release --offline >/dev/null 2>&1 || fail "release build failed"
-BIN="target/release/winedroid"
+BIN="target/release/aesopfenestra"
 
 OS_NAME="$(uname -s)"
 
@@ -278,16 +278,16 @@ run_scenario() {
 
   local strict_env=()
   if [ "$strict_mode" = "strict" ]; then
-    strict_env+=(WINEDROID_STRICT=1)
+    strict_env+=(AESOP_FENESTRA_STRICT=1)
   else
-    strict_env+=(-u WINEDROID_STRICT)
+    strict_env+=(-u AESOP_FENESTRA_STRICT)
   fi
 
   template_prefix="$WORK_DIR/installed-$name"
   rm -rf "$template_prefix"
-  env "${WINEDROID_ENV_RESET[@]}" \
+  env "${AESOP_FENESTRA_ENV_RESET[@]}" \
     "${strict_env[@]}" \
-    WINEDROID_PREFIX="$template_prefix" \
+    AESOP_FENESTRA_PREFIX="$template_prefix" \
     "$BIN" install "$apk" >"$WORK_DIR/$name.install.log" 2>&1 \
     || { cat "$WORK_DIR/$name.install.log" >&2; fail "$name install failed"; }
 
@@ -302,15 +302,15 @@ run_scenario() {
     "$WORK_DIR/$name.cold.wall" \
     "$WORK_DIR/$name.cold.time" \
     "$WORK_DIR/$name.cold.log" \
-    env "${WINEDROID_ENV_RESET[@]}" \
+    env "${AESOP_FENESTRA_ENV_RESET[@]}" \
     "${strict_env[@]}" \
-    WINEDROID_HEADLESS=1 \
-    WINEDROID_PREFIX="$cold_prefix" \
-    WINEDROID_AUTOMATION_SCRIPT="$script" \
-    WINEDROID_AUTOMATION_LOG="$WORK_DIR/$name.cold.csv" \
-    WINEDROID_AUTOMATION_RENDER_LOG="$WORK_DIR/$name.cold.render.csv" \
-    WINEDROID_AUTOMATION_USAGE_LOG="$WORK_DIR/$name.cold.usage.csv" \
-    WINEDROID_WINDOW_AUTOCLOSE_MS=0 \
+    AESOP_FENESTRA_HEADLESS=1 \
+    AESOP_FENESTRA_PREFIX="$cold_prefix" \
+    AESOP_FENESTRA_AUTOMATION_SCRIPT="$script" \
+    AESOP_FENESTRA_AUTOMATION_LOG="$WORK_DIR/$name.cold.csv" \
+    AESOP_FENESTRA_AUTOMATION_RENDER_LOG="$WORK_DIR/$name.cold.render.csv" \
+    AESOP_FENESTRA_AUTOMATION_USAGE_LOG="$WORK_DIR/$name.cold.usage.csv" \
+    AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=0 \
     "$BIN" launch "$pkg" || cold_status=$?
 
   if [ "$cold_status" -ne 0 ]; then
@@ -338,15 +338,15 @@ run_scenario() {
       "$WORK_DIR/$name.$run.wall" \
       "$WORK_DIR/$name.$run.time" \
       "$WORK_DIR/$name.$run.log" \
-      env "${WINEDROID_ENV_RESET[@]}" \
+      env "${AESOP_FENESTRA_ENV_RESET[@]}" \
       "${strict_env[@]}" \
-      WINEDROID_HEADLESS=1 \
-      WINEDROID_PREFIX="$run_prefix" \
-      WINEDROID_AUTOMATION_SCRIPT="$script" \
-      WINEDROID_AUTOMATION_LOG="$WORK_DIR/$name.$run.csv" \
-      WINEDROID_AUTOMATION_RENDER_LOG="$WORK_DIR/$name.$run.render.csv" \
-      WINEDROID_AUTOMATION_USAGE_LOG="$WORK_DIR/$name.$run.usage.csv" \
-      WINEDROID_WINDOW_AUTOCLOSE_MS=0 \
+      AESOP_FENESTRA_HEADLESS=1 \
+      AESOP_FENESTRA_PREFIX="$run_prefix" \
+      AESOP_FENESTRA_AUTOMATION_SCRIPT="$script" \
+      AESOP_FENESTRA_AUTOMATION_LOG="$WORK_DIR/$name.$run.csv" \
+      AESOP_FENESTRA_AUTOMATION_RENDER_LOG="$WORK_DIR/$name.$run.render.csv" \
+      AESOP_FENESTRA_AUTOMATION_USAGE_LOG="$WORK_DIR/$name.$run.usage.csv" \
+      AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=0 \
       "$BIN" launch "$pkg" || status=$?
 
     rm -rf "$run_prefix"

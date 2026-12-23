@@ -2026,7 +2026,7 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
     };
     let writer_database = DexValue::Reference(std::rc::Rc::from("database-writer"));
     let database_path = std::env::temp_dir().join(format!(
-        "winedroid-shared-sqlite-{}.db",
+        "aesopfenestra-shared-sqlite-{}.db",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -2620,7 +2620,7 @@ impl SqliteTestFixture {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let data_dir = std::env::temp_dir().join(format!(
-            "winedroid-content-storage-{name}-{}-{id}",
+            "aesopfenestra-content-storage-{name}-{}-{id}",
             std::process::id()
         ));
         fs::create_dir_all(&data_dir).expect("SQLite test data directory should exist");

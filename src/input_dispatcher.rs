@@ -1,6 +1,6 @@
 use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::android::view::key_event::{
     allocate_key_event, KEYCODE_A, KEYCODE_BACK, KEYCODE_C, KEYCODE_DEL, KEYCODE_DPAD_CENTER,
     KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_UP, KEYCODE_ENTER,
@@ -1175,11 +1175,11 @@ fn execute_guest_motion_bool_method(
         DexExecutionResult::Int(value) => Ok(Some(i32::from(value != 0))),
         DexExecutionResult::Parked(execution) => {
             vm.discard_parked_execution(&execution);
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "View.{method_name} parked without a guest-thread scheduler"
             )))
         }
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "View.{method_name} did not return boolean\nresult: {other}"
         ))),
     }
@@ -1227,11 +1227,11 @@ fn execute_view_motion_listener(
         DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
         DexExecutionResult::Parked(execution) => {
             vm.discard_parked_execution(&execution);
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "{method_name} listener parked without a guest-thread scheduler"
             )))
         }
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "{method_name} listener did not return boolean\nresult: {other}"
         ))),
     }
@@ -1668,11 +1668,11 @@ pub(crate) fn perform_view_long_click(
         DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
         DexExecutionResult::Parked(execution) => {
             vm.discard_parked_execution(&execution);
-            Err(WinedroidError::new(
+            Err(FenestraError::new(
                 "OnLongClickListener.onLongClick parked without a guest-thread scheduler",
             ))
         }
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "OnLongClickListener.onLongClick did not return boolean\nresult: {other}"
         ))),
     }

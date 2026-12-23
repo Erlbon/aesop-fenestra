@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export WINEDROID_STRICT=1
+export AESOP_FENESTRA_STRICT=1
 if [ "$(uname -s)" = "Linux" ]; then
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 fi
@@ -9,42 +9,42 @@ fi
 cd "$(dirname "$0")/.."
 ROOT_DIR="$(pwd)"
 
-WEATHER_APK="${WINEDROID_WEATHER_APK:-$HOME/apks/app.weatheroverview_1.apk}"
-OPENCALC_APK="${WINEDROID_OPENCALC_APK:-$HOME/apks/com.darkempire78.opencalculator_53.apk}"
-CANDLE_APK="${WINEDROID_CANDLE_APK:-$HOME/apks/com.elasticrock.candle_14.apk}"
-MEDTIMER_APK="${WINEDROID_MEDTIMER_APK:-$HOME/apks/com.exner.tools.meditationtimer_11.apk}"
-CURRENCY_APK="${WINEDROID_CURRENCY_APK:-$HOME/apks/org.billthefarmer.currency_158.apk}"
+WEATHER_APK="${AESOP_FENESTRA_WEATHER_APK:-$HOME/apks/app.weatheroverview_1.apk}"
+OPENCALC_APK="${AESOP_FENESTRA_OPENCALC_APK:-$HOME/apks/com.darkempire78.opencalculator_53.apk}"
+CANDLE_APK="${AESOP_FENESTRA_CANDLE_APK:-$HOME/apks/com.elasticrock.candle_14.apk}"
+MEDTIMER_APK="${AESOP_FENESTRA_MEDTIMER_APK:-$HOME/apks/com.exner.tools.meditationtimer_11.apk}"
+CURRENCY_APK="${AESOP_FENESTRA_CURRENCY_APK:-$HOME/apks/org.billthefarmer.currency_158.apk}"
 SMOKE_DEADLINE_SECONDS=120
-RUN_CGDIFF="${WINEDROID_VALIDATE_CGDIFF:-1}"
+RUN_CGDIFF="${AESOP_FENESTRA_VALIDATE_CGDIFF:-1}"
 
-WINEDROID_ENV_RESET=(
-  -u WINEDROID_TRACE
-  -u WINEDROID_DEX_TRACE
-  -u WINEDROID_PREFIX
-  -u WINEDROID_HEADLESS
-  -u WINEDROID_AUTOMATION_SCRIPT
-  -u WINEDROID_AUTOMATION_LOG
-  -u WINEDROID_AUTOMATION_INTERACTIVE
-  -u WINEDROID_WINDOW_AUTOCLOSE_MS
-  -u WINEDROID_WINDOW_AUTOCLICK_TARGETS
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_ID
-  -u WINEDROID_WINDOW_AUTOCLICK_VIEW_IDS
-  -u WINEDROID_WINDOW_AUTOCLICK_DIALOG_BUTTON
-  -u WINEDROID_WINDOW_NATIVE_CONTROLS
-  -u WINEDROID_RENDER_DUMP_PNG
-  -u WINEDROID_RENDER_SCROLL_Y
-  -u WINEDROID_UI_DUMP
-  -u WINEDROID_MISSING_PRIMITIVE_LOG
+AESOP_FENESTRA_ENV_RESET=(
+  -u AESOP_FENESTRA_TRACE
+  -u AESOP_FENESTRA_DEX_TRACE
+  -u AESOP_FENESTRA_PREFIX
+  -u AESOP_FENESTRA_HEADLESS
+  -u AESOP_FENESTRA_AUTOMATION_SCRIPT
+  -u AESOP_FENESTRA_AUTOMATION_LOG
+  -u AESOP_FENESTRA_AUTOMATION_INTERACTIVE
+  -u AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_ID
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_VIEW_IDS
+  -u AESOP_FENESTRA_WINDOW_AUTOCLICK_DIALOG_BUTTON
+  -u AESOP_FENESTRA_WINDOW_NATIVE_CONTROLS
+  -u AESOP_FENESTRA_RENDER_DUMP_PNG
+  -u AESOP_FENESTRA_RENDER_SCROLL_Y
+  -u AESOP_FENESTRA_UI_DUMP
+  -u AESOP_FENESTRA_MISSING_PRIMITIVE_LOG
   -u WD_CGDIFF
   -u WD_NO_JIT
-  -u WINEDROID_DEX3OAT_GRAPH
-  -u WINEDROID_DEX3OAT_JIT
+  -u AESOP_FENESTRA_DEX3OAT_GRAPH
+  -u AESOP_FENESTRA_DEX3OAT_JIT
   -u WD_JIT_SYNC
   -u WD_NO_AOT_CACHE
   -u WD_JIT_THRESHOLD
 )
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winedroid-validate-realworld.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aesopfenestra-validate-realworld.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 fail() {
@@ -53,13 +53,13 @@ fail() {
 }
 
 for apk in "$WEATHER_APK" "$OPENCALC_APK" "$CANDLE_APK" "$MEDTIMER_APK" "$CURRENCY_APK"; do
-  [ -f "$apk" ] || fail "real-world APK not found: $apk (override with WINEDROID_WEATHER_APK / WINEDROID_OPENCALC_APK / WINEDROID_CANDLE_APK / WINEDROID_MEDTIMER_APK / WINEDROID_CURRENCY_APK)"
+  [ -f "$apk" ] || fail "real-world APK not found: $apk (override with AESOP_FENESTRA_WEATHER_APK / AESOP_FENESTRA_OPENCALC_APK / AESOP_FENESTRA_CANDLE_APK / AESOP_FENESTRA_MEDTIMER_APK / AESOP_FENESTRA_CURRENCY_APK)"
 done
 
 echo "validate_realworld: release build"
 cargo build --release --offline || fail "release build failed"
 
-BIN="$ROOT_DIR/target/release/winedroid"
+BIN="$ROOT_DIR/target/release/aesopfenestra"
 
 run_with_deadline() {
   local deadline="$1"
@@ -92,7 +92,7 @@ run_journey_impl() {
 
   local extra_env=()
   if [ "$strict_mode" = "best-effort" ]; then
-    extra_env+=(-u WINEDROID_STRICT)
+    extra_env+=(-u AESOP_FENESTRA_STRICT)
   fi
   if [ "$cgdiff_mode" = "cgdiff" ]; then
     extra_env+=(WD_CGDIFF=1)
@@ -102,12 +102,12 @@ run_journey_impl() {
   (
     cd "$run_dir"
     run_with_deadline "$SMOKE_DEADLINE_SECONDS" \
-      env "${WINEDROID_ENV_RESET[@]}" \
+      env "${AESOP_FENESTRA_ENV_RESET[@]}" \
       ${extra_env[@]+"${extra_env[@]}"} \
-      WINEDROID_HEADLESS=1 \
-      WINEDROID_PREFIX="$prefix" \
-      WINEDROID_AUTOMATION_SCRIPT="$journey_path" \
-      WINEDROID_WINDOW_AUTOCLOSE_MS=0 \
+      AESOP_FENESTRA_HEADLESS=1 \
+      AESOP_FENESTRA_PREFIX="$prefix" \
+      AESOP_FENESTRA_AUTOMATION_SCRIPT="$journey_path" \
+      AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=0 \
       "$BIN" "$smoke_apk" >"$WORK_DIR/$name.log" 2>&1
   ) || status=$?
 

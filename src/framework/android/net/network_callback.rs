@@ -1,6 +1,6 @@
 use crate::dex::{DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::state::{DeliveredNetwork, NetworkBits};
 use crate::framework::vm::FrameworkVm;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC, ACC_STATIC};
@@ -209,7 +209,7 @@ fn report_link_properties_gap(vm: &dyn FrameworkVm, callback: &DexValue) -> Resu
         .resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         .is_some()
     {
-        let _ = WinedroidError::new(format!(
+        let _ = FenestraError::new(format!(
             "{class_descriptor}.onLinkPropertiesChanged is overridden but no LinkProperties exist yet\nnext missing primitive: class Landroid/net/LinkProperties;"
         ));
     }
@@ -257,7 +257,7 @@ fn call_callback(
     full_arguments.push(callback.clone());
     full_arguments.extend_from_slice(arguments);
     match vm.execute_method(None, &resolved, Some(&full_arguments), depth + 1)? {
-        DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+        DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
             "{class_descriptor}.{name} threw an uncaught guest exception"
         ))),
         _ => Ok(()),

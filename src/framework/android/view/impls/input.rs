@@ -330,7 +330,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(true),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "InputConnection.{method_name} did not complete normally"
                 )))
             }
@@ -461,7 +461,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(value) => Ok(Some(value)),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "View.{method_name} did not complete normally"
                 )))
             }
@@ -501,7 +501,7 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Value(value) => Ok(Some(value)),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "View.onCreateInputConnection did not complete normally",
                 ))
             }
@@ -786,7 +786,7 @@ impl dyn FrameworkVm + '_ {
                 &text_view_text_field(),
                 DexValue::String(std::rc::Rc::from(new_text.clone())),
             ) {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "focused text edit failed to store the edited text",
                 ));
             }
@@ -795,7 +795,7 @@ impl dyn FrameworkVm + '_ {
             &text_view_text_field(),
             DexValue::String(std::rc::Rc::from(new_text.clone())),
         ) {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "focused text edit failed to store the edited text",
             ));
         }
@@ -841,7 +841,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "OnEditorActionListener.onEditorAction was not found\nlistener class: {listener_descriptor}\nnext missing primitive: TextView.OnEditorActionListener dispatch"
             )));
         };
@@ -860,14 +860,12 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Void | DexExecutionResult::Int(_) => Ok(1),
-            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => {
-                Err(WinedroidError::new(
-                    "OnEditorActionListener.onEditorAction did not complete normally",
-                ))
-            }
+            DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => Err(FenestraError::new(
+                "OnEditorActionListener.onEditorAction did not complete normally",
+            )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "OnEditorActionListener.onEditorAction did not complete normally",
                 ))
             }

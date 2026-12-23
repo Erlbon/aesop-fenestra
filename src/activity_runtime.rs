@@ -2,7 +2,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use crate::dex_run;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::input::{HostInputEvent, InputDispatchOutcome, InputKey};
 use crate::trace;
 
@@ -135,7 +135,7 @@ impl ActivityRuntimeWorker {
         let (ready_sender, ready_receiver) = mpsc::channel();
 
         let thread = thread::Builder::new()
-            .name("winedroid-dex-runtime".to_owned())
+            .name("aesopfenestra-dex-runtime".to_owned())
             .stack_size(DEX_RUNTIME_STACK_BYTES)
             .spawn(move || {
                 let runtime = {
@@ -154,7 +154,7 @@ impl ActivityRuntimeWorker {
                 }
             })
             .map_err(|error| {
-                WinedroidError::with_source("failed to start DEX runtime worker", error)
+                FenestraError::with_source("failed to start DEX runtime worker", error)
             })?;
 
         let _span = trace::span("runtime", "wait for Activity runtime ready");
@@ -169,7 +169,7 @@ impl ActivityRuntimeWorker {
             }
             Err(error) => {
                 let _ = thread.join();
-                Err(WinedroidError::with_source(
+                Err(FenestraError::with_source(
                     "DEX runtime worker exited during startup",
                     error,
                 ))
@@ -378,7 +378,7 @@ impl ActivityRuntimeWorker {
     fn send(&self, command: ActivityRuntimeCommand) -> Result<()> {
         self.commands
             .send(command)
-            .map_err(|_| WinedroidError::new("DEX runtime worker is not running"))
+            .map_err(|_| FenestraError::new("DEX runtime worker is not running"))
     }
 }
 
@@ -661,7 +661,7 @@ fn send_activity_runtime_response<T>(response: mpsc::Sender<Result<T>>, result: 
 fn receive_activity_runtime_response<T>(receiver: mpsc::Receiver<Result<T>>) -> Result<T> {
     match receiver.recv() {
         Ok(result) => result,
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             "DEX runtime worker closed response channel",
             error,
         )),

@@ -2040,17 +2040,17 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn load_xml_parser_state(&self, resource_id: i32) -> Result<XmlParserState> {
         if resource_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML parser resource ID must be positive\nresource id: {resource_id}"
             )));
         }
 
         let apk = self.cached_apk().ok_or_else(|| {
-            WinedroidError::new("XML parser requested but APK archive is unavailable")
+            FenestraError::new("XML parser requested but APK archive is unavailable")
         })?;
         let resource_id = resource_id as u32;
         let resource = self.resolve_resource_file(resource_id)?.ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "XML parser resource 0x{resource_id:08x} was not found in resources.arsc"
             ))
         })?;
@@ -2109,17 +2109,17 @@ impl dyn FrameworkVm + '_ {
 
     fn read_raw_resource_bytes(&self, resource_id: i32) -> Result<Vec<u8>> {
         if resource_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "openRawResource id must be positive\nresource id: {resource_id}"
             )));
         }
         let apk = self.cached_apk().ok_or_else(|| {
-            WinedroidError::new("openRawResource requested but APK archive is unavailable")
+            FenestraError::new("openRawResource requested but APK archive is unavailable")
         })?;
         let resource = self
             .resolve_resource_file(resource_id as u32)?
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "openRawResource resource 0x{:08x} was not found in resources.arsc",
                     resource_id as u32
                 ))
@@ -2169,14 +2169,14 @@ impl dyn FrameworkVm + '_ {
 
     pub(crate) fn record_menu_inflate(&self, invocation: &DexInvocation) -> Result<()> {
         if invocation.arguments.len() != 3 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "MenuInflater.inflate expected 3 arguments, got {}",
                 invocation.arguments.len()
             )));
         }
 
         let DexValue::Int(resource_id) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "MenuInflater.inflate requires an integer menu resource ID\nargument: {}",
                 invocation.arguments[1]
             )));
@@ -2189,7 +2189,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::Long(_)
             | DexValue::Float(_)
             | DexValue::String(_) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "MenuInflater.inflate requires an object-backed Menu\nargument: {}",
                     invocation.arguments[2]
                 )));
@@ -2233,7 +2233,7 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn parse_menu_resource(&self, resource_id: i32) -> Result<RuntimeMenu> {
         let events = self.required_xml_resource_events(resource_id, "menu")?;
         let resources = self.resources().ok_or_else(|| {
-            WinedroidError::new("menu XML parser requested but APK resources.arsc is unavailable")
+            FenestraError::new("menu XML parser requested but APK resources.arsc is unavailable")
         })?;
         let items = runtime_menu_items_from_events_for_config(
             resource_id,
@@ -2252,25 +2252,25 @@ impl dyn FrameworkVm + '_ {
         expected_type: &str,
     ) -> Result<Vec<XmlEvent>> {
         if resource_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML resource ID must be positive\nresource id: {resource_id}"
             )));
         }
 
         let apk = self.cached_apk().ok_or_else(|| {
-            WinedroidError::new("XML resource requested but APK archive is unavailable")
+            FenestraError::new("XML resource requested but APK archive is unavailable")
         })?;
         let resource_id_u32 = resource_id as u32;
         let resource = self
             .resolve_resource_file(resource_id_u32)?
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "XML resource 0x{resource_id_u32:08x} was not found in resources.arsc"
                 ))
             })?;
 
         if resource.type_name != expected_type {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "XML resource 0x{resource_id_u32:08x} resolved to `{}` but `{expected_type}` was required",
                 resource.type_name
             )));
@@ -2881,7 +2881,7 @@ pub(crate) fn bitmap_drawable_resource_id_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/graphics/drawable/BitmapDrawable;".to_owned(),
         type_descriptor: "I".to_owned(),
-        name: "winedroidSourceResourceId".to_owned(),
+        name: "aesopfenestraSourceResourceId".to_owned(),
     }
 }
 
@@ -3193,7 +3193,7 @@ fn menu_item_title_for_config(
             resolve_menu_string_resource_for_config(resources, table, *resource_id, config)
         }
         binary_xml::XmlValue::Null => Ok(String::new()),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "menu item title has unsupported value `{value}`"
         ))),
     }
@@ -3215,14 +3215,14 @@ fn resolve_menu_string_resource_for_config(
         )?,
     };
     let Some(resource) = resource else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "menu title string resource 0x{resource_id:08x} was not found"
         )));
     };
 
     match resource.value {
         resource_table::ResourcePrimitive::String(value) => Ok(value),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "menu title string resource 0x{resource_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -3268,7 +3268,7 @@ pub(crate) fn menu_item_on_click(element: &binary_xml::XmlStartElement) -> Resul
         binary_xml::XmlValue::String(value) if value.is_empty() => Ok(None),
         binary_xml::XmlValue::String(value) => Ok(Some(value.clone())),
         binary_xml::XmlValue::Null => Ok(None),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "menu item onClick has unsupported value `{value}`"
         ))),
     }
@@ -4363,20 +4363,20 @@ fn android_framework_color_resource(resource_id: u32) -> Option<resource_table::
     android_framework::color_resource(resource_id).map(resource_table::ResourcePrimitive::Color)
 }
 
-fn invalid_resource_id_error(resource_kind: &str, resource_id: i32) -> WinedroidError {
-    WinedroidError::new(format!(
+fn invalid_resource_id_error(resource_kind: &str, resource_id: i32) -> FenestraError {
+    FenestraError::new(format!(
         "{resource_kind} resource ID must be positive\nresource id: {resource_id}"
     ))
 }
 
-fn resource_type_error(resource_kind: &str, resource_id: u32) -> WinedroidError {
-    WinedroidError::new(format!(
+fn resource_type_error(resource_kind: &str, resource_id: u32) -> FenestraError {
+    FenestraError::new(format!(
         "resource 0x{resource_id:08x} is missing or is not a {resource_kind}"
     ))
 }
 
-fn unresolved_terminal_reference_error(resource_id: u32, target_id: u32) -> WinedroidError {
-    WinedroidError::new(format!(
+fn unresolved_terminal_reference_error(resource_id: u32, target_id: u32) -> FenestraError {
+    FenestraError::new(format!(
         "resource 0x{resource_id:08x} retained unresolved reference 0x{target_id:08x}"
     ))
 }

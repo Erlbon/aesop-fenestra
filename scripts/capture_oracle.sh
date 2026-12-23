@@ -10,17 +10,17 @@ OUT_DIR="${4:?missing output directory}"
 
 ADB="$HOME/Library/Android/sdk/platform-tools/adb"
 EMULATOR="$HOME/Library/Android/sdk/emulator/emulator"
-AVD="${WINEDROID_ORACLE_AVD:-$("$EMULATOR" -list-avds | head -1)}"
+AVD="${AESOP_FENESTRA_ORACLE_AVD:-$("$EMULATOR" -list-avds | head -1)}"
 JOURNEY_ABS="$(cd "$(dirname "$JOURNEY")" && pwd)/$(basename "$JOURNEY")"
 
 [ -f "$APK" ] || { echo "capture: APK not found: $APK" >&2; exit 1; }
 [ -f "$JOURNEY" ] || { echo "capture: journey not found: $JOURNEY" >&2; exit 1; }
 
-mkdir -p "$OUT_DIR/emulator" "$OUT_DIR/winedroid"
+mkdir -p "$OUT_DIR/emulator" "$OUT_DIR/aesopfenestra"
 
 STARTED_EMULATOR=0
 cleanup() {
-  if [ "$STARTED_EMULATOR" = 1 ] && [ "${WINEDROID_ORACLE_KILL:-0}" = 1 ]; then
+  if [ "$STARTED_EMULATOR" = 1 ] && [ "${AESOP_FENESTRA_ORACLE_KILL:-0}" = 1 ]; then
     "$ADB" emu kill >/dev/null 2>&1 || true
   fi
 }
@@ -52,28 +52,28 @@ sleep 3
 echo "capture: running journey on the emulator"
 python3 scripts/emu_journey.py --artifacts "$OUT_DIR/emulator" "$JOURNEY_ABS"
 
-echo "capture: running journey on winedroid"
+echo "capture: running journey on aesopfenestra"
 cargo build --release --offline >/dev/null
-BIN="$(pwd)/target/release/winedroid"
-WINEDROID_WORK="$(mktemp -d "${TMPDIR:-/tmp}/winedroid-oracle.XXXXXX")"
+BIN="$(pwd)/target/release/aesopfenestra"
+AESOP_FENESTRA_WORK="$(mktemp -d "${TMPDIR:-/tmp}/aesopfenestra-oracle.XXXXXX")"
 (
-  cd "$OUT_DIR/winedroid"
-  env -u WINEDROID_TRACE -u WINEDROID_DEX_TRACE \
-    WINEDROID_HEADLESS=1 \
-    WINEDROID_PREFIX="$WINEDROID_WORK/prefix" \
-    WINEDROID_AUTOMATION_SCRIPT="$JOURNEY_ABS" \
-    WINEDROID_WINDOW_AUTOCLOSE_MS=1000 \
-    "$BIN" "$APK" >"$WINEDROID_WORK/run.log" 2>&1
-) || { cat "$WINEDROID_WORK/run.log" >&2; echo "capture: winedroid journey failed" >&2; exit 1; }
-rm -rf "$WINEDROID_WORK"
+  cd "$OUT_DIR/aesopfenestra"
+  env -u AESOP_FENESTRA_TRACE -u AESOP_FENESTRA_DEX_TRACE \
+    AESOP_FENESTRA_HEADLESS=1 \
+    AESOP_FENESTRA_PREFIX="$AESOP_FENESTRA_WORK/prefix" \
+    AESOP_FENESTRA_AUTOMATION_SCRIPT="$JOURNEY_ABS" \
+    AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=1000 \
+    "$BIN" "$APK" >"$AESOP_FENESTRA_WORK/run.log" 2>&1
+) || { cat "$AESOP_FENESTRA_WORK/run.log" >&2; echo "capture: aesopfenestra journey failed" >&2; exit 1; }
+rm -rf "$AESOP_FENESTRA_WORK"
 
 STATUS=0
 for expected in "$OUT_DIR"/emulator/*.xml; do
   [ -e "$expected" ] || continue
   name="$(basename "$expected")"
-  actual="$OUT_DIR/winedroid/$name"
+  actual="$OUT_DIR/aesopfenestra/$name"
   if [ ! -f "$actual" ]; then
-    echo "capture: winedroid produced no checkpoint $name" >&2
+    echo "capture: aesopfenestra produced no checkpoint $name" >&2
     STATUS=1
     continue
   fi

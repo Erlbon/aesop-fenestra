@@ -10,7 +10,7 @@ use crate::automation::profile::{
 use crate::automation::{
     AssertKind, AutomationAction, AutomationScript, DumpKind, KeyName, TapTarget,
 };
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::input::InputKey;
 use crate::ui::{
     build_activity_surface_dump_tree, ActivityRuntimeCanvasOp, ActivitySurfaceState, UiDumpNode,
@@ -63,27 +63,27 @@ pub(crate) fn automation_script_from_env() -> Result<
         Option<PathBuf>,
     )>,
 > {
-    let path = match env::var("WINEDROID_AUTOMATION_SCRIPT") {
+    let path = match env::var("AESOP_FENESTRA_AUTOMATION_SCRIPT") {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => return Ok(None),
         Err(error) => {
-            return Err(WinedroidError::with_source(
-                "failed to read WINEDROID_AUTOMATION_SCRIPT",
+            return Err(FenestraError::with_source(
+                "failed to read AESOP_FENESTRA_AUTOMATION_SCRIPT",
                 error,
             ));
         }
     };
 
     let contents = fs::read_to_string(&path).map_err(|error| {
-        WinedroidError::with_source(format!("failed to read automation script `{path}`"), error)
+        FenestraError::with_source(format!("failed to read automation script `{path}`"), error)
     })?;
     let script = AutomationScript::parse(&contents)?;
 
-    let log_path = optional_env_path("WINEDROID_AUTOMATION_LOG")?;
-    let opcode_log_path = optional_env_path("WINEDROID_AUTOMATION_OPCODE_LOG")?;
-    let usage_log_path = optional_env_path("WINEDROID_AUTOMATION_USAGE_LOG")?;
-    let render_log_path = optional_env_path("WINEDROID_AUTOMATION_RENDER_LOG")?;
-    let method_log_path = optional_env_path("WINEDROID_AUTOMATION_METHOD_LOG")?;
+    let log_path = optional_env_path("AESOP_FENESTRA_AUTOMATION_LOG")?;
+    let opcode_log_path = optional_env_path("AESOP_FENESTRA_AUTOMATION_OPCODE_LOG")?;
+    let usage_log_path = optional_env_path("AESOP_FENESTRA_AUTOMATION_USAGE_LOG")?;
+    let render_log_path = optional_env_path("AESOP_FENESTRA_AUTOMATION_RENDER_LOG")?;
+    let method_log_path = optional_env_path("AESOP_FENESTRA_AUTOMATION_METHOD_LOG")?;
 
     Ok(Some((
         script,
@@ -99,7 +99,7 @@ fn optional_env_path(key: &str) -> Result<Option<PathBuf>> {
     match env::var(key) {
         Ok(value) => Ok(Some(PathBuf::from(value))),
         Err(env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(WinedroidError::with_source(
+        Err(error) => Err(FenestraError::with_source(
             format!("failed to read {key}"),
             error,
         )),
@@ -143,7 +143,7 @@ pub(crate) fn run_automation_script(
             .to_owned(),
     ];
     let mut step_finished_at = started_at;
-    let mut failure: Option<WinedroidError> = None;
+    let mut failure: Option<FenestraError> = None;
 
     for (index, step) in script.steps.iter().enumerate() {
         let due = step_finished_at + Duration::from_millis(step.delay_ms);
@@ -284,7 +284,7 @@ pub(crate) fn run_automation_script(
         step_finished_at = Instant::now();
 
         if let Err(error) = outcome {
-            failure = Some(WinedroidError::new(format!(
+            failure = Some(FenestraError::new(format!(
                 "automation step {} ({action_text}) failed: {error}",
                 index + 1
             )));
@@ -317,7 +317,7 @@ fn write_optional_log(path: &Option<PathBuf>, label: &str, lines: &[String]) -> 
     };
     let body = format!("{}\n", lines.join("\n"));
     fs::write(path, body).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write {label} `{}`", path.display()),
             error,
         )
@@ -339,7 +339,7 @@ fn execute_automation_step(
         AutomationAction::Scroll { delta_y, point } => {
             let injected_at = Instant::now();
             let Some((width, height)) = host.click_surface_size() else {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "scroll has no active render surface size",
                 ));
             };
@@ -362,7 +362,7 @@ fn execute_automation_step(
                     break;
                 }
                 if Instant::now() >= deadline {
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "waitidle timed out before the runtime settled",
                     ));
                 }
@@ -379,7 +379,7 @@ fn execute_automation_step(
                     break;
                 }
                 if Instant::now() >= deadline {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "waittext `{text}` timed out before it appeared"
                     )));
                 }
@@ -525,17 +525,18 @@ fn expected_tap_resource_id(
     host: &dyn AutomationHost,
     view_id: &str,
 ) -> Result<TapResourceIdMatch> {
-    let numeric = if let Some(hex) = view_id.strip_prefix("0x") {
-        Some(u32::from_str_radix(hex, 16).map_err(|_| {
-            WinedroidError::new(format!("tap id `{view_id}` is not a valid hex view id"))
-        })? as i32)
-    } else if view_id.chars().all(|c| c.is_ascii_digit()) {
-        Some(view_id.parse::<i64>().map_err(|_| {
-            WinedroidError::new(format!("tap id `{view_id}` is not a valid view id"))
-        })? as i32)
-    } else {
-        None
-    };
+    let numeric =
+        if let Some(hex) = view_id.strip_prefix("0x") {
+            Some(u32::from_str_radix(hex, 16).map_err(|_| {
+                FenestraError::new(format!("tap id `{view_id}` is not a valid hex view id"))
+            })? as i32)
+        } else if view_id.chars().all(|c| c.is_ascii_digit()) {
+            Some(view_id.parse::<i64>().map_err(|_| {
+                FenestraError::new(format!("tap id `{view_id}` is not a valid view id"))
+            })? as i32)
+        } else {
+            None
+        };
 
     if let Some(numeric) = numeric {
         let surface = host.active_surface();
@@ -559,14 +560,14 @@ fn resolve_tap_node_center(
     matcher: impl Fn(&UiDumpNode) -> bool,
 ) -> Result<(u32, u32)> {
     let Some((width, height, surface)) = host.scrolled_active_surface() else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "tap {description} has no active render surface"
         )));
     };
     let root = build_activity_surface_dump_tree(width, height, &surface);
 
     let Some(node) = find_topmost_dump_node(&root, &matcher) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "tap {description} matched no on-screen node"
         )));
     };
@@ -601,14 +602,14 @@ fn assert_automation_condition(host: &dyn AutomationHost, kind: &AssertKind) -> 
             if surface_contains_text(surface.as_ref(), text) {
                 Ok(())
             } else {
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "assert text `{text}` was not present on the surface"
                 )))
             }
         }
         AssertKind::NoText(text) => {
             if surface_contains_text(surface.as_ref(), text) {
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "assert notext `{text}` was present on the surface"
                 )))
             } else {
@@ -619,7 +620,7 @@ fn assert_automation_condition(host: &dyn AutomationHost, kind: &AssertKind) -> 
             if surface_contains_view(surface.as_ref(), *view_id) {
                 Ok(())
             } else {
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "assert view {view_id} was not present on the surface"
                 )))
             }
@@ -628,7 +629,7 @@ fn assert_automation_condition(host: &dyn AutomationHost, kind: &AssertKind) -> 
             if surface_has_exact_text(surface.as_ref(), text) {
                 Ok(())
             } else {
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "assert display `{text}` did not exactly match any text element"
                 )))
             }

@@ -1135,8 +1135,8 @@ fn inset_frame(frame: LayoutFrame, edges: Edges) -> LayoutFrame {
     }
 }
 
-pub(crate) const INTRINSIC_IMAGE_WIDTH_ATTR: &str = "winedroidIntrinsicImageWidth";
-pub(crate) const INTRINSIC_IMAGE_HEIGHT_ATTR: &str = "winedroidIntrinsicImageHeight";
+pub(crate) const INTRINSIC_IMAGE_WIDTH_ATTR: &str = "aesopfenestraIntrinsicImageWidth";
+pub(crate) const INTRINSIC_IMAGE_HEIGHT_ATTR: &str = "aesopfenestraIntrinsicImageHeight";
 
 pub(crate) fn node_intrinsic_image_size(node: &ViewNode) -> Option<(u32, u32)> {
     let width = attribute_value(node, INTRINSIC_IMAGE_WIDTH_ATTR)?

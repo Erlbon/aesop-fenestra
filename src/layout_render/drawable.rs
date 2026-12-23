@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::android_framework;
 use crate::binary_xml::{XmlEvent, XmlStartElement, XmlValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::resource_table::{self, ResourcePrimitive, ResourceTable};
 use crate::theme::LayoutTheme;
 use crate::ui::{
@@ -37,7 +37,7 @@ pub(crate) fn resolve_xml_drawable(
         "vector" => parse_android_vector_drawable(&context, events)
             .map(ActivityImageContent::Vector)
             .map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to decode Android vector drawable `{source}`"),
                     error,
                 )
@@ -45,12 +45,12 @@ pub(crate) fn resolve_xml_drawable(
         "shape" => parse_android_shape_drawable(&context, events)
             .map(ActivityImageContent::Shape)
             .map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to decode Android shape drawable `{source}`"),
                     error,
                 )
             }),
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "unsupported Android XML drawable root `{other}` in `{source}`"
         ))),
     }
@@ -63,7 +63,7 @@ fn android_xml_drawable_root(events: &[XmlEvent]) -> Result<&str> {
             XmlEvent::Start(element) => Some(element.name.as_str()),
             _ => None,
         })
-        .ok_or_else(|| WinedroidError::new("Android XML drawable has no root element"))
+        .ok_or_else(|| FenestraError::new("Android XML drawable has no root element"))
 }
 
 // cite: frameworks-base VectorDrawable.java#updateStateFromTypedArray, inflateChildElements
@@ -95,7 +95,7 @@ fn parse_android_vector_drawable(
             }
             XmlEvent::End(element) if element.name == "group" => {
                 groups.pop().ok_or_else(|| {
-                    WinedroidError::new("Android vector drawable closed an unopened group")
+                    FenestraError::new("Android vector drawable closed an unopened group")
                 })?;
             }
             XmlEvent::Start(element) if element.name == "path" => {
@@ -106,7 +106,7 @@ fn parse_android_vector_drawable(
     }
 
     if !root_seen {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "Android XML drawable root is not a vector element",
         ));
     }
@@ -114,7 +114,7 @@ fn parse_android_vector_drawable(
     let viewport_width = viewport_width.unwrap_or(0.0);
     let viewport_height = viewport_height.unwrap_or(0.0);
     if viewport_width <= 0.0 || viewport_height <= 0.0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "Android vector drawable has invalid viewport {viewport_width}x{viewport_height}"
         )));
     }
@@ -242,13 +242,13 @@ fn parse_android_shape_drawable(
     }
 
     if !root_seen {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "Android XML drawable root is not a shape element",
         ));
     }
 
     if solid_color.is_none() && stroke_color.is_none() {
-        return Err(WinedroidError::new(
+        return Err(FenestraError::new(
             "Android shape drawable without solid color is not implemented",
         ));
     }
@@ -308,7 +308,7 @@ fn required_vector_float(
     context: &DrawableResolutionContext<'_>,
 ) -> Result<f32> {
     optional_vector_float(element, name, context)?.ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "Android vector `{}` element is missing required `{name}` attribute",
             element.name
         ))
@@ -335,12 +335,12 @@ fn optional_vector_float(
             resolve_vector_float_reference(context, *resource_id).map(Some)
         }
         XmlValue::String(value) => value.parse::<f32>().map(Some).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("Android vector attribute `{name}` is not a float"),
                 error,
             )
         }),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android vector attribute `{name}` has unsupported float value `{value}`"
         ))),
     }
@@ -348,7 +348,7 @@ fn optional_vector_float(
 
 fn required_vector_string(element: &XmlStartElement, name: &str) -> Result<String> {
     let Some(attribute) = element.attribute(name) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "Android vector `{}` element is missing required `{name}` attribute",
             element.name
         )));
@@ -356,7 +356,7 @@ fn required_vector_string(element: &XmlStartElement, name: &str) -> Result<Strin
 
     match &attribute.value {
         XmlValue::String(value) => Ok(value.clone()),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android vector attribute `{name}` has unsupported string value `{value}`"
         ))),
     }
@@ -381,7 +381,7 @@ fn optional_vector_color(
             resolve_vector_theme_color_attribute(context, *attribute_id).map(Some)
         }
         XmlValue::String(value) => parse_vector_color_string(value).map(Some),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android vector attribute `{name}` has unsupported color value `{value}`"
         ))),
     }
@@ -401,12 +401,12 @@ fn resolve_vector_float_reference(
         ResourcePrimitive::Integer(value) => Ok(value as f32),
         ResourcePrimitive::Hex(value) => Ok(value as f32),
         ResourcePrimitive::String(value) => value.parse::<f32>().map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("Android vector float resource 0x{resource_id:08x} is not a float"),
                 error,
             )
         }),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android vector float resource 0x{resource_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -427,12 +427,12 @@ fn resolve_vector_color_reference(
             if let Some(color) = resolve_vector_color_state_list_xml(context, &path)? {
                 return Ok(color);
             }
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "Android vector color resource 0x{resource_id:08x} has unsupported value String({path:?})"
             )))
         }
         ResourcePrimitive::String(value) => parse_vector_color_string(&value),
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android vector color resource 0x{resource_id:08x} has unsupported value {value:?}"
         ))),
     }
@@ -472,7 +472,7 @@ fn resolve_vector_resource_reference(
 
     loop {
         if !visited.insert(current_id) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Android vector {value_kind} resource reference cycle reached 0x{current_id:08x}"
             )));
         }
@@ -491,7 +491,7 @@ fn resolve_vector_resource_reference(
             )?,
         };
         let Some(resource) = resource else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Android vector {value_kind} resource 0x{current_id:08x} was not found"
             )));
         };
@@ -504,7 +504,7 @@ fn resolve_vector_resource_reference(
             return Ok(resource.value);
         }
         if reference_count == MAX_REFERENCE_COUNT {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Android vector {value_kind} resource 0x{resource_id:08x} exceeded {MAX_REFERENCE_COUNT} references"
             )));
         }
@@ -567,7 +567,7 @@ fn resolve_vector_theme_color_attribute(
         }
     }
     result.map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to resolve Android vector theme color attribute 0x{attribute_id:08x}"),
             error,
         )
@@ -576,18 +576,18 @@ fn resolve_vector_theme_color_attribute(
 
 fn parse_vector_color_string(value: &str) -> Result<u32> {
     let Some(hex) = value.strip_prefix('#') else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "Android vector color `{value}` is not a hex color"
         )));
     };
     let parsed = u32::from_str_radix(hex, 16).map_err(|error| {
-        WinedroidError::with_source(format!("Android vector color `{value}` is invalid"), error)
+        FenestraError::with_source(format!("Android vector color `{value}` is invalid"), error)
     })?;
 
     match hex.len() {
         6 => Ok(0xff00_0000 | parsed),
         8 => Ok(parsed),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "Android vector color `{value}` must be #RRGGBB or #AARRGGBB"
         ))),
     }

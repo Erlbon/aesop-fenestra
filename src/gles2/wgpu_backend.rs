@@ -87,7 +87,7 @@ fn init_wgpu_device() -> Option<Arc<WgpuDevice>> {
     let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
     let (device, queue) = block_on(adapter.request_device(
         &wgpu::DeviceDescriptor {
-            label: Some("winedroid-gles"),
+            label: Some("aesopfenestra-gles"),
             required_features: wgpu::Features::empty(),
             required_limits: limits,
             memory_hints: wgpu::MemoryHints::Performance,

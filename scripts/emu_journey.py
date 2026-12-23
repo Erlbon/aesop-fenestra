@@ -9,9 +9,9 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-CLI_DESCRIPTION = """Run a winedroid automation journey on Android through adb.
+CLI_DESCRIPTION = """Run a aesopfenestra automation journey on Android through adb.
 
-The command executes the WINEDROID_AUTOMATION_SCRIPT format against a real
+The command executes the AESOP_FENESTRA_AUTOMATION_SCRIPT format against a real
 Android device so one journey can drive both backends. Supported verbs are tap
 (point, text, id), swipe, key, text, waitidle, waittext, assert
 text/notext/view, screenshot, and dump ui. Relative screenshot and dump paths

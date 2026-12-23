@@ -1,16 +1,16 @@
 use std::error::Error;
 use std::fmt;
 
-pub type Result<T> = std::result::Result<T, WinedroidError>;
+pub type Result<T> = std::result::Result<T, FenestraError>;
 
 #[derive(Debug)]
-pub struct WinedroidError {
+pub struct FenestraError {
     message: String,
     missing_context: bool,
     source: Option<Box<dyn Error + Send + Sync>>,
 }
 
-impl WinedroidError {
+impl FenestraError {
     pub fn new(message: impl Into<String>) -> Self {
         let message = message.into();
         crate::missing::record_from_error_message(&message);
@@ -63,7 +63,7 @@ impl WinedroidError {
     }
 }
 
-impl fmt::Display for WinedroidError {
+impl fmt::Display for FenestraError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}", self.message)?;
 
@@ -75,7 +75,7 @@ impl fmt::Display for WinedroidError {
     }
 }
 
-impl Error for WinedroidError {
+impl Error for FenestraError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         self.source
             .as_ref()
@@ -83,13 +83,13 @@ impl Error for WinedroidError {
     }
 }
 
-impl From<std::io::Error> for WinedroidError {
+impl From<std::io::Error> for FenestraError {
     fn from(error: std::io::Error) -> Self {
         Self::with_source("I/O error", error)
     }
 }
 
-impl From<zip::result::ZipError> for WinedroidError {
+impl From<zip::result::ZipError> for FenestraError {
     fn from(error: zip::result::ZipError) -> Self {
         Self::with_source("ZIP archive error", error)
     }

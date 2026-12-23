@@ -18,7 +18,7 @@ pub(crate) const ANDROID_CALENDAR_HOUR_OF_DAY: i32 = 11;
 pub(crate) const BOOTSTRAP_ANDROID_SDK_INT: i32 = 35;
 pub(crate) const ANDROID_PERMISSION_GRANTED: i32 = 0;
 pub(crate) const ANDROID_PERMISSION_DENIED: i32 = -1;
-pub(crate) const BOOTSTRAP_PROCESS_NAME: &str = "winedroid.bootstrap";
+pub(crate) const BOOTSTRAP_PROCESS_NAME: &str = "aesopfenestra.bootstrap";
 pub(crate) const BOOTSTRAP_PROCESS_ID: i32 = 1000;
 pub(crate) const BOOTSTRAP_PROCESS_UID: i32 = 10000;
 #[cfg(test)]

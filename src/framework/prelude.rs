@@ -10,7 +10,7 @@ pub(crate) use crate::apk::ApkArchive;
 #[allow(unused_imports)]
 pub(crate) use crate::binary_xml::{self, XmlEvent};
 #[allow(unused_imports)]
-pub(crate) use crate::config::WinedroidConfig;
+pub(crate) use crate::config::FenestraConfig;
 #[allow(unused_imports)]
 pub(crate) use crate::dex::{
     DexAnnotation, DexAnnotationElement, DexAnnotationValue, DexClassDef, DexCodeItem,
@@ -22,7 +22,7 @@ pub(crate) use crate::dex_interpreter::{
     DexParkedExecution, DexValue,
 };
 #[allow(unused_imports)]
-pub(crate) use crate::error::{Result, WinedroidError};
+pub(crate) use crate::error::{FenestraError, Result};
 #[allow(unused_imports)]
 pub(crate) use crate::external_storage::ExternalStoragePolicy;
 #[allow(unused_imports)]

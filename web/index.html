@@ -4,13 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#efefec">
-    <title>winedroid</title>
-    <meta name="description" content="Run an Android APK in your browser with winedroid.">
+    <title>Aesop Fenestra</title>
+    <meta name="description" content="Run an Android APK in your browser with Aesop Fenestra.">
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
     <main class="stage">
-      <section class="phone-shell" aria-label="winedroid APK runner">
+      <section class="phone-shell" aria-label="Aesop Fenestra APK runner">
         <div class="phone-controls" aria-hidden="true">
           <span class="phone-control phone-control-action"></span>
           <span class="phone-control phone-control-volume-up"></span>
@@ -41,7 +41,7 @@
           </label>
 
           <div class="loader" id="loader" role="status" aria-live="polite" hidden>
-            <img src="assets/winedroid-logo.png" alt="WineDroid" width="1500" height="274">
+            <span class="loader-name">Aesop Fenestra</span>
             <div
               class="progress-track"
               id="progress-bar"
@@ -56,13 +56,13 @@
             </div>
           </div>
 
-          <canvas id="winedroid-canvas" hidden></canvas>
+          <canvas id="aesopfenestra-canvas" hidden></canvas>
           <span class="phone-glass-reflection" aria-hidden="true"></span>
         </div>
       </section>
     </main>
 
     <script src="app.js"></script>
-    <script src="dist/winedroid.js"></script>
+    <script src="dist/aesopfenestra.js"></script>
   </body>
 </html>

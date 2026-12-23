@@ -16,7 +16,7 @@ impl SqliteSecurityTestDirectory {
     fn new(name: &str) -> Self {
         let nonce = SQLITE_SECURITY_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "winedroid-sqlite-security-{}-{nonce}-{name}",
+            "aesopfenestra-sqlite-security-{}-{nonce}-{name}",
             std::process::id()
         ));
         fs::remove_dir_all(&path).ok();

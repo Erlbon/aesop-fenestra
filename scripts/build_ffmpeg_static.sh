@@ -32,8 +32,8 @@ FFMPEG_FLAGS=(
 )
 
 detect_target_triple() {
-    if [[ -n "${WINEDROID_FFMPEG_TARGET:-}" ]]; then
-        printf '%s\n' "${WINEDROID_FFMPEG_TARGET}"
+    if [[ -n "${AESOP_FENESTRA_FFMPEG_TARGET:-}" ]]; then
+        printf '%s\n' "${AESOP_FENESTRA_FFMPEG_TARGET}"
         return
     fi
     detect_host_triple
@@ -84,7 +84,7 @@ cpu_jobs() {
 
 TARGET_TRIPLE="$(detect_target_triple)"
 FLAGS_CANONICAL="$(printf '%s\n' "${FFMPEG_FLAGS[@]}")"
-FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:${FLAGS_CANONICAL}" | cut -c1-12)"
+FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:trimfile:${FLAGS_CANONICAL}" | cut -c1-12)"
 
 is_msvc_target() {
     [[ "${TARGET_TRIPLE}" == *-windows-msvc ]]
@@ -100,13 +100,13 @@ host_path() {
 
 default_cache_root() {
     if is_msvc_target; then
-        printf '%s/.cache/winedroid-ffmpeg\n' "$(cygpath -u "${USERPROFILE}")"
+        printf '%s/.cache/aesopfenestra-ffmpeg\n' "$(cygpath -u "${USERPROFILE}")"
     else
-        printf '%s/.cache/winedroid-ffmpeg\n' "${HOME}"
+        printf '%s/.cache/aesopfenestra-ffmpeg\n' "${HOME}"
     fi
 }
 
-CACHE_ROOT="${WINEDROID_FFMPEG_CACHE_DIR:-$(default_cache_root)}"
+CACHE_ROOT="${AESOP_FENESTRA_FFMPEG_CACHE_DIR:-$(default_cache_root)}"
 TARBALL_DIR="${CACHE_ROOT}/tarballs"
 TARBALL_PATH="${TARBALL_DIR}/ffmpeg-${FFMPEG_VERSION}.tar.xz"
 PREFIX_DIR="${CACHE_ROOT}/ffmpeg-${FFMPEG_VERSION}-${TARGET_TRIPLE}-${FLAGS_HASH}"
@@ -133,12 +133,12 @@ mkdir -p "${CACHE_ROOT}" "${TARBALL_DIR}"
 
 if is_prefix_complete "${PREFIX_DIR}"; then
     host_path "${PREFIX_DIR}" > "${POINTER_FILE}"
-    echo "winedroid-ffmpeg: cached static prefix ready at ${PREFIX_DIR}"
+    echo "aesopfenestra-ffmpeg: cached static prefix ready at ${PREFIX_DIR}"
     exit 0
 fi
 
 if [[ ! -f "${TARBALL_PATH}" ]]; then
-    echo "winedroid-ffmpeg: downloading ${FFMPEG_URL}"
+    echo "aesopfenestra-ffmpeg: downloading ${FFMPEG_URL}"
     TMP_TARBALL="${TARBALL_PATH}.part.$$"
     trap 'rm -f "${TMP_TARBALL}"' EXIT
     curl -fL "${FFMPEG_URL}" -o "${TMP_TARBALL}"
@@ -148,20 +148,20 @@ fi
 
 ACTUAL_SHA256="$(sha256_file "${TARBALL_PATH}")"
 if [[ "${ACTUAL_SHA256}" != "${FFMPEG_SHA256}" ]]; then
-    echo "winedroid-ffmpeg: SHA-256 mismatch for ${TARBALL_PATH}" >&2
+    echo "aesopfenestra-ffmpeg: SHA-256 mismatch for ${TARBALL_PATH}" >&2
     echo "  expected: ${FFMPEG_SHA256}" >&2
     echo "  actual:   ${ACTUAL_SHA256}" >&2
     exit 1
 fi
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winedroid-ffmpeg-build.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aesopfenestra-ffmpeg-build.XXXXXX")"
 STAGE_DIR="${PREFIX_DIR}.stage.$$"
 cleanup() {
     rm -rf "${WORK_DIR}" "${STAGE_DIR}"
 }
 trap cleanup EXIT
 
-echo "winedroid-ffmpeg: extracting ffmpeg-${FFMPEG_VERSION} for ${TARGET_TRIPLE}"
+echo "aesopfenestra-ffmpeg: extracting ffmpeg-${FFMPEG_VERSION} for ${TARGET_TRIPLE}"
 tar -xf "${TARBALL_PATH}" -C "${WORK_DIR}"
 SRC_DIR="${WORK_DIR}/ffmpeg-${FFMPEG_VERSION}"
 
@@ -175,7 +175,7 @@ case "${TARGET_TRIPLE}" in
 esac
 
 if [[ "${TARGET_TRIPLE}" != "$(detect_host_triple)" ]]; then
-    echo "winedroid-ffmpeg: cross-compiling for ${TARGET_TRIPLE} on $(detect_host_triple) is not configured" >&2
+    echo "aesopfenestra-ffmpeg: cross-compiling for ${TARGET_TRIPLE} on $(detect_host_triple) is not configured" >&2
     exit 1
 fi
 
@@ -185,10 +185,12 @@ fi
 
 if is_msvc_target; then
     if ! command -v cl >/dev/null 2>&1; then
-        echo "winedroid-ffmpeg: cl.exe not on PATH; run scripts/build_ffmpeg_static.ps1 or load vcvars64 first" >&2
+        echo "aesopfenestra-ffmpeg: cl.exe not on PATH; run scripts/build_ffmpeg_static.ps1 or load vcvars64 first" >&2
         exit 1
     fi
     EXTRA_CONFIGURE_FLAGS+=(--toolchain=msvc)
+    export MSYS2_ENV_CONV_EXCL=CL
+    export CL="-d1trimfile:$(cygpath -w "${SRC_DIR}")\\"
 fi
 
 mkdir -p "${STAGE_DIR}"
@@ -203,12 +205,12 @@ mkdir -p "${STAGE_DIR}"
 )
 
 if ! is_prefix_complete "${STAGE_DIR}"; then
-    echo "winedroid-ffmpeg: build finished without required static archives" >&2
+    echo "aesopfenestra-ffmpeg: build finished without required static archives" >&2
     exit 1
 fi
 
 rm -rf "${PREFIX_DIR}"
 mv "${STAGE_DIR}" "${PREFIX_DIR}"
 host_path "${PREFIX_DIR}" > "${POINTER_FILE}"
-echo "winedroid-ffmpeg: installed static FFmpeg ${FFMPEG_VERSION} to ${PREFIX_DIR}"
+echo "aesopfenestra-ffmpeg: installed static FFmpeg ${FFMPEG_VERSION} to ${PREFIX_DIR}"
 ls -lh "${PREFIX_DIR}/lib"/lib*.a

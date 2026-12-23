@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::dex::{DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::android::app::service::{ensure_service_instance, ServiceCreateResult};
 use crate::framework::android::net::capabilities::{
     bits_of, host_network_bits, satisfies, NET_CAPABILITY_INTERNET, NET_CAPABILITY_NOT_METERED,
@@ -80,7 +80,7 @@ fn network_constraint(
         return (true, None);
     }
     let Some((wanted, must_be_metered)) = type_request(network_type) else {
-        let _ = WinedroidError::new(format!(
+        let _ = FenestraError::new(format!(
             "JobInfo network type {network_type} is not modelled\nnext missing primitive: JobInfo network type {network_type}"
         ));
         return (false, None);
@@ -191,7 +191,7 @@ fn call_service(
     };
     let method = service_method(service_class, name);
     let Some(resolved) = vm.resolve_exact_method_in_class_hierarchy(service_class, &method)? else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{service_class}.{name} is not implemented by the job service\nnext missing primitive: method {service_class}.{name}(Landroid/app/job/JobParameters;)Z"
         )));
     };
@@ -202,7 +202,7 @@ fn call_service(
         depth,
     )?;
     if matches!(result, DexExecutionResult::Throw(_)) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{service_class}.{name} threw an uncaught guest exception"
         )));
     }
@@ -385,7 +385,7 @@ fn start_job(
                 .borrow_mut()
                 .jobs
                 .retain(|job| !(job.job_id == job_id && &job.namespace == namespace));
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "job service {service_class} cannot be instantiated\nnext missing primitive: class {service_class}"
             )));
         }
@@ -395,7 +395,7 @@ fn start_job(
                 .borrow_mut()
                 .jobs
                 .retain(|job| !(job.job_id == job_id && &job.namespace == namespace));
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{service_class} threw from its constructor or onCreate"
             )));
         }
@@ -448,7 +448,7 @@ pub(crate) fn pump_jobs(vm: &dyn FrameworkVm, depth: usize) -> Result<usize> {
         let readiness = evaluate(vm, &info, window_start, retry, now);
         if !readiness.unmodelled.is_empty() && !reported {
             for name in &readiness.unmodelled {
-                let _ = WinedroidError::new(format!(
+                let _ = FenestraError::new(format!(
                     "job {job_id} requires {name} but the host {name} state is not read\nnext missing primitive: JobScheduler constraint {name}"
                 ));
             }

@@ -3,7 +3,7 @@ pub(crate) mod runner;
 
 use std::path::PathBuf;
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const DEFAULT_WAIT_TIMEOUT_MS: u64 = 5000;
 
@@ -222,7 +222,7 @@ fn tokenize(line: &str, source_line: usize) -> Result<Vec<String>> {
     }
 
     if in_quotes {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {source_line}: unterminated quoted string"
         )));
     }
@@ -236,7 +236,7 @@ fn tokenize(line: &str, source_line: usize) -> Result<Vec<String>> {
 fn parse_step(line: usize, tokens: &[String]) -> Result<AutomationStep> {
     let delay_ms = parse_u64(&tokens[0], line, "delay")?;
     let Some(verb) = tokens.get(1) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {line}: expected a verb after the delay"
         )));
     };
@@ -317,7 +317,7 @@ fn parse_action(line: usize, verb: &str, args: &[String]) -> Result<AutomationAc
                 "move" => PointerKind::Move,
                 "up" => PointerKind::Up,
                 other => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "automation line {line}: unknown pointer action `{other}`"
                     )));
                 }
@@ -394,20 +394,20 @@ fn parse_action(line: usize, verb: &str, args: &[String]) -> Result<AutomationAc
                 Some("surface") => DumpKind::Surface,
                 Some("ui") => DumpKind::Ui,
                 Some(other) => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "automation line {line}: dump expects `bounds`, `surface`, or `ui`, got `{other}`"
                     )));
                 }
             };
             let path = args.get(1).map(PathBuf::from);
             if path.is_some() && kind != DumpKind::Ui {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "automation line {line}: only `dump ui` accepts a path argument"
                 )));
             }
             Ok(AutomationAction::Dump { kind, path })
         }
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "automation line {line}: unknown verb `{other}`"
         ))),
     }
@@ -415,7 +415,7 @@ fn parse_action(line: usize, verb: &str, args: &[String]) -> Result<AutomationAc
 
 fn parse_assert(line: usize, args: &[String]) -> Result<AutomationAction> {
     let Some(kind) = args.first() else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {line}: assert expects `text`, `notext`, `view`, or `display`"
         )));
     };
@@ -438,7 +438,7 @@ fn parse_assert(line: usize, args: &[String]) -> Result<AutomationAction> {
             AssertKind::Display(args[1].clone())
         }
         other => {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "automation line {line}: assert expects `text`, `notext`, `view`, or `display`, got `{other}`"
             )));
         }
@@ -460,7 +460,7 @@ fn expect_arg_count(
         } else {
             format!("{min}..{max}")
         };
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {line}: `{verb}` expects {expected} argument(s), got {}",
             args.len()
         )));
@@ -471,7 +471,7 @@ fn expect_arg_count(
 
 fn parse_coord(token: &str, line: usize) -> Result<(u32, u32)> {
     let Some((x, y)) = token.split_once(':') else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {line}: coordinate must be `X:Y`, got `{token}`"
         )));
     };
@@ -482,7 +482,7 @@ fn parse_coord(token: &str, line: usize) -> Result<(u32, u32)> {
 
 fn parse_u64(token: &str, line: usize, field: &str) -> Result<u64> {
     token.parse::<u64>().map_err(|_| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "automation line {line}: {field} must be a non-negative integer, got `{token}`"
         ))
     })
@@ -490,7 +490,7 @@ fn parse_u64(token: &str, line: usize, field: &str) -> Result<u64> {
 
 fn parse_u32(token: &str, line: usize, field: &str) -> Result<u32> {
     token.parse::<u32>().map_err(|_| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "automation line {line}: {field} must be a non-negative integer, got `{token}`"
         ))
     })
@@ -498,7 +498,7 @@ fn parse_u32(token: &str, line: usize, field: &str) -> Result<u32> {
 
 fn parse_i32(token: &str, line: usize, field: &str) -> Result<i32> {
     token.parse::<i32>().map_err(|_| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "automation line {line}: {field} must be an integer, got `{token}`"
         ))
     })
@@ -507,7 +507,7 @@ fn parse_i32(token: &str, line: usize, field: &str) -> Result<i32> {
 fn parse_positive_u32(token: &str, line: usize, field: &str) -> Result<u32> {
     let value = parse_u32(token, line, field)?;
     if value == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "automation line {line}: {field} must be greater than zero"
         )));
     }
@@ -516,7 +516,7 @@ fn parse_positive_u32(token: &str, line: usize, field: &str) -> Result<u32> {
 
 fn parse_view_id(token: &str, line: usize) -> Result<i32> {
     token.parse::<i32>().map_err(|_| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "automation line {line}: view id must be an integer, got `{token}`"
         ))
     })
@@ -528,7 +528,7 @@ fn parse_key_name(token: &str, line: usize) -> Result<KeyName> {
     if lowered.contains('+') {
         let mut parts = lowered.split('+').collect::<Vec<_>>();
         let Some(base_token) = parts.pop() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "automation line {line}: unknown key `{token}`"
             )));
         };
@@ -540,7 +540,7 @@ fn parse_key_name(token: &str, line: usize) -> Result<KeyName> {
                 "alt" => meta_state |= META_ALT_ON,
                 "cmd" | "meta" | "super" => meta_state |= META_META_ON,
                 _ => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "automation line {line}: unknown key modifier `{modifier}` in `{token}`"
                     )));
                 }
@@ -587,11 +587,11 @@ fn parse_key_name(token: &str, line: usize) -> Result<KeyName> {
                     return Ok(KeyName::KeyCode(KEYCODE_F1 + (n - 1)));
                 }
             }
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "automation line {line}: unknown key `{token}`"
             )))
         }
-        other => Err(WinedroidError::new(format!(
+        other => Err(FenestraError::new(format!(
             "automation line {line}: unknown key `{other}`"
         ))),
     }

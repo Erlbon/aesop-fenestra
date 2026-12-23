@@ -213,7 +213,7 @@ impl DexRunInvocationHandler<'_> {
 
             let receiver_descriptor =
                 receiver_dispatch_descriptor(invocation).ok_or_else(|| {
-                    WinedroidError::new(
+                    FenestraError::new(
                         "ViewGroup.shouldDelayChildPressedState requires an object-backed receiver",
                     )
                 })?;
@@ -225,7 +225,7 @@ impl DexRunInvocationHandler<'_> {
                 return Ok(invocation_result_from_execution(result));
             }
 
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup.shouldDelayChildPressedState is not implemented for the receiver hierarchy\nreceiver: {receiver_descriptor}\nnext missing primitive: ViewGroup.shouldDelayChildPressedState receiver dispatch"
             )));
         }
@@ -396,7 +396,7 @@ impl DexRunInvocationHandler<'_> {
             return Ok(invocation_result_from_execution(result));
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX invocation not implemented\nkind: {}\nmethod: {}.{}\nargument registers: {}\nnext missing primitive: method {}.{}",
             invocation.instruction_name(),
             method.class_descriptor,
@@ -410,7 +410,9 @@ impl DexRunInvocationHandler<'_> {
         &mut self,
         invocation: DexInvocationFrame<'_>,
     ) -> Result<DexInvocationResult> {
-        if cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") || method_trace_prefixes().is_some() {
+        if cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE")
+            || method_trace_prefixes().is_some()
+        {
             return self.invoke(invocation.materialize()?);
         }
 

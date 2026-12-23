@@ -8,7 +8,7 @@ use skia_safe::{
 };
 
 use crate::binary_xml::{self, XmlEvent, XmlStartElement, XmlValue};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::package_info::{self, ApkMetadata};
 use crate::resource_table::{
     ResourceFile, ResourcePrimitive, ResourceResolutionConfig, ResourceTable,
@@ -36,7 +36,7 @@ impl LauncherIcon {
         let encoded = self
             .image
             .encode(None, EncodedImageFormat::PNG, 100)
-            .ok_or_else(|| WinedroidError::new("failed to encode the launcher icon as PNG"))?;
+            .ok_or_else(|| FenestraError::new("failed to encode the launcher icon as PNG"))?;
 
         Ok(encoded.as_bytes().to_vec())
     }
@@ -57,7 +57,7 @@ impl LauncherIcon {
             (0, 0),
             skia_safe::image::CachingHint::Disallow,
         ) {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "failed to read the launcher icon pixels",
             ));
         }
@@ -68,18 +68,18 @@ impl LauncherIcon {
 
 pub fn render_launcher_icon(apk_path: &Path, pixels: u32) -> Result<LauncherIcon> {
     if !(MIN_ICON_PIXELS..=MAX_ICON_PIXELS).contains(&pixels) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "icon size must be from {MIN_ICON_PIXELS} to {MAX_ICON_PIXELS} pixels, got {pixels}"
         )));
     }
 
     let metadata = package_info::read_apk_metadata(apk_path)?;
     let icon_id = launcher_icon_id(&metadata)
-        .ok_or_else(|| WinedroidError::new("the app declares no launcher icon"))?;
+        .ok_or_else(|| FenestraError::new("the app declares no launcher icon"))?;
     let table = metadata
         .resources
         .as_ref()
-        .ok_or_else(|| WinedroidError::new("the app has no resources.arsc for its icon"))?;
+        .ok_or_else(|| FenestraError::new("the app has no resources.arsc for its icon"))?;
     let mut archive = crate::apk::ApkArchive::open(apk_path)?;
     let mut renderer = IconRenderer::new(table, &mut archive)?;
 
@@ -107,7 +107,7 @@ struct Node {
 fn parse_tree(events: &[XmlEvent]) -> Result<Node> {
     let mut index = 0;
     let node = parse_node(events, &mut index)?;
-    node.ok_or_else(|| WinedroidError::new("drawable XML has no root element"))
+    node.ok_or_else(|| FenestraError::new("drawable XML has no root element"))
 }
 
 fn parse_node(events: &[XmlEvent], index: &mut usize) -> Result<Option<Node>> {
@@ -134,7 +134,7 @@ fn parse_node(events: &[XmlEvent], index: &mut usize) -> Result<Option<Node>> {
                     }
                 }
                 None => {
-                    return Err(WinedroidError::new("drawable XML ends inside an element"));
+                    return Err(FenestraError::new("drawable XML ends inside an element"));
                 }
             }
         }
@@ -199,7 +199,7 @@ impl<'a> IconRenderer<'a> {
 
     fn render(&mut self, icon_id: u32, pixels: u32) -> Result<LauncherIcon> {
         let mut surface = surfaces::raster_n32_premul((pixels as i32, pixels as i32))
-            .ok_or_else(|| WinedroidError::new("failed to create an icon surface"))?;
+            .ok_or_else(|| FenestraError::new("failed to create an icon surface"))?;
         let full = Rect::from_xywh(0.0, 0.0, pixels as f32, pixels as f32);
         self.draw_icon_resource(&mut surface, icon_id, &full, 0)?;
         for note in &self.notes {
@@ -220,7 +220,7 @@ impl<'a> IconRenderer<'a> {
         depth: usize,
     ) -> Result<()> {
         if depth > MAX_REFERENCE_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "icon resource 0x{id:08x} refers to itself or nests too deeply"
             )));
         }
@@ -259,15 +259,13 @@ impl<'a> IconRenderer<'a> {
         let value = self
             .table
             .resolve_value_references_for_config(id, ResourceResolutionConfig::default())?
-            .ok_or_else(|| {
-                WinedroidError::new(format!("icon resource 0x{id:08x} was not found"))
-            })?;
+            .ok_or_else(|| FenestraError::new(format!("icon resource 0x{id:08x} was not found")))?;
         match value.value {
             ResourcePrimitive::Color(color) => Ok(Source::Color(color)),
             ResourcePrimitive::Reference(next) if next != id && depth < MAX_REFERENCE_DEPTH => {
                 Ok(Source::Redirect(next))
             }
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "icon resource 0x{id:08x} is {other:?}, which is not a drawable"
             ))),
         }
@@ -306,7 +304,7 @@ impl<'a> IconRenderer<'a> {
         match tree.name.as_str() {
             "adaptive-icon" => self.draw_adaptive(surface, tree, rect, depth),
             "vector" => self.draw_vector(surface, tree, rect),
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "icon drawable `{path}` is a <{other}> element, which is not supported"
             ))),
         }
@@ -397,7 +395,7 @@ impl<'a> IconRenderer<'a> {
         let viewport_width = float_attribute(tree, "viewportWidth").unwrap_or(0.0);
         let viewport_height = float_attribute(tree, "viewportHeight").unwrap_or(0.0);
         if viewport_width <= 0.0 || viewport_height <= 0.0 {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "vector drawable has no viewportWidth and viewportHeight",
             ));
         }
@@ -523,12 +521,12 @@ fn is_webp(bytes: &[u8]) -> bool {
 fn decode_image(bytes: &[u8], path: &str) -> Result<Image> {
     if !is_webp(bytes) {
         return Image::from_encoded(Data::new_copy(bytes)).ok_or_else(|| {
-            WinedroidError::new(format!("failed to decode the icon image `{path}`"))
+            FenestraError::new(format!("failed to decode the icon image `{path}`"))
         });
     }
 
     let failed = |error: &dyn std::fmt::Display| {
-        WinedroidError::new(format!("failed to decode the WebP icon `{path}`: {error}"))
+        FenestraError::new(format!("failed to decode the WebP icon `{path}`: {error}"))
     };
     let mut decoder =
         image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| failed(&e))?;
@@ -716,7 +714,7 @@ mod tests {
     fn empty_archive() -> crate::apk::ApkArchive {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "winedroid-app-icon-test-{}-{}.zip",
+            "aesopfenestra-app-icon-test-{}-{}.zip",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         ));

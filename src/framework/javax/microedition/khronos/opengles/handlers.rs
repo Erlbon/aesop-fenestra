@@ -423,8 +423,8 @@ pub(super) fn gl_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         return Ok(None);
     };
     let value = match *name {
-        GL_VENDOR => "Winedroid",
-        GL_RENDERER => "Winedroid Software GLES 1.1",
+        GL_VENDOR => "Aesop Fenestra",
+        GL_RENDERER => "Aesop Fenestra Software GLES 1.1",
         GL_VERSION => "OpenGL ES-CM 1.1",
         GL_EXTENSIONS => "GL_OES_vertex_buffer_object",
         _ => "",

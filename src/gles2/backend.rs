@@ -22,7 +22,7 @@ pub(crate) enum GlesBackendKind {
 
 impl GlesBackendKind {
     pub(crate) fn from_env() -> Self {
-        match std::env::var("WINEDROID_GLES_BACKEND")
+        match std::env::var("AESOP_FENESTRA_GLES_BACKEND")
             .ok()
             .as_deref()
             .map(str::trim)

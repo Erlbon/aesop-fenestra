@@ -63,13 +63,13 @@ pub(crate) fn load_layout_tree_with_events(
     active_resources: &mut BTreeSet<u32>,
 ) -> Result<ViewNode> {
     if depth > MAX_INCLUDE_DEPTH {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout include depth exceeded {MAX_INCLUDE_DEPTH}"
         )));
     }
 
     if !active_resources.insert(resource.resource_id) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "layout include cycle reached resource 0x{:08x}",
             resource.resource_id
         )));
@@ -80,7 +80,7 @@ pub(crate) fn load_layout_tree_with_events(
         .filter(|table| std::ptr::eq(table.bytes(), resources));
     let tree = build_view_tree_with_table(events, resources, table.as_deref(), theme.config)
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "layout resource 0x{:08x} at `{}` has no root element",
                 resource.resource_id, resource.path
             ))
@@ -128,14 +128,14 @@ fn build_view_tree_with_table(
             }
             XmlEvent::End(element) => {
                 let Some(node) = stack.pop() else {
-                    return Some(Err(WinedroidError::new(format!(
+                    return Some(Err(FenestraError::new(format!(
                         "layout XML closed `{}` before any open element",
                         element.name
                     ))));
                 };
 
                 if node.name != element.name {
-                    return Some(Err(WinedroidError::new(format!(
+                    return Some(Err(FenestraError::new(format!(
                         "layout XML closed `{}` while `{}` was open",
                         element.name, node.name
                     ))));
@@ -147,7 +147,7 @@ fn build_view_tree_with_table(
                 }
 
                 if root.is_some() {
-                    return Some(Err(WinedroidError::new(
+                    return Some(Err(FenestraError::new(
                         "layout XML contains multiple root elements",
                     )));
                 }
@@ -158,7 +158,7 @@ fn build_view_tree_with_table(
     }
 
     if let Some(open) = stack.last() {
-        return Some(Err(WinedroidError::new(format!(
+        return Some(Err(FenestraError::new(format!(
             "layout XML ended before `{}` was closed",
             open.name
         ))));
@@ -222,13 +222,13 @@ fn resolve_string_text_with_table(
         None => resource_table::resolve_resource_string_for_config(resources, resource_id, config)?,
     };
     let Some(resource) = resource else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "string resource 0x{resource_id:08x} was not found in resources.arsc"
         )));
     };
 
     if resource.type_name != "string" {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "resource 0x{resource_id:08x} resolved to type `{}`, expected `string`",
             resource.type_name
         )));
@@ -291,7 +291,7 @@ pub(crate) fn include_layout_reference(node: &ViewNode) -> Result<u32> {
     for attribute in &node.attributes {
         if attribute.name == "layout" {
             let Some(reference) = attribute.reference else {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "<include> layout attribute is not a resource reference",
                 ));
             };
@@ -300,7 +300,7 @@ pub(crate) fn include_layout_reference(node: &ViewNode) -> Result<u32> {
         }
     }
 
-    Err(WinedroidError::new(
+    Err(FenestraError::new(
         "<include> element is missing required layout attribute",
     ))
 }
@@ -400,7 +400,7 @@ fn resolve_shape_drawable_backgrounds(
                 }
                 if style.corner_radius_px > 0 {
                     node.attributes.push(ViewAttribute {
-                        name: "winedroidBackgroundCornerRadius".to_owned(),
+                        name: "aesopfenestraBackgroundCornerRadius".to_owned(),
                         value: style.corner_radius_px.to_string(),
                         typed_value: XmlValue::Integer(style.corner_radius_px),
                         reference: None,
@@ -408,13 +408,13 @@ fn resolve_shape_drawable_backgrounds(
                 }
                 if let Some(stroke_color) = style.stroke_color {
                     node.attributes.push(ViewAttribute {
-                        name: "winedroidBackgroundBorderColor".to_owned(),
+                        name: "aesopfenestraBackgroundBorderColor".to_owned(),
                         value: format!("#{stroke_color:08x}"),
                         typed_value: XmlValue::Color(stroke_color),
                         reference: None,
                     });
                     node.attributes.push(ViewAttribute {
-                        name: "winedroidBackgroundBorderWidth".to_owned(),
+                        name: "aesopfenestraBackgroundBorderWidth".to_owned(),
                         value: style.stroke_width_px.to_string(),
                         typed_value: XmlValue::Integer(style.stroke_width_px),
                         reference: None,
@@ -458,7 +458,7 @@ fn shape_drawable_style(
         {
             return Ok(None);
         }
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "shape background resource 0x{resource_id:08x} was not found"
         )));
     };
@@ -473,7 +473,7 @@ fn shape_drawable_style(
     };
 
     let events = apk.read_xml_events(&path).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to parse shape background resource 0x{resource_id:08x} at `{path}`"),
             error,
         )
@@ -580,7 +580,7 @@ fn resolve_xml_shape_dimension_px(
                 *attribute_id,
             )
         }
-        value => Err(WinedroidError::new(format!(
+        value => Err(FenestraError::new(format!(
             "Android shape dimension has unsupported value `{value}`"
         ))),
     }

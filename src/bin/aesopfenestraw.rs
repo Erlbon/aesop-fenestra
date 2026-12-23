@@ -1,8 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {
-    let result = winedroid::run_cli();
-    winedroid::report_missing_primitives();
+    let result = aesopfenestra::run_cli();
+    aesopfenestra::report_missing_primitives();
 
     if let Err(error) = result {
         eprintln!("error: {error}");

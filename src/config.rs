@@ -3,8 +3,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::error::{Result, WinedroidError};
-use crate::prefix::WinedroidPrefix;
+use crate::error::{FenestraError, Result};
+use crate::prefix::FenestraPrefix;
 
 const DEFAULT_CONFIG_JSON: &str = "{\n  \"ui_mode\": \"system\",\n  \"frame_rate\": \"host\",\n  \"display\": {\n    \"width\": 420,\n    \"height\": 760\n  },\n  \"gui_back_button\": true,\n  \"back_shortcut\": \"cmd+backspace\"\n}\n";
 
@@ -31,7 +31,7 @@ impl DisplaySize {
 
         let pixels = u64::from(width) * u64::from(height);
         if pixels > MAX_DISPLAY_PIXELS {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "display area must not exceed {MAX_DISPLAY_PIXELS} logical pixels, got {width}x{height} ({pixels} pixels)"
             )));
         }
@@ -44,7 +44,7 @@ impl DisplaySize {
             "phone" => Self::new(DEFAULT_DISPLAY_WIDTH, DEFAULT_DISPLAY_HEIGHT),
             "large" => Self::new(480, 900),
             "tablet" => Self::new(800, 1280),
-            other => Err(WinedroidError::new(format!(
+            other => Err(FenestraError::new(format!(
                 "unknown window size `{other}`; expected phone, large, tablet or fullscreen"
             ))),
         }
@@ -61,12 +61,12 @@ impl DisplaySize {
 
     fn parse(value: &Value) -> Result<Self> {
         let Some(object) = value.as_object() else {
-            return Err(WinedroidError::new("display must be an object"));
+            return Err(FenestraError::new("display must be an object"));
         };
 
         for key in object.keys() {
             if key != "width" && key != "height" {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "unsupported display key `{key}`"
                 )));
             }
@@ -161,7 +161,7 @@ impl Default for BackShortcut {
 impl BackShortcut {
     pub fn parse(value: &Value) -> Result<Self> {
         let Some(raw) = value.as_str() else {
-            return Err(WinedroidError::new("back_shortcut must be a string"));
+            return Err(FenestraError::new("back_shortcut must be a string"));
         };
         Self::parse_str(raw)
     }
@@ -178,7 +178,7 @@ impl BackShortcut {
         for part in trimmed.split('+') {
             let token = part.trim().to_ascii_lowercase();
             if token.is_empty() {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "back_shortcut `{raw}` contains an empty token"
                 )));
             }
@@ -189,7 +189,7 @@ impl BackShortcut {
                 "shift" => modifiers.shift = true,
                 _ => {
                     if key.is_some() {
-                        return Err(WinedroidError::new(format!(
+                        return Err(FenestraError::new(format!(
                             "back_shortcut `{raw}` specifies more than one key"
                         )));
                     }
@@ -199,7 +199,7 @@ impl BackShortcut {
         }
 
         let Some(key) = key else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "back_shortcut `{raw}` must specify a key"
             )));
         };
@@ -244,7 +244,7 @@ fn parse_back_shortcut_key(token: &str, raw: &str) -> Result<BackShortcutKey> {
                     return Ok(BackShortcutKey::Digit(digit as u8));
                 }
             }
-            Err(WinedroidError::new(format!(
+            Err(FenestraError::new(format!(
                 "unsupported back_shortcut key `{token}` in `{raw}`"
             )))
         }
@@ -252,19 +252,19 @@ fn parse_back_shortcut_key(token: &str, raw: &str) -> Result<BackShortcutKey> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WinedroidConfig {
-    ui_mode: WinedroidUiMode,
-    frame_rate: WinedroidFrameRate,
+pub(crate) struct FenestraConfig {
+    ui_mode: FenestraUiMode,
+    frame_rate: FenestraFrameRate,
     display_size: DisplaySize,
     gui_back_button: bool,
     back_shortcut: BackShortcut,
 }
 
-impl Default for WinedroidConfig {
+impl Default for FenestraConfig {
     fn default() -> Self {
         Self {
-            ui_mode: WinedroidUiMode::System,
-            frame_rate: WinedroidFrameRate::Host,
+            ui_mode: FenestraUiMode::System,
+            frame_rate: FenestraFrameRate::Host,
             display_size: DisplaySize::default(),
             gui_back_button: true,
             back_shortcut: BackShortcut::default(),
@@ -272,8 +272,8 @@ impl Default for WinedroidConfig {
     }
 }
 
-impl WinedroidConfig {
-    pub(crate) fn load_or_create(prefix: &WinedroidPrefix) -> Result<Self> {
+impl FenestraConfig {
+    pub(crate) fn load_or_create(prefix: &FenestraPrefix) -> Result<Self> {
         let path = prefix.config_path();
 
         if !path.exists() {
@@ -282,22 +282,22 @@ impl WinedroidConfig {
         }
 
         let contents = fs::read_to_string(&path).map_err(|error| {
-            WinedroidError::with_source(
-                format!("failed to read Winedroid config `{}`", path.display()),
+            FenestraError::with_source(
+                format!("failed to read Aesop Fenestra config `{}`", path.display()),
                 error,
             )
         })?;
 
         Self::parse(&contents).map_err(|error| {
-            WinedroidError::new(format!(
-                "failed to parse Winedroid config `{}`\n{error}",
+            FenestraError::new(format!(
+                "failed to parse Aesop Fenestra config `{}`\n{error}",
                 path.display()
             ))
         })
     }
 
     #[cfg(test)]
-    pub(crate) fn with_ui_mode(ui_mode: WinedroidUiMode) -> Self {
+    pub(crate) fn with_ui_mode(ui_mode: FenestraUiMode) -> Self {
         Self {
             ui_mode,
             ..Self::default()
@@ -305,7 +305,7 @@ impl WinedroidConfig {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_frame_rate(frame_rate: WinedroidFrameRate) -> Self {
+    pub(crate) fn with_frame_rate(frame_rate: FenestraFrameRate) -> Self {
         Self {
             frame_rate,
             ..Self::default()
@@ -330,7 +330,7 @@ impl WinedroidConfig {
         self.ui_mode.android_configuration_ui_mode()
     }
 
-    pub(crate) fn frame_rate(&self) -> WinedroidFrameRate {
+    pub(crate) fn frame_rate(&self) -> FenestraFrameRate {
         self.frame_rate
     }
 
@@ -348,9 +348,9 @@ impl WinedroidConfig {
 
     fn parse(contents: &str) -> Result<Self> {
         let value: Value = serde_json::from_str(contents)
-            .map_err(|error| WinedroidError::with_source("config is not valid JSON", error))?;
+            .map_err(|error| FenestraError::with_source("config is not valid JSON", error))?;
         let Some(object) = value.as_object() else {
-            return Err(WinedroidError::new("config root must be a JSON object"));
+            return Err(FenestraError::new("config root must be a JSON object"));
         };
 
         for key in object.keys() {
@@ -360,20 +360,20 @@ impl WinedroidConfig {
                 && key != "gui_back_button"
                 && key != "back_shortcut"
             {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "unsupported config key `{key}`"
                 )));
             }
         }
 
         let ui_mode = match object.get("ui_mode") {
-            Some(value) => WinedroidUiMode::parse(value)?,
-            None => WinedroidUiMode::System,
+            Some(value) => FenestraUiMode::parse(value)?,
+            None => FenestraUiMode::System,
         };
 
         let frame_rate = match object.get("frame_rate") {
-            Some(value) => WinedroidFrameRate::parse(value)?,
-            None => WinedroidFrameRate::Host,
+            Some(value) => FenestraFrameRate::parse(value)?,
+            None => FenestraFrameRate::Host,
         };
 
         let display_size = match object.get("display") {
@@ -384,7 +384,7 @@ impl WinedroidConfig {
         let gui_back_button = match object.get("gui_back_button") {
             Some(Value::Bool(enabled)) => *enabled,
             Some(_) => {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "gui_back_button must be a boolean (`true` or `false`)",
                 ));
             }
@@ -408,17 +408,17 @@ impl WinedroidConfig {
 
 fn parse_display_dimension(value: Option<&Value>, name: &str) -> Result<u32> {
     let Some(value) = value else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "display.{name} is required when display is configured"
         )));
     };
     let Some(value) = value.as_u64() else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "display.{name} must be an integer from 1 through {MAX_DISPLAY_DIMENSION}"
         )));
     };
     if value == 0 || value > u64::from(MAX_DISPLAY_DIMENSION) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "display.{name} must be an integer from 1 through {MAX_DISPLAY_DIMENSION}, got {value}"
         )));
     }
@@ -428,7 +428,7 @@ fn parse_display_dimension(value: Option<&Value>, name: &str) -> Result<u32> {
 
 fn validate_display_dimension(name: &str, value: u32) -> Result<()> {
     if value == 0 || value > MAX_DISPLAY_DIMENSION {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "display.{name} must be an integer from 1 through {MAX_DISPLAY_DIMENSION}, got {value}"
         )));
     }
@@ -437,23 +437,23 @@ fn validate_display_dimension(name: &str, value: u32) -> Result<()> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WinedroidUiMode {
+pub(crate) enum FenestraUiMode {
     System,
     Light,
     Dark,
 }
 
-impl WinedroidUiMode {
+impl FenestraUiMode {
     fn parse(value: &Value) -> Result<Self> {
         let Some(value) = value.as_str() else {
-            return Err(WinedroidError::new("ui_mode must be a string"));
+            return Err(FenestraError::new("ui_mode must be a string"));
         };
 
         match value {
             "system" => Ok(Self::System),
             "light" => Ok(Self::Light),
             "dark" => Ok(Self::Dark),
-            _ => Err(WinedroidError::new(format!(
+            _ => Err(FenestraError::new(format!(
                 "ui_mode must be `system`, `light`, or `dark`, got `{value}`"
             ))),
         }
@@ -470,17 +470,17 @@ impl WinedroidUiMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WinedroidFrameRate {
+pub(crate) enum FenestraFrameRate {
     Host,
     Fixed { frames_per_second: u32 },
 }
 
-impl WinedroidFrameRate {
+impl FenestraFrameRate {
     fn parse(value: &Value) -> Result<Self> {
         if let Some(text) = value.as_str() {
             return match text {
                 "host" => Ok(Self::Host),
-                _ => Err(WinedroidError::new(format!(
+                _ => Err(FenestraError::new(format!(
                     "frame_rate string must be `host`, got `{text}`"
                 ))),
             };
@@ -488,7 +488,7 @@ impl WinedroidFrameRate {
 
         if let Some(number) = value.as_u64() {
             if number == 0 || number > u64::from(u32::MAX) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "frame_rate must be a positive frames-per-second value, got `{number}`"
                 )));
             }
@@ -497,7 +497,7 @@ impl WinedroidFrameRate {
             });
         }
 
-        Err(WinedroidError::new(
+        Err(FenestraError::new(
             "frame_rate must be the string `host` or a positive integer frames-per-second value",
         ))
     }
@@ -505,18 +505,18 @@ impl WinedroidFrameRate {
 
 fn create_default_config(prefix_root: &Path, path: &Path) -> Result<()> {
     fs::create_dir_all(prefix_root).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
-                "failed to create Winedroid prefix `{}`",
+                "failed to create Aesop Fenestra prefix `{}`",
                 prefix_root.display()
             ),
             error,
         )
     })?;
     fs::write(path, DEFAULT_CONFIG_JSON).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
-                "failed to write default Winedroid config `{}`",
+                "failed to write default Aesop Fenestra config `{}`",
                 path.display()
             ),
             error,
@@ -533,11 +533,11 @@ mod tests {
     #[test]
     fn missing_config_file_is_created_with_default_runtime_settings() {
         let root = unique_test_dir("missing");
-        let prefix = WinedroidPrefix::from_root(root.clone());
+        let prefix = FenestraPrefix::from_root(root.clone());
 
-        let config = WinedroidConfig::load_or_create(&prefix).expect("config should load");
+        let config = FenestraConfig::load_or_create(&prefix).expect("config should load");
 
-        assert_eq!(config, WinedroidConfig::default());
+        assert_eq!(config, FenestraConfig::default());
         assert_eq!(
             config.android_configuration_ui_mode(),
             UI_MODE_TYPE_NORMAL | UI_MODE_NIGHT_NO
@@ -554,9 +554,9 @@ mod tests {
     #[test]
     fn parses_light_and_dark_ui_modes() {
         let light =
-            WinedroidConfig::parse("{\"ui_mode\":\"light\"}").expect("light config should parse");
+            FenestraConfig::parse("{\"ui_mode\":\"light\"}").expect("light config should parse");
         let dark =
-            WinedroidConfig::parse("{\"ui_mode\":\"dark\"}").expect("dark config should parse");
+            FenestraConfig::parse("{\"ui_mode\":\"dark\"}").expect("dark config should parse");
 
         assert_eq!(light.android_configuration_ui_mode(), 0x11);
         assert_eq!(dark.android_configuration_ui_mode(), 0x21);
@@ -564,7 +564,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_config_keys() {
-        let error = WinedroidConfig::parse("{\"ui_mode\":\"dark\",\"package\":\"x\"}")
+        let error = FenestraConfig::parse("{\"ui_mode\":\"dark\",\"package\":\"x\"}")
             .expect_err("unknown key should fail");
 
         assert!(
@@ -576,16 +576,16 @@ mod tests {
     #[test]
     fn frame_rate_defaults_to_host_when_absent() {
         let config =
-            WinedroidConfig::parse("{\"ui_mode\":\"system\"}").expect("config should parse");
+            FenestraConfig::parse("{\"ui_mode\":\"system\"}").expect("config should parse");
 
-        assert_eq!(config.frame_rate(), WinedroidFrameRate::Host);
+        assert_eq!(config.frame_rate(), FenestraFrameRate::Host);
     }
 
     #[test]
     fn display_size_defaults_when_absent_and_parses_atomic_custom_size() {
         let default =
-            WinedroidConfig::parse("{\"ui_mode\":\"system\"}").expect("legacy config should parse");
-        let custom = WinedroidConfig::parse("{\"display\":{\"width\":420,\"height\":910}}")
+            FenestraConfig::parse("{\"ui_mode\":\"system\"}").expect("legacy config should parse");
+        let custom = FenestraConfig::parse("{\"display\":{\"width\":420,\"height\":910}}")
             .expect("custom display should parse");
 
         assert_eq!(default.display_size(), DisplaySize::default());
@@ -608,7 +608,7 @@ mod tests {
             "{\"display\":{\"width\":420,\"height\":910,\"density\":1}}",
             "{\"display\":{\"width\":2048,\"height\":2048}}",
         ] {
-            let error = WinedroidConfig::parse(invalid)
+            let error = FenestraConfig::parse(invalid)
                 .expect_err(&format!("display config `{invalid}` should be rejected"));
             assert!(
                 error.to_string().contains("display"),
@@ -632,15 +632,15 @@ mod tests {
 
     #[test]
     fn parses_host_and_fixed_frame_rates() {
-        let host = WinedroidConfig::parse("{\"frame_rate\":\"host\"}")
+        let host = FenestraConfig::parse("{\"frame_rate\":\"host\"}")
             .expect("host frame_rate should parse");
         let fixed =
-            WinedroidConfig::parse("{\"frame_rate\":120}").expect("fixed frame_rate should parse");
+            FenestraConfig::parse("{\"frame_rate\":120}").expect("fixed frame_rate should parse");
 
-        assert_eq!(host.frame_rate(), WinedroidFrameRate::Host);
+        assert_eq!(host.frame_rate(), FenestraFrameRate::Host);
         assert_eq!(
             fixed.frame_rate(),
-            WinedroidFrameRate::Fixed {
+            FenestraFrameRate::Fixed {
                 frames_per_second: 120
             }
         );
@@ -655,7 +655,7 @@ mod tests {
             "{\"frame_rate\":\"fast\"}",
             "{\"frame_rate\":true}",
         ] {
-            let error = WinedroidConfig::parse(invalid)
+            let error = FenestraConfig::parse(invalid)
                 .expect_err(&format!("frame_rate `{invalid}` should be rejected"));
             assert!(
                 error.to_string().contains("frame_rate"),
@@ -666,17 +666,17 @@ mod tests {
 
     #[test]
     fn parses_gui_back_button_and_back_shortcut_defaults_and_overrides() {
-        let default = WinedroidConfig::parse("{}").expect("empty config should parse");
+        let default = FenestraConfig::parse("{}").expect("empty config should parse");
         assert!(default.gui_back_button());
         assert_eq!(default.back_shortcut(), BackShortcut::default());
 
         let disabled =
-            WinedroidConfig::parse("{\"gui_back_button\":false,\"back_shortcut\":\"none\"}")
+            FenestraConfig::parse("{\"gui_back_button\":false,\"back_shortcut\":\"none\"}")
                 .expect("disabled back config should parse");
         assert!(!disabled.gui_back_button());
         assert_eq!(disabled.back_shortcut(), BackShortcut(None));
 
-        let escape = WinedroidConfig::parse("{\"back_shortcut\":\"escape\"}")
+        let escape = FenestraConfig::parse("{\"back_shortcut\":\"escape\"}")
             .expect("escape shortcut should parse");
         assert_eq!(
             escape.back_shortcut(),
@@ -686,7 +686,7 @@ mod tests {
             }))
         );
 
-        let bracket = WinedroidConfig::parse("{\"back_shortcut\":\"cmd+[\"}")
+        let bracket = FenestraConfig::parse("{\"back_shortcut\":\"cmd+[\"}")
             .expect("cmd+[ shortcut should parse");
         assert_eq!(
             bracket.back_shortcut(),
@@ -699,7 +699,7 @@ mod tests {
             }))
         );
 
-        let alt_left = WinedroidConfig::parse("{\"back_shortcut\":\"Alt + Left\"}")
+        let alt_left = FenestraConfig::parse("{\"back_shortcut\":\"Alt + Left\"}")
             .expect("alt+left shortcut should parse");
         assert_eq!(
             alt_left.back_shortcut(),
@@ -725,7 +725,7 @@ mod tests {
             "{\"back_shortcut\":\"cmd+unknownkey\"}",
         ] {
             assert!(
-                WinedroidConfig::parse(invalid).is_err(),
+                FenestraConfig::parse(invalid).is_err(),
                 "config `{invalid}` should be rejected"
             );
         }
@@ -738,7 +738,7 @@ mod tests {
             .as_nanos();
 
         std::env::temp_dir().join(format!(
-            "winedroid-config-test-{name}-{}-{nanos}",
+            "aesopfenestra-config-test-{name}-{}-{nanos}",
             std::process::id()
         ))
     }

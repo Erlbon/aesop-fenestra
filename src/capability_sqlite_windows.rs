@@ -168,7 +168,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let root = std::env::temp_dir().join(format!(
-                "winedroid-capability-sqlite-{name}-{}-{sequence}",
+                "aesopfenestra-capability-sqlite-{name}-{}-{sequence}",
                 std::process::id()
             ));
             let _ = fs::remove_dir_all(&root);

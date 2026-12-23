@@ -5,7 +5,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::apk::ApkArchive;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
 const EOCD_MIN_SIZE: usize = 22;
@@ -56,7 +56,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 fn read_signing_block(path: &Path) -> Result<Option<Vec<u8>>> {
     let mut file = File::open(path).map_err(|error| {
-        WinedroidError::with_source(format!("failed to open APK `{}`", path.display()), error)
+        FenestraError::with_source(format!("failed to open APK `{}`", path.display()), error)
     })?;
     let length = file.metadata()?.len();
     let tail_length = length.min((EOCD_MIN_SIZE + EOCD_MAX_COMMENT) as u64);
@@ -79,7 +79,7 @@ fn read_signing_block(path: &Path) -> Result<Option<Vec<u8>>> {
     }
     let block_size = u64::from_le_bytes(footer[..8].try_into().expect("8 bytes"));
     if block_size < 24 || block_size + 8 > central_directory_offset {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "APK signing block of `{}` has an impossible size {block_size}",
             path.display()
         )));
@@ -91,7 +91,7 @@ fn read_signing_block(path: &Path) -> Result<Option<Vec<u8>>> {
     file.read_exact(&mut block)?;
     let leading = u64::from_le_bytes(block[..8].try_into().expect("8 bytes"));
     if leading != block_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "APK signing block of `{}` has different sizes at its start and end",
             path.display()
         )));
@@ -133,7 +133,7 @@ fn block_value(pairs: &[u8], wanted_id: u32) -> Result<Option<&[u8]>> {
         let length = usize::try_from(length)
             .ok()
             .filter(|length| *length >= 4 && *length <= rest.len())
-            .ok_or_else(|| WinedroidError::new("APK signing block pair has a bad length"))?;
+            .ok_or_else(|| FenestraError::new("APK signing block pair has a bad length"))?;
         let (pair, after) = rest.split_at(length);
         rest = after;
         let id = u32::from_le_bytes(pair[..4].try_into().expect("4 bytes"));
@@ -158,7 +158,7 @@ fn first_signer_certificate(scheme_value: &[u8]) -> Result<&[u8]> {
 
 fn take_u64<'a>(rest: &mut &'a [u8]) -> Result<u64> {
     if rest.len() < 8 {
-        return Err(WinedroidError::new("APK signing block is truncated"));
+        return Err(FenestraError::new("APK signing block is truncated"));
     }
     let (head, tail) = rest.split_at(8);
     *rest = tail;
@@ -167,11 +167,11 @@ fn take_u64<'a>(rest: &mut &'a [u8]) -> Result<u64> {
 
 fn take_prefixed<'a>(rest: &mut &'a [u8]) -> Result<&'a [u8]> {
     if rest.len() < 4 {
-        return Err(WinedroidError::new("APK signing block is truncated"));
+        return Err(FenestraError::new("APK signing block is truncated"));
     }
     let length = u32::from_le_bytes(rest[..4].try_into().expect("4 bytes")) as usize;
     if length > rest.len() - 4 {
-        return Err(WinedroidError::new("APK signing block is truncated"));
+        return Err(FenestraError::new("APK signing block is truncated"));
     }
     let value = &rest[4..4 + length];
     *rest = &rest[4 + length..];
@@ -218,7 +218,7 @@ pub(crate) struct Der<'a> {
 }
 
 pub(crate) fn read_der(data: &[u8]) -> Result<Der<'_>> {
-    let truncated = || WinedroidError::new("PKCS#7 signature block is truncated");
+    let truncated = || FenestraError::new("PKCS#7 signature block is truncated");
     let tag = *data.first().ok_or_else(truncated)?;
     let first_length = *data.get(1).ok_or_else(truncated)?;
     let (length, header) = if first_length < 0x80 {
@@ -226,7 +226,7 @@ pub(crate) fn read_der(data: &[u8]) -> Result<Der<'_>> {
     } else {
         let count = usize::from(first_length & 0x7f);
         if count == 0 || count > 4 {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "PKCS#7 signature block has an unsupported length form",
             ));
         }
@@ -252,7 +252,7 @@ pub(crate) fn read_der(data: &[u8]) -> Result<Der<'_>> {
 pub(crate) fn expect_der(data: &[u8], tag: u8) -> Result<Der<'_>> {
     let der = read_der(data)?;
     if der.tag != tag {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "PKCS#7 signature block has tag 0x{:02x} where 0x{tag:02x} was expected",
             der.tag
         )));
@@ -341,7 +341,7 @@ mod tests {
     }
 
     fn write_scratch(name: &str, data: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("winedroid-apk-signature-tests");
+        let dir = std::env::temp_dir().join("aesopfenestra-apk-signature-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("{}-{name}", std::process::id()));
         std::fs::write(&path, data).unwrap();

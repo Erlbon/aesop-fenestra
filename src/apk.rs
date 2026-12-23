@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use zip::ZipArchive;
 
 use crate::binary_xml::{self, XmlEvent};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::resource_table::ResourceTable;
 
 #[derive(Debug, Clone)]
@@ -25,11 +25,11 @@ pub struct ApkArchive {
 impl ApkArchive {
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).map_err(|error| {
-            WinedroidError::with_source(format!("failed to open APK `{}`", path.display()), error)
+            FenestraError::with_source(format!("failed to open APK `{}`", path.display()), error)
         })?;
 
         let archive = ZipArchive::new(file).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to read APK ZIP structure `{}`", path.display()),
                 error,
             )
@@ -57,7 +57,7 @@ impl ApkArchive {
 
     pub fn read_required_file(&mut self, name: &str) -> Result<Vec<u8>> {
         let mut file = self.archive.by_name(name).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("APK does not contain required file `{name}`"),
                 error,
             )
@@ -142,7 +142,7 @@ impl CachedApk {
 
     pub fn read_required_file(&self, name: &str) -> Result<Arc<[u8]>> {
         self.read_optional_file(name)?.ok_or_else(|| {
-            WinedroidError::new(format!("APK does not contain required file `{name}`"))
+            FenestraError::new(format!("APK does not contain required file `{name}`"))
         })
     }
 
@@ -169,7 +169,7 @@ impl CachedApk {
         let data = self.read_required_file(name)?;
         let events =
             Arc::<[XmlEvent]>::from(binary_xml::parse_binary_xml(&data).map_err(|error| {
-                WinedroidError::with_source(format!("failed to parse binary XML `{name}`"), error)
+                FenestraError::with_source(format!("failed to parse binary XML `{name}`"), error)
             })?);
         self.xml_events
             .lock()
@@ -194,7 +194,7 @@ impl CachedApk {
 
     pub fn required_resources(&self) -> Result<Arc<ResourceTable>> {
         self.resources()?.ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "APK `{}` does not contain required file `resources.arsc`",
                 self.path.display()
             ))

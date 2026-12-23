@@ -55,17 +55,17 @@ mod third_party_runtime;
 fn aot_cache_dir_derives_from_explicit_runtime_dir_without_filename_guessing() {
     assert_eq!(
         super::aot_cache_dir(
-            Some(Path::new("/tmp/winedroid/apps/com.example/runtime")),
+            Some(Path::new("/tmp/aesopfenestra/apps/com.example/runtime")),
             None,
         ),
-        Some(PathBuf::from("/tmp/winedroid/apps/com.example/oat"))
+        Some(PathBuf::from("/tmp/aesopfenestra/apps/com.example/oat"))
     );
     assert_eq!(
         super::aot_cache_dir(
             None,
-            Some(Path::new("/tmp/winedroid/apps/com.example/data")),
+            Some(Path::new("/tmp/aesopfenestra/apps/com.example/data")),
         ),
-        Some(PathBuf::from("/tmp/winedroid/apps/com.example/oat"))
+        Some(PathBuf::from("/tmp/aesopfenestra/apps/com.example/oat"))
     );
     assert_eq!(super::aot_cache_dir(None, None), None);
 }

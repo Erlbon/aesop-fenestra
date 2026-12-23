@@ -3772,7 +3772,7 @@ fn builtin_configuration_constructor_returns_void() {
 }
 
 #[test]
-fn builtin_configuration_uses_winedroid_ui_mode_config() {
+fn builtin_configuration_uses_aesopfenestra_ui_mode_config() {
     let program = DexProgram::with_resource_context_and_config(
         Vec::new(),
         None,
@@ -3780,7 +3780,7 @@ fn builtin_configuration_uses_winedroid_ui_mode_config() {
         None,
         None,
         None,
-        crate::config::WinedroidConfig::with_ui_mode(crate::config::WinedroidUiMode::Dark),
+        crate::config::FenestraConfig::with_ui_mode(crate::config::FenestraUiMode::Dark),
     );
     let constructor = DexMethodId {
         class_descriptor: "Landroid/content/res/Configuration;".to_owned(),
@@ -4446,7 +4446,7 @@ mod tests {
     // cite: frameworks-base Configuration.java#reduceScreenLayout, setLocales, setLayoutDirection
     #[test]
     fn configuration_and_resource_resolution_share_non_default_display_metrics() {
-        let config = WinedroidConfig::with_display_size(1000, 600);
+        let config = FenestraConfig::with_display_size(1000, 600);
         let program = DexProgram::with_config(Vec::new(), config);
         let configuration = DexValue::Reference(std::rc::Rc::from(
             "Landroid/content/res/Configuration;.bootstrap",
@@ -4600,7 +4600,7 @@ mod tests {
             None,
             None,
             Some(resources.clone()),
-            WinedroidConfig::with_display_size(1000, 600),
+            FenestraConfig::with_display_size(1000, 600),
         );
         let portrait = DexProgram::with_resource_context_and_config(
             Vec::new(),
@@ -4609,7 +4609,7 @@ mod tests {
             None,
             None,
             Some(resources),
-            WinedroidConfig::with_display_size(600, 1000),
+            FenestraConfig::with_display_size(600, 1000),
         );
 
         assert_eq!(

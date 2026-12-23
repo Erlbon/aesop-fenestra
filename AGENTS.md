@@ -1,5 +1,5 @@
-winedroid — agent instructions
-==============================
+Aesop Fenestra — agent instructions
+===================================
 
 This file is the operating manual for anyone, human or AI, writing code in
 this repo. Read it before touching code.
@@ -12,7 +12,7 @@ Coding rules
 ------------
 
 - Implement real Android/runtime behavior from source. Best-effort execution
-  is the development default; WINEDROID_STRICT=1 makes missing support fatal.
+  is the development default; AESOP_FENESTRA_STRICT=1 makes missing support fatal.
   Conformance tests and validation must use strict mode.
 - Do not add APK-specific hacks: no package-name, app-name, resource-name, or
   screen-specific branches; no fake colors, fake themes, fake stubs, or
@@ -183,41 +183,41 @@ Do not regress them.
 Testing and automation harness
 ------------------------------
 
-Use fresh `WINEDROID_PREFIX=/private/tmp/...` prefixes for clean app data
+Use fresh `AESOP_FENESTRA_PREFIX=/private/tmp/...` prefixes for clean app data
 when validating behavior (state lives directly under that directory). Use the
-real user prefix (`~/.winedroid/default`, used when WINEDROID_PREFIX is unset)
+real user prefix (`~/.aesopfenestra/default`, used when AESOP_FENESTRA_PREFIX is unset)
 only when checking persisted local state.
 
 Environment variables the runtime honors:
 
-- WINEDROID_STRICT=1                  stop on missing method support; unset
+- AESOP_FENESTRA_STRICT=1                  stop on missing method support; unset
                                        by default for diagnostic continuation
-- WINEDROID_PREFIX=<dir>               prefix root for installs and app data
-                                       (default: ~/.winedroid/default)
-- WINEDROID_MISSING_PRIMITIVE_LOG=<path>  write every recorded missing
+- AESOP_FENESTRA_PREFIX=<dir>               prefix root for installs and app data
+                                       (default: ~/.aesopfenestra/default)
+- AESOP_FENESTRA_MISSING_PRIMITIVE_LOG=<path>  write every recorded missing
                                        primitive (with hit counts and first
                                        error detail) at exit; a summary also
                                        prints on stdout whenever any were hit
-- WINEDROID_HEADLESS=1                 run without any host window; the full
+- AESOP_FENESTRA_HEADLESS=1                 run without any host window; the full
                                        automation harness (script, autoclick,
                                        screenshot, dumps, autoclose) works
                                        unchanged
-- WINEDROID_AUTOMATION_SCRIPT=<file>   timed input driver (see below)
-- WINEDROID_HOST_CLIPBOARD=1|0         1 shares the host clipboard even in
+- AESOP_FENESTRA_AUTOMATION_SCRIPT=<file>   timed input driver (see below)
+- AESOP_FENESTRA_HOST_CLIPBOARD=1|0         1 shares the host clipboard even in
                                        headless/automated runs (where it is
                                        off by default); 0 turns it off
-- WINEDROID_AUTOMATION_INTERACTIVE=1   allow real mouse/keyboard input on the
+- AESOP_FENESTRA_AUTOMATION_INTERACTIVE=1   allow real mouse/keyboard input on the
                                        window while automation (script or
                                        autoclick targets) is active; without
                                        it such input is ignored so stray
                                        clicks cannot corrupt a run
-- WINEDROID_AUTOMATION_LOG=<csv>       per-step latency log
-- WINEDROID_WINDOW_AUTOCLOSE_MS=<ms>   close the window after N ms
-- WINEDROID_WINDOW_AUTOCLICK_TARGETS=  point:x:y,view:<resource-id>,... clicks
-- WINEDROID_TRACE=ui,click,bounds,render   runtime trace spans
-- WINEDROID_DEX_TRACE=1                per-instruction DEX trace
-- WINEDROID_RENDER_DUMP_PNG=<path>     dump the final frame as a PNG
-- WINEDROID_UI_DUMP=<path>             dump the surface as a readable text
+- AESOP_FENESTRA_AUTOMATION_LOG=<csv>       per-step latency log
+- AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=<ms>   close the window after N ms
+- AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS=  point:x:y,view:<resource-id>,... clicks
+- AESOP_FENESTRA_TRACE=ui,click,bounds,render   runtime trace spans
+- AESOP_FENESTRA_DEX_TRACE=1                per-instruction DEX trace
+- AESOP_FENESTRA_RENDER_DUMP_PNG=<path>     dump the final frame as a PNG
+- AESOP_FENESTRA_UI_DUMP=<path>             dump the surface as a readable text
                                        tree (nodes, overlays, dialogs) with
                                        top-origin bounds and clickable flags;
                                        prefer this over reading screenshots
@@ -240,7 +240,7 @@ and run unchanged on real Android via scripts/emu_journey.py. The dump verb
 takes "ui [path]" for a uiautomator-shaped XML view hierarchy (to stdout if
 no path given; same schema as `adb shell uiautomator dump`, resource ids
 resolved to pkg:id/name), or "bounds"/"surface" for trace-style output.
-WINEDROID_UI_DUMP writes the same XML. Prefer "dump ui" over a
+AESOP_FENESTRA_UI_DUMP writes the same XML. Prefer "dump ui" over a
 screenshot when you only need to know what is on screen and where. Example
 /private/tmp/calc.auto:
 
@@ -253,41 +253,41 @@ screenshot when you only need to know what is on screen and where. Example
     0    assert text "15"
     0    screenshot /private/tmp/calc.png
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-auto WINEDROID_AUTOMATION_SCRIPT=/private/tmp/calc.auto WINEDROID_AUTOMATION_LOG=/private/tmp/calc.csv WINEDROID_WINDOW_AUTOCLOSE_MS=2000 target/release/winedroid /Users/soham/com.darkempire78.opencalculator_53.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-auto AESOP_FENESTRA_AUTOMATION_SCRIPT=/private/tmp/calc.auto AESOP_FENESTRA_AUTOMATION_LOG=/private/tmp/calc.csv AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=2000 target/release/aesopfenestra /Users/soham/com.darkempire78.opencalculator_53.apk
 
 Recipes (these use target/debug because they are for behavior/trace
 debugging; swap in target/release and drop trace flags when measuring speed):
 
 Meditation Timer traced launch with render dump:
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-med-launch WINEDROID_TRACE=ui,click,bounds WINEDROID_WINDOW_AUTOCLOSE_MS=12000 WINEDROID_RENDER_DUMP_PNG=/private/tmp/winedroid-med-launch.png target/debug/winedroid /Users/soham/com.exner.tools.meditationtimer_10.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-med-launch AESOP_FENESTRA_TRACE=ui,click,bounds AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=12000 AESOP_FENESTRA_RENDER_DUMP_PNG=/private/tmp/aesopfenestra-med-launch.png target/debug/aesopfenestra /Users/soham/com.exner.tools.meditationtimer_10.apk
 
 Meditation Timer Add -> Create submit -> row tap -> Start/timer probe:
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-med-flow WINEDROID_TRACE=ui,click,bounds WINEDROID_WINDOW_AUTOCLOSE_MS=20000 WINEDROID_WINDOW_AUTOCLICK_TARGETS=point:388:725,point:350:724,point:90:150,point:350:724 WINEDROID_RENDER_DUMP_PNG=/private/tmp/winedroid-med-flow.png target/debug/winedroid /Users/soham/com.exner.tools.meditationtimer_10.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-med-flow AESOP_FENESTRA_TRACE=ui,click,bounds AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=20000 AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS=point:388:725,point:350:724,point:90:150,point:350:724 AESOP_FENESTRA_RENDER_DUMP_PNG=/private/tmp/aesopfenestra-med-flow.png target/debug/aesopfenestra /Users/soham/com.exner.tools.meditationtimer_10.apk
 
 Meditation Timer DEX trace for the next missing primitive:
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-med-dex WINEDROID_DEX_TRACE=1 WINEDROID_TRACE=ui,click WINEDROID_WINDOW_AUTOCLOSE_MS=20000 WINEDROID_WINDOW_AUTOCLICK_TARGETS=point:388:725,point:350:724,point:90:150,point:350:724 target/debug/winedroid /Users/soham/com.exner.tools.meditationtimer_10.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-med-dex AESOP_FENESTRA_DEX_TRACE=1 AESOP_FENESTRA_TRACE=ui,click AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=20000 AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS=point:388:725,point:350:724,point:90:150,point:350:724 target/debug/aesopfenestra /Users/soham/com.exner.tools.meditationtimer_10.apk
 
 Open Calculator traced launch with render dump:
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-opencalc-launch WINEDROID_TRACE=ui,click,bounds WINEDROID_WINDOW_AUTOCLOSE_MS=12000 WINEDROID_RENDER_DUMP_PNG=/private/tmp/winedroid-opencalc-launch.png target/debug/winedroid /Users/soham/com.darkempire78.opencalculator_53.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-opencalc-launch AESOP_FENESTRA_TRACE=ui,click,bounds AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=12000 AESOP_FENESTRA_RENDER_DUMP_PNG=/private/tmp/aesopfenestra-opencalc-launch.png target/debug/aesopfenestra /Users/soham/com.darkempire78.opencalculator_53.apk
 
 Open Calculator render-trace for per-refresh span timings (summarize cost):
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-opencalc-render WINEDROID_TRACE=render,ui WINEDROID_WINDOW_AUTOCLOSE_MS=4000 WINEDROID_WINDOW_AUTOCLICK_TARGETS=point:159:406 target/release/winedroid /Users/soham/com.darkempire78.opencalculator_53.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-opencalc-render AESOP_FENESTRA_TRACE=render,ui AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=4000 AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS=point:159:406 target/release/aesopfenestra /Users/soham/com.darkempire78.opencalculator_53.apk
 
 Open Calculator DEX trace for click/settings failures:
 
-    env WINEDROID_PREFIX=/private/tmp/winedroid-opencalc-dex WINEDROID_DEX_TRACE=1 WINEDROID_TRACE=ui,click WINEDROID_WINDOW_AUTOCLOSE_MS=18000 WINEDROID_WINDOW_AUTOCLICK_TARGETS=view:2131296591,view:2131296357 target/debug/winedroid /Users/soham/com.darkempire78.opencalculator_53.apk
+    env AESOP_FENESTRA_PREFIX=/private/tmp/aesopfenestra-opencalc-dex AESOP_FENESTRA_DEX_TRACE=1 AESOP_FENESTRA_TRACE=ui,click AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS=18000 AESOP_FENESTRA_WINDOW_AUTOCLICK_TARGETS=view:2131296591,view:2131296357 target/debug/aesopfenestra /Users/soham/com.darkempire78.opencalculator_53.apk
 
 Journeys, goldens, and the real-Android oracle
 ----------------------------------------------
 
 One journey file (the automation script format above) drives both backends:
 
-- winedroid runs it via WINEDROID_AUTOMATION_SCRIPT.
+- aesopfenestra runs it via AESOP_FENESTRA_AUTOMATION_SCRIPT.
 - Real Android runs it via `python3 scripts/emu_journey.py --artifacts <dir>
   <journey>` (adb-based; resolves tap text / tap id from uiautomator dumps).
 - Checked-in journeys live in tests/journeys/<package>/<name>.auto and use
@@ -301,7 +301,7 @@ after if it started it) and compares every checkpoint with
 role, and state diffs fail it; bounds compare as screen fractions within a
 tolerance. Divergences it reports are the missing-primitive work queue.
 
-Frozen goldens live in tests/goldens/<package>/<journey>/: winedroid's own
+Frozen goldens live in tests/goldens/<package>/<journey>/: aesopfenestra's own
 checkpoint XMLs (exact-diffed by validate.sh on every run — the regression
 tripwire) plus *.reference.xml captured on real Android and a NOTES.md with
 the device/API level and known divergence. When a projection change is
@@ -317,7 +317,7 @@ failing assert, exits nonzero rather than silently no-opping.
 Performance and measurement
 ---------------------------
 
-- MEASURE FIRST (automation latency log / WINEDROID_TRACE spans / macOS
+- MEASURE FIRST (automation latency log / AESOP_FENESTRA_TRACE spans / macOS
   `sample`), then change. Two planned refactors were avoided this way (a
   3000-site DexValue Rc change; a settle-pass change) — both targeted things
   the profile showed were NOT the bottleneck.

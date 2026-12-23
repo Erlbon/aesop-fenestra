@@ -16,7 +16,7 @@ use crate::framework::{
     StaticFieldSpec, StaticFieldValue, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
 };
 use crate::install;
-use crate::prefix::WinedroidPrefix;
+use crate::prefix::FenestraPrefix;
 
 const STATUS_SUCCESS: i32 = 0;
 const STATUS_FAILURE: i32 = 1;
@@ -466,7 +466,7 @@ fn session_commit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
                 Ok(bytes) => bytes,
                 Err(exception) => return Ok(Some(DexExecutionResult::Throw(exception))),
             };
-            let installed = WinedroidPrefix::default().and_then(|prefix| {
+            let installed = FenestraPrefix::default().and_then(|prefix| {
                 let app = install::install_apk_bytes(&prefix, &bytes)?;
                 let artifacts = install::list_installed(&prefix)?;
                 Ok((app, artifacts))

@@ -412,39 +412,39 @@ impl dyn FrameworkVm + '_ {
 
     fn enqueue_host_action_for_implicit_intent(&self, invocation: &DexInvocation) -> Result<()> {
         let Some(intent) = invocation.arguments.get(1) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Context.startActivity expected an Intent argument",
             ));
         };
         let Some(DexValue::String(action)) =
             self.read_stored_instance_field(intent, &intent_action_field())
         else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Context.startActivity only supports explicit class Intents or ACTION_VIEW web Intents right now\nnext missing primitive: Android implicit Intent activity resolution",
             ));
         };
 
         if action != std::rc::Rc::from(ANDROID_INTENT_ACTION_VIEW) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Context.startActivity implicit Intent action is not implemented\naction: {action}\nnext missing primitive: Android implicit Intent activity resolution"
             )));
         }
 
         let Some(uri) = self.read_stored_instance_field(intent, &intent_data_uri_field()) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "ACTION_VIEW Intent is missing a data Uri\nnext missing primitive: Android implicit Intent activity resolution",
             ));
         };
         let Some(DexValue::String(url)) =
             self.read_stored_instance_field(&uri, &uri_string_field())
         else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "ACTION_VIEW Intent data Uri has no parsed string\nnext missing primitive: Android Uri runtime storage",
             ));
         };
 
         if !is_host_browser_url(&url) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ACTION_VIEW Intent data is not a web URL\nurl: {url}\nnext missing primitive: Android non-browser ACTION_VIEW handling"
             )));
         }

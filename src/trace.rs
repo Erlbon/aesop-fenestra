@@ -25,7 +25,7 @@ impl TraceConfig {
             any: false,
         };
 
-        if let Ok(value) = env::var("WINEDROID_TRACE") {
+        if let Ok(value) = env::var("AESOP_FENESTRA_TRACE") {
             config.add_categories(&value);
         }
 
@@ -77,7 +77,7 @@ pub fn event(category: &str, message: impl AsRef<str>) {
         return;
     }
 
-    eprintln!("[winedroid:{category}] {}", message.as_ref());
+    eprintln!("[aesopfenestra:{category}] {}", message.as_ref());
 }
 
 pub fn span(category: &'static str, name: &'static str) -> TraceSpan {
@@ -130,7 +130,7 @@ pub fn report_stats() {
             .then_with(|| right.count.cmp(&left.count))
     });
 
-    eprintln!("[winedroid:perf] timing summary");
+    eprintln!("[aesopfenestra:perf] timing summary");
     for (key, stat) in rows.into_iter().take(40) {
         let average = if stat.count == 0 {
             Duration::ZERO
@@ -138,7 +138,7 @@ pub fn report_stats() {
             Duration::from_secs_f64(stat.total.as_secs_f64() / stat.count as f64)
         };
         eprintln!(
-            "[winedroid:perf] {} count={} total={} avg={} max={}",
+            "[aesopfenestra:perf] {} count={} total={} avg={} max={}",
             key.name,
             stat.count,
             format_duration(stat.total),
@@ -165,7 +165,7 @@ impl Drop for TraceSpan {
         };
 
         eprintln!(
-            "[winedroid:{}] {} took {}",
+            "[aesopfenestra:{}] {} took {}",
             self.category,
             self.name,
             format_duration(start.elapsed())

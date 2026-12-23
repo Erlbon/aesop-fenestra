@@ -5,7 +5,7 @@ use crate::abi::GuestAbi;
 use crate::apk::{ApkArchive, ApkEntry};
 use crate::dex::{self, DexSummary};
 use crate::elf::{self, ElfSummary};
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::manifest::{self, AndroidManifest};
 use crate::native_deps::NativeDependencyPlan;
 pub use crate::native_deps::NativeLibrary;
@@ -121,7 +121,7 @@ fn read_dex_files(apk: &mut ApkArchive, entries: &[ApkEntry]) -> Result<Vec<DexF
         let dex = {
             let _span = trace::stat_span("perf", "inspect parse dex summary");
             dex::parse_dex(&data).map_err(|error| {
-                WinedroidError::with_source(format!("failed to parse DEX `{}`", entry.name), error)
+                FenestraError::with_source(format!("failed to parse DEX `{}`", entry.name), error)
             })?
         };
 
@@ -147,7 +147,7 @@ fn read_native_libraries(apk: &mut ApkArchive, entries: &[ApkEntry]) -> Result<V
         let elf = {
             let _span = trace::stat_span("perf", "inspect parse native ELF");
             elf::parse_elf(&data).map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to parse native ELF library `{}`", entry.name),
                     error,
                 )

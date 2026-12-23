@@ -28,7 +28,7 @@ fn registry() -> &'static Mutex<BTreeMap<String, MissingPrimitiveEntry>> {
 }
 
 pub(crate) fn strict_enabled() -> bool {
-    env::var("WINEDROID_STRICT").is_ok_and(|value| value == "1")
+    env::var("AESOP_FENESTRA_STRICT").is_ok_and(|value| value == "1")
 }
 
 pub(crate) fn primitive_from_message(message: &str) -> Option<&str> {
@@ -142,13 +142,13 @@ pub fn report() {
 }
 
 fn write_log_if_requested(entries: &[MissingPrimitiveEntry]) {
-    let Some(path) = env::var_os("WINEDROID_MISSING_PRIMITIVE_LOG") else {
+    let Some(path) = env::var_os("AESOP_FENESTRA_MISSING_PRIMITIVE_LOG") else {
         return;
     };
 
     if let Err(error) = write_report(Path::new(&path), entries) {
         eprintln!(
-            "failed to write WINEDROID_MISSING_PRIMITIVE_LOG to `{}`: {error}",
+            "failed to write AESOP_FENESTRA_MISSING_PRIMITIVE_LOG to `{}`: {error}",
             path.to_string_lossy()
         );
     }
@@ -217,7 +217,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "winedroid-missing-{}-{stamp}.txt",
+            "aesopfenestra-missing-{}-{stamp}.txt",
             std::process::id()
         ));
         let entry = MissingPrimitiveEntry {

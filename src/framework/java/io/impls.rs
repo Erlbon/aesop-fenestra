@@ -476,7 +476,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "File.listFiles(FileFilter) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -487,7 +487,7 @@ impl dyn FrameworkVm + '_ {
             ..invocation.clone()
         };
         let Some(unfiltered) = self.file_list_files(&unfiltered_invocation) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "File.listFiles(FileFilter) could not resolve the receiver's directory",
             ));
         };
@@ -503,7 +503,7 @@ impl dyn FrameworkVm + '_ {
         let candidates = self.array_to_vec(&unfiltered).unwrap_or_default();
 
         let Some(filter_class) = value_class_descriptor(&filter).map(str::to_owned) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "File.listFiles(FileFilter) requires an object-backed filter",
             ));
         };
@@ -519,7 +519,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(&filter_class, &accept_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "File.listFiles(FileFilter) accept() was not found\nfilter class: {filter_class}"
             )));
         };
@@ -535,19 +535,19 @@ impl dyn FrameworkVm + '_ {
             let accepted = match result {
                 DexExecutionResult::Int(value) => value != 0,
                 DexExecutionResult::Throw(exception) => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "File.listFiles(FileFilter) accept() threw uncaught {}",
                         self.describe_uncaught_throw(&exception)
                     )));
                 }
                 DexExecutionResult::Value(_) | DexExecutionResult::Void => {
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "File.listFiles(FileFilter) accept() did not return a boolean",
                     ));
                 }
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "File.listFiles(FileFilter) accept() did not complete normally",
                     ));
                 }
@@ -1142,7 +1142,7 @@ fn reader_delegate_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/io/Reader;".to_owned(),
         type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "winedroidDelegate".to_owned(),
+        name: "aesopfenestraDelegate".to_owned(),
     }
 }
 
@@ -1150,7 +1150,7 @@ fn file_writer_path_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/io/FileWriter;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "winedroidPath".to_owned(),
+        name: "aesopfenestraPath".to_owned(),
     }
 }
 

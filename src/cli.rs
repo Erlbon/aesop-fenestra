@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use crate::app_icon;
 use crate::config::DisplaySize;
 use crate::dex_run;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::inspect;
 use crate::install;
 use crate::launch;
 use crate::package_info;
-use crate::prefix::WinedroidPrefix;
+use crate::prefix::FenestraPrefix;
 use crate::trace;
 
 const FEATURES: &[&str] = &[
@@ -43,16 +43,18 @@ impl GlobalOptions {
 
 pub fn run() -> Result<()> {
     let mut args = env::args_os();
-    let program = args.next().unwrap_or_else(|| OsString::from("winedroid"));
+    let program = args
+        .next()
+        .unwrap_or_else(|| OsString::from("aesopfenestra"));
     let (options, args) = parse_global_options(&program, args.collect())?;
     trace::configure(options.trace_config());
     if let Some(prefix) = &options.prefix {
-        env::set_var("WINEDROID_PREFIX", prefix);
+        env::set_var("AESOP_FENESTRA_PREFIX", prefix);
     }
 
     let mut args = args.into_iter();
     let Some(command) = args.next() else {
-        return Err(WinedroidError::new(usage(&program)));
+        return Err(FenestraError::new(usage(&program)));
     };
 
     if command == OsStr::new("version") {
@@ -125,7 +127,7 @@ fn parse_global_options(
         if arg == OsStr::new("--trace") {
             index += 1;
             let Some(value) = args.get(index) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "--trace expects a comma-separated category list\n\n{}",
                     usage(program)
                 )));
@@ -144,7 +146,7 @@ fn parse_global_options(
         if arg == OsStr::new("--prefix") {
             index += 1;
             let Some(value) = args.get(index) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "--prefix expects a directory\n\n{}",
                     usage(program)
                 )));
@@ -186,7 +188,7 @@ fn prefix_equals_value(arg: &OsStr) -> Option<OsString> {
 
 fn prefix_value(value: &OsStr) -> Result<OsString> {
     if value.is_empty() {
-        return Err(WinedroidError::new("--prefix is empty"));
+        return Err(FenestraError::new("--prefix is empty"));
     }
 
     Ok(value.to_owned())
@@ -196,7 +198,7 @@ fn run_version(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     let version = env!("CARGO_PKG_VERSION");
 
     if args.is_empty() {
-        println!("winedroid {version}");
+        println!("aesopfenestra {version}");
         return Ok(());
     }
 
@@ -208,7 +210,7 @@ fn run_version(program: &OsStr, args: Vec<OsString>) -> Result<()> {
         return Ok(());
     }
 
-    Err(WinedroidError::new(format!(
+    Err(FenestraError::new(format!(
         "version expects no arguments or --json\n\n{}",
         usage(program)
     )))
@@ -216,7 +218,7 @@ fn run_version(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 
 fn trace_argument_value(value: &OsStr) -> Result<String> {
     let Some(value) = value.to_str() else {
-        return Err(WinedroidError::new("--trace value is not valid UTF-8"));
+        return Err(FenestraError::new("--trace value is not valid UTF-8"));
     };
 
     Ok(value.to_owned())
@@ -234,7 +236,7 @@ fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     if position + 1 >= args.len() {
-        return Err(WinedroidError::new(format!("{name} expects a value")));
+        return Err(FenestraError::new(format!("{name} expects a value")));
     }
     let value = args.remove(position + 1);
     args.remove(position);
@@ -242,13 +244,13 @@ fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
     value
         .into_string()
         .map(Some)
-        .map_err(|_| WinedroidError::new(format!("{name} value is not valid UTF-8")))
+        .map_err(|_| FenestraError::new(format!("{name} value is not valid UTF-8")))
 }
 
 fn run_inspect(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let json = take_flag(&mut args, "--json");
     if args.len() != 1 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "inspect expects exactly one APK path\n\n{}",
             usage(program)
         )));
@@ -267,7 +269,7 @@ fn run_inspect(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
 
 fn run_dex_run(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     if args.len() != 3 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "dex-run expects an APK path, class name, and method name\n\n{}",
             usage(program)
         )));
@@ -275,12 +277,10 @@ fn run_dex_run(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 
     let apk_path = PathBuf::from(&args[0]);
     let Some(class_name) = args[1].to_str() else {
-        return Err(WinedroidError::new("dex-run class name is not valid UTF-8"));
+        return Err(FenestraError::new("dex-run class name is not valid UTF-8"));
     };
     let Some(method_name) = args[2].to_str() else {
-        return Err(WinedroidError::new(
-            "dex-run method name is not valid UTF-8",
-        ));
+        return Err(FenestraError::new("dex-run method name is not valid UTF-8"));
     };
 
     dex_run::run_dex_method(&apk_path, class_name, method_name)
@@ -288,7 +288,7 @@ fn run_dex_run(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 
 fn run_install(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     if args.len() != 1 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "install expects exactly one APK path\n\n{}",
             usage(program)
         )));
@@ -300,13 +300,13 @@ fn run_install(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 fn run_list(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let json = take_flag(&mut args, "--json");
     if !args.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "list expects no arguments besides --json\n\n{}",
             usage(program)
         )));
     }
 
-    let prefix = WinedroidPrefix::default()?;
+    let prefix = FenestraPrefix::default()?;
     if json {
         println!("{}", package_info::installed_json(&prefix)?);
         return Ok(());
@@ -352,7 +352,7 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let transact_code = take_option(&mut args, "--transact")?
         .map(|code| {
             code.parse::<i32>()
-                .map_err(|_| WinedroidError::new(format!("--transact `{code}` is not an integer")))
+                .map_err(|_| FenestraError::new(format!("--transact `{code}` is not an integer")))
         })
         .transpose()?;
     let parcel_script = take_option(&mut args, "--parcel")?;
@@ -361,25 +361,23 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         .map(|value| {
             let (code, script) = value
                 .split_once(':')
-                .ok_or_else(|| WinedroidError::new("--then expects <code>:<parcel script>"))?;
+                .ok_or_else(|| FenestraError::new("--then expects <code>:<parcel script>"))?;
             let code = code.parse::<i32>().map_err(|_| {
-                WinedroidError::new(format!("--then code `{code}` is not an integer"))
+                FenestraError::new(format!("--then code `{code}` is not an integer"))
             })?;
-            Ok::<_, WinedroidError>((code, script.to_owned()))
+            Ok::<_, FenestraError>((code, script.to_owned()))
         })
         .transpose()?;
     let [action] = args.as_slice() else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "bind-service expects exactly one intent action\n\n{}",
             usage(program)
         )));
     };
     let Some(action) = action.to_str() else {
-        return Err(WinedroidError::new(
-            "bind-service action is not valid UTF-8",
-        ));
+        return Err(FenestraError::new("bind-service action is not valid UTF-8"));
     };
-    let prefix = WinedroidPrefix::default()?;
+    let prefix = FenestraPrefix::default()?;
     let transact = transact_code.map(|code| dex_run::HostTransact {
         then: then.as_ref().map(|(code, script)| (*code, script.as_str())),
         code,
@@ -387,7 +385,7 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         client_package: client_package.as_deref(),
     });
     let Some(report) = dex_run::bind_service_by_action(&prefix, action, transact.as_ref())? else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "no installed package has a service with action {action}"
         )));
     };
@@ -441,7 +439,7 @@ fn run_bind_service(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
 fn run_uninstall(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let keep_data = take_flag(&mut args, "--keep-data");
     let package_name = single_package_argument(program, "uninstall", &args)?;
-    let prefix = WinedroidPrefix::default()?;
+    let prefix = FenestraPrefix::default()?;
     if keep_data {
         install::uninstall_keeping_data(&prefix, package_name)?;
         println!("uninstalled {package_name}, its data was kept");
@@ -455,7 +453,7 @@ fn run_uninstall(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
 
 fn run_clear_data(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     let package_name = single_package_argument(program, "clear-data", &args)?;
-    install::clear_data(&WinedroidPrefix::default()?, package_name)?;
+    install::clear_data(&FenestraPrefix::default()?, package_name)?;
     println!("cleared the data of {package_name}");
 
     Ok(())
@@ -463,7 +461,7 @@ fn run_clear_data(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 
 fn run_clear_cache(program: &OsStr, args: Vec<OsString>) -> Result<()> {
     let package_name = single_package_argument(program, "clear-cache", &args)?;
-    install::clear_cache(&WinedroidPrefix::default()?, package_name)?;
+    install::clear_cache(&FenestraPrefix::default()?, package_name)?;
     println!("cleared the cache of {package_name}");
 
     Ok(())
@@ -496,23 +494,23 @@ fn run_icon(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let pixels = match take_option(&mut args, "--size")? {
         Some(value) => value
             .parse::<u32>()
-            .map_err(|_| WinedroidError::new(format!("--size `{value}` is not a number")))?,
+            .map_err(|_| FenestraError::new(format!("--size `{value}` is not a number")))?,
         None => app_icon::DEFAULT_ICON_PIXELS,
     };
     if args.len() != 2 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "icon expects a package name and an output PNG path\n\n{}",
             usage(program)
         )));
     }
     let package_name = args[0]
         .to_str()
-        .ok_or_else(|| WinedroidError::new("icon package name is not valid UTF-8"))?;
-    let prefix = WinedroidPrefix::default()?;
+        .ok_or_else(|| FenestraError::new("icon package name is not valid UTF-8"))?;
+    let prefix = FenestraPrefix::default()?;
     let installed = install::InstalledApp::load(&prefix, package_name)?;
     let icon = app_icon::render_launcher_icon(&installed.source_apk, pixels)?;
     std::fs::write(&args[1], icon.encode_png()?).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!("failed to write `{}`", PathBuf::from(&args[1]).display()),
             error,
         )
@@ -527,7 +525,7 @@ fn single_package_argument<'a>(
     args: &'a [OsString],
 ) -> Result<&'a str> {
     if args.len() != 1 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "{command} expects exactly one package name\n\n{}",
             usage(program)
         )));
@@ -535,12 +533,12 @@ fn single_package_argument<'a>(
 
     args[0]
         .to_str()
-        .ok_or_else(|| WinedroidError::new(format!("{command} package name is not valid UTF-8")))
+        .ok_or_else(|| FenestraError::new(format!("{command} package name is not valid UTF-8")))
 }
 
 fn run_launch(program: &OsStr, apk_path: OsString, args: Vec<OsString>) -> Result<()> {
     if !args.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "launch expects exactly one APK path\n\n{}",
             usage(program)
         )));
@@ -553,7 +551,7 @@ fn usage(program: &OsStr) -> String {
     let program_name = Path::new(program)
         .file_name()
         .and_then(OsStr::to_str)
-        .unwrap_or("winedroid");
+        .unwrap_or("aesopfenestra");
 
     let options = "[--prefix dir] [--verbose] [--trace categories]";
     let commands = [
@@ -589,7 +587,7 @@ mod tests {
     #[test]
     fn prefix_before_the_command_is_taken_and_removed() {
         let (options, rest) = parse_global_options(
-            OsStr::new("winedroid"),
+            OsStr::new("aesopfenestra"),
             os(&["--prefix", "C:\\Roda\\Android", "launch", "org.example.app"]),
         )
         .unwrap();
@@ -600,9 +598,11 @@ mod tests {
 
     #[test]
     fn prefix_equals_form_is_taken() {
-        let (options, rest) =
-            parse_global_options(OsStr::new("winedroid"), os(&["--prefix=D:\\apps", "list"]))
-                .unwrap();
+        let (options, rest) = parse_global_options(
+            OsStr::new("aesopfenestra"),
+            os(&["--prefix=D:\\apps", "list"]),
+        )
+        .unwrap();
 
         assert_eq!(options.prefix, Some(OsString::from("D:\\apps")));
         assert_eq!(rest, os(&["list"]));
@@ -611,7 +611,7 @@ mod tests {
     #[test]
     fn prefix_mixes_with_other_global_options() {
         let (options, rest) = parse_global_options(
-            OsStr::new("winedroid"),
+            OsStr::new("aesopfenestra"),
             os(&[
                 "-v", "--prefix", "p", "--trace", "launch", "version", "--json",
             ]),
@@ -626,9 +626,9 @@ mod tests {
 
     #[test]
     fn prefix_without_a_value_or_empty_is_refused() {
-        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix"])).is_err());
-        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix", ""])).is_err());
-        assert!(parse_global_options(OsStr::new("winedroid"), os(&["--prefix="])).is_err());
+        assert!(parse_global_options(OsStr::new("aesopfenestra"), os(&["--prefix"])).is_err());
+        assert!(parse_global_options(OsStr::new("aesopfenestra"), os(&["--prefix", ""])).is_err());
+        assert!(parse_global_options(OsStr::new("aesopfenestra"), os(&["--prefix="])).is_err());
     }
 
     // Truth origin: Erlend's decision of 11 Dec 2026 (REPORT.md 7b): `launch
@@ -671,7 +671,7 @@ mod tests {
 
     #[test]
     fn version_accepts_nothing_or_json_only() {
-        let program = OsStr::new("winedroid");
+        let program = OsStr::new("aesopfenestra");
 
         assert!(run_version(program, Vec::new()).is_ok());
         assert!(run_version(program, os(&["--json"])).is_ok());

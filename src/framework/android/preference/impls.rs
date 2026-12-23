@@ -27,7 +27,7 @@ impl dyn FrameworkVm + '_ {
         resource_id: i32,
     ) -> Result<Option<Vec<InflatedPreference>>> {
         if resource_id <= 0 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "preference XML resource ID must be positive\nresource id: {resource_id}"
             )));
         }
@@ -166,7 +166,7 @@ impl dyn FrameworkVm + '_ {
                 let mut strings = Vec::with_capacity(values.len());
                 for value in values {
                     let value = value.ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "preference text array 0x{id:08x} contains a null entry"
                         ))
                     })?;
@@ -227,7 +227,7 @@ impl dyn FrameworkVm + '_ {
             DexValue::Null => None,
             DexValue::Int(resource_id) => {
                 let resource_id = u32::try_from(*resource_id).map_err(|error| {
-                    WinedroidError::with_source(
+                    FenestraError::with_source(
                         format!("Preference summary resource ID is negative: {resource_id}"),
                         error,
                     )
@@ -256,7 +256,7 @@ impl dyn FrameworkVm + '_ {
             DexValue::String(value) => value.clone(),
             DexValue::Int(resource_id) => {
                 let resource_id = u32::try_from(*resource_id).map_err(|error| {
-                    WinedroidError::with_source(
+                    FenestraError::with_source(
                         format!("Preference title resource ID is negative: {resource_id}"),
                         error,
                     )
@@ -408,8 +408,8 @@ pub(crate) fn list_preference_substituted_summary(
     Some(summary.replacen("%s", &entry, 1))
 }
 
-fn preference_resource_error(resource_kind: &str, resource_id: u32) -> WinedroidError {
-    WinedroidError::new(format!(
+fn preference_resource_error(resource_kind: &str, resource_id: u32) -> FenestraError {
+    FenestraError::new(format!(
         "preference {resource_kind} resource 0x{resource_id:08x} was not found"
     ))
 }

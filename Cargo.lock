@@ -25,6 +25,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aesopfenestra"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "cpal",
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-jit",
+ "cranelift-module",
+ "cranelift-native",
+ "fancy-regex",
+ "flate2",
+ "image-webp",
+ "libc",
+ "regex",
+ "rusqlite",
+ "rustix 1.1.4",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "skia-safe",
+ "smallvec",
+ "softbuffer",
+ "symphonia",
+ "unicode-normalization",
+ "webpki-roots",
+ "wgpu",
+ "windows-sys 0.61.2",
+ "winit",
+ "zip",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3696,39 +3729,6 @@ name = "windows_x86_64_msvc"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
-
-[[package]]
-name = "winedroid"
-version = "0.1.0"
-dependencies = [
- "cc",
- "cpal",
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-jit",
- "cranelift-module",
- "cranelift-native",
- "fancy-regex",
- "flate2",
- "image-webp",
- "libc",
- "regex",
- "rusqlite",
- "rustix 1.1.4",
- "rustls",
- "serde_json",
- "sha2",
- "skia-safe",
- "smallvec",
- "softbuffer",
- "symphonia",
- "unicode-normalization",
- "webpki-roots",
- "wgpu",
- "windows-sys 0.61.2",
- "winit",
- "zip",
-]
 
 [[package]]
 name = "winit"

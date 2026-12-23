@@ -4,10 +4,10 @@ use serde_json::{json, Value};
 
 use crate::apk::ApkArchive;
 use crate::apk_signature;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::install;
 use crate::manifest::{self, AndroidManifest};
-use crate::prefix::WinedroidPrefix;
+use crate::prefix::FenestraPrefix;
 use crate::resource_table::{ResourceResolutionConfig, ResourceTable};
 
 pub struct ApkMetadata {
@@ -57,13 +57,16 @@ impl ApkMetadata {
     }
 }
 
-pub fn installed_json(prefix: &WinedroidPrefix) -> Result<Value> {
+pub fn installed_json(prefix: &FenestraPrefix) -> Result<Value> {
     let mut apps = Vec::new();
     for artifact in install::list_installed(prefix)? {
-        let metadata = read_apk_metadata(&artifact.source_apk)?;
+        let label = read_apk_metadata(&artifact.source_apk).map_or_else(
+            |_| artifact.package_name.clone(),
+            |metadata| metadata.label(&artifact.package_name),
+        );
         apps.push(json!({
             "package": artifact.package_name,
-            "label": metadata.label(&artifact.package_name),
+            "label": label,
             "version_name": artifact.version_name,
             "version_code": version_code_value(artifact.version_code.as_deref()),
             "launch_activity": artifact.launch_activity,
@@ -81,11 +84,11 @@ pub fn inspect_json(apk_path: &Path) -> Result<Value> {
         .manifest
         .package_name
         .clone()
-        .ok_or_else(|| WinedroidError::new("manifest does not declare a package name"))?;
+        .ok_or_else(|| FenestraError::new("manifest does not declare a package name"))?;
     let signer = apk_signature::read_signer(apk_path)?;
     let source_size = std::fs::metadata(apk_path)
         .map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!("failed to read APK size `{}`", apk_path.display()),
                 error,
             )

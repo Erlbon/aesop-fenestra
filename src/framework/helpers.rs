@@ -354,12 +354,12 @@ pub(crate) fn activity_receiver_argument(
     initial_arguments: &Option<Vec<DexValue>>,
 ) -> crate::error::Result<DexValue> {
     let Some(arguments) = initial_arguments else {
-        return Err(crate::error::WinedroidError::new(
+        return Err(crate::error::FenestraError::new(
             "Activity onCreate did not receive an Activity receiver argument",
         ));
     };
     let Some(receiver) = arguments.first() else {
-        return Err(crate::error::WinedroidError::new(
+        return Err(crate::error::FenestraError::new(
             "Activity onCreate argument list is empty",
         ));
     };
@@ -371,7 +371,7 @@ pub(crate) fn activity_receiver_argument(
         | DexValue::Int(_)
         | DexValue::Long(_)
         | DexValue::Float(_)
-        | DexValue::String(_) => Err(crate::error::WinedroidError::new(format!(
+        | DexValue::String(_) => Err(crate::error::FenestraError::new(format!(
             "Activity onCreate receiver is not object-backed\nreceiver: {receiver}"
         ))),
     }

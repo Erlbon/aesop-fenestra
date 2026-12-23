@@ -29,11 +29,11 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "optional callback `{method_name}` parked without a guest-thread scheduler"
                 )))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "optional callback `{method_name}` did not complete normally\nresult: {result}"
             ))),
         }
@@ -59,11 +59,11 @@ impl dyn FrameworkVm + '_ {
         let stream = invocation
             .arguments
             .first()
-            .ok_or_else(|| WinedroidError::new("Xml.parse requires an InputStream argument"))?;
+            .ok_or_else(|| FenestraError::new("Xml.parse requires an InputStream argument"))?;
         let handler = invocation
             .arguments
             .get(2)
-            .ok_or_else(|| WinedroidError::new("Xml.parse requires a ContentHandler argument"))?
+            .ok_or_else(|| FenestraError::new("Xml.parse requires a ContentHandler argument"))?
             .clone();
 
         let stream_key = map_identity_key(stream);
@@ -74,7 +74,7 @@ impl dyn FrameworkVm + '_ {
             .input_stream_values
             .get(&stream_key)
             .map(|stream| stream.bytes[stream.position.min(stream.bytes.len())..].to_vec())
-            .ok_or_else(|| WinedroidError::new("Xml.parse stream has no readable bytes"))?;
+            .ok_or_else(|| FenestraError::new("Xml.parse stream has no readable bytes"))?;
         let events = crate::binary_xml::parse_plain_xml(&bytes)?;
 
         let string_param = || "Ljava/lang/String;".to_owned();

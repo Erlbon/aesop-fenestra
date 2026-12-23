@@ -395,9 +395,9 @@ fn gl_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     let text = match *name {
-        GL_VENDOR => "winedroid",
-        GL_RENDERER => "winedroid GLES2",
-        GL_VERSION => "OpenGL ES 2.0 winedroid",
+        GL_VENDOR => "aesopfenestra",
+        GL_RENDERER => "aesopfenestra GLES2",
+        GL_VERSION => "OpenGL ES 2.0 aesopfenestra",
         GL_EXTENSIONS => "",
         _ => return Ok(Some(DexExecutionResult::Value(DexValue::Null))),
     };

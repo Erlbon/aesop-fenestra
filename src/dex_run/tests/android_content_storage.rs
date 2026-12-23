@@ -324,14 +324,14 @@ fn package_manager_check_permission_matches_package_name_and_grant_state() {
     assert_eq!(
         result(
             crate::external_storage::READ_MEDIA_IMAGES,
-            "winedroid.bootstrap"
+            "aesopfenestra.bootstrap"
         ),
         Some(DexExecutionResult::Int(ANDROID_PERMISSION_GRANTED))
     );
     assert_eq!(
         result(
             crate::external_storage::READ_MEDIA_VIDEO,
-            "winedroid.bootstrap"
+            "aesopfenestra.bootstrap"
         ),
         Some(DexExecutionResult::Int(ANDROID_PERMISSION_DENIED))
     );
@@ -340,7 +340,7 @@ fn package_manager_check_permission_matches_package_name_and_grant_state() {
         Some(DexExecutionResult::Int(ANDROID_PERMISSION_DENIED))
     );
     assert_eq!(
-        result("android.permission.INTERNET", "winedroid.bootstrap"),
+        result("android.permission.INTERNET", "aesopfenestra.bootstrap"),
         Some(DexExecutionResult::Int(ANDROID_PERMISSION_GRANTED))
     );
 }
@@ -1862,7 +1862,7 @@ fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
     fs::create_dir_all(&store_dir).expect("legacy preferences directory should exist");
     fs::write(
         store_dir.join("store.tsv"),
-        "winedroid-shared-preferences-v1\n7265666572656e63653a4c616e64726f69642f636f6e74656e742f536861726564507265666572656e6365733b3a7072656673\t656e61626c6564\tint\t1\n",
+        "aesopfenestra-shared-preferences-v1\n7265666572656e63653a4c616e64726f69642f636f6e74656e742f536861726564507265666572656e6365733b3a7072656673\t656e61626c6564\tint\t1\n",
     )
     .expect("legacy preferences store should exist");
     let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
@@ -2111,7 +2111,8 @@ fn bootstrap_context() -> DexValue {
 fn test_app_data_dir(name: &str) -> PathBuf {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("winedroid-{name}-{}-{id}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("aesopfenestra-{name}-{}-{id}", std::process::id()));
 
     fs::remove_dir_all(&dir).ok();
     fs::create_dir_all(&dir).expect("test app data dir should be created");

@@ -9,7 +9,7 @@ use skia_safe::{
     Typeface,
 };
 
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::render_metrics;
 use crate::ui::{
     activity_action_bar_layout, activity_dialog_button_frames, activity_dialog_content_rect,
@@ -187,7 +187,7 @@ pub fn render_gui_nav_bar_pixels_scaled(
     let nav_height = crate::ui::GUI_NAV_BAR_HEIGHT;
     let (pixel_w, pixel_h) = scaled_surface_size(width, nav_height, pixel_scale);
     let mut surface = skia_safe::surfaces::raster_n32_premul((pixel_w as i32, pixel_h as i32))
-        .ok_or_else(|| WinedroidError::new("failed to allocate Skia nav bar surface"))?;
+        .ok_or_else(|| FenestraError::new("failed to allocate Skia nav bar surface"))?;
     {
         let canvas = surface.canvas();
         let scale_x = pixel_w as f32 / width.max(1) as f32;
@@ -218,7 +218,7 @@ pub fn render_gui_nav_bar_pixels_scaled(
         (0, 0),
         skia_safe::image::CachingHint::Disallow,
     ) {
-        return Err(WinedroidError::new("failed to read Skia nav bar pixels"));
+        return Err(FenestraError::new("failed to read Skia nav bar pixels"));
     }
     let mut out = vec![0u32; (pixel_w as usize) * (pixel_h as usize)];
     write_opaque_softbuffer_pixels(&pixel_bytes, BACKGROUND, &mut out);
@@ -251,7 +251,7 @@ pub fn render_surface_state_pixels_with_nav_bar_into_scaled(
         |_png, pixel_bytes, surface_width, surface_height| {
             let expected = (surface_width as usize) * (surface_height as usize);
             if out_pixels.len() != expected {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Skia softbuffer output pixel count mismatch\nexpected: {expected}\ngot: {}",
                     out_pixels.len()
                 )));
@@ -422,7 +422,7 @@ pub fn render_activity_surface_pixels_into_scaled(
         |_png, pixel_bytes, surface_width, surface_height| {
             let expected = (surface_width as usize) * (surface_height as usize);
             if out_pixels.len() != expected {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Skia softbuffer output pixel count mismatch\nexpected: {expected}\ngot: {}",
                     out_pixels.len()
                 )));
@@ -509,7 +509,7 @@ fn with_rendered_activity_surface<R>(
     finish: impl FnOnce(Vec<u8>, &[u8], i32, i32) -> Result<R>,
 ) -> Result<R> {
     if width == 0 || height == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "Skia render surface requires nonzero dimensions\nsize: {width}x{height}"
         )));
     }
@@ -536,7 +536,7 @@ fn with_rendered_activity_surface<R>(
         }
         let mut surface = surfaces::wrap_pixels(&image_info, &mut pixel_bytes, row_bytes, None)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "failed to create Skia raster surface\nsize: {surface_width}x{surface_height}"
                 ))
             })?;
@@ -939,7 +939,7 @@ fn encode_surface_png(surface: &mut skia_safe::Surface) -> Result<Vec<u8>> {
     let image = surface.image_snapshot();
     let encoded = image
         .encode(None, EncodedImageFormat::PNG, 100)
-        .ok_or_else(|| WinedroidError::new("failed to encode Skia renderer surface as PNG"))?;
+        .ok_or_else(|| FenestraError::new("failed to encode Skia renderer surface as PNG"))?;
     Ok(encoded.as_bytes().to_vec())
 }
 
@@ -976,13 +976,13 @@ pub fn render_screenshot_flash_pixels_scaled(
     pixel_scale: f32,
 ) -> Result<SkiaSurfaceImage> {
     if width == 0 || height == 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "screenshot flash requires nonzero dimensions\nsize: {width}x{height}"
         )));
     }
 
     let snapshot = Image::from_encoded(Data::new_copy(snapshot_png))
-        .ok_or_else(|| WinedroidError::new("failed to decode screenshot flash snapshot PNG"))?;
+        .ok_or_else(|| FenestraError::new("failed to decode screenshot flash snapshot PNG"))?;
     let (surface_width, surface_height, scale) =
         scaled_surface_dimensions(width, height, pixel_scale);
     let image_info = ImageInfo::new(
@@ -994,7 +994,7 @@ pub fn render_screenshot_flash_pixels_scaled(
     let row_bytes = surface_width as usize * 4;
     let expected_pixels = surface_width as usize * surface_height as usize;
     if background_pixels.len() != expected_pixels {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "screenshot flash background pixel count mismatch\nexpected: {expected_pixels}\nactual: {}",
             background_pixels.len()
         )));
@@ -1002,7 +1002,7 @@ pub fn render_screenshot_flash_pixels_scaled(
     let mut pixel_bytes = softbuffer_pixels_to_opaque_bgra(background_pixels);
     let mut surface = surfaces::wrap_pixels(&image_info, &mut pixel_bytes, row_bytes, None)
         .ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "failed to create Skia screenshot flash surface\nsize: {surface_width}x{surface_height}"
             ))
         })?;
@@ -3107,7 +3107,7 @@ fn draw_image_content(
         }
         ActivityImageContent::Raster(bytes) => {
             let skia_image = Image::from_encoded(Data::new_copy(bytes)).ok_or_else(|| {
-                WinedroidError::new(format!("failed to decode raster drawable image `{source}`"))
+                FenestraError::new(format!("failed to decode raster drawable image `{source}`"))
             })?;
             draw_raster_button_image(canvas, frame, skia_image, tint_color);
             Ok(())
@@ -3356,7 +3356,7 @@ fn draw_android_vector_path(
     tint_color: Option<u32>,
 ) -> Result<()> {
     let path = Path::from_svg(&vector_path.data).ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "failed to parse Android vector pathData `{}`",
             vector_path.data
         ))

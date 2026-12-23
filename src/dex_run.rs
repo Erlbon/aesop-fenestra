@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::apk::{ApkArchive, CachedApk};
 #[cfg(test)]
 use crate::binary_xml::{self, XmlEvent};
-use crate::config::{DisplaySize, WinedroidConfig};
+use crate::config::{DisplaySize, FenestraConfig};
 use crate::dex::{
     self, DexClassDef, DexCodeItem, DexEncodedMethod, DexFieldId, DexFile, DexMethodId,
 };
@@ -22,7 +22,7 @@ use crate::dex_interpreter::{
     DexStaticFieldReadResult, DexStaticFieldWrite, DexStaticFieldWriteResult, DexStringAccess,
     DexTypeCheck, DexValue, RegTag,
 };
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::external_storage::ExternalStoragePolicy;
 use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::input::InputKey;
@@ -114,7 +114,7 @@ pub fn run_dex_method(apk_path: &Path, class_name: &str, method_name: &str) -> R
         program.execute_method(Some(apk_path), &resolved, initial_arguments.as_deref(), 0)?;
     if let DexExecutionResult::Parked(execution) = &result {
         program.discard_parked_execution(execution);
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX entrypoint parked without a guest-thread scheduler\nclass: {class_descriptor}\nmethod: {method_name}"
         )));
     }
@@ -134,7 +134,7 @@ pub(crate) struct ActivityRuntimeLaunchSpec {
     pub(crate) shared_storage_dir: Option<PathBuf>,
     pub(crate) manifest: Option<manifest::AndroidManifest>,
     pub(crate) resources: Option<std::sync::Arc<ResourceTable>>,
-    pub(crate) config: WinedroidConfig,
+    pub(crate) config: FenestraConfig,
     pub(crate) installed_packages: Vec<crate::install::InstalledPackageArtifact>,
 }
 
@@ -192,7 +192,7 @@ pub(crate) struct HostTransact<'a> {
 
 // cite: frameworks-base ComputerEngine.java#queryIntentServicesInternal
 pub(crate) fn bind_service_by_action(
-    prefix: &crate::prefix::WinedroidPrefix,
+    prefix: &crate::prefix::FenestraPrefix,
     action: &str,
     transact: Option<&HostTransact<'_>>,
 ) -> Result<Option<ServiceBindReport>> {
@@ -225,7 +225,7 @@ pub(crate) fn bind_service_by_action(
         None,
         None,
         None,
-        WinedroidConfig::load_or_create(prefix)?,
+        FenestraConfig::load_or_create(prefix)?,
     );
     client.installed_packages = installed.clone();
     let client = client.into_shared();
@@ -588,7 +588,7 @@ struct DexProgram {
     default_private_storage: crate::guest_filesystem::PrivateStorageKind,
     guest_filesystem: Option<crate::guest_filesystem::GuestFilesystem>,
     resources: Option<std::sync::Arc<ResourceTable>>,
-    config: WinedroidConfig,
+    config: FenestraConfig,
     caches: RefCell<DexRuntimeCaches>,
     runtime: DexRuntimeState,
     object_class_view: Box<std::cell::UnsafeCell<crate::dex_interpreter::ObjectClassView>>,
@@ -670,7 +670,7 @@ impl DexProgram {
     }
 
     #[cfg(test)]
-    fn with_config(dex_files: Vec<DexFile>, config: WinedroidConfig) -> Self {
+    fn with_config(dex_files: Vec<DexFile>, config: FenestraConfig) -> Self {
         Self::with_resource_context_and_config(dex_files, None, None, None, None, None, config)
     }
 
@@ -707,10 +707,10 @@ impl DexProgram {
     ) -> Result<Self> {
         let app_device_data_dir = app_data_dir
             .parent()
-            .ok_or_else(|| WinedroidError::new("app data directory has no app parent"))?
+            .ok_or_else(|| FenestraError::new("app data directory has no app parent"))?
             .join("data_de");
         fs::create_dir_all(&app_device_data_dir).map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to create device-protected app data directory `{}`",
                     app_device_data_dir.display()
@@ -769,7 +769,7 @@ impl DexProgram {
             apk_path,
             _app_data_dir,
             resources,
-            WinedroidConfig::default(),
+            FenestraConfig::default(),
         )
     }
 
@@ -781,7 +781,7 @@ impl DexProgram {
         apk_path: Option<PathBuf>,
         app_data_dir: Option<PathBuf>,
         resources: Option<Vec<u8>>,
-        config: WinedroidConfig,
+        config: FenestraConfig,
     ) -> Self {
         let resources = resources.map(|bytes| {
             std::sync::Arc::new(
@@ -812,7 +812,7 @@ impl DexProgram {
         runtime_dir: Option<&Path>,
         app_data_dir: Option<PathBuf>,
         resources: Option<std::sync::Arc<ResourceTable>>,
-        config: WinedroidConfig,
+        config: FenestraConfig,
     ) -> Self {
         #[cfg(all(feature = "jit", not(target_family = "wasm")))]
         let (aot_cache_path, aot_dex_checksum) = if jit_dispatch_enabled()
@@ -896,7 +896,7 @@ impl DexProgram {
     }
 
     fn apply_configured_frame_interval(&self) {
-        if let crate::config::WinedroidFrameRate::Fixed { frames_per_second } =
+        if let crate::config::FenestraFrameRate::Fixed { frames_per_second } =
             self.config.frame_rate()
         {
             let interval_nanos =
@@ -985,7 +985,7 @@ impl DexProgram {
         Ok(self
             .dex_files
             .get(dex_file_index)
-            .ok_or_else(|| WinedroidError::new("dex file index out of range"))?
+            .ok_or_else(|| FenestraError::new("dex file index out of range"))?
             .type_descriptor(type_index)?
             .to_owned())
     }
@@ -1882,7 +1882,7 @@ impl DexProgram {
             None,
             None,
             None,
-            WinedroidConfig::default(),
+            FenestraConfig::default(),
         )
     }
 
@@ -1896,11 +1896,11 @@ impl DexProgram {
         shared_storage_dir: Option<&Path>,
         preparsed_manifest: Option<manifest::AndroidManifest>,
         preparsed_resources: Option<std::sync::Arc<ResourceTable>>,
-        config: WinedroidConfig,
+        config: FenestraConfig,
     ) -> Result<Self> {
         #[cfg(not(all(feature = "jit", not(target_family = "wasm"))))]
         if let Some(flag) = requested_compiled_runtime_flag() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "compiled DEX execution requested by `{flag}`, but this build is interpreter-only\nunset `{flag}` or use a native build with the `jit` feature"
             )));
         }
@@ -2060,7 +2060,7 @@ impl DexProgram {
         id.class_descriptor = declaring_class_descriptor.to_owned();
         let resolved = self
             .resolve_exact_method(&id)?
-            .ok_or_else(|| WinedroidError::new("inlined callee unresolved on deopt"))?;
+            .ok_or_else(|| FenestraError::new("inlined callee unresolved on deopt"))?;
         Ok((resolved.dex_file_index, self.code_item(&resolved)?))
     }
 
@@ -2106,7 +2106,7 @@ impl DexProgram {
             let inner_idx = stack
                 .len()
                 .checked_sub(1)
-                .ok_or_else(|| WinedroidError::new("empty deopt stack"))?;
+                .ok_or_else(|| FenestraError::new("empty deopt stack"))?;
             let mut codes: Vec<Option<Rc<CachedCodeItem>>> = Vec::with_capacity(stack.len());
             let mut frame_dex: Vec<usize> = Vec::with_capacity(stack.len());
             let mut class_descriptors: Vec<Rc<str>> = Vec::with_capacity(stack.len());
@@ -2114,10 +2114,10 @@ impl DexProgram {
                 let class_descriptor = match frame.declaring_class_descriptor.as_ref() {
                     Some(descriptor) => Rc::clone(descriptor),
                     None if idx == 0 => saved_class_descriptor.clone().ok_or_else(|| {
-                        WinedroidError::new("outer deopt frame has no declaring class metadata")
+                        FenestraError::new("outer deopt frame has no declaring class metadata")
                     })?,
                     None => {
-                        return Err(WinedroidError::new(
+                        return Err(FenestraError::new(
                             "inlined deopt frame has no declaring class metadata",
                         ))
                     }
@@ -2615,7 +2615,7 @@ impl DexProgram {
         let mut frame = DexFrame::new_zeroed(register_count);
         if let Some(arguments) = initial_arguments {
             let Some(first_parameter) = code.registers_size.checked_sub(code.ins_size) else {
-                return Some(Err(WinedroidError::new(format!(
+                return Some(Err(FenestraError::new(format!(
                     "DEX code item has {} input register(s) but only {} total register(s)",
                     code.ins_size, code.registers_size
                 ))));
@@ -2738,7 +2738,7 @@ impl DexProgram {
         resume_pc: Option<u32>,
         stop_result: Option<DexInvocationResult>,
         stop_pc: u32,
-        hard_error: Option<WinedroidError>,
+        hard_error: Option<FenestraError>,
         invoked: bool,
         cgdiff_expected: Option<DexExecutionResult>,
     ) -> Option<Result<DexExecutionResult>> {
@@ -2837,7 +2837,7 @@ impl DexProgram {
                                     match frame_info.declaring_class_descriptor.as_deref() {
                                         Some(descriptor) => descriptor.to_owned(),
                                         None if idx == 0 => resolved.class_descriptor.clone(),
-                                        None => return Some(Err(WinedroidError::new(
+                                        None => return Some(Err(FenestraError::new(
                                             "parked deopt frame has no declaring class metadata",
                                         ))),
                                     };
@@ -2937,13 +2937,13 @@ impl DexProgram {
                         }
                     }
                 }
-                None => Some(Err(WinedroidError::new(
+                None => Some(Err(FenestraError::new(
                     "JIT invoke stop without a stop result",
                 ))),
             },
             _ => {
                 if invoked {
-                    return Some(Err(WinedroidError::new(format!(
+                    return Some(Err(FenestraError::new(format!(
                         "JIT compiled method returned unknown status {status} after an invoke"
                     ))));
                 }
@@ -2970,7 +2970,7 @@ impl DexProgram {
         trace::count("perf", "dex execute_method calls", 1);
         record_method_count_histogram(resolved);
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX invocation depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -3097,7 +3097,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX invocation depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -3354,7 +3354,7 @@ impl DexProgram {
             | DexExecutionResult::Throw(_) => {}
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "Application method returned a value\nclass: {class_descriptor}\nmethod: {}\nresult: {result}",
             resolved.method.display_signature()
         )))
@@ -3643,7 +3643,7 @@ impl DexProgram {
             MainThreadTask::InvalidateOptionsMenu { activity } => {
                 let Some(class_descriptor) = value_class_descriptor(&activity).map(str::to_owned)
                 else {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "invalidateOptionsMenu requires an object-backed activity\nactivity: {activity}"
                     )));
                 };
@@ -3691,7 +3691,7 @@ impl DexProgram {
 
     fn run_started_thread_as_current(&self, thread: &DexValue, depth: usize) -> Result<()> {
         let Some(class_descriptor) = value_class_descriptor(thread).map(str::to_owned) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Thread.start requires an object-backed Thread receiver\nreceiver: {thread}"
             )));
         };
@@ -3717,7 +3717,7 @@ impl DexProgram {
             if target != DexValue::Null {
                 let Some(target_descriptor) = value_class_descriptor(&target).map(str::to_owned)
                 else {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "Thread.start target requires an object-backed Runnable\ntarget: {target}"
                     )));
                 };
@@ -3744,7 +3744,7 @@ impl DexProgram {
                         let result = self.future_task_run_as_current(&target, depth + 1)?;
                         return self.finish_started_thread(thread, result, &target_descriptor);
                     }
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "Thread.start target Runnable.run() was not found\nrunnable class: {target_descriptor}"
                     )));
                 };
@@ -3788,7 +3788,7 @@ impl DexProgram {
                     .busy_executor_workers
                     .remove(&map_identity_key(thread));
                 self.discard_parked_execution(&cleanup_execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Thread.start could not store parked thread\nthread: {thread}"
                 )))
             }
@@ -3799,7 +3799,7 @@ impl DexProgram {
                     .borrow_mut()
                     .busy_executor_workers
                     .remove(&map_identity_key(thread));
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Thread run() threw uncaught {}\nclass: {class_descriptor}",
                     self.describe_uncaught_throw(&exception)
                 )))
@@ -3811,7 +3811,7 @@ impl DexProgram {
                     .borrow_mut()
                     .busy_executor_workers
                     .remove(&map_identity_key(thread));
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Thread run() did not complete normally\nclass: {class_descriptor}"
                 )))
             }
@@ -3844,7 +3844,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(receiver) = invocation.arguments.first() else {
-            return Err(WinedroidError::new("FutureTask.run requires a receiver"));
+            return Err(FenestraError::new("FutureTask.run requires a receiver"));
         };
         self.future_task_run_as_current(receiver, depth)
     }
@@ -3856,13 +3856,13 @@ impl DexProgram {
         })?;
         match result {
             DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "FutureTask.run() threw uncaught {}",
                 self.describe_uncaught_throw(&exception)
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "FutureTask.run() did not complete normally",
                 ))
             }
@@ -3896,7 +3896,7 @@ impl DexProgram {
             }
         }
 
-        Err(WinedroidError::new(
+        Err(FenestraError::new(
             "FutureTask.run has neither a callable nor a runnable",
         ))
     }
@@ -3909,7 +3909,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(class_descriptor) = value_class_descriptor(callable).map(str::to_owned) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "FutureTask.run requires an object-backed Callable",
             ));
         };
@@ -3925,7 +3925,7 @@ impl DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &call_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "FutureTask.run Callable.call() was not found\ncallable class: {class_descriptor}"
             )));
         };
@@ -3943,7 +3943,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(class_descriptor) = value_class_descriptor(runnable).map(str::to_owned) else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "FutureTask.run requires an object-backed Runnable",
             ));
         };
@@ -3965,7 +3965,7 @@ impl DexProgram {
         {
             self.future_task_run_as_current(runnable, depth + 1)?
         } else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "FutureTask.run Runnable.run() was not found\nrunnable class: {class_descriptor}"
             )));
         };
@@ -3990,7 +3990,7 @@ impl DexProgram {
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "FutureTask.run Runnable.run() did not complete normally",
                 ));
             }
@@ -4034,7 +4034,7 @@ impl DexProgram {
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "FutureTask.run Callable.call() did not complete normally",
                 ));
             }
@@ -4089,7 +4089,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(receiver) = invocation.arguments.first().cloned() else {
-            return Err(WinedroidError::new("FutureTask.get requires a receiver"));
+            return Err(FenestraError::new("FutureTask.get requires a receiver"));
         };
 
         let already_done = self.read_stored_instance_field(&receiver, &future_task_done_field())
@@ -4161,7 +4161,7 @@ impl DexProgram {
             .is_none()
         {
             self.discard_parked_execution(&cleanup_execution);
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "parked Java thread could not be stored\nthread: {waiting_thread}"
             )));
         }
@@ -4186,7 +4186,7 @@ impl DexProgram {
             }
             self.runtime.resume_expired_parked_threads();
         }
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "parked Java thread was never unparked\nthread: {waiting_thread}"
         )))
     }
@@ -4538,11 +4538,11 @@ impl DexProgram {
                     return Ok(0);
                 }
                 self.discard_parked_execution(&cleanup_execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "GLSurfaceView GLThread could not store parked execution\nthread: {gl_thread}"
                 )))
             }
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "GLSurfaceView.Renderer.onDrawFrame threw uncaught exception: {exception}"
             ))),
             DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {
@@ -4576,7 +4576,7 @@ impl DexProgram {
         if let Some(surface) = gles.gl_surface_views.get_mut(key) {
             #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
             if crate::gles2::wgpu_presenter::direct_present_enabled()
-                && std::env::var_os("WINEDROID_RENDER_DUMP_PNG").is_none()
+                && std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_none()
             {
                 if let Some((generation, w, h)) =
                     surface.context.flush_and_publish_direct_gpu_frame()
@@ -4610,7 +4610,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(class_descriptor) = value_class_descriptor(receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} requires an object-backed receiver\nreceiver: {receiver}"
             )));
         };
@@ -4622,7 +4622,7 @@ impl DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}",
                 method.proto.descriptor()
             )));
@@ -4674,7 +4674,7 @@ impl DexProgram {
                         &mut invocation_handler,
                     )
                     .map_err(|error| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "while resuming parked Java thread\nthread: {thread}\n{error}"
                         ))
                     })
@@ -4694,7 +4694,7 @@ impl DexProgram {
                         }
                         DexInvocationResult::Value(_)
                         | DexInvocationResult::RawValue(_)
-                        | DexInvocationResult::Parked(_) => Err(WinedroidError::new(
+                        | DexInvocationResult::Parked(_) => Err(FenestraError::new(
                             "parked result replacement received a non-void result",
                         )),
                     }
@@ -4706,7 +4706,7 @@ impl DexProgram {
                         .runtime
                         .take_parked_runtime_action(action_id)
                         .ok_or_else(|| {
-                            WinedroidError::new(format!(
+                            FenestraError::new(format!(
                                 "parked runtime action is missing\naction: {action_id}"
                             ))
                         });
@@ -4746,7 +4746,7 @@ impl DexProgram {
                     {
                         self.runtime
                             .discard_parked_runtime_actions(&cleanup_execution);
-                        return Err(WinedroidError::new(format!(
+                        return Err(FenestraError::new(format!(
                             "parked Java thread could not be stored\nthread: {thread}"
                         )));
                     }
@@ -4772,7 +4772,7 @@ impl DexProgram {
                     Some(DexValue::String(msg)) => format!("\nmessage: {msg}"),
                     _ => String::new(),
                 };
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "parked Java thread threw while resuming\nthread: {thread}\nexception: {exception}{detail}"
                 )))
             }
@@ -4821,13 +4821,13 @@ impl DexProgram {
                 _ => None,
             }
             .ok_or_else(|| {
-                WinedroidError::new("parked stream read did not receive an int result")
+                FenestraError::new("parked stream read did not receive an int result")
             })?;
             self.record_guest_stream_chunk(stream_key, buffer, count);
             return self
                 .invoke_builtin_method(method, Some(invocation))
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "parked builtin invocation target is missing\nmethod: {}",
                         method.display_signature()
                     ))
@@ -4835,7 +4835,7 @@ impl DexProgram {
         }
         if !matches!(invocation_result, DexInvocationResult::Void) {
             self.abort_parked_runtime_action(action);
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "parked runtime action received a non-void result",
             ));
         }
@@ -4860,7 +4860,7 @@ impl DexProgram {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { method, arguments } => {
                     let resolved = self.resolve_exact_method(method)?.ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "parked exact invocation target is missing\nmethod: {}",
                             method.display_signature()
                         ))
@@ -4870,13 +4870,13 @@ impl DexProgram {
                 ParkedRuntimeAction::InvokeBuiltinVoid { method, invocation } => self
                     .invoke_builtin_method(method, Some(invocation))
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "parked builtin invocation target is missing\nmethod: {}",
                             method.display_signature()
                         ))
                     }),
                 ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(WinedroidError::new(
+                | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(FenestraError::new(
                     "parked stream read needs the read result",
                 )),
             }
@@ -4943,7 +4943,7 @@ impl DexProgram {
             DexInvocationResult::RawValue(pending) => pending.as_int(),
             _ => None,
         }
-        .ok_or_else(|| WinedroidError::new("parked digest read did not receive an int result"))?;
+        .ok_or_else(|| FenestraError::new("parked digest read did not receive an int result"))?;
         match range {
             Some((buffer, offset)) if count > 0 => drop(self.dispatch_object_value_method(
                 digest,
@@ -4984,7 +4984,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<()> {
         let Some(class_descriptor) = value_class_descriptor(receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} requires an object-backed callback\nargument: {receiver}"
             )));
         };
@@ -5026,7 +5026,7 @@ impl DexProgram {
             {
                 return Ok(());
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} callback method was not found\ncallback class: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: Android UI thread callback dispatch",
                 method.proto.descriptor()
             )));
@@ -5039,16 +5039,16 @@ impl DexProgram {
         let result = self.execute_method(None, &resolved, Some(&initial_arguments), depth + 1)?;
         match result {
             DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "{context} callback `{method_name}` threw uncaught {}",
                 self.describe_uncaught_throw(&exception)
             ))),
-            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 format!("{context} callback `{method_name}` did not complete normally"),
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "{context} callback `{method_name}` did not complete normally"
                 )))
             }
@@ -5065,7 +5065,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexValue> {
         let Some(class_descriptor) = value_class_descriptor(receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} requires an object-backed receiver\nargument: {receiver}"
             )));
         };
@@ -5098,7 +5098,7 @@ impl DexProgram {
             )? {
                 Some(result) => result,
                 None => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: adapter method dispatch",
                         method.proto.descriptor()
                     )));
@@ -5110,13 +5110,13 @@ impl DexProgram {
             DexExecutionResult::Value(value) => Ok(value),
             DexExecutionResult::Int(value) => Ok(DexValue::Int(value)),
             DexExecutionResult::Void => Ok(DexValue::Null),
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "{context} method `{method_name}` threw uncaught {}",
                 self.describe_uncaught_throw(&exception)
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "{context} method `{method_name}` did not complete normally"
                 )))
             }
@@ -5133,7 +5133,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<DexExecutionResult> {
         let Some(class_descriptor) = value_class_descriptor(receiver) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} requires an object-backed receiver\nargument: {receiver}"
             )));
         };
@@ -5159,7 +5159,7 @@ impl DexProgram {
         };
         self.invoke_builtin_method_in_hierarchy_at_depth(&method, &invocation, depth + 1, None)?
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: adapter method dispatch",
                     method.proto.descriptor()
                 ))
@@ -5222,13 +5222,13 @@ impl DexProgram {
         };
 
         if matches.is_empty() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method `{method_name}` was not found in class `{class_descriptor}`"
             )));
         }
 
         if matches.len() > 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method `{method_name}` is ambiguous in class `{class_descriptor}`\nmatching prototypes: {}",
                 matching_prototypes_display(&matches)
             )));
@@ -5267,7 +5267,7 @@ impl DexProgram {
         }
 
         if matches.len() > 1 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method reference is ambiguous\nmethod: {}.{}",
                 method.class_descriptor,
                 method.display_signature()
@@ -5473,7 +5473,7 @@ impl DexProgram {
         self.entrypoint_initial_arguments_with_receiver(resolved, &code, Some(receiver))
             .map(Some)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX entrypoint argument preparation failed\nclass: {}\nmethod: {}",
                     resolved.class_descriptor,
                     resolved.method.display_signature()
@@ -5504,14 +5504,14 @@ impl DexProgram {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
                 "DEX entrypoint constructor did not complete normally\nclass: {}\nmethod: {}",
                 resolved.class_descriptor,
                 constructor.method.display_signature()
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "DEX entrypoint constructor did not complete normally\nclass: {}\nmethod: {}",
                     resolved.class_descriptor,
                     constructor.method.display_signature()
@@ -5662,7 +5662,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Activity.runOnUiThread expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -5689,7 +5689,7 @@ impl DexProgram {
         depth: usize,
     ) -> Result<()> {
         let Some(class_descriptor) = value_class_descriptor(&runnable) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} requires an object-backed Runnable\nargument: {runnable}"
             )));
         };
@@ -5710,20 +5710,20 @@ impl DexProgram {
                 let result = self.future_task_run_as_current(&runnable, depth + 1)?;
                 return match result {
                     DexExecutionResult::Void => Ok(()),
-                    DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+                    DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                         "{context} Runnable.run() threw uncaught {}",
                         self.describe_uncaught_throw(&exception)
                     ))),
                     DexExecutionResult::Parked(execution) => {
                         self.discard_parked_execution(&execution);
-                        Err(WinedroidError::new(format!(
+                        Err(FenestraError::new(format!(
                             "{context} Runnable.run() did not complete normally"
                         )))
                     }
                     _ => Ok(()),
                 };
             }
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "{context} Runnable.run() was not found\nrunnable class: {class_descriptor}"
             )));
         };
@@ -5731,16 +5731,16 @@ impl DexProgram {
 
         match result {
             DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "{context} Runnable.run() threw uncaught {}",
                 self.describe_uncaught_throw(&exception)
             ))),
-            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 format!("{context} Runnable.run() did not complete normally"),
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "{context} Runnable.run() did not complete normally"
                 )))
             }
@@ -6026,7 +6026,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
                 .program
                 .field_signature_by_index(self.current_dex_file_index, access.field_index)?,
         };
-        let trace_field = if cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+        let trace_field = if cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
             Some(
                 self.program
                     .field_id(self.current_dex_file_index, access.field_index)?,
@@ -6128,7 +6128,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             return Ok(value);
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX instance field read not implemented\nfield: {}\ndestination register: v{}\nobject register: v{}\nnext missing primitive: object field storage",
             field.display_signature(),
             access.destination_register,
@@ -6146,7 +6146,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
                 .program
                 .field_signature_by_index(self.current_dex_file_index, write.field_index)?,
         };
-        let trace_field = if cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+        let trace_field = if cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
             Some(
                 self.program
                     .field_id(self.current_dex_file_index, write.field_index)?,
@@ -6207,7 +6207,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             return Ok(());
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX instance field write not implemented\nfield: {}\nvalue register: v{}\nobject register: v{} (holds {})\nnext missing primitive: object field storage",
             field.display_signature(),
             write.value_register,
@@ -6267,7 +6267,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             return Ok(DexStaticFieldReadResult::Value(value));
         }
 
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX static field read not implemented\nfield: {}\ndestination register: v{}\nnext missing primitive: static field storage",
             field.display_signature(),
             access.destination_register
@@ -6312,7 +6312,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             }
         };
         if !wrote {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX static field write not implemented\nfield: {}\nvalue register: v{}\nnext missing primitive: static field storage",
                 field.display_signature(),
                 write.value_register
@@ -6355,7 +6355,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         self.program
             .allocate_array(descriptor.to_string(), size)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX new-array allocation failed\nsize register: v{}\nsize: {}",
                     array.size_register, size
                 ))
@@ -6364,7 +6364,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
 
     fn array_length(&mut self, length: DexArrayLength) -> Result<i32> {
         self.program.fw().array_length(&length.array).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX array-length failed\narray register: v{}\narray: {}\nnext missing primitive: array length storage",
                 length.array_register, length.array
             ))
@@ -6386,7 +6386,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         self.program
             .fw().read_array_value(&read.array, read.index)
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX array read failed\narray register: v{}\nindex register: v{}\nindex: {}\narray: {}\nnext missing primitive: array value storage",
                     read.array_register, read.index_register, read.index, read.array
                 ))
@@ -6418,7 +6418,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         object_id: u64,
         field_index: u32,
     ) -> Option<(u8, u64)> {
-        if cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+        if cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
             return None;
         }
         let (ic_layout, ic_slot) = self
@@ -6443,7 +6443,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         tag: u8,
         word: u64,
     ) -> bool {
-        if cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+        if cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
             return false;
         }
         let Some((ic_layout, ic_slot)) = self
@@ -6507,7 +6507,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         self.program
             .fw().write_array_value(&write.array, write.index, write.value.clone())
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "DEX array write failed\narray register: v{}\nindex register: v{}\nvalue register: v{}\nindex: {}\narray: {}\nvalue: {}\nnext missing primitive: array value storage",
                     write.array_register,
                     write.index_register,
@@ -6571,7 +6571,7 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             .type_descriptor_value(self.current_dex_file_index, check.type_index)?;
         // cite: art method_verifier.cc#CodeFlowVerifyInstruction
         if reference_descriptor(&target_descriptor) != Some(target_descriptor.as_ref()) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX check-cast target is not a reference type\ntype index: {}\ntarget: {}",
                 check.type_index, target_descriptor
             )));
@@ -6590,26 +6590,26 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
             DexValue::Object(_) | DexValue::Reference(_) | DexValue::String(_)
         ) {
             // cite: art method_verifier.cc#CodeFlowVerifyInstruction
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX check-cast expected a reference in v{}; found {}",
                 check.register, check.value
             )));
         }
 
         let source_descriptor = value_class_descriptor(&check.value).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX check-cast source type is unavailable\nregister: v{}\nvalue: {}",
                 check.register, check.value
             ))
         })?;
         trace_check_cast_failure(self.depth, source_descriptor, &target_descriptor);
         let source_name = descriptor_to_pretty_name(source_descriptor).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX check-cast source descriptor is invalid\ndescriptor: {source_descriptor}"
             ))
         })?;
         let target_name = descriptor_to_pretty_name(&target_descriptor).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "DEX check-cast target descriptor is invalid\ndescriptor: {target_descriptor}"
             ))
         })?;
@@ -6986,8 +6986,8 @@ fn requested_compiled_runtime_flag() -> Option<&'static str> {
         return None;
     }
     [
-        "WINEDROID_DEX3OAT_GRAPH",
-        "WINEDROID_DEX3OAT_JIT",
+        "AESOP_FENESTRA_DEX3OAT_GRAPH",
+        "AESOP_FENESTRA_DEX3OAT_JIT",
         "WD_CGDIFF",
     ]
     .into_iter()
@@ -7057,7 +7057,7 @@ fn method_execution_observers_enabled() -> bool {
         trace::enabled("perf")
             || method_count_histogram_enabled()
             || method_wall_histogram_enabled()
-            || cached_env_flag(&DEX_TRACE_RETURNS, "WINEDROID_DEX_TRACE_RETURNS")
+            || cached_env_flag(&DEX_TRACE_RETURNS, "AESOP_FENESTRA_DEX_TRACE_RETURNS")
     })
 }
 
@@ -7322,7 +7322,7 @@ fn method_trace_prefixes() -> Option<&'static [String]> {
     static PREFIXES: OnceLock<Option<Vec<String>>> = OnceLock::new();
     PREFIXES
         .get_or_init(|| {
-            env::var("WINEDROID_METHOD_TRACE").ok().map(|value| {
+            env::var("AESOP_FENESTRA_METHOD_TRACE").ok().map(|value| {
                 value
                     .split(',')
                     .map(str::trim)
@@ -7348,7 +7348,7 @@ fn trace_invocation(depth: usize, invocation: &DexInvocation, method: &DexMethod
             );
         }
     }
-    if !cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+    if !cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
         return;
     }
 
@@ -7363,7 +7363,7 @@ fn trace_invocation(depth: usize, invocation: &DexInvocation, method: &DexMethod
 }
 
 fn trace_method_result(depth: usize, resolved: &ResolvedMethod, result: &DexExecutionResult) {
-    if !cached_env_flag(&DEX_TRACE_RETURNS, "WINEDROID_DEX_TRACE_RETURNS") {
+    if !cached_env_flag(&DEX_TRACE_RETURNS, "AESOP_FENESTRA_DEX_TRACE_RETURNS") {
         return;
     }
 
@@ -7377,7 +7377,7 @@ fn trace_method_result(depth: usize, resolved: &ResolvedMethod, result: &DexExec
 }
 
 fn trace_check_cast_failure(depth: usize, source_descriptor: &str, target_descriptor: &str) {
-    if !cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+    if !cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
         return;
     }
 
@@ -7396,7 +7396,7 @@ fn trace_instance_field_read(
     value: &DexValue,
     source: &str,
 ) {
-    if !cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+    if !cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
         return;
     }
 
@@ -7411,7 +7411,10 @@ fn trace_instance_field_read(
 }
 
 fn trace_instance_field_write(depth: usize, write: &DexFieldWrite, field: &DexFieldId) {
-    if !cached_env_flag(&DEX_TRACE_FIELD_WRITES, "WINEDROID_DEX_TRACE_FIELD_WRITES") {
+    if !cached_env_flag(
+        &DEX_TRACE_FIELD_WRITES,
+        "AESOP_FENESTRA_DEX_TRACE_FIELD_WRITES",
+    ) {
         return;
     }
 
@@ -7442,7 +7445,7 @@ fn trace_static_field_read(
     value: &DexValue,
     source: &str,
 ) {
-    if !cached_env_flag(&DEX_TRACE, "WINEDROID_DEX_TRACE") {
+    if !cached_env_flag(&DEX_TRACE, "AESOP_FENESTRA_DEX_TRACE") {
         return;
     }
 
@@ -7555,7 +7558,7 @@ fn load_apk_manifest_context(
     let manifest_data = if let Some(path) = runtime_dir.map(|dir| dir.join("AndroidManifest.xml")) {
         if path.exists() {
             fs::read(&path).map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!(
                         "failed to read installed AndroidManifest.xml `{}`",
                         path.display()
@@ -7591,7 +7594,7 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
     }
 
     let entries = fs::read_dir(&dex_dir).map_err(|error| {
-        WinedroidError::with_source(
+        FenestraError::with_source(
             format!(
                 "failed to read installed DEX directory `{}`",
                 dex_dir.display()
@@ -7602,7 +7605,7 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
     let mut dex_paths = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| {
-            WinedroidError::with_source(
+            FenestraError::with_source(
                 format!(
                     "failed to read installed DEX directory `{}`",
                     dex_dir.display()
@@ -7620,7 +7623,7 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
     }
     dex_paths.sort();
     if dex_paths.is_empty() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "installed DEX directory `{}` does not contain any DEX files",
             dex_dir.display()
         )));
@@ -7632,13 +7635,13 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| {
-                WinedroidError::new(format!("invalid installed DEX path `{}`", path.display()))
+                FenestraError::new(format!("invalid installed DEX path `{}`", path.display()))
             })?
             .to_owned();
         let data = {
             let _span = trace::stat_span("perf", "runtime read installed dex file");
             fs::read(&path).map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!("failed to read installed DEX file `{}`", path.display()),
                     error,
                 )
@@ -7651,7 +7654,7 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
                     let _span =
                         trace::stat_span("perf", "runtime read installed dex metadata cache");
                     fs::read(&cache_path).map_err(|error| {
-                        WinedroidError::with_source(
+                        FenestraError::with_source(
                             format!(
                                 "failed to read installed DEX metadata cache `{}`",
                                 cache_path.display()
@@ -7677,7 +7680,7 @@ fn installed_dex_metadata_cache_path(dex_path: &Path) -> Result<PathBuf> {
     let file_name = dex_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| WinedroidError::new(format!("invalid DEX path `{}`", dex_path.display())))?;
+        .ok_or_else(|| FenestraError::new(format!("invalid DEX path `{}`", dex_path.display())))?;
     Ok(dex_path.with_file_name(format!("{file_name}.wdidx")))
 }
 
@@ -7695,7 +7698,7 @@ fn load_dex_files_from_apk(apk_path: &Path) -> Result<Vec<DexFile>> {
     dex_entries.sort_by(|left, right| left.name.cmp(&right.name));
 
     if dex_entries.is_empty() {
-        return Err(WinedroidError::new("APK does not contain any DEX files"));
+        return Err(FenestraError::new("APK does not contain any DEX files"));
     }
 
     let mut files = Vec::with_capacity(dex_entries.len());
@@ -7719,7 +7722,7 @@ fn load_apk_resources(apk_path: &Path, runtime_dir: Option<&Path>) -> Result<Opt
     if let Some(path) = runtime_dir.map(|dir| dir.join("resources.arsc")) {
         if path.exists() {
             return fs::read(&path).map(Some).map_err(|error| {
-                WinedroidError::with_source(
+                FenestraError::with_source(
                     format!(
                         "failed to read installed resources.arsc `{}`",
                         path.display()
@@ -7848,8 +7851,8 @@ fn print_dex_run_summary(apk_path: &Path, resolved: &ResolvedMethod, code: &DexC
     println!();
 }
 
-fn method_execution_error(resolved: &ResolvedMethod, error: WinedroidError) -> WinedroidError {
-    WinedroidError::with_source(
+fn method_execution_error(resolved: &ResolvedMethod, error: FenestraError) -> FenestraError {
+    FenestraError::with_source(
         format!(
             "while executing DEX method\n  dex file: {}\n  class: {}\n  method: {}",
             resolved.dex_file_name,

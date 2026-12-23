@@ -2064,11 +2064,11 @@ fn builtin_string_trim_and_format_float_precision_match_libcore() {
         program.invoke_builtin_method(
             &trim,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
-                " \t winedroid \n "
+                " \t aesopfenestra \n "
             ))]))
         ),
         Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("winedroid")
+            std::rc::Rc::from("aesopfenestra")
         )))
     );
 

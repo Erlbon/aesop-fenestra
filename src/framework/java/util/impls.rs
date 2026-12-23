@@ -67,7 +67,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.get(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -91,7 +91,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 3 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.put(Object,Object) expected 3 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -135,7 +135,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.remove(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -196,7 +196,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.containsKey(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -220,7 +220,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "HashMap.containsValue(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -568,7 +568,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Object.equals(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -715,37 +715,37 @@ impl dyn FrameworkVm + '_ {
                 arguments: smallvec::smallvec![map.clone()],
             };
             let Some(size) = self.hash_map_size(&invocation) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Map.size() failed for runtime map\nmap: {map}"
                 )));
             };
 
             return usize::try_from(size).map_err(|_| {
-                WinedroidError::new(format!("Map.size() returned a negative value\nmap: {map}"))
+                FenestraError::new(format!("Map.size() returned a negative value\nmap: {map}"))
             });
         }
 
         let Some(result) =
             self.invoke_map_method(map, "size", "I", "I", Vec::new(), Vec::new(), depth + 1)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.size() method was not found\nmap: {map}\nnext missing primitive: Java Map equality dispatch"
             )));
         };
 
         match result {
             DexExecutionResult::Int(value) => usize::try_from(value).map_err(|_| {
-                WinedroidError::new(format!("Map.size() returned a negative value\nmap: {map}"))
+                FenestraError::new(format!("Map.size() returned a negative value\nmap: {map}"))
             }),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Map.size() threw while comparing maps\nmap: {map}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Map.size() did not return an int while comparing maps",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Map.size() did not return an int while comparing maps",
                 ))
             }
@@ -783,22 +783,22 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.get(Object) method was not found\nmap: {map}\nnext missing primitive: Java Map equality dispatch"
             )));
         };
 
         match result {
             DexExecutionResult::Value(value) => Ok(Some(value)),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Map.get(Object) threw while comparing maps\nmap: {map}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Int(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Int(_) => Err(FenestraError::new(
                 "Map.get(Object) did not return an object while comparing maps",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Map.get(Object) did not return an object while comparing maps",
                 ))
             }
@@ -854,22 +854,22 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map.containsKey(Object) method was not found\nmap: {map}\nnext missing primitive: Java Map equality dispatch"
             )));
         };
 
         match result {
             DexExecutionResult::Int(value) => Ok(value != 0),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Map.containsKey(Object) threw while comparing maps\nmap: {map}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Map.containsKey(Object) did not return a boolean while comparing maps",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Map.containsKey(Object) did not return a boolean while comparing maps",
                 ))
             }
@@ -887,7 +887,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<Option<DexExecutionResult>> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Map equality dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -947,7 +947,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<Option<bool>> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Object.equals dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -978,15 +978,15 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Int(value) => Ok(Some(value != 0)),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Object.equals(Object) threw\nreceiver: {left}\nargument: {right}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Object.equals(Object) did not return a boolean",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Object.equals(Object) did not return a boolean",
                 ))
             }
@@ -1086,37 +1086,37 @@ impl dyn FrameworkVm + '_ {
                 arguments: smallvec::smallvec![set.clone()],
             };
             let Some(size) = self.set_size(Some(&invocation)) else {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Set.size() failed for runtime set\nset: {set}"
                 )));
             };
 
             return usize::try_from(size).map_err(|_| {
-                WinedroidError::new(format!("Set.size() returned a negative value\nset: {set}"))
+                FenestraError::new(format!("Set.size() returned a negative value\nset: {set}"))
             });
         }
 
         let Some(result) =
             self.invoke_set_method(set, "size", "I", "I", Vec::new(), Vec::new(), depth + 1)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set.size() method was not found\nset: {set}\nnext missing primitive: Java Set equality dispatch"
             )));
         };
 
         match result {
             DexExecutionResult::Int(value) => usize::try_from(value).map_err(|_| {
-                WinedroidError::new(format!("Set.size() returned a negative value\nset: {set}"))
+                FenestraError::new(format!("Set.size() returned a negative value\nset: {set}"))
             }),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Set.size() threw while comparing sets\nset: {set}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Set.size() did not return an int while comparing sets",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Set.size() did not return an int while comparing sets",
                 ))
             }
@@ -1142,22 +1142,22 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set.contains(Object) method was not found\nset: {set}\nnext missing primitive: Java Set equality dispatch"
             )));
         };
 
         match result {
             DexExecutionResult::Int(value) => Ok(value != 0),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Set.contains(Object) threw while comparing sets\nset: {set}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(WinedroidError::new(
+            DexExecutionResult::Void | DexExecutionResult::Value(_) => Err(FenestraError::new(
                 "Set.contains(Object) did not return a boolean while comparing sets",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Set.contains(Object) did not return a boolean while comparing sets",
                 ))
             }
@@ -1175,7 +1175,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<Option<DexExecutionResult>> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set equality dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
@@ -1546,12 +1546,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Int(size) => size,
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "List.size() did not return an int\nlist class: {class_descriptor}"
                 )));
             }
             _ => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "List.size() did not return an int\nlist class: {class_descriptor}"
                 )));
             }
@@ -1584,13 +1584,13 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Value(value) => value,
                 DexExecutionResult::Int(value) => DexValue::Int(value),
                 DexExecutionResult::Void | DexExecutionResult::Throw(_) => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "List.get(int) did not complete normally\nlist class: {class_descriptor}"
                     )));
                 }
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "List.get(int) did not complete normally\nlist class: {class_descriptor}"
                     )));
                 }
@@ -1622,7 +1622,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved_iterator) =
             self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &iterator_method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection iteration was not possible: neither get(int) nor iterator() was found\ncollection class: {class_descriptor}"
             )));
         };
@@ -1632,12 +1632,12 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Value(value) => value,
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection.iterator() did not return an iterator\ncollection class: {class_descriptor}\nresult: parked"
                 )));
             }
             other => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection.iterator() did not return an iterator\ncollection class: {class_descriptor}\nresult: {other:?}"
                 )))
             }
@@ -1650,12 +1650,12 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Int(has_next) => has_next,
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "Iterator.hasNext() did not return a boolean".to_owned(),
                     ));
                 }
                 _ => {
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "Iterator.hasNext() did not return a boolean".to_owned(),
                     ));
                 }
@@ -1668,19 +1668,19 @@ impl dyn FrameworkVm + '_ {
                 DexExecutionResult::Int(value) => DexValue::Int(value),
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    return Err(WinedroidError::new(
+                    return Err(FenestraError::new(
                         "Iterator.next() did not return a value\nresult: parked".to_owned(),
                     ));
                 }
                 other => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "Iterator.next() did not return a value\nresult: {other:?}"
                     )))
                 }
             };
             values.push(value);
             if values.len() > usize::try_from(size.max(0)).unwrap_or(0) {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection iterator returned more elements than size()\ncollection class: {class_descriptor}"
                 )));
             }
@@ -1730,7 +1730,7 @@ impl dyn FrameworkVm + '_ {
         };
         self.invoke_builtin_method(&method, Some(&invocation))
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Iterator.{name}() was not resolvable\niterator: {iterator}"
                 ))
             })
@@ -2030,7 +2030,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set.add(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2258,7 +2258,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "TreeSet.add(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2283,7 +2283,7 @@ impl dyn FrameworkVm + '_ {
         };
 
         if comparator == DexValue::Null {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "TreeSet.add(Object) natural ordering is not implemented\nnext missing primitive: TreeSet natural ordering",
             ));
         }
@@ -2391,7 +2391,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ArrayList(Collection) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2416,7 +2416,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set(Collection) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2547,19 +2547,19 @@ impl dyn FrameworkVm + '_ {
 
     fn dex_iterable_values(&self, value: &DexValue, depth: usize) -> Result<Vec<DexValue>> {
         if depth > MAX_INVOCATION_DEPTH {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection iterator dispatch depth exceeded {MAX_INVOCATION_DEPTH}"
             )));
         }
 
         if value == &DexValue::Null {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "ArrayList(Collection) received null source collection",
             ));
         }
 
         let Some(class_descriptor) = value_class_descriptor(value).map(str::to_owned) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ArrayList(Collection) source is not an object-backed collection\nsource: {value}"
             )));
         };
@@ -2580,7 +2580,7 @@ impl dyn FrameworkVm + '_ {
                 return Ok(values);
             }
 
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ArrayList(Collection) source does not expose iterator()\nsource class: {class_descriptor}"
             )));
         };
@@ -2593,28 +2593,28 @@ impl dyn FrameworkVm + '_ {
         let iterator = match result {
             DexExecutionResult::Value(iterator) if dex_value_is_object_like(&iterator) => iterator,
             DexExecutionResult::Throw(value) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection.iterator() threw while constructing ArrayList\nsource: {value}"
                 )));
             }
             DexExecutionResult::Void => {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Collection.iterator() returned void while constructing ArrayList",
                 ));
             }
             DexExecutionResult::Value(value) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection.iterator() returned a non-iterator value\nvalue: {value}"
                 )));
             }
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Collection.iterator() parked while constructing ArrayList",
                 ));
             }
             DexExecutionResult::Int(value) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "Collection.iterator() returned int {value} while constructing ArrayList"
                 )));
             }
@@ -2643,7 +2643,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let Some(class_descriptor) = value_class_descriptor(iterator).map(str::to_owned) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Iterator.hasNext() receiver is not object-backed\niterator: {iterator}"
             )));
         };
@@ -2659,7 +2659,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Iterator.hasNext() was not found\niterator class: {class_descriptor}"
             )));
         };
@@ -2672,18 +2672,18 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Int(value) => Ok(value != 0),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Iterator.hasNext() threw while constructing ArrayList\niterator: {iterator}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void => Err(WinedroidError::new(
+            DexExecutionResult::Void => Err(FenestraError::new(
                 "Iterator.hasNext() returned void while constructing ArrayList",
             )),
-            DexExecutionResult::Value(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Value(value) => Err(FenestraError::new(format!(
                 "Iterator.hasNext() returned an object while constructing ArrayList\nvalue: {value}"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Iterator.hasNext() parked while constructing ArrayList",
                 ))
             }
@@ -2701,7 +2701,7 @@ impl dyn FrameworkVm + '_ {
                     arguments: smallvec::smallvec![iterator.clone()],
                 };
                 return self.iterator_next(&invocation).ok_or_else(|| {
-                    WinedroidError::new(
+                    FenestraError::new(
                         "Iterator.next() reached the end while constructing ArrayList",
                     )
                 });
@@ -2709,7 +2709,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let Some(class_descriptor) = value_class_descriptor(iterator).map(str::to_owned) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Iterator.next() receiver is not object-backed\niterator: {iterator}"
             )));
         };
@@ -2725,7 +2725,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Iterator.next() was not found\niterator class: {class_descriptor}"
             )));
         };
@@ -2738,18 +2738,18 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Value(value) => Ok(value),
-            DexExecutionResult::Int(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Int(value) => Err(FenestraError::new(format!(
                 "Iterator.next() returned int {value} while constructing ArrayList"
             ))),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Iterator.next() threw while constructing ArrayList\niterator: {iterator}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void => Err(WinedroidError::new(
+            DexExecutionResult::Void => Err(FenestraError::new(
                 "Iterator.next() returned void while constructing ArrayList",
             )),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Iterator.next() parked while constructing ArrayList",
                 ))
             }
@@ -2807,7 +2807,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection.removeAll(Collection) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2875,7 +2875,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection.remove(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2917,7 +2917,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection.addAll(Collection) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -2948,7 +2948,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Set.addAll(Collection) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -4685,7 +4685,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 3 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "List.addAll(int, Collection) expected 3 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -4693,12 +4693,12 @@ impl dyn FrameworkVm + '_ {
 
         let list_key = map_identity_key(&invocation.arguments[0]);
         let DexValue::Int(index) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "List.addAll(int, Collection) index argument was not an int",
             ));
         };
         let index = usize::try_from(index).map_err(|_| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "List.addAll(int, Collection) index was negative: {index}"
             ))
         })?;
@@ -4709,7 +4709,7 @@ impl dyn FrameworkVm + '_ {
         let mut runtime = self.framework().collections.borrow_mut();
         let values = runtime.list_entries.entry(list_key).or_default();
         if index > values.len() {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "List.addAll(int, Collection) index {index} exceeds size {}",
                 values.len()
             )));
@@ -4781,7 +4781,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection.contains(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -4838,7 +4838,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "List.indexOf(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -5037,14 +5037,14 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collections.sort(List,Comparator) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
         }
 
         if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collections.sort(List,Comparator) requires an object-backed List\nargument: {}",
                 invocation.arguments[0]
             )));
@@ -5063,14 +5063,14 @@ impl dyn FrameworkVm + '_ {
                     depth,
                 )?
                 .ok_or_else(|| {
-                    WinedroidError::new(
+                    FenestraError::new(
                         "Collections.sort(List,Comparator) natural sort failed for List",
                     )
                 });
         }
 
         if !dex_value_is_object_like(&invocation.arguments[1]) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collections.sort(List,Comparator) requires an object-backed Comparator\nargument: {}",
                 invocation.arguments[1]
             )));
@@ -5151,12 +5151,12 @@ impl dyn FrameworkVm + '_ {
             )?;
             return match result {
                 DexExecutionResult::Int(value) => Ok(Some(value.cmp(&0))),
-                DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+                DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                     "Comparable.compareTo(Object) threw\nleft: {left}\nright: {right}\nthrowable: {value}"
                 ))),
                 DexExecutionResult::Parked(execution) => {
                     self.discard_parked_execution(&execution);
-                    Err(WinedroidError::new(
+                    Err(FenestraError::new(
                         "Comparable.compareTo(Object) parked while comparing",
                     ))
                 }
@@ -5518,17 +5518,17 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Arrays.sort(Object[],Comparator) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
         }
 
         let len = self.array_len(&invocation.arguments[0]).ok_or_else(|| {
-            WinedroidError::new("Arrays.sort(Object[],Comparator) received an unknown array")
+            FenestraError::new("Arrays.sort(Object[],Comparator) received an unknown array")
         })?;
         let array_len = i32::try_from(len).map_err(|_| {
-            WinedroidError::new("Arrays.sort(Object[],Comparator) array length overflowed")
+            FenestraError::new("Arrays.sort(Object[],Comparator) array length overflowed")
         })?;
 
         self.arrays_sort_object_range_with_comparator(
@@ -5554,41 +5554,39 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.len() != 4 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Arrays.sort(Object[],int,int,Comparator) expected 4 arguments, got {}",
                 invocation.arguments.len()
             )));
         }
 
         let DexValue::Int(from_index) = invocation.arguments[1] else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Arrays.sort(Object[],int,int,Comparator) requires an int fromIndex",
             ));
         };
         let DexValue::Int(to_index) = invocation.arguments[2] else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Arrays.sort(Object[],int,int,Comparator) requires an int toIndex",
             ));
         };
         if from_index < 0 || to_index < from_index {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Arrays.sort(Object[],int,int,Comparator) received invalid range {from_index}..{to_index}"
             )));
         }
 
         let from_index = usize::try_from(from_index).map_err(|_| {
-            WinedroidError::new("Arrays.sort(Object[],int,int,Comparator) fromIndex overflowed")
+            FenestraError::new("Arrays.sort(Object[],int,int,Comparator) fromIndex overflowed")
         })?;
         let to_index = usize::try_from(to_index).map_err(|_| {
-            WinedroidError::new("Arrays.sort(Object[],int,int,Comparator) toIndex overflowed")
+            FenestraError::new("Arrays.sort(Object[],int,int,Comparator) toIndex overflowed")
         })?;
         let len = self.array_len(&invocation.arguments[0]).ok_or_else(|| {
-            WinedroidError::new(
-                "Arrays.sort(Object[],int,int,Comparator) received an unknown array",
-            )
+            FenestraError::new("Arrays.sort(Object[],int,int,Comparator) received an unknown array")
         })?;
         if to_index > len {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Arrays.sort(Object[],int,int,Comparator) range end {to_index} exceeds array length {len}"
             )));
         }
@@ -5599,7 +5597,7 @@ impl dyn FrameworkVm + '_ {
         if range.len() > 1 {
             let comparator = invocation.arguments[3].clone();
             if comparator == DexValue::Null {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Arrays.sort(Object[],int,int,Comparator) natural ordering is not implemented\nnext missing primitive: Arrays.sort natural ordering",
                 ));
             }
@@ -5626,7 +5624,7 @@ impl dyn FrameworkVm + '_ {
 
         for (offset, value) in range.into_iter().enumerate() {
             if !self.array_set(&invocation.arguments[0], from_index + offset, value) {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "Arrays.sort(Object[],int,int,Comparator) array disappeared during sort",
                 ));
             }
@@ -5643,14 +5641,14 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<i32> {
         let Some(class_descriptor) = value_class_descriptor(comparator) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Comparator.compare requires an object-backed comparator\nargument: {comparator}"
             )));
         };
         // cite: libcore String.java#CaseInsensitiveComparator, compare
         if class_descriptor == "Ljava/lang/String$CaseInsensitiveComparator;" {
             return self.compare_ignore_case(left, right).ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "String.CASE_INSENSITIVE_ORDER.compare requires two strings\nleft: {left}\nright: {right}"
                 ))
             });
@@ -5670,7 +5668,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Comparator.compare(Object,Object) was not found\ncomparator class: {class_descriptor}"
             )));
         };
@@ -5683,18 +5681,18 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Int(value) => Ok(value),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "Comparator.compare(Object,Object) threw\ncomparator: {comparator}\nleft: {left}\nright: {right}\nthrowable: {value}"
             ))),
-            DexExecutionResult::Void => Err(WinedroidError::new(
+            DexExecutionResult::Void => Err(FenestraError::new(
                 "Comparator.compare(Object,Object) returned void",
             )),
-            DexExecutionResult::Value(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Value(value) => Err(FenestraError::new(format!(
                 "Comparator.compare(Object,Object) returned an object\nvalue: {value}"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(
+                Err(FenestraError::new(
                     "Comparator.compare(Object,Object) parked while sorting",
                 ))
             }
@@ -5932,7 +5930,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Collection.toArray(T[]) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -5941,7 +5939,7 @@ impl dyn FrameworkVm + '_ {
         let values = self.collection_values_by_contract(&invocation.arguments[0], depth + 1)?;
         self.collection_values_to_array(values, &invocation.arguments[1])
             .ok_or_else(|| {
-                WinedroidError::new(format!(
+                FenestraError::new(format!(
                     "Collection.toArray(T[]) could not write result array\ncollection: {}\narray: {}",
                     invocation.arguments[0], invocation.arguments[1]
                 ))

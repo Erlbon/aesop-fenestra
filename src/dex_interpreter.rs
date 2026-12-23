@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::dex::DexCodeItem;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use smallvec::SmallVec;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -178,7 +178,7 @@ impl<'a> DexInvocationFrame<'a> {
         destination_register: u16,
     ) -> Result<()> {
         let Some(source_register) = self.argument_registers.get(argument_index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX invocation has no argument at index {argument_index}"
             )));
         };
@@ -551,14 +551,14 @@ pub trait DexInvocationHandler {
         &mut self,
         exception: DexGeneratedException,
     ) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX generated exception allocation not implemented\nclass: {}",
             exception.class_descriptor
         )))
     }
 
     fn read_instance_field(&mut self, access: DexFieldAccess) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX instance field read not implemented\nfield index: {}\ndestination register: v{}\nobject register: v{}\nnext missing primitive: object field storage",
             access.field_index, access.destination_register, access.object_register
         )))
@@ -573,7 +573,7 @@ pub trait DexInvocationHandler {
     }
 
     fn write_instance_field(&mut self, write: DexFieldWrite) -> Result<()> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX instance field write not implemented\nfield index: {}\nvalue register: v{}\nobject register: v{}\nnext missing primitive: object field storage",
             write.field_index, write.value_register, write.object_register
         )))
@@ -593,7 +593,7 @@ pub trait DexInvocationHandler {
         &mut self,
         access: DexStaticFieldAccess,
     ) -> Result<DexStaticFieldReadResult> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX static field read not implemented\nfield index: {}\ndestination register: v{}\nnext missing primitive: static field storage",
             access.field_index, access.destination_register
         )))
@@ -603,42 +603,42 @@ pub trait DexInvocationHandler {
         &mut self,
         write: DexStaticFieldWrite,
     ) -> Result<DexStaticFieldWriteResult> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX static field write not implemented\nfield index: {}\nvalue register: v{}\nnext missing primitive: static field storage",
             write.field_index, write.value_register
         )))
     }
 
     fn load_string(&mut self, access: DexStringAccess) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX string constant load not implemented\nstring index: {}\ndestination register: v{}\nnext missing primitive: DEX string table resolution",
             access.string_index, access.destination_register
         )))
     }
 
     fn load_class(&mut self, access: DexClassAccess) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX class constant load not implemented\ntype index: {}\ndestination register: v{}\nnext missing primitive: DEX type table resolution",
             access.type_index, access.destination_register
         )))
     }
 
     fn allocate_object(&mut self, instance: DexNewInstance) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX object allocation not implemented\ntype index: {}\ndestination register: v{}\nnext missing primitive: object allocation",
             instance.type_index, instance.destination_register
         )))
     }
 
     fn allocate_array(&mut self, array: DexNewArray) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX array allocation not implemented\ntype index: {}\ndestination register: v{}\nsize register: v{}\nnext missing primitive: array allocation",
             array.type_index, array.destination_register, array.size_register
         )))
     }
 
     fn array_length(&mut self, length: DexArrayLength) -> Result<i32> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX array-length not implemented\ndestination register: v{}\narray register: v{}\narray: {}\nnext missing primitive: array length storage",
             length.destination_register, length.array_register, length.array
         )))
@@ -649,7 +649,7 @@ pub trait DexInvocationHandler {
     }
 
     fn read_array(&mut self, read: DexArrayRead) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX array read not implemented\ndestination register: v{}\narray register: v{}\nindex register: v{}\nindex: {}\narray: {}\nnext missing primitive: array value storage",
             read.destination_register,
             read.array_register,
@@ -676,7 +676,7 @@ pub trait DexInvocationHandler {
     }
 
     fn write_array(&mut self, write: DexArrayWrite) -> Result<()> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX array write not implemented\nvalue register: v{}\narray register: v{}\nindex register: v{}\nindex: {}\narray: {}\nvalue: {}\nnext missing primitive: array value storage",
             write.value_register,
             write.array_register,
@@ -710,7 +710,7 @@ pub trait DexInvocationHandler {
     }
 
     fn allocate_filled_array(&mut self, array: DexFilledNewArray) -> Result<DexValue> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX filled array allocation not implemented\ntype index: {}\nfirst register: v{}\nvalue count: {}\nnext missing primitive: filled array allocation",
             array.type_index,
             array.first_register,
@@ -719,14 +719,14 @@ pub trait DexInvocationHandler {
     }
 
     fn check_cast(&mut self, check: DexTypeCheck) -> Result<DexCheckCastResult> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX check-cast not implemented\ntype index: {}\nregister: v{}\nnext missing primitive: class hierarchy checks",
             check.type_index, check.register
         )))
     }
 
     fn instance_of(&mut self, check: DexInstanceOf) -> Result<i32> {
-        Err(WinedroidError::new(format!(
+        Err(FenestraError::new(format!(
             "DEX instance-of not implemented\ntype index: {}\ndestination register: v{}\nvalue register: v{}\nnext missing primitive: class hierarchy checks",
             check.type_index, check.destination_register, check.value_register
         )))
@@ -976,41 +976,41 @@ impl DexRawValue {
     #[cfg(test)]
     fn into_value(self) -> Result<DexValue> {
         match self.tag {
-            RegTag::Uninitialized => Err(WinedroidError::new("DEX raw value is uninitialized")),
+            RegTag::Uninitialized => Err(FenestraError::new("DEX raw value is uninitialized")),
             RegTag::Null => Ok(DexValue::Null),
             RegTag::Int => Ok(DexValue::Int(self.word as u32 as i32)),
             RegTag::Long => Ok(DexValue::Long(self.word as i64)),
             RegTag::Float => Ok(DexValue::Float(f32::from_bits(self.word as u32))),
             RegTag::String => Ok(DexValue::String(
                 lookup_interned_str_rc(self.word)
-                    .ok_or_else(|| WinedroidError::new("DEX raw value lost its string payload"))?,
+                    .ok_or_else(|| FenestraError::new("DEX raw value lost its string payload"))?,
             )),
             RegTag::BoxedString => {
                 Ok(DexValue::String(self.boxed.ok_or_else(|| {
-                    WinedroidError::new("DEX raw value lost its string payload")
+                    FenestraError::new("DEX raw value lost its string payload")
                 })?))
             }
             RegTag::Reference => Ok(DexValue::Reference(
                 lookup_interned_str_rc(self.word).ok_or_else(|| {
-                    WinedroidError::new("DEX raw value lost its reference payload")
+                    FenestraError::new("DEX raw value lost its reference payload")
                 })?,
             )),
             RegTag::BoxedReference => {
                 Ok(DexValue::Reference(self.boxed.ok_or_else(|| {
-                    WinedroidError::new("DEX raw value lost its reference payload")
+                    FenestraError::new("DEX raw value lost its reference payload")
                 })?))
             }
             RegTag::Object => Ok(DexValue::Object(DexObjectRef {
                 id: self.word,
                 class_descriptor: lookup_active_object_class(self.word)
                     .or(self.boxed)
-                    .ok_or_else(|| WinedroidError::new("DEX raw value lost its object class"))?,
+                    .ok_or_else(|| FenestraError::new("DEX raw value lost its object class"))?,
             })),
             RegTag::BoxedObject => Ok(DexValue::Object(DexObjectRef {
                 id: self.word,
                 class_descriptor: self
                     .boxed
-                    .ok_or_else(|| WinedroidError::new("DEX raw value lost its object class"))?,
+                    .ok_or_else(|| FenestraError::new("DEX raw value lost its object class"))?,
             })),
         }
     }
@@ -1021,7 +1021,7 @@ impl DexRawValue {
 
     fn write_wide_to_frame(self, frame: &mut DexFrame, register: u16) -> Result<()> {
         if self.tag != RegTag::Long {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "move-result-wide expected a wide pending result, found {:?}",
                 self.tag
             )));
@@ -1597,14 +1597,14 @@ impl DexFrame {
         total_register_count: u16,
     ) -> Result<Self> {
         if invocation.argument_count() != code.ins_size as usize {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method expects {} input register(s), got {} argument value(s)",
                 code.ins_size,
                 invocation.argument_count()
             )));
         }
         let Some(first_parameter) = code.registers_size.checked_sub(code.ins_size) else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX code item has {} input register(s) but only {} total register(s)",
                 code.ins_size, code.registers_size
             )));
@@ -1678,13 +1678,13 @@ impl DexFrame {
             return Ok(frame);
         };
         if arguments.len() != ins_size as usize {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method expects {ins_size} input register(s), got {} argument value(s)",
                 arguments.len()
             )));
         }
         if ins_size > register_count {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX code item has {ins_size} input register(s) but only {register_count} total register(s)"
             )));
         }
@@ -1722,7 +1722,7 @@ impl DexFrame {
             self.has_boxed = true;
             return Ok(());
         }
-        Err(WinedroidError::new(
+        Err(FenestraError::new(
             "direct stack frame cannot hold boxed slot",
         ))
     }
@@ -1730,7 +1730,7 @@ impl DexFrame {
     fn set_raw(&mut self, register: u16, value: DexRawValue) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1798,7 +1798,7 @@ impl DexFrame {
     pub(crate) fn set_object_id(&mut self, register: u16, id: u64) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1811,7 +1811,7 @@ impl DexFrame {
     pub(crate) fn set_null(&mut self, register: u16) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1824,7 +1824,7 @@ impl DexFrame {
     pub(crate) fn set_int(&mut self, register: u16, value: i32) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1843,7 +1843,7 @@ impl DexFrame {
     pub(crate) fn set_long(&mut self, register: u16, value: i64) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1862,7 +1862,7 @@ impl DexFrame {
     pub(crate) fn set_float(&mut self, register: u16, value: f32) -> Result<()> {
         let index = register as usize;
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1929,7 +1929,7 @@ impl DexFrame {
     pub(crate) fn set_unboxed_tag_word(&mut self, register: u16, tag: u8, word: u64) -> Result<()> {
         let index = usize::from(register);
         if index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         }
@@ -1942,7 +1942,7 @@ impl DexFrame {
             6 => RegTag::Reference,
             7 => RegTag::Object,
             _ => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "DEX register v{register} received invalid unboxed tag {tag}"
                 )))
             }
@@ -2021,25 +2021,25 @@ impl DexFrame {
     pub(crate) fn copy_register(&mut self, destination: u16, source: u16) -> Result<()> {
         let source_index = source as usize;
         let Some(tag) = self.tags_slice().get(source_index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{source} is outside the frame"
             )));
         };
         if tag == RegTag::Uninitialized {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{source} is uninitialized"
             )));
         }
         let destination_index = destination as usize;
         if destination_index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{destination} is outside the frame"
             )));
         }
         let word = self.words_slice()[source_index];
         if (tag as u8) >= RegTag::BoxedObject as u8 {
             if self.boxed_ptr.is_null() {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "direct stack frame cannot copy boxed slot",
                 ));
             }
@@ -2071,25 +2071,25 @@ impl DexFrame {
     ) -> Result<()> {
         let source_index = source as usize;
         let Some(tag) = source_frame.tags_slice().get(source_index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{source} is outside the frame"
             )));
         };
         if tag == RegTag::Uninitialized {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{source} is uninitialized"
             )));
         }
         let destination_index = destination as usize;
         if destination_index >= usize::from(self.len) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{destination} is outside the frame"
             )));
         }
         let word = source_frame.words_slice()[source_index];
         if (tag as u8) >= RegTag::BoxedObject as u8 {
             if source_frame.boxed_ptr.is_null() {
-                return Err(WinedroidError::new(
+                return Err(FenestraError::new(
                     "direct stack frame cannot copy boxed slot",
                 ));
             }
@@ -2117,13 +2117,13 @@ impl DexFrame {
     pub(crate) fn read_value(&self, register: u16) -> Result<DexValue> {
         let index = register as usize;
         let Some(tag) = self.tags_slice().get(index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         };
         let word = self.words_slice()[index];
         match tag {
-            RegTag::Uninitialized => Err(WinedroidError::new(format!(
+            RegTag::Uninitialized => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
             RegTag::Null => Ok(DexValue::Null),
@@ -2131,21 +2131,21 @@ impl DexFrame {
             RegTag::Long => Ok(DexValue::Long(word as i64)),
             RegTag::Float => Ok(DexValue::Float(f32::from_bits(word as u32))),
             RegTag::String => Ok(DexValue::String(lookup_interned_str_rc(word).ok_or_else(
-                || WinedroidError::new(format!("DEX register v{register} lost its string payload")),
+                || FenestraError::new(format!("DEX register v{register} lost its string payload")),
             )?)),
             RegTag::BoxedString => Ok(DexValue::String(
                 self.boxed_slice()
                     .get(index)
                     .and_then(|v| v.clone())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its string payload"
                         ))
                     })?,
             )),
             RegTag::Reference => Ok(DexValue::Reference(
                 lookup_interned_str_rc(word).ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "DEX register v{register} lost its reference payload"
                     ))
                 })?,
@@ -2155,7 +2155,7 @@ impl DexFrame {
                     .get(index)
                     .and_then(|v| v.clone())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its reference payload"
                         ))
                     })?,
@@ -2163,7 +2163,7 @@ impl DexFrame {
             RegTag::Object => Ok(DexValue::Object(DexObjectRef {
                 id: word,
                 class_descriptor: lookup_active_object_class(word).ok_or_else(|| {
-                    WinedroidError::new(format!("DEX register v{register} lost its object class"))
+                    FenestraError::new(format!("DEX register v{register} lost its object class"))
                 })?,
             })),
             RegTag::BoxedObject => Ok(DexValue::Object(DexObjectRef {
@@ -2173,7 +2173,7 @@ impl DexFrame {
                     .get(index)
                     .and_then(|v| v.clone())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its object class"
                         ))
                     })?,
@@ -2184,7 +2184,7 @@ impl DexFrame {
     pub(crate) fn object_class_descriptor(&self, register: u16) -> Result<Option<&str>> {
         let index = register as usize;
         let Some(tag) = self.tags_slice().get(index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         };
@@ -2192,7 +2192,7 @@ impl DexFrame {
         match tag {
             RegTag::Object => Ok(Some(
                 lookup_active_object_class_str(self.words_slice()[index]).ok_or_else(|| {
-                    WinedroidError::new(format!("DEX register v{register} lost its object class"))
+                    FenestraError::new(format!("DEX register v{register} lost its object class"))
                 })?,
             )),
             RegTag::BoxedObject => Ok(Some(
@@ -2200,12 +2200,12 @@ impl DexFrame {
                     .get(index)
                     .and_then(|v| v.as_deref())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its object class"
                         ))
                     })?,
             )),
-            RegTag::Uninitialized => Err(WinedroidError::new(format!(
+            RegTag::Uninitialized => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
             RegTag::Null
@@ -2222,7 +2222,7 @@ impl DexFrame {
     pub(crate) fn value_class_descriptor(&self, register: u16) -> Result<Option<&str>> {
         let index = register as usize;
         let Some(tag) = self.tags_slice().get(index).copied() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             )));
         };
@@ -2230,7 +2230,7 @@ impl DexFrame {
         match tag {
             RegTag::Object => Ok(Some(
                 lookup_active_object_class_str(self.words_slice()[index]).ok_or_else(|| {
-                    WinedroidError::new(format!("DEX register v{register} lost its object class"))
+                    FenestraError::new(format!("DEX register v{register} lost its object class"))
                 })?,
             )),
             RegTag::BoxedObject => Ok(Some(
@@ -2238,7 +2238,7 @@ impl DexFrame {
                     .get(index)
                     .and_then(|v| v.as_deref())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its object class"
                         ))
                     })?,
@@ -2246,7 +2246,7 @@ impl DexFrame {
             RegTag::Reference => {
                 let reference =
                     lookup_interned_str_ref(self.words_slice()[index]).ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its reference payload"
                         ))
                     })?;
@@ -2258,14 +2258,14 @@ impl DexFrame {
                     .get(index)
                     .and_then(|v| v.as_deref())
                     .ok_or_else(|| {
-                        WinedroidError::new(format!(
+                        FenestraError::new(format!(
                             "DEX register v{register} lost its reference payload"
                         ))
                     })?;
                 Ok(reference_descriptor(reference))
             }
             RegTag::String | RegTag::BoxedString => Ok(Some("Ljava/lang/String;")),
-            RegTag::Uninitialized => Err(WinedroidError::new(format!(
+            RegTag::Uninitialized => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
             RegTag::Null | RegTag::Int | RegTag::Long | RegTag::Float => Ok(None),
@@ -2277,13 +2277,13 @@ impl DexFrame {
         let index = register as usize;
         match self.tags_slice().get(index).copied() {
             Some(RegTag::Int) => Ok(self.words_slice()[index] as u32 as i32),
-            Some(RegTag::Uninitialized) => Err(WinedroidError::new(format!(
+            Some(RegTag::Uninitialized) => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
-            Some(_) => Err(WinedroidError::new(format!(
+            Some(_) => Err(FenestraError::new(format!(
                 "DEX register v{register} does not contain an int"
             ))),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             ))),
         }
@@ -2294,13 +2294,13 @@ impl DexFrame {
         let index = register as usize;
         match self.tags_slice().get(index).copied() {
             Some(RegTag::Long) => Ok(self.words_slice()[index] as i64),
-            Some(RegTag::Uninitialized) => Err(WinedroidError::new(format!(
+            Some(RegTag::Uninitialized) => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
-            Some(_) => Err(WinedroidError::new(format!(
+            Some(_) => Err(FenestraError::new(format!(
                 "DEX register v{register} does not contain a long"
             ))),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             ))),
         }
@@ -2312,13 +2312,13 @@ impl DexFrame {
             Some(RegTag::Float) | Some(RegTag::Int) => {
                 Ok(f32::from_bits(self.words_slice()[index] as u32))
             }
-            Some(RegTag::Uninitialized) => Err(WinedroidError::new(format!(
+            Some(RegTag::Uninitialized) => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
-            Some(_) => Err(WinedroidError::new(format!(
+            Some(_) => Err(FenestraError::new(format!(
                 "DEX register v{register} does not contain a float"
             ))),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             ))),
         }
@@ -2328,13 +2328,13 @@ impl DexFrame {
         let index = register as usize;
         match self.tags_slice().get(index).copied() {
             Some(RegTag::Long) => Ok(f64::from_bits(self.words_slice()[index])),
-            Some(RegTag::Uninitialized) => Err(WinedroidError::new(format!(
+            Some(RegTag::Uninitialized) => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
-            Some(_) => Err(WinedroidError::new(format!(
+            Some(_) => Err(FenestraError::new(format!(
                 "DEX register v{register} does not contain a double"
             ))),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             ))),
         }
@@ -2352,13 +2352,13 @@ impl DexFrame {
             | Some(RegTag::Reference)
             | Some(RegTag::BoxedString)
             | Some(RegTag::BoxedReference) => Ok(false),
-            Some(RegTag::Uninitialized) => Err(WinedroidError::new(format!(
+            Some(RegTag::Uninitialized) => Err(FenestraError::new(format!(
                 "DEX register v{register} is uninitialized"
             ))),
-            Some(_) => Err(WinedroidError::new(format!(
+            Some(_) => Err(FenestraError::new(format!(
                 "DEX register v{register} does not contain an int or reference"
             ))),
-            None => Err(WinedroidError::new(format!(
+            None => Err(FenestraError::new(format!(
                 "DEX register v{register} is outside the frame"
             ))),
         }
@@ -2514,7 +2514,7 @@ pub(crate) fn read_filled_new_array_at_pc(
     match (instruction & 0x00ff) as u8 {
         0x24 => read_filled_new_array(code, frame, pc, instruction),
         0x25 => read_filled_new_array_range(code, frame, pc, instruction),
-        opcode => Err(WinedroidError::new(format!(
+        opcode => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} at instruction {pc} is not filled-new-array"
         ))),
     }
@@ -2598,7 +2598,7 @@ fn continue_code(
                 )?
             }
             DexFrameResume::RetryInstruction(result) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "parked DEX instruction resumed with invalid result {result:?}"
                 )));
             }
@@ -2610,7 +2610,7 @@ fn continue_code(
 
     loop {
         let Some(instruction) = code.instructions.get(pc).copied() else {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "DEX method reached the end of instructions without returning",
             ));
         };
@@ -2668,7 +2668,7 @@ fn continue_code(
             0x0a | 0x0c => {
                 let register = u16::from(high_byte(instruction));
                 let Some(result) = pending_result.take() else {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "{} at instruction {pc} has no pending invocation result",
                         opcode_name(opcode)
                     )));
@@ -2679,7 +2679,7 @@ fn continue_code(
             0x0b => {
                 let register = u16::from(high_byte(instruction));
                 let Some(result) = pending_result.take() else {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "{} at instruction {pc} has no pending invocation result",
                         opcode_name(opcode)
                     )));
@@ -2690,7 +2690,7 @@ fn continue_code(
             0x0d => {
                 let register = u16::from(high_byte(instruction));
                 let Some(exception) = pending_exception.take() else {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "move-exception at instruction {pc} has no pending exception"
                     )));
                 };
@@ -2702,7 +2702,7 @@ fn continue_code(
                 return match frame.read_value(register)? {
                     DexValue::Int(value) => Ok(DexExecutionResult::Int(value)),
                     DexValue::Float(value) => Ok(DexExecutionResult::Value(DexValue::Float(value))),
-                    _ => Err(WinedroidError::new(format!(
+                    _ => Err(FenestraError::new(format!(
                         "DEX register v{register} does not contain a single-width primitive"
                     ))),
                 };
@@ -2917,7 +2917,7 @@ fn continue_code(
                         invocation_handler,
                     )?,
                     value => {
-                        return Err(WinedroidError::new(format!(
+                        return Err(FenestraError::new(format!(
                             "DEX throw expected an object reference in v{register} at instruction {pc}; found {value}"
                         )));
                     }
@@ -3176,7 +3176,7 @@ fn continue_code(
                     crate::method_metrics::record_field_op_elapsed(method_metric_start);
                     if opcode == 0x53 {
                         let DexValue::Long(value) = value else {
-                            return Err(WinedroidError::new(format!(
+                            return Err(FenestraError::new(format!(
                                 "iget-wide expected a long field value at instruction {pc}"
                             )));
                         };
@@ -3258,7 +3258,7 @@ fn continue_code(
                 };
                 if opcode == 0x61 {
                     let DexValue::Long(value) = value else {
-                        return Err(WinedroidError::new(format!(
+                        return Err(FenestraError::new(format!(
                             "sget-wide expected a long field value at instruction {pc}"
                         )));
                     };
@@ -3600,7 +3600,7 @@ fn continue_code(
                 pc += 2;
             }
             _ => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "unsupported DEX opcode 0x{opcode:02x} ({}) at instruction {pc}",
                     opcode_name(opcode)
                 )));
@@ -3687,7 +3687,7 @@ fn dispatch_generated_exception(
     let class_descriptor = generated_exception.class_descriptor.clone();
     let exception = invocation_handler.allocate_generated_exception(generated_exception)?;
     if !matches!(exception, DexValue::Object(_)) {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX generated exception allocation for {class_descriptor} returned {exception}"
         )));
     }
@@ -3735,14 +3735,14 @@ fn exception_handler_pc(
     exception: &DexValue,
     invocation_handler: &mut dyn DexInvocationHandler,
 ) -> Result<Option<usize>> {
-    let pc = u32::try_from(pc).map_err(|_| WinedroidError::new("DEX pc overflow"))?;
+    let pc = u32::try_from(pc).map_err(|_| FenestraError::new("DEX pc overflow"))?;
 
     // cite: art art_method.cc#FindCatchBlock
     for try_block in &code.try_blocks {
         let start = try_block.start_address;
         let end = start
             .checked_add(u32::from(try_block.instruction_count))
-            .ok_or_else(|| WinedroidError::new("DEX try block range overflow"))?;
+            .ok_or_else(|| FenestraError::new("DEX try block range overflow"))?;
 
         if pc < start || pc >= end {
             continue;
@@ -3758,9 +3758,9 @@ fn exception_handler_pc(
 
             if matches {
                 let handler_pc = usize::try_from(handler.address)
-                    .map_err(|_| WinedroidError::new("DEX exception handler pc overflow"))?;
+                    .map_err(|_| FenestraError::new("DEX exception handler pc overflow"))?;
                 if handler_pc >= code.instructions.len() {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "DEX exception handler pc {handler_pc} is outside the instruction stream"
                     )));
                 }
@@ -3781,7 +3781,7 @@ fn zero_branch_matches(frame: &DexFrame, register: u16, opcode: u8) -> Result<bo
         0x3b => frame.read_int(register).map(|value| value >= 0),
         0x3c => frame.read_int(register).map(|value| value > 0),
         0x3d => frame.read_int(register).map(|value| value <= 0),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a zero-branch opcode"
         ))),
     }
@@ -3800,7 +3800,7 @@ fn compare_branch_matches(
         0x35 => Ok(frame.read_int(left_register)? >= frame.read_int(right_register)?),
         0x36 => Ok(frame.read_int(left_register)? > frame.read_int(right_register)?),
         0x37 => Ok(frame.read_int(left_register)? <= frame.read_int(right_register)?),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a compare-branch opcode"
         ))),
     }
@@ -3811,7 +3811,7 @@ fn float_compare_result(left: f32, right: f32, opcode: u8) -> Result<i32> {
         return match opcode {
             0x2d => Ok(-1),
             0x2e => Ok(1),
-            _ => Err(WinedroidError::new(format!(
+            _ => Err(FenestraError::new(format!(
                 "opcode 0x{opcode:02x} is not a float compare opcode"
             ))),
         };
@@ -3821,9 +3821,7 @@ fn float_compare_result(left: f32, right: f32, opcode: u8) -> Result<i32> {
         Some(std::cmp::Ordering::Less) => Ok(-1),
         Some(std::cmp::Ordering::Equal) => Ok(0),
         Some(std::cmp::Ordering::Greater) => Ok(1),
-        None => Err(WinedroidError::new(
-            "float compare failed on non-NaN values",
-        )),
+        None => Err(FenestraError::new("float compare failed on non-NaN values")),
     }
 }
 
@@ -3832,7 +3830,7 @@ fn double_compare_result(left: f64, right: f64, opcode: u8) -> Result<i32> {
         return match opcode {
             0x2f => Ok(-1),
             0x30 => Ok(1),
-            _ => Err(WinedroidError::new(format!(
+            _ => Err(FenestraError::new(format!(
                 "opcode 0x{opcode:02x} is not a double compare opcode"
             ))),
         };
@@ -3842,7 +3840,7 @@ fn double_compare_result(left: f64, right: f64, opcode: u8) -> Result<i32> {
         Some(std::cmp::Ordering::Less) => Ok(-1),
         Some(std::cmp::Ordering::Equal) => Ok(0),
         Some(std::cmp::Ordering::Greater) => Ok(1),
-        None => Err(WinedroidError::new(
+        None => Err(FenestraError::new(
             "double compare failed on non-NaN values",
         )),
     }
@@ -3855,14 +3853,14 @@ fn int_binary_result(left: i32, right: i32, opcode: u8) -> Result<i32> {
         0x92 => Ok(left.wrapping_mul(right)),
         0x93 => {
             if right == 0 {
-                return Err(WinedroidError::new("DEX div-int by zero"));
+                return Err(FenestraError::new("DEX div-int by zero"));
             }
 
             Ok(left.wrapping_div(right))
         }
         0x94 => {
             if right == 0 {
-                return Err(WinedroidError::new("DEX rem-int by zero"));
+                return Err(FenestraError::new("DEX rem-int by zero"));
             }
 
             Ok(left.wrapping_rem(right))
@@ -3873,7 +3871,7 @@ fn int_binary_result(left: i32, right: i32, opcode: u8) -> Result<i32> {
         0x98 => Ok(left.wrapping_shl((right & 0x1f) as u32)),
         0x99 => Ok(left.wrapping_shr((right & 0x1f) as u32)),
         0x9a => Ok(((left as u32).wrapping_shr((right & 0x1f) as u32)) as i32),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an int binary opcode"
         ))),
     }
@@ -3883,7 +3881,7 @@ fn int_unary_result(source: i32, opcode: u8) -> Result<i32> {
     match opcode {
         0x7b => Ok(source.wrapping_neg()),
         0x7c => Ok(!source),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an int unary opcode"
         ))),
     }
@@ -3893,7 +3891,7 @@ fn long_unary_result(source: i64, opcode: u8) -> Result<i64> {
     match opcode {
         0x7d => Ok(source.wrapping_neg()),
         0x7e => Ok(!source),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a long unary opcode"
         ))),
     }
@@ -3901,7 +3899,7 @@ fn long_unary_result(source: i64, opcode: u8) -> Result<i64> {
 
 fn int_2addr_result(left: i32, right: i32, opcode: u8) -> Result<i32> {
     let Some(binary_opcode) = opcode.checked_sub(0x20) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an int/2addr opcode"
         )));
     };
@@ -3916,14 +3914,14 @@ fn long_binary_result(left: i64, right: i64, opcode: u8) -> Result<i64> {
         0x9d => Ok(left.wrapping_mul(right)),
         0x9e => {
             if right == 0 {
-                return Err(WinedroidError::new("DEX div-long by zero"));
+                return Err(FenestraError::new("DEX div-long by zero"));
             }
 
             Ok(left.wrapping_div(right))
         }
         0x9f => {
             if right == 0 {
-                return Err(WinedroidError::new("DEX rem-long by zero"));
+                return Err(FenestraError::new("DEX rem-long by zero"));
             }
 
             Ok(left.wrapping_rem(right))
@@ -3931,7 +3929,7 @@ fn long_binary_result(left: i64, right: i64, opcode: u8) -> Result<i64> {
         0xa0 => Ok(left & right),
         0xa1 => Ok(left | right),
         0xa2 => Ok(left ^ right),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a long binary opcode"
         ))),
     }
@@ -3944,7 +3942,7 @@ fn long_shift_result(left: i64, right: i32, opcode: u8) -> Result<i64> {
         0xa3 => Ok(left.wrapping_shl(shift)),
         0xa4 => Ok(left.wrapping_shr(shift)),
         0xa5 => Ok((left as u64).wrapping_shr(shift) as i64),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a long shift opcode"
         ))),
     }
@@ -3952,7 +3950,7 @@ fn long_shift_result(left: i64, right: i32, opcode: u8) -> Result<i64> {
 
 fn long_2addr_result(left: i64, right: i64, opcode: u8) -> Result<i64> {
     let Some(binary_opcode) = opcode.checked_sub(0x20) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a long/2addr opcode"
         )));
     };
@@ -3962,7 +3960,7 @@ fn long_2addr_result(left: i64, right: i64, opcode: u8) -> Result<i64> {
 
 fn long_shift_2addr_result(left: i64, right: i32, opcode: u8) -> Result<i64> {
     let Some(shift_opcode) = opcode.checked_sub(0x20) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a long shift/2addr opcode"
         )));
     };
@@ -3977,7 +3975,7 @@ fn float_binary_result(left: f32, right: f32, opcode: u8) -> Result<f32> {
         0xa8 => Ok(left * right),
         0xa9 => Ok(left / right),
         0xaa => Ok(left % right),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a float binary opcode"
         ))),
     }
@@ -3990,7 +3988,7 @@ fn double_binary_result(left: f64, right: f64, opcode: u8) -> Result<f64> {
         0xad => Ok(left * right),
         0xae => Ok(left / right),
         0xaf => Ok(left % right),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a double binary opcode"
         ))),
     }
@@ -4003,7 +4001,7 @@ fn float_2addr_result(left: f32, right: f32, opcode: u8) -> Result<f32> {
         0xc8 => Ok(left * right),
         0xc9 => Ok(left / right),
         0xca => Ok(left % right),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a float/2addr opcode"
         ))),
     }
@@ -4016,7 +4014,7 @@ fn double_2addr_result(left: f64, right: f64, opcode: u8) -> Result<f64> {
         0xcd => Ok(left * right),
         0xce => Ok(left / right),
         0xcf => Ok(left % right),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not a double/2addr opcode"
         ))),
     }
@@ -4173,14 +4171,14 @@ fn int_lit8_result(source: i32, literal: i8, opcode: u8) -> Result<i32> {
         0xda => Ok(source.wrapping_mul(literal)),
         0xdb => {
             if literal == 0 {
-                return Err(WinedroidError::new("DEX div-int/lit8 by zero"));
+                return Err(FenestraError::new("DEX div-int/lit8 by zero"));
             }
 
             Ok(source.wrapping_div(literal))
         }
         0xdc => {
             if literal == 0 {
-                return Err(WinedroidError::new("DEX rem-int/lit8 by zero"));
+                return Err(FenestraError::new("DEX rem-int/lit8 by zero"));
             }
 
             Ok(source.wrapping_rem(literal))
@@ -4191,7 +4189,7 @@ fn int_lit8_result(source: i32, literal: i8, opcode: u8) -> Result<i32> {
         0xe0 => Ok(source.wrapping_shl((literal & 0x1f) as u32)),
         0xe1 => Ok(source.wrapping_shr((literal & 0x1f) as u32)),
         0xe2 => Ok(((source as u32) >> ((literal & 0x1f) as u32)) as i32),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an int/lit8 opcode"
         ))),
     }
@@ -4206,14 +4204,14 @@ fn int_lit16_result(source: i32, literal: i16, opcode: u8) -> Result<i32> {
         0xd2 => Ok(source.wrapping_mul(literal)),
         0xd3 => {
             if literal == 0 {
-                return Err(WinedroidError::new("DEX div-int/lit16 by zero"));
+                return Err(FenestraError::new("DEX div-int/lit16 by zero"));
             }
 
             Ok(source.wrapping_div(literal))
         }
         0xd4 => {
             if literal == 0 {
-                return Err(WinedroidError::new("DEX rem-int/lit16 by zero"));
+                return Err(FenestraError::new("DEX rem-int/lit16 by zero"));
             }
 
             Ok(source.wrapping_rem(literal))
@@ -4221,7 +4219,7 @@ fn int_lit16_result(source: i32, literal: i16, opcode: u8) -> Result<i32> {
         0xd5 => Ok(source & literal),
         0xd6 => Ok(source | literal),
         0xd7 => Ok(source ^ literal),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an int/lit16 opcode"
         ))),
     }
@@ -4235,7 +4233,7 @@ fn branch_target(code: &DexCodeItem, pc: usize, offset: isize) -> Result<usize> 
     let target = pc as isize + offset;
 
     if target < 0 || target as usize >= code.instructions.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX branch target {target} is outside the method"
         )));
     }
@@ -4256,7 +4254,7 @@ fn read_packed_switch_target(
     let ident = read_code_unit(code, payload_pc)?;
 
     if ident != 0x0100 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX packed-switch payload at instruction {payload_pc} has invalid ident 0x{ident:04x}"
         )));
     }
@@ -4288,7 +4286,7 @@ fn read_sparse_switch_target(
     let ident = read_code_unit(code, payload_pc)?;
 
     if ident != 0x0200 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX sparse-switch payload at instruction {payload_pc} has invalid ident 0x{ident:04x}"
         )));
     }
@@ -4324,7 +4322,7 @@ fn fill_array_data(
     let ident = read_code_unit(code, payload_pc)?;
 
     if ident != 0x0300 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX fill-array-data payload at instruction {payload_pc} has invalid ident 0x{ident:04x}"
         )));
     }
@@ -4334,7 +4332,7 @@ fn fill_array_data(
     let data_pc = payload_pc + 4;
     let byte_count = element_width
         .checked_mul(size)
-        .ok_or_else(|| WinedroidError::new("DEX fill-array-data payload is too large"))?;
+        .ok_or_else(|| FenestraError::new("DEX fill-array-data payload is too large"))?;
     let required_code_units = byte_count.div_ceil(2);
     require_code_range(
         code,
@@ -4352,7 +4350,7 @@ fn fill_array_data(
             value,
             array: array.clone(),
             index: i32::try_from(index).map_err(|_| {
-                WinedroidError::new("DEX fill-array-data index is outside i32 range")
+                FenestraError::new("DEX fill-array-data index is outside i32 range")
             })?,
         })?;
     }
@@ -4379,7 +4377,7 @@ fn read_fill_array_element(
         8 => Ok(DexValue::Long(
             read_payload_u64(code, data_pc, byte_offset)? as i64,
         )),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "DEX fill-array-data element width {element_width} is not supported"
         ))),
     }
@@ -4500,7 +4498,7 @@ fn read_new_array(
     let size = frame.read_int(size_register)?;
 
     if size < 0 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX new-array size is negative\nsize register: v{size_register}\nsize: {size}"
         )));
     }
@@ -4527,7 +4525,7 @@ fn read_filled_new_array_range(
 
     for offset in 0..value_count {
         let register = first_register.checked_add(offset).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "filled-new-array/range register range overflows\nfirst register: v{first_register}\nvalue count: {value_count}"
             ))
         })?;
@@ -4624,7 +4622,7 @@ fn read_five_register_invocation_frame<'a>(
     let argument_count = ((instruction >> 12) & 0x0f) as usize;
 
     if argument_count > 5 {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX invoke argument count {argument_count} is too large for format 35c"
         )));
     }
@@ -4668,7 +4666,7 @@ fn read_range_invocation_frame<'a>(
     for offset in 0..argument_count {
         let register = first_argument_register
             .checked_add(offset)
-            .ok_or_else(|| WinedroidError::new("DEX invoke/range argument register overflow"))?;
+            .ok_or_else(|| FenestraError::new("DEX invoke/range argument register overflow"))?;
         argument_registers.push(register);
     }
 
@@ -4688,7 +4686,7 @@ fn five_register_invoke_kind(opcode: u8) -> Result<DexInvokeKind> {
         0x70 => Ok(DexInvokeKind::Direct),
         0x71 => Ok(DexInvokeKind::Static),
         0x72 => Ok(DexInvokeKind::Interface),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an invoke opcode"
         ))),
     }
@@ -4701,7 +4699,7 @@ fn range_invoke_kind(opcode: u8) -> Result<DexInvokeKind> {
         0x76 => Ok(DexInvokeKind::Direct),
         0x77 => Ok(DexInvokeKind::Static),
         0x78 => Ok(DexInvokeKind::Interface),
-        _ => Err(WinedroidError::new(format!(
+        _ => Err(FenestraError::new(format!(
             "opcode 0x{opcode:02x} is not an invoke/range opcode"
         ))),
     }
@@ -4717,7 +4715,7 @@ fn initialize_parameter_registers(
     }
 
     if code.ins_size > code.registers_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX code item has {} input register(s) but only {} total register(s)",
             code.ins_size, code.registers_size
         )));
@@ -4727,7 +4725,7 @@ fn initialize_parameter_registers(
 
     if let Some(arguments) = initial_arguments {
         if arguments.len() != code.ins_size as usize {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "DEX method expects {} input register(s), got {} argument value(s)",
                 code.ins_size,
                 arguments.len()
@@ -4758,14 +4756,14 @@ pub(crate) fn frame_from_invocation_arguments(
     invocation: &DexInvocationFrame<'_>,
 ) -> Result<DexFrame> {
     if invocation.argument_count() != code.ins_size as usize {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX method expects {} input register(s), got {} argument value(s)",
             code.ins_size,
             invocation.argument_count()
         )));
     }
     if code.ins_size > code.registers_size {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX code item has {} input register(s) but only {} total register(s)",
             code.ins_size, code.registers_size
         )));
@@ -4787,7 +4785,7 @@ fn read_next_code_unit(code: &DexCodeItem, pc: usize) -> Result<u16> {
 
 fn read_code_unit(code: &DexCodeItem, pc: usize) -> Result<u16> {
     code.instructions.get(pc).copied().ok_or_else(|| {
-        WinedroidError::new(format!(
+        FenestraError::new(format!(
             "DEX instruction at {pc} extends past the end of the method"
         ))
     })
@@ -4800,13 +4798,13 @@ fn require_code_range(
     description: &str,
 ) -> Result<()> {
     let Some(end) = pc.checked_add(code_units) else {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX {description} range is too large"
         )));
     };
 
     if end > code.instructions.len() {
-        return Err(WinedroidError::new(format!(
+        return Err(FenestraError::new(format!(
             "DEX {description} at {pc} extends past the end of the method"
         )));
     }
@@ -7279,7 +7277,7 @@ mod tests {
 
     impl DexInvocationHandler for LongFieldReadHandler {
         fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-            Err(WinedroidError::new(
+            Err(FenestraError::new(
                 "LongFieldReadHandler does not support invocation",
             ))
         }

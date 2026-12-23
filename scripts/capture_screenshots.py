@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Capture reproducible headless PNG screenshots from an APK using winedroid."
+        description="Capture reproducible headless PNG screenshots from an APK using aesopfenestra."
     )
     parser.add_argument("apk", help="Path to the .apk file to launch")
     parser.add_argument(
@@ -38,16 +38,16 @@ def parse_args() -> argparse.Namespace:
         "--timeout-ms",
         type=int,
         default=15000,
-        help="WINEDROID_WINDOW_AUTOCLOSE_MS timeout in milliseconds (default: 15000)",
+        help="AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS timeout in milliseconds (default: 15000)",
     )
     parser.add_argument(
         "--bin",
-        help="Path to winedroid binary (defaults to <repo>/target/release/winedroid)",
+        help="Path to aesopfenestra binary (defaults to <repo>/target/release/aesopfenestra)",
     )
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Run with WINEDROID_STRICT=1",
+        help="Run with AESOP_FENESTRA_STRICT=1",
     )
     parser.add_argument(
         "--r2-bucket",
@@ -66,7 +66,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def ensure_binary(repo_root: Path, explicit: str | None) -> Path:
-    binary = Path(explicit).resolve() if explicit else repo_root / "target" / "release" / "winedroid"
+    binary = Path(explicit).resolve() if explicit else repo_root / "target" / "release" / "aesopfenestra"
     if binary.is_file():
         return binary
     print(f"Building release binary at {binary}...", file=sys.stderr)
@@ -76,7 +76,7 @@ def ensure_binary(repo_root: Path, explicit: str | None) -> Path:
         check=True,
     )
     if not binary.is_file():
-        raise SystemExit(f"winedroid binary not found after build: {binary}")
+        raise SystemExit(f"aesopfenestra binary not found after build: {binary}")
     return binary
 
 
@@ -125,7 +125,7 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     binary = ensure_binary(repo_root, args.bin)
 
-    prefix_dir = Path(tempfile.mkdtemp(prefix="winedroid-shots-"))
+    prefix_dir = Path(tempfile.mkdtemp(prefix="aesopfenestra-shots-"))
     generated_script: Path | None = None
     try:
         if args.script:
@@ -140,15 +140,15 @@ def main() -> int:
 
         before = {p.name for p in out_dir.glob("*.png")}
         env = os.environ.copy()
-        env["WINEDROID_PREFIX"] = str(prefix_dir / "prefix")
-        env["WINEDROID_HEADLESS"] = "1"
-        env["WINEDROID_AUDIO_BACKEND"] = "null"
-        env["WINEDROID_AUTOMATION_SCRIPT"] = str(script_path)
-        env["WINEDROID_WINDOW_AUTOCLOSE_MS"] = str(args.timeout_ms)
+        env["AESOP_FENESTRA_PREFIX"] = str(prefix_dir / "prefix")
+        env["AESOP_FENESTRA_HEADLESS"] = "1"
+        env["AESOP_FENESTRA_AUDIO_BACKEND"] = "null"
+        env["AESOP_FENESTRA_AUTOMATION_SCRIPT"] = str(script_path)
+        env["AESOP_FENESTRA_WINDOW_AUTOCLOSE_MS"] = str(args.timeout_ms)
         if args.strict:
-            env["WINEDROID_STRICT"] = "1"
+            env["AESOP_FENESTRA_STRICT"] = "1"
         else:
-            env.pop("WINEDROID_STRICT", None)
+            env.pop("AESOP_FENESTRA_STRICT", None)
 
         proc = subprocess.run(
             [str(binary), str(apk_path)],
@@ -160,7 +160,7 @@ def main() -> int:
         if proc.returncode != 0:
             sys.stderr.write(proc.stdout)
             sys.stderr.write(proc.stderr)
-            print(f"error: winedroid exited with status {proc.returncode}", file=sys.stderr)
+            print(f"error: aesopfenestra exited with status {proc.returncode}", file=sys.stderr)
             return proc.returncode
 
         captured = sorted(

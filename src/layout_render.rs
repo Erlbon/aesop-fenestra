@@ -5,7 +5,7 @@ use crate::apk::CachedApk;
 use crate::binary_xml::XmlEndElement;
 use crate::binary_xml::{XmlAttribute, XmlEvent, XmlStartElement, XmlValue};
 use crate::dex_run::DexViewSnapshot;
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 use crate::resource_table::{self, ResourceFile};
 
 const MAX_INCLUDE_DEPTH: usize = 16;
@@ -2681,7 +2681,7 @@ pub(crate) mod tests {
             .expect("system clock should be after Unix epoch")
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "winedroid-{label}-{}-{unique}.apk",
+            "aesopfenestra-{label}-{}-{unique}.apk",
             std::process::id()
         ));
         let file = std::fs::File::create(&path).expect("test APK should be created");
@@ -3381,7 +3381,7 @@ pub(crate) mod tests {
             .expect("system clock should be after Unix epoch")
             .as_nanos();
         let apk_path = std::env::temp_dir().join(format!(
-            "winedroid-qualified-drawable-{}-{unique}.apk",
+            "aesopfenestra-qualified-drawable-{}-{unique}.apk",
             std::process::id()
         ));
         let apk_file = std::fs::File::create(&apk_path).expect("test APK should be created");
@@ -3462,7 +3462,7 @@ pub(crate) mod tests {
             .expect("system clock should be after Unix epoch")
             .as_nanos();
         let apk_path = std::env::temp_dir().join(format!(
-            "winedroid-aliased-shape-{}-{unique}.apk",
+            "aesopfenestra-aliased-shape-{}-{unique}.apk",
             std::process::id()
         ));
         let apk_file = std::fs::File::create(&apk_path).expect("test APK should be created");

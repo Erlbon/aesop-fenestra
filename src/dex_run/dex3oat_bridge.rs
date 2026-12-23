@@ -17,7 +17,7 @@ use crate::dex_interpreter::{
     interpret_code_with_initial_arguments_in_context, DexExecutionResult, DexInvocation,
     DexInvocationHandler, DexInvocationResult, DexValue,
 };
-use crate::error::{Result, WinedroidError};
+use crate::error::{FenestraError, Result};
 
 // cite: art inliner.cc#kMaximumNumberOfCumulatedDexRegisters
 pub(super) const INLINE_REGISTER_BUDGET: u16 = 48;
@@ -1237,7 +1237,7 @@ struct DeoptOnCall;
 
 impl DexInvocationHandler for DeoptOnCall {
     fn invoke(&mut self, _invocation: DexInvocation) -> Result<DexInvocationResult> {
-        Err(WinedroidError::new("dex3oat live-diff reached a call"))
+        Err(FenestraError::new("dex3oat live-diff reached a call"))
     }
 }
 

@@ -1624,7 +1624,7 @@ impl GuestIoFixture {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "winedroid-java-io-{name}-{}-{id}",
+            "aesopfenestra-java-io-{name}-{}-{id}",
             std::process::id()
         ));
         let private = root.join("apps/com.example/data");

@@ -256,7 +256,7 @@ impl dyn FrameworkVm + '_ {
             && proto_descriptor == "(Ljava/lang/Object;)Ljava/lang/String;"
         {
             if invocation.arguments.len() != 1 {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "String.valueOf(Object) expected 1 argument, got {}",
                     invocation.arguments.len()
                 )));
@@ -655,7 +655,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         if invocation.arguments.len() != 2 {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "StringBuilder.append(Object) expected 2 arguments, got {}",
                 invocation.arguments.len()
             )));
@@ -666,9 +666,7 @@ impl dyn FrameworkVm + '_ {
 
         self.append_string_builder_text(builder, &appended)
             .ok_or_else(|| {
-                WinedroidError::new(
-                    "StringBuilder.append(Object) could not append to builder state",
-                )
+                FenestraError::new("StringBuilder.append(Object) could not append to builder state")
             })
     }
 
@@ -678,7 +676,7 @@ impl dyn FrameworkVm + '_ {
             DexValue::Null | DexValue::Int(0) => return Ok("null".to_owned()),
             DexValue::Object(_) | DexValue::Reference(_) => {}
             DexValue::Uninitialized | DexValue::Int(_) | DexValue::Long(_) | DexValue::Float(_) => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "StringBuilder.append(Object) requires an object-like value\nargument: {value}"
                 )));
             }
@@ -689,7 +687,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         self.object_value_to_string(value).ok_or_else(|| {
-            WinedroidError::new(format!(
+            FenestraError::new(format!(
                 "StringBuilder.append(Object) could not stringify object\nargument: {value}"
             ))
         })
@@ -707,26 +705,26 @@ impl dyn FrameworkVm + '_ {
                 .char_sequence_text(&value)
                 .or_else(|| self.object_value_to_string(&value))
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "Object.toString returned a non-string value\nreceiver: {receiver}\nvalue: {value}"
                     ))
                 }),
             DexExecutionResult::Int(value) => self
                 .object_value_to_string(&DexValue::Int(value))
                 .ok_or_else(|| {
-                    WinedroidError::new(format!(
+                    FenestraError::new(format!(
                         "Object.toString returned a non-string value\nreceiver: {receiver}\nvalue: {value}"
                     ))
                 }),
-            DexExecutionResult::Void => Err(WinedroidError::new(format!(
+            DexExecutionResult::Void => Err(FenestraError::new(format!(
                 "Object.toString returned void\nreceiver: {receiver}"
             ))),
-            DexExecutionResult::Throw(exception) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "Object.toString threw while appending to StringBuilder\nreceiver: {receiver}\nexception: {exception}"
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Object.toString parked while appending to StringBuilder\nreceiver: {receiver}"
                 )))
             }
@@ -779,13 +777,13 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Int(_)
             | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(WinedroidError::new(format!(
+            | DexExecutionResult::Throw(_) => Err(FenestraError::new(format!(
                 "Dialog lifecycle method did not return void\nmethod: {}\nresult: {result}",
                 resolved.method.display_signature()
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "Dialog lifecycle method did not return void\nmethod: {}\nresult: parked",
                     resolved.method.display_signature()
                 )))
@@ -805,7 +803,7 @@ impl dyn FrameworkVm + '_ {
             .and_then(|()| self.dispatch_dialog_lifecycle_method(&dialog, "onStart", "()V", depth));
         if lifecycle.is_err() {
             self.dialog_show_with_overlay(invocation, true)
-                .ok_or_else(|| WinedroidError::new("Dialog.show() received invalid arguments"))?;
+                .ok_or_else(|| FenestraError::new("Dialog.show() received invalid arguments"))?;
             return Ok(());
         }
 
@@ -817,7 +815,7 @@ impl dyn FrameworkVm + '_ {
             .is_some_and(|desc| self.load_class(desc).is_some());
 
         self.dialog_show_with_overlay(invocation, !is_runtime_view_content)
-            .ok_or_else(|| WinedroidError::new("Dialog.show() received invalid arguments"))?;
+            .ok_or_else(|| FenestraError::new("Dialog.show() received invalid arguments"))?;
 
         if !is_runtime_view_content {
             return Ok(());
@@ -843,7 +841,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.is_empty() {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Dialog.dismiss() expected a receiver argument",
             ));
         }
@@ -863,7 +861,7 @@ impl dyn FrameworkVm + '_ {
 
         let content_view = self.dialog_content_view(invocation);
         self.dialog_dismiss(invocation, content_view.as_ref())
-            .ok_or_else(|| WinedroidError::new("Dialog.dismiss() received invalid arguments"))?;
+            .ok_or_else(|| FenestraError::new("Dialog.dismiss() received invalid arguments"))?;
 
         if let Some(listener) = self.dialog_on_dismiss_listener(&dialog) {
             if dex_value_is_object_like(&listener) {
@@ -888,12 +886,12 @@ impl dyn FrameworkVm + '_ {
                         DexExecutionResult::Void => {}
                         DexExecutionResult::Parked(execution) => {
                             self.discard_parked_execution(&execution);
-                            return Err(WinedroidError::new(
+                            return Err(FenestraError::new(
                                 "Dialog.OnDismissListener parked without a guest-thread scheduler",
                             ));
                         }
                         result => {
-                            return Err(WinedroidError::new(format!(
+                            return Err(FenestraError::new(format!(
                                 "Dialog.OnDismissListener did not complete normally\nresult: {result}"
                             )));
                         }
@@ -912,7 +910,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         if invocation.arguments.is_empty() {
-            return Err(WinedroidError::new(
+            return Err(FenestraError::new(
                 "Dialog.cancel() expected a receiver argument",
             ));
         }
@@ -942,12 +940,12 @@ impl dyn FrameworkVm + '_ {
                             DexExecutionResult::Void => {}
                             DexExecutionResult::Parked(execution) => {
                                 self.discard_parked_execution(&execution);
-                                return Err(WinedroidError::new(
+                                return Err(FenestraError::new(
                                     "Dialog.OnCancelListener parked without a guest-thread scheduler",
                                 ));
                             }
                             result => {
-                                return Err(WinedroidError::new(format!(
+                                return Err(FenestraError::new(format!(
                                     "Dialog.OnCancelListener did not complete normally\nresult: {result}"
                                 )));
                             }
@@ -965,7 +963,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(view) = invocation.arguments.get(1).cloned() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "Activity.setContentView(View) expected a view argument, got {} arguments",
                 invocation.arguments.len()
             )));
@@ -973,7 +971,7 @@ impl dyn FrameworkVm + '_ {
         let was_attached = self.view_value_is_attached_to_window(&view);
 
         self.activity_set_content_view(invocation).ok_or_else(|| {
-            WinedroidError::new("Activity.setContentView(View) received invalid arguments")
+            FenestraError::new("Activity.setContentView(View) received invalid arguments")
         })?;
 
         if !was_attached && self.view_value_is_attached_to_window(&view) {
@@ -990,7 +988,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let Some(child) = invocation.arguments.get(1).cloned() else {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup.addView expected a child view argument, got {} arguments",
                 invocation.arguments.len()
             )));
@@ -1006,14 +1004,13 @@ impl dyn FrameworkVm + '_ {
                 self.view_group_add_view_at_index(invocation, true)
             }
             descriptor => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "unsupported ViewGroup.addView descriptor in attach dispatch: {descriptor}"
                 )));
             }
         };
 
-        stored
-            .ok_or_else(|| WinedroidError::new("ViewGroup.addView received invalid arguments"))?;
+        stored.ok_or_else(|| FenestraError::new("ViewGroup.addView received invalid arguments"))?;
 
         if !was_attached && self.view_value_is_attached_to_window(&child) {
             self.dispatch_view_attached_to_window(&child, depth)?;
@@ -1024,13 +1021,13 @@ impl dyn FrameworkVm + '_ {
 
     fn view_group_remove_all_views_checked(&self, invocation: &DexInvocation) -> Result<()> {
         self.view_group_remove_all_views(invocation).ok_or_else(|| {
-            WinedroidError::new("ViewGroup.removeAllViews received invalid arguments")
+            FenestraError::new("ViewGroup.removeAllViews received invalid arguments")
         })
     }
 
     fn view_group_draw_child(&self, invocation: &DexInvocation, depth: usize) -> Result<i32> {
         if !matches!(invocation.arguments.len(), 4 | 5) {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup.drawChild expected receiver, Canvas, child View, and drawing time; got {} arguments",
                 invocation.arguments.len()
             )));
@@ -1042,7 +1039,7 @@ impl dyn FrameworkVm + '_ {
             || !dex_value_is_object_like(canvas)
             || !dex_value_is_object_like(child)
         {
-            return Err(WinedroidError::new(format!(
+            return Err(FenestraError::new(format!(
                 "ViewGroup.drawChild requires object-backed receiver, Canvas, and child View\nreceiver: {}\ncanvas: {}\nchild: {}",
                 invocation.arguments[0], canvas, child
             )));

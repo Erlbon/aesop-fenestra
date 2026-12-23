@@ -838,7 +838,8 @@ fn sqlite_blob_values_round_trip_through_bind_and_cursor_rows() {
     // cite: frameworks-base SQLiteProgram.java#bindBlob, CursorWindow.java#getBlob
     let program = DexProgram::new(Vec::new());
     let database = DexValue::Reference(Rc::from("database"));
-    let directory = std::env::temp_dir().join(format!("winedroid-job-blob-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-job-blob-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     program
         .fw()
@@ -967,7 +968,7 @@ fn signature_bytes(program: &DexProgram, signature: &DexValue) -> Vec<DexValue> 
 // cite: frameworks-base Signature.java#toByteArray, equals
 #[test]
 fn get_package_info_answers_other_installed_packages_with_version_and_signature() {
-    let directory = std::env::temp_dir().join(format!("winedroid-pm-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("aesopfenestra-pm-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let certificate = b"certificate-one";
     let mut program = DexProgram::new(Vec::new());
@@ -1055,7 +1056,8 @@ fn get_package_info_answers_other_installed_packages_with_version_and_signature(
 // cite: frameworks-base PackageInfo.java#packageName, versionCode
 #[test]
 fn get_installed_packages_lists_every_installed_package() {
-    let directory = std::env::temp_dir().join(format!("winedroid-pm-list-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-pm-list-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![
@@ -1106,7 +1108,7 @@ fn get_installed_packages_lists_every_installed_package() {
 #[test]
 fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
     let directory =
-        std::env::temp_dir().join(format!("winedroid-pm-launch-{}", std::process::id()));
+        std::env::temp_dir().join(format!("aesopfenestra-pm-launch-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut program = DexProgram::new(Vec::new());
     let mut installed = installed_package("com.example.other", "7", b"c", &directory);
@@ -1168,7 +1170,8 @@ fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
 // cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
 #[test]
 fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
-    let directory = std::env::temp_dir().join(format!("winedroid-pm-start-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-pm-start-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut program = DexProgram::new(Vec::new());
     program.package_name = Some("com.example.own".to_owned());
@@ -1204,7 +1207,7 @@ fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
 #[test]
 fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {
     let directory =
-        std::env::temp_dir().join(format!("winedroid-pm-missing-{}", std::process::id()));
+        std::env::temp_dir().join(format!("aesopfenestra-pm-missing-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![installed_package(
@@ -1240,7 +1243,8 @@ fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing
 // cite: frameworks-base ApplicationInfo.java#uid
 #[test]
 fn package_uid_drives_my_uid_calling_uid_packages_for_uid_and_application_info() {
-    let directory = std::env::temp_dir().join(format!("winedroid-pm-uid-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-pm-uid-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut own = installed_package("com.example.own", "1", b"a", &directory);
     own.uid = Some(10003);
@@ -1316,7 +1320,8 @@ fn package_uid_drives_my_uid_calling_uid_packages_for_uid_and_application_info()
 // cite: frameworks-base PackageInfo.java#getLongVersionCode, composeLongVersionCode
 #[test]
 fn package_info_long_version_code_composes_major_and_minor() {
-    let directory = std::env::temp_dir().join(format!("winedroid-pm-long-{}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-pm-long-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![installed_package(

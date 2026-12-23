@@ -381,7 +381,7 @@ pub(super) fn display_runtime_canvas_frames(values: &[dex_run::DexRuntimeCanvasF
 }
 
 pub(super) fn runtime_canvas_frame_summary_suffix(ops: &[dex_run::DexRuntimeCanvasOp]) -> String {
-    if env::var_os("WINEDROID_RUNTIME_CANVAS_OP_SUMMARY").is_none() {
+    if env::var_os("AESOP_FENESTRA_RUNTIME_CANVAS_OP_SUMMARY").is_none() {
         return String::new();
     }
 
@@ -581,7 +581,7 @@ pub(super) fn print_session_header(
         "best-effort"
     };
     println!(
-        "winedroid {} | {} | {mode}",
+        "aesopfenestra {} | {} | {mode}",
         env!("CARGO_PKG_VERSION"),
         native_plan.host
     );

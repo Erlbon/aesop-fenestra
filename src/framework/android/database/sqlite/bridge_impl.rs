@@ -83,7 +83,7 @@ impl dyn FrameworkVm + '_ {
 
     fn sqlite_writable_database(&self, invocation: &DexInvocation) -> Result<DexValue> {
         let helper = invocation.arguments.first().ok_or_else(|| {
-            WinedroidError::new("SQLiteOpenHelper.getWritableDatabase missing receiver")
+            FenestraError::new("SQLiteOpenHelper.getWritableDatabase missing receiver")
         })?;
         let database = sqlite_writable_database_reference(helper);
         let database_name =
@@ -91,7 +91,7 @@ impl dyn FrameworkVm + '_ {
                 Some(DexValue::String(name)) => Some(name),
                 Some(DexValue::Null) | Some(DexValue::Int(0)) | None => None,
                 Some(value) => {
-                    return Err(WinedroidError::new(format!(
+                    return Err(FenestraError::new(format!(
                         "SQLiteOpenHelper database name is not a string\nvalue: {value}"
                     )))
                 }
@@ -99,7 +99,7 @@ impl dyn FrameworkVm + '_ {
         let context = self
             .read_stored_instance_field(helper, &sqlite_open_helper_context_field())
             .ok_or_else(|| {
-                WinedroidError::new("SQLiteOpenHelper has no Context storage identity")
+                FenestraError::new("SQLiteOpenHelper has no Context storage identity")
             })?;
         self.register_sqlite_database_name(&database, &context, database_name.as_deref())?;
 
@@ -128,14 +128,14 @@ impl dyn FrameworkVm + '_ {
         {
             DexValue::Int(version) => version,
             value => {
-                return Err(WinedroidError::new(format!(
+                return Err(FenestraError::new(format!(
                     "SQLiteOpenHelper version is not an int\nvalue: {value}"
                 )))
             }
         };
         let current_version = self
             .sqlite_database_user_version(database)
-            .ok_or_else(|| WinedroidError::new("failed to read SQLite user_version"))?;
+            .ok_or_else(|| FenestraError::new("failed to read SQLite user_version"))?;
 
         self.execute_optional_sqlite_open_helper_method(helper, database, "onConfigure")?;
         if current_version == 0 {
@@ -159,7 +159,7 @@ impl dyn FrameworkVm + '_ {
         }
         if requested_version > 0 {
             self.sqlite_set_database_user_version(database, requested_version)
-                .ok_or_else(|| WinedroidError::new("failed to update SQLite user_version"))?;
+                .ok_or_else(|| FenestraError::new("failed to update SQLite user_version"))?;
         }
         self.execute_optional_sqlite_open_helper_method(helper, database, "onOpen")?;
         self.framework()
@@ -203,7 +203,7 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Void => Ok(true),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "SQLiteOpenHelper lifecycle method threw\nclass: {class_descriptor}\nmethod: {}\nthrowable: {}{}",
                 method.display_signature(),
                 value,
@@ -211,12 +211,12 @@ impl dyn FrameworkVm + '_ {
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "SQLiteOpenHelper lifecycle method parked without a guest-thread scheduler\nclass: {class_descriptor}\nmethod: {}",
                     method.display_signature()
                 )))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "SQLiteOpenHelper lifecycle method returned a value\nclass: {class_descriptor}\nmethod: {}\nresult: {result}",
                 method.display_signature()
             ))),
@@ -266,7 +266,7 @@ impl dyn FrameworkVm + '_ {
 
         match result {
             DexExecutionResult::Void => Ok(true),
-            DexExecutionResult::Throw(value) => Err(WinedroidError::new(format!(
+            DexExecutionResult::Throw(value) => Err(FenestraError::new(format!(
                 "SQLiteOpenHelper lifecycle method threw\nclass: {class_descriptor}\nmethod: {}\nthrowable: {}{}",
                 method.display_signature(),
                 value,
@@ -274,12 +274,12 @@ impl dyn FrameworkVm + '_ {
             ))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
-                Err(WinedroidError::new(format!(
+                Err(FenestraError::new(format!(
                     "SQLiteOpenHelper lifecycle method parked without a guest-thread scheduler\nclass: {class_descriptor}\nmethod: {}",
                     method.display_signature()
                 )))
             }
-            result => Err(WinedroidError::new(format!(
+            result => Err(FenestraError::new(format!(
                 "SQLiteOpenHelper lifecycle method returned a value\nclass: {class_descriptor}\nmethod: {}\nresult: {result}",
                 method.display_signature()
             ))),
@@ -340,7 +340,7 @@ impl dyn FrameworkVm + '_ {
             None => Vec::new(),
         };
 
-        if std::env::var_os("WINEDROID_SQLITE_TRACE").is_some() {
+        if std::env::var_os("AESOP_FENESTRA_SQLITE_TRACE").is_some() {
             eprintln!(
                 "SQLite execSQL: database={} sql=`{}` binds={}",
                 map_identity_key(&invocation.arguments[0]),
@@ -453,7 +453,7 @@ impl dyn FrameworkVm + '_ {
         let statement = &invocation.arguments[0];
         let sql = self.sqlite_statement_sql(statement)?;
 
-        if std::env::var_os("WINEDROID_SQLITE_TRACE").is_some() {
+        if std::env::var_os("AESOP_FENESTRA_SQLITE_TRACE").is_some() {
             eprintln!("SQLite statement execute: sql=`{sql}`");
         }
 
@@ -606,7 +606,7 @@ impl dyn FrameworkVm + '_ {
                     bind_args.len(),
                 )
             };
-        if std::env::var_os("WINEDROID_SQLITE_TRACE").is_some() {
+        if std::env::var_os("AESOP_FENESTRA_SQLITE_TRACE").is_some() {
             eprintln!(
                 "SQLite rawQuery: database={} query=`{}` binds={} columns={} rows={}",
                 map_identity_key(&invocation.arguments[0]),

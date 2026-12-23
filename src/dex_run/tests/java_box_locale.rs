@@ -773,7 +773,7 @@ fn builtin_long_get_long_returns_default_for_missing_property() {
         },
     };
     let invocation = test_invocation(vec![
-        DexValue::String(std::rc::Rc::from("winedroid.missing.long")),
+        DexValue::String(std::rc::Rc::from("aesopfenestra.missing.long")),
         DexValue::Long(1000),
         DexValue::Long(1000),
     ]);
