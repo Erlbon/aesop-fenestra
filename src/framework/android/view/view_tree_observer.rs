@@ -53,6 +53,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/view/ViewTreeObserver$OnScrollChangedListener;)V",
                 handler: remove_on_scroll_changed_listener,
             },
+            // cite: frameworks-base ViewTreeObserver.java#dispatchOnScrollChanged
+            MethodSpec {
+                name: "dispatchOnScrollChanged",
+                proto: "()V",
+                handler: dispatch_on_scroll_changed,
+            },
             // cite: frameworks-base ViewTreeObserver.java#addOnPreDrawListener
             MethodSpec {
                 name: "addOnPreDrawListener",
@@ -221,6 +227,32 @@ fn remove_on_scroll_changed_listener(
         .vm()
         .remove_view_tree_observer_scroll_changed_listener(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn dispatch_on_scroll_changed(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(observer) = call.arg(0) else {
+        return Ok(None);
+    };
+    let listeners = call
+        .view()
+        .view_tree_scroll_changed_listeners
+        .get(&call.value_identity_key(observer))
+        .cloned()
+        .unwrap_or_default();
+    for listener in listeners {
+        call.vm().dispatch_optional_object_void_method(
+            &listener,
+            "onScrollChanged",
+            crate::dex::DexProto {
+                shorty: "V".to_owned(),
+                return_type: "V".to_owned(),
+                parameters: Vec::new(),
+            },
+            Vec::new(),
+            call.depth(),
+        )?;
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn add_on_pre_draw_listener(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

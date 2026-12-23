@@ -72,7 +72,7 @@ impl DexProgram {
         depth: usize,
         caller_class: Option<&str>,
     ) -> Result<Option<DexExecutionResult>> {
-        let mut current = self.superclass_descriptor(&method.class_descriptor);
+        let mut current = Some(method.class_descriptor.clone());
         let mut candidate: Option<DexMethodId> = None;
         while let Some(class_descriptor) = current {
             let target = candidate.get_or_insert_with(|| DexMethodId {

@@ -86,18 +86,19 @@ fn is_running(program: &DexProgram, animator: &DexValue) -> DexExecutionResult {
 }
 
 // cite: frameworks-base ValueAnimator.java#animateBasedOnTime, animateValue, endAnimation
+// cite: frameworks-base DecelerateInterpolator.java#getInterpolation
 #[test]
 fn value_animator_follows_frame_time_from_start_to_end() {
     let program = DexProgram::new(Vec::new());
     let animator = float_animator(&program);
-    let linear = object(90, "Landroid/view/animation/LinearInterpolator;");
+    let decelerate = object(90, "Landroid/view/animation/DecelerateInterpolator;");
     call(
         &program,
         ANIMATOR,
         "setInterpolator",
         "V",
         &["Landroid/animation/TimeInterpolator;"],
-        vec![animator.clone(), linear],
+        vec![animator.clone(), decelerate],
     );
     call(
         &program,
@@ -111,7 +112,7 @@ fn value_animator_follows_frame_time_from_start_to_end() {
     frame(&program, ANIMATOR, &animator, 1000);
     assert_eq!(animated_value(&program, &animator), boxed_float(0.0));
     frame(&program, ANIMATOR, &animator, 1150);
-    assert_eq!(animated_value(&program, &animator), boxed_float(5.0));
+    assert_eq!(animated_value(&program, &animator), boxed_float(7.5));
     assert_eq!(is_running(&program, &animator), DexExecutionResult::Int(1));
     frame(&program, ANIMATOR, &animator, 1400);
     assert_eq!(animated_value(&program, &animator), boxed_float(10.0));
@@ -230,5 +231,48 @@ fn view_returns_the_delegate_it_was_given_and_is_not_a_text_editor() {
             vec![view],
         ),
         DexExecutionResult::Int(0)
+    );
+}
+
+// cite: frameworks-base ViewPropertyAnimator.java#alpha, startAnimation
+#[test]
+fn main_loop_drives_a_view_property_animator() {
+    let program = DexProgram::new(Vec::new());
+    let view = object(94, "Landroid/view/View;");
+    let DexExecutionResult::Value(animator) = call(
+        &program,
+        "Landroid/view/View;",
+        "animate",
+        VIEW_ANIMATOR,
+        &[],
+        vec![view.clone()],
+    ) else {
+        panic!("animate returned no animator");
+    };
+    call(
+        &program,
+        VIEW_ANIMATOR,
+        "alpha",
+        VIEW_ANIMATOR,
+        &["F"],
+        vec![animator, DexValue::Float(0.0)],
+    );
+
+    for _ in 0..60 {
+        program
+            .dispatch_pending_main_loop_with_budget(100, 100, 0, 1, None)
+            .expect("main loop");
+    }
+
+    assert_eq!(
+        call(
+            &program,
+            "Landroid/view/View;",
+            "getAlpha",
+            "F",
+            &[],
+            vec![view]
+        ),
+        DexExecutionResult::Value(DexValue::Float(0.0))
     );
 }

@@ -5086,29 +5086,20 @@ impl DexProgram {
                 argument_registers: smallvec::SmallVec::new(),
                 arguments: smallvec::SmallVec::from_vec(initial_arguments),
             };
-            let framework_result = match self.invoke_registered_framework_method(
+            match self.invoke_builtin_method_in_hierarchy_at_depth(
                 &method,
-                Some(&invocation),
+                &invocation,
                 depth + 1,
                 None,
             )? {
                 Some(result) => result,
-                None => match self.invoke_builtin_method_in_hierarchy_at_depth(
-                    &method,
-                    &invocation,
-                    depth + 1,
-                    None,
-                )? {
-                    Some(result) => result,
-                    None => {
-                        return Err(WinedroidError::new(format!(
-                            "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: adapter method dispatch",
-                            method.proto.descriptor()
-                        )));
-                    }
-                },
-            };
-            framework_result
+                None => {
+                    return Err(WinedroidError::new(format!(
+                        "{context} method was not found\nclass: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: adapter method dispatch",
+                        method.proto.descriptor()
+                    )));
+                }
+            }
         };
 
         match result {
@@ -5162,11 +5153,6 @@ impl DexProgram {
             argument_registers: smallvec::SmallVec::new(),
             arguments: smallvec::SmallVec::from_vec(initial_arguments),
         };
-        if let Some(result) =
-            self.invoke_registered_framework_method(&method, Some(&invocation), depth + 1, None)?
-        {
-            return Ok(result);
-        }
         self.invoke_builtin_method_in_hierarchy_at_depth(&method, &invocation, depth + 1, None)?
             .ok_or_else(|| {
                 WinedroidError::new(format!(

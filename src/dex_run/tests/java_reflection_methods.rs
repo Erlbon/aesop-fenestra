@@ -304,3 +304,22 @@ fn class_get_method_finds_is_record_on_class() {
         ))))
     );
 }
+
+// cite: libcore Method.java#invoke
+#[test]
+fn method_invoke_runs_a_static_framework_method_with_a_const_zero_receiver() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexValue::Reference(Rc::from(
+        "Ljava/lang/reflect/Method;:Landroid/os/Handler;:createAsync:(Landroid/os/Looper;)Landroid/os/Handler;",
+    ));
+    let looper = DexValue::Reference(Rc::from("Landroid/os/Looper;:main"));
+    let arguments = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), vec![looper]);
+    let result = program
+        .fw()
+        .reflect_method_invoke_dex(
+            &test_invocation(vec![method, DexValue::Int(0), arguments]),
+            0,
+        )
+        .expect("invoke should execute");
+    assert!(matches!(result, Some(DexExecutionResult::Value(_))));
+}
