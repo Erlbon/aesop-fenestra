@@ -164,6 +164,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;",
             handler: create_temp_file,
         },
+        // cite: libcore File.java#toPath
+        MethodSpec {
+            name: "toPath",
+            proto: "()Ljava/nio/file/Path;",
+            handler: to_path,
+        },
         MethodSpec {
             name: "renameTo",
             proto: "(Ljava/io/File;)Z",
@@ -410,6 +416,16 @@ fn create_temp_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
             Ok(Some(DexExecutionResult::Throw(exception)))
         }
     }
+}
+
+fn to_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(file) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    Ok(
+        crate::framework::java::io::nio_path::path_of_file(call.vm(), &file)
+            .map(DexExecutionResult::Value),
+    )
 }
 
 fn rename_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

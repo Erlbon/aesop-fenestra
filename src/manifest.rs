@@ -23,6 +23,7 @@ pub struct AndroidManifest {
     pub activities: Vec<Activity>,
     pub providers: Vec<Provider>,
     pub services: Vec<Service>,
+    pub receivers: Vec<Service>,
     pub application_meta_data: Vec<MetaDataEntry>,
     pub application_label: Option<u32>,
     pub application_label_text: Option<String>,
@@ -314,6 +315,7 @@ fn parse_events(events: &[XmlEvent]) -> Result<AndroidManifest> {
     let mut current_activity = None;
     let mut current_provider: Option<Provider> = None;
     let mut current_service: Option<Service> = None;
+    let mut current_receiver: Option<Service> = None;
     let mut in_intent_filter = false;
     let mut application_seen = false;
     let mut application_is_primary = false;
@@ -326,6 +328,7 @@ fn parse_events(events: &[XmlEvent]) -> Result<AndroidManifest> {
                     &mut current_activity,
                     &mut current_provider,
                     &mut current_service,
+                    &mut current_receiver,
                     &mut in_intent_filter,
                     &mut application_seen,
                     &mut application_is_primary,
@@ -368,6 +371,14 @@ fn parse_events(events: &[XmlEvent]) -> Result<AndroidManifest> {
                     }
                 }
 
+                if element.name == "receiver"
+                    && path_is(&element_stack, &["manifest", "application", "receiver"])
+                {
+                    if let Some(receiver) = current_receiver.take() {
+                        manifest.receivers.push(receiver);
+                    }
+                }
+
                 if element.name == "application"
                     && path_is(&element_stack, &["manifest", "application"])
                 {
@@ -403,6 +414,7 @@ fn handle_start_element(
     current_activity: &mut Option<ActivityBuilder>,
     current_provider: &mut Option<Provider>,
     current_service: &mut Option<Service>,
+    current_receiver: &mut Option<Service>,
     in_intent_filter: &mut bool,
     application_seen: &mut bool,
     application_is_primary: &mut bool,
@@ -444,6 +456,12 @@ fn handle_start_element(
         {
             *current_service = read_service(manifest, element);
         }
+        // cite: frameworks-base PackageParser.java#parseActivity
+        "receiver"
+            if *application_is_primary && path_is(element_stack, &["manifest", "application"]) =>
+        {
+            *current_receiver = read_service(manifest, element);
+        }
         "meta-data" if *application_is_primary => {
             if let Some(entry) = read_meta_data(element) {
                 if path_is(element_stack, &["manifest", "application"]) {
@@ -451,6 +469,10 @@ fn handle_start_element(
                 } else if path_is(element_stack, &["manifest", "application", "service"]) {
                     if let Some(service) = current_service {
                         service.meta_data.push(entry);
+                    }
+                } else if path_is(element_stack, &["manifest", "application", "receiver"]) {
+                    if let Some(receiver) = current_receiver {
+                        receiver.meta_data.push(entry);
                     }
                 } else if path_is(element_stack, &["manifest", "application", "provider"]) {
                     if let Some(provider) = current_provider {

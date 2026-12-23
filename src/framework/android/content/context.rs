@@ -374,6 +374,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;II)I",
                 handler: check_permission,
             },
+            // cite: frameworks-base ContextImpl.java#checkCallingOrSelfPermission
+            MethodSpec {
+                name: "checkCallingOrSelfPermission",
+                proto: "(Ljava/lang/String;)I",
+                handler: check_self_permission,
+            },
             MethodSpec {
                 name: "checkSelfPermission",
                 proto: "(Ljava/lang/String;)I",

@@ -100,6 +100,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base PackageManager.java#isInstantApp
+            MethodSpec {
+                name: "isInstantApp",
+                proto: "()Z",
+                handler: is_instant_app,
+            },
             // cite: frameworks-base PackageManager.java#hasSystemFeature
             MethodSpec {
                 name: "hasSystemFeature",
@@ -127,6 +133,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getActivityInfo",
                 proto: "(Landroid/content/ComponentName;I)Landroid/content/pm/ActivityInfo;",
                 handler: get_activity_info,
+            },
+            // cite: frameworks-base PackageManager.java#getReceiverInfo
+            MethodSpec {
+                name: "getReceiverInfo",
+                proto: "(Landroid/content/ComponentName;I)Landroid/content/pm/ActivityInfo;",
+                handler: get_receiver_info,
             },
             // cite: frameworks-base PackageManager.java#getServiceInfo
             MethodSpec {
@@ -343,6 +355,21 @@ fn get_activity_info(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
 
 // cite: frameworks-base PackageManager.java#getServiceInfo, GET_META_DATA
 fn get_service_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let services = call.vm().manifest_services().to_vec();
+    component_info(call, &services, "Landroid/content/pm/ServiceInfo;")
+}
+
+// cite: frameworks-base PackageManager.java#getReceiverInfo, GET_META_DATA
+fn get_receiver_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let receivers = call.vm().manifest_receivers().to_vec();
+    component_info(call, &receivers, "Landroid/content/pm/ActivityInfo;")
+}
+
+fn component_info(
+    call: &mut FrameworkCall<'_>,
+    components: &[crate::manifest::Service],
+    info_class: &str,
+) -> Result<Option<DexExecutionResult>> {
     let Some([_pm, component, DexValue::Int(flags)]) = call.args() else {
         return Ok(None);
     };
@@ -354,22 +381,19 @@ fn get_service_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
     };
-    let matched = call
-        .vm()
-        .manifest_services()
+    let Some(component) = components
         .iter()
-        .find(|service| service.name == class_name)
-        .cloned();
-    let Some(service) = matched else {
+        .find(|component| component.name == class_name)
+    else {
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
     };
-    let info = call.alloc_object("Landroid/content/pm/ServiceInfo;");
+    let info = call.alloc_object(info_class);
     info::write_package_item_fields(
         call.vm(),
         &info,
-        &service.name,
-        &service.meta_data,
+        &component.name,
+        &component.meta_data,
         include_meta_data,
     );
     Ok(Some(DexExecutionResult::Value(info)))
@@ -723,6 +747,10 @@ fn get_system_available_features(
 }
 
 // cite: frameworks-base PackageManager.java#hasSystemFeature
+fn is_instant_app(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(0)))
+}
+
 fn has_system_feature(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(DexValue::String(name)) = call.arg(1) else {
         return Ok(None);

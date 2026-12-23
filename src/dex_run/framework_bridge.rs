@@ -1335,6 +1335,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         &self.manifest_services
     }
 
+    fn manifest_receivers(&self) -> &[crate::manifest::Service] {
+        &self.manifest_receivers
+    }
+
     fn activity_parent_name(&self, class_descriptor: &str) -> Option<&str> {
         self.activity_parents
             .get(class_descriptor)

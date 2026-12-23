@@ -204,6 +204,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Class;)Z",
                 handler: is_assignable_from,
             },
+            // cite: libcore Class.java#asSubclass
+            MethodSpec {
+                name: "asSubclass",
+                proto: "(Ljava/lang/Class;)Ljava/lang/Class;",
+                handler: as_subclass,
+            },
             MethodSpec {
                 name: "cast",
                 proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
@@ -661,6 +667,27 @@ fn is_assignable_from(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .class_is_assignable_from(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn as_subclass(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [class, superclass] = invocation.arguments.as_slice() else {
+        return Ok(None);
+    };
+    let class = class.clone();
+    let assignable = crate::dex_interpreter::DexInvocation {
+        arguments: smallvec::smallvec![superclass.clone(), class.clone()],
+        ..invocation.clone()
+    };
+    Ok(match call.vm().class_is_assignable_from(&assignable) {
+        Some(0) => Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/ClassCastException;"),
+        )),
+        Some(_) => Some(DexExecutionResult::Value(class)),
+        None => None,
+    })
 }
 
 fn cast(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

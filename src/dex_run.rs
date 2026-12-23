@@ -579,6 +579,7 @@ struct DexProgram {
     application_label: Option<u32>,
     manifest_providers: Vec<crate::manifest::Provider>,
     manifest_services: Vec<crate::manifest::Service>,
+    manifest_receivers: Vec<crate::manifest::Service>,
     manifest_application_meta_data: Vec<crate::manifest::MetaDataEntry>,
     apk: Option<std::sync::Arc<CachedApk>>,
     #[cfg(test)]
@@ -850,6 +851,7 @@ impl DexProgram {
             application_label: None,
             manifest_providers: Vec::new(),
             manifest_services: Vec::new(),
+            manifest_receivers: Vec::new(),
             manifest_application_meta_data: Vec::new(),
             apk,
             #[cfg(test)]
@@ -1987,6 +1989,7 @@ impl DexProgram {
         self.application_label = context.application_label;
         self.manifest_providers = context.providers;
         self.manifest_services = context.services;
+        self.manifest_receivers = context.receivers;
         self.manifest_application_meta_data = context.application_meta_data;
         self.target_sdk_version = context.target_sdk_version;
         self.default_private_storage = context.default_private_storage;
@@ -3931,7 +3934,7 @@ impl DexProgram {
         };
 
         let result = self.execute_method(None, &resolved, Some(&[callable.clone()]), depth + 1)?;
-        self.future_task_store_result(receiver, result, depth)
+        self.future_task_store_result(receiver, None, result, depth)
     }
 
     // cite: libcore Executors.java#callable, RunnableAdapter
@@ -3970,74 +3973,49 @@ impl DexProgram {
             )));
         };
 
-        match exec_result {
-            DexExecutionResult::Void => {
-                let fixed_result = self
-                    .read_stored_instance_field(receiver, &future_task_runnable_result_field())
-                    .unwrap_or(DexValue::Null);
-                self.write_stored_instance_field(
-                    receiver,
-                    &future_task_outcome_field(),
-                    fixed_result,
-                );
-            }
-            DexExecutionResult::Throw(exception) => {
-                self.write_stored_instance_field(
-                    receiver,
-                    &future_task_exception_field(),
-                    exception,
-                );
-            }
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(FenestraError::new(
-                    "FutureTask.run Runnable.run() did not complete normally",
-                ));
-            }
-            _ => {}
-        }
-        self.write_stored_instance_field(receiver, &future_task_done_field(), DexValue::Int(1));
-        self.future_task_finish_completion(receiver, depth)
+        let fixed_result = self
+            .read_stored_instance_field(receiver, &future_task_runnable_result_field())
+            .unwrap_or(DexValue::Null);
+        self.future_task_store_result(receiver, Some(&fixed_result), exec_result, depth)
     }
 
     // cite: libcore FutureTask.java#set, setException, finishCompletion
     fn future_task_store_result(
         &self,
         receiver: &DexValue,
+        fixed_result: Option<&DexValue>,
         result: DexExecutionResult,
         depth: usize,
     ) -> Result<DexExecutionResult> {
-        match result {
-            DexExecutionResult::Value(value) => {
-                self.write_stored_instance_field(receiver, &future_task_outcome_field(), value);
-            }
-            DexExecutionResult::Int(value) => {
-                self.write_stored_instance_field(
-                    receiver,
-                    &future_task_outcome_field(),
-                    DexValue::Int(value),
-                );
-            }
-            DexExecutionResult::Void => {
-                self.write_stored_instance_field(
-                    receiver,
-                    &future_task_outcome_field(),
-                    DexValue::Null,
-                );
-            }
+        let outcome = match result {
             DexExecutionResult::Throw(exception) => {
                 self.write_stored_instance_field(
                     receiver,
                     &future_task_exception_field(),
                     exception,
                 );
+                None
             }
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(FenestraError::new(
-                    "FutureTask.run Callable.call() did not complete normally",
-                ));
+            DexExecutionResult::Parked(mut execution) => {
+                self.append_parked_runtime_action(
+                    &mut execution,
+                    ParkedRuntimeAction::CompleteFutureTask {
+                        receiver: receiver.clone(),
+                        fixed_result: fixed_result.cloned(),
+                    },
+                );
+                return Ok(DexExecutionResult::Parked(execution));
             }
+            DexExecutionResult::Value(value) => Some(value),
+            DexExecutionResult::Int(value) => Some(DexValue::Int(value)),
+            DexExecutionResult::Void => Some(DexValue::Null),
+        };
+        if let Some(outcome) = outcome {
+            self.write_stored_instance_field(
+                receiver,
+                &future_task_outcome_field(),
+                fixed_result.cloned().unwrap_or(outcome),
+            );
         }
         self.write_stored_instance_field(receiver, &future_task_done_field(), DexValue::Int(1));
         self.future_task_finish_completion(receiver, depth)
@@ -4095,32 +4073,53 @@ impl DexProgram {
         let already_done = self.read_stored_instance_field(&receiver, &future_task_done_field())
             == Some(DexValue::Int(1));
         if !already_done {
-            self.future_task_run(&receiver, depth)?;
+            let result = self
+                .with_current_guest_thread(background_pool_thread_reference(), || {
+                    self.future_task_run_as_current(&receiver, depth)
+                })?;
+            match result {
+                DexExecutionResult::Parked(mut execution) => {
+                    self.append_parked_runtime_action(
+                        &mut execution,
+                        ParkedRuntimeAction::ReportFutureTask { receiver },
+                    );
+                    return Ok(DexExecutionResult::Parked(execution));
+                }
+                DexExecutionResult::Throw(exception) => {
+                    return Ok(DexExecutionResult::Throw(exception))
+                }
+                _ => {}
+            }
         }
 
-        let cancelled = self.read_stored_instance_field(&receiver, &future_task_cancelled_field())
+        Ok(self.future_task_report(&receiver))
+    }
+
+    // cite: libcore FutureTask.java#report
+    fn future_task_report(&self, receiver: &DexValue) -> DexExecutionResult {
+        let cancelled = self.read_stored_instance_field(receiver, &future_task_cancelled_field())
             == Some(DexValue::Int(1));
         if cancelled {
             let exception =
                 self.allocate_object("Ljava/util/concurrent/CancellationException;".to_owned());
-            return Ok(DexExecutionResult::Throw(exception));
+            return DexExecutionResult::Throw(exception);
         }
 
         if let Some(cause) =
-            self.read_stored_instance_field(&receiver, &future_task_exception_field())
+            self.read_stored_instance_field(receiver, &future_task_exception_field())
         {
             if cause != DexValue::Null {
                 let exception =
                     self.allocate_object("Ljava/util/concurrent/ExecutionException;".to_owned());
                 self.write_stored_instance_field(&exception, &future_task_get_cause_field(), cause);
-                return Ok(DexExecutionResult::Throw(exception));
+                return DexExecutionResult::Throw(exception);
             }
         }
 
         let outcome = self
-            .read_stored_instance_field(&receiver, &future_task_outcome_field())
+            .read_stored_instance_field(receiver, &future_task_outcome_field())
             .unwrap_or(DexValue::Null);
-        Ok(DexExecutionResult::Value(outcome))
+        DexExecutionResult::Value(outcome)
     }
 
     fn dispatch_frame_callback(
@@ -4789,6 +4788,28 @@ impl DexProgram {
         invocation_result: DexInvocationResult,
         depth: usize,
     ) -> Result<DexExecutionResult> {
+        if let ParkedRuntimeAction::CompleteFutureTask {
+            receiver,
+            fixed_result,
+        } = action
+        {
+            let result = match invocation_result {
+                DexInvocationResult::Void => DexExecutionResult::Void,
+                DexInvocationResult::Value(value) => DexExecutionResult::Value(value),
+                DexInvocationResult::RawValue(pending) => {
+                    DexExecutionResult::Value(pending.into_value()?)
+                }
+                DexInvocationResult::Throw(exception) => DexExecutionResult::Throw(exception),
+                DexInvocationResult::Parked(execution) => DexExecutionResult::Parked(execution),
+            };
+            return self.future_task_store_result(receiver, fixed_result.as_ref(), result, depth);
+        }
+        if let ParkedRuntimeAction::ReportFutureTask { receiver } = action {
+            return match invocation_result {
+                DexInvocationResult::Throw(exception) => Ok(DexExecutionResult::Throw(exception)),
+                _ => Ok(self.future_task_report(receiver)),
+            };
+        }
         if let DexInvocationResult::Throw(exception) = invocation_result {
             match action {
                 ParkedRuntimeAction::ContinueClassInitialization(continuation) => {
@@ -4799,7 +4820,9 @@ impl DexProgram {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+                | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
+                | ParkedRuntimeAction::CompleteFutureTask { .. }
+                | ParkedRuntimeAction::ReportFutureTask { .. } => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.runtime.discard_guest_stream(stream_key);
                 }
@@ -4876,7 +4899,9 @@ impl DexProgram {
                         ))
                     }),
                 ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(FenestraError::new(
+                | ParkedRuntimeAction::ResumeGuestStreamRead { .. }
+                | ParkedRuntimeAction::CompleteFutureTask { .. }
+                | ParkedRuntimeAction::ReportFutureTask { .. } => Err(FenestraError::new(
                     "parked stream read needs the read result",
                 )),
             }
@@ -4897,7 +4922,9 @@ impl DexProgram {
             }
             ParkedRuntimeAction::InvokeExactVoid { .. }
             | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-            | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+            | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
+            | ParkedRuntimeAction::CompleteFutureTask { .. }
+            | ParkedRuntimeAction::ReportFutureTask { .. } => {}
             ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                 self.runtime.discard_guest_stream(stream_key);
             }
@@ -7485,6 +7512,7 @@ struct ApkManifestContext {
     application_label: Option<u32>,
     providers: Vec<crate::manifest::Provider>,
     services: Vec<crate::manifest::Service>,
+    receivers: Vec<crate::manifest::Service>,
     application_meta_data: Vec<crate::manifest::MetaDataEntry>,
 }
 
@@ -7546,6 +7574,7 @@ impl ApkManifestContext {
             application_label: manifest.application_label,
             providers: manifest.providers,
             services: manifest.services,
+            receivers: manifest.receivers,
             application_meta_data: manifest.application_meta_data,
         })
     }

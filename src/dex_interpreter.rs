@@ -973,7 +973,6 @@ impl DexRawValue {
         Self { tag, word, boxed }
     }
 
-    #[cfg(test)]
     fn into_value(self) -> Result<DexValue> {
         match self.tag {
             RegTag::Uninitialized => Err(FenestraError::new("DEX raw value is uninitialized")),
@@ -1121,7 +1120,6 @@ impl DexPendingResult {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn into_value(self) -> Result<DexValue> {
         self.value.into_value()
     }

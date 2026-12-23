@@ -344,6 +344,7 @@ pub(crate) trait FrameworkVm {
     fn dex_files(&self) -> &[DexFile];
     fn manifest_providers(&self) -> &[crate::manifest::Provider];
     fn manifest_services(&self) -> &[crate::manifest::Service];
+    fn manifest_receivers(&self) -> &[crate::manifest::Service];
     fn activity_parent_name(&self, class_descriptor: &str) -> Option<&str>;
     fn manifest_application_meta_data(&self) -> &[crate::manifest::MetaDataEntry];
     fn application_theme(&self) -> Option<u32>;

@@ -209,6 +209,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: intent_set_component,
             },
             MethodSpec {
+                name: "setClassName",
+                proto: "(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;",
+                handler: intent_set_class_name,
+            },
+            MethodSpec {
                 name: "setClass",
                 proto: "(Landroid/content/Context;Ljava/lang/Class;)Landroid/content/Intent;",
                 handler: intent_set_class,
@@ -608,6 +613,20 @@ fn intent_set_component(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     } else {
         DexValue::Null
     };
+    call.write_field(&receiver, &target_field, target_class);
+    Ok(Some(DexExecutionResult::Value(receiver)))
+}
+
+// cite: frameworks-base Intent.java#setClassName
+fn intent_set_class_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, _context, DexValue::String(class_name)]) = call.args() else {
+        return Ok(None);
+    };
+    let descriptor = format!("L{};", class_name.replace('.', "/"));
+    let receiver = receiver.clone();
+    let target_field = crate::framework::android::view::impls::helpers::intent_target_class_field();
+    let target_class =
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")));
     call.write_field(&receiver, &target_field, target_class);
     Ok(Some(DexExecutionResult::Value(receiver)))
 }
