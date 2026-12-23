@@ -203,3 +203,92 @@ fn class_get_type_parameters_is_empty_for_a_class_without_generic_signature() {
 
     assert_eq!(program.array_to_vec(&parameters), Some(Vec::new()));
 }
+
+fn get_method_result(
+    program: &DexProgram,
+    descriptor: &str,
+    name: &str,
+    declared_only: bool,
+) -> Option<DexExecutionResult> {
+    let parameters = program.allocate_filled_array("[Ljava/lang/Class;".to_owned(), Vec::new());
+    program.fw().class_get_method_reference(
+        &test_invocation(vec![
+            class_reference(descriptor),
+            DexValue::String(Rc::from(name)),
+            parameters,
+        ]),
+        declared_only,
+    )
+}
+
+// cite: libcore Class.java#getMethod, getDeclaredMethod, getPublicMethodRecursive
+#[test]
+fn class_get_method_finds_framework_methods_with_their_prototype() {
+    let program = DexProgram::new(Vec::new());
+    for declared_only in [true, false] {
+        assert_eq!(
+            get_method_result(
+                &program,
+                "Landroid/view/Display;",
+                "getRotation",
+                declared_only
+            ),
+            Some(DexExecutionResult::Value(DexValue::Reference(Rc::from(
+                "Ljava/lang/reflect/Method;:Landroid/view/Display;:getRotation:()I"
+            ))))
+        );
+    }
+}
+
+// cite: libcore Class.java#getMethod (a framework method we do not model is a missing primitive)
+#[test]
+fn class_get_method_of_unmodelled_framework_method_is_a_missing_primitive() {
+    let program = DexProgram::new(Vec::new());
+    assert_eq!(
+        get_method_result(
+            &program,
+            "Landroid/view/Display;",
+            "noSuchMethodAnywhere",
+            false
+        ),
+        None
+    );
+}
+
+// cite: libcore Class.java#getMethod (NoSuchMethodException: getName() + "." + name + " " + Arrays.toString(parameterTypes))
+#[test]
+fn class_get_method_of_missing_dex_method_throws_no_such_method() {
+    let program = contract_program();
+    let Some(DexExecutionResult::Throw(exception)) =
+        get_method_result(&program, CONTRACT, "noSuchMethodAnywhere", false)
+    else {
+        panic!("missing DEX method should throw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/NoSuchMethodException;")
+    );
+}
+
+// cite: libcore Method.java#invoke
+#[test]
+fn method_invoke_runs_a_framework_method_and_boxes_the_result() {
+    let program = DexProgram::new(Vec::new());
+    let Some(DexExecutionResult::Value(method)) =
+        get_method_result(&program, "Landroid/view/Display;", "getRotation", false)
+    else {
+        panic!("getRotation should resolve");
+    };
+    let display = DexValue::Reference(Rc::from("Landroid/view/Display;.bootstrap"));
+    let arguments = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), Vec::new());
+    let result = program
+        .fw()
+        .reflect_method_invoke_dex(&test_invocation(vec![method, display, arguments]), 0)
+        .expect("invoke should execute");
+    assert_eq!(
+        result,
+        Some(DexExecutionResult::Value(DexValue::Reference(Rc::from(
+            "Ljava/lang/Integer;:0"
+        ))))
+    );
+}
