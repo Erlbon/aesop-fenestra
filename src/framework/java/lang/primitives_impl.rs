@@ -1,3 +1,4 @@
+use crate::framework::java::lang::character::java_digit;
 use crate::framework::prelude::*;
 
 pub(crate) fn boolean_value_of(invocation: &DexInvocation) -> Option<DexValue> {
@@ -49,16 +50,85 @@ pub(crate) fn integer_value_of(invocation: &DexInvocation) -> Option<DexValue> {
     ))))
 }
 
-pub(crate) fn integer_parse_int(invocation: &DexInvocation, radix: i32) -> Option<i32> {
-    if invocation.arguments.is_empty() || !(2..=36).contains(&radix) {
-        return None;
+// cite: libcore Integer.java#parseInt
+// cite: libcore Long.java#parseLong
+pub(crate) fn parse_java_integer(
+    units: &[u16],
+    radix: i32,
+    max: i64,
+) -> std::result::Result<i64, usize> {
+    let negative = units.first() == Some(&u16::from(b'-'));
+    let signed = negative || units.first() == Some(&u16::from(b'+'));
+    let digits_start = usize::from(signed);
+    if digits_start == units.len() {
+        return Err(digits_start);
     }
+    let limit = i128::from(max) + i128::from(negative);
+    let mut magnitude = 0i128;
+    for (index, unit) in units.iter().enumerate().skip(digits_start) {
+        let digit = java_digit(i32::from(*unit), radix);
+        magnitude = magnitude * i128::from(radix) + i128::from(digit);
+        if digit < 0 || magnitude > limit {
+            return Err(index);
+        }
+    }
+    Ok(if negative { -magnitude } else { magnitude } as i64)
+}
 
-    let DexValue::String(value) = &invocation.arguments[0] else {
-        return None;
+// cite: libcore Integer.java#parseInt
+// cite: libcore Long.java#parseLong
+pub(crate) fn check_java_radix(radix: i32) -> std::result::Result<(), String> {
+    if radix < 2 {
+        return Err(format!("radix {radix} less than Character.MIN_RADIX"));
+    }
+    if radix > 36 {
+        return Err(format!("radix {radix} greater than Character.MAX_RADIX"));
+    }
+    Ok(())
+}
+
+// cite: libcore NumberFormatException.java#forInputString
+pub(crate) fn number_format_message(text: &str, radix: i32) -> String {
+    if radix == 10 {
+        format!("For input string: \"{text}\"")
+    } else {
+        format!("For input string: \"{text}\" under radix {radix}")
+    }
+}
+
+// cite: libcore Integer.java#parseInt
+// cite: libcore Long.java#parseLong
+pub(crate) fn parse_java_integer_text(
+    text: &str,
+    radix: i32,
+    max: i64,
+) -> std::result::Result<i64, String> {
+    check_java_radix(radix)?;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    parse_java_integer(&units, radix, max).map_err(|_| number_format_message(text, radix))
+}
+
+// cite: libcore Long.java#decode
+pub(crate) fn decode_java_long(text: &str) -> std::result::Result<i64, String> {
+    if text.is_empty() {
+        return Err("Zero length string".to_owned());
+    }
+    let negative = text.starts_with('-');
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let hexadecimal = unsigned
+        .strip_prefix("0x")
+        .or_else(|| unsigned.strip_prefix("0X"))
+        .or_else(|| unsigned.strip_prefix('#'));
+    let (digits, radix) = match (hexadecimal, unsigned.strip_prefix('0')) {
+        (Some(digits), _) => (digits, 16),
+        (None, Some(digits)) if !digits.is_empty() => (digits, 8),
+        _ => (unsigned, 10),
     };
-
-    i32::from_str_radix(value, u32::try_from(radix).ok()?).ok()
+    if digits.starts_with(['-', '+']) {
+        return Err("Sign character in wrong position".to_owned());
+    }
+    let sign = if negative { "-" } else { "" };
+    parse_java_integer_text(&format!("{sign}{digits}"), radix, i64::MAX)
 }
 
 pub(crate) fn double_parse_double(invocation: &DexInvocation) -> Option<i64> {
@@ -211,7 +281,7 @@ pub(crate) fn long_get_long(invocation: &DexInvocation) -> Option<DexValue> {
     }
 
     let value = bootstrap_system_property(key)
-        .and_then(|property| java_long_decode(&property))
+        .and_then(|property| decode_java_long(&property).ok())
         .unwrap_or(default_value);
 
     Some(DexValue::Reference(std::rc::Rc::from(format!(
@@ -343,7 +413,7 @@ impl dyn FrameworkVm + '_ {
     }
 }
 
-fn ordering_to_compare_value(ordering: std::cmp::Ordering) -> i32 {
+pub(crate) fn ordering_to_compare_value(ordering: std::cmp::Ordering) -> i32 {
     match ordering {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -480,7 +550,7 @@ pub(crate) fn string_value_of_double(invocation: &DexInvocation) -> Option<Strin
         return None;
     }
 
-    crate::framework::java::math::impls::java_double_to_string(f64::from_bits(bits as u64))
+    Some(java_double_to_string(f64::from_bits(bits as u64)))
 }
 
 pub(crate) fn math_min_int(invocation: &DexInvocation) -> Option<i32> {
@@ -1023,6 +1093,101 @@ pub(crate) fn double_is_nan(invocation: &DexInvocation) -> Option<i32> {
     Some(i32::from(single_double_argument(invocation)?.is_nan()))
 }
 
+// cite: libcore Double.java#doubleToLongBits
+pub(crate) fn java_double_to_long_bits(value: f64) -> i64 {
+    if value.is_nan() {
+        return 0x7ff8_0000_0000_0000;
+    }
+
+    value.to_bits() as i64
+}
+
+// cite: libcore Double.java#compare
+pub(crate) fn compare_java_double_values(left: f64, right: f64) -> i32 {
+    if left < right {
+        return -1;
+    }
+    if left > right {
+        return 1;
+    }
+
+    ordering_to_compare_value(java_double_to_long_bits(left).cmp(&java_double_to_long_bits(right)))
+}
+
+// cite: libcore StrictMath.java#log
+pub(crate) fn strict_math_log(value: f64) -> f64 {
+    const LN2_HIGH: f64 = 6.931_471_803_691_238e-1;
+    const LN2_LOW: f64 = 1.908_214_929_270_587_7e-10;
+    const LG1: f64 = 6.666_666_666_666_735e-1;
+    const LG2: f64 = 3.999_999_999_940_942e-1;
+    const LG3: f64 = 2.857_142_874_366_239e-1;
+    const LG4: f64 = 2.222_219_843_214_978_4e-1;
+    const LG5: f64 = 1.818_357_216_161_805e-1;
+    const LG6: f64 = 1.531_383_769_920_937_3e-1;
+    const LG7: f64 = 1.479_819_860_511_658_6e-1;
+
+    if value == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if value < 0.0 {
+        return f64::NAN;
+    }
+    if !value.is_finite() {
+        return value;
+    }
+
+    let (scaled, mut exponent) = if value < f64::MIN_POSITIVE {
+        (value * f64::from_bits(0x4350_0000_0000_0000), -54)
+    } else {
+        (value, 0)
+    };
+    let high = (scaled.to_bits() >> 32) as i32;
+    exponent += (high >> 20) - 1023;
+    let high = high & 0x000f_ffff;
+    let half = (high + 0x95f64) & 0x10_0000;
+    exponent += half >> 20;
+    let reduced = f64::from_bits(
+        (((high | (half ^ 0x3ff0_0000)) as u64) << 32) | (scaled.to_bits() & 0xffff_ffff),
+    );
+    let k = f64::from(exponent);
+    let f = reduced - 1.0;
+
+    if (0x000f_ffff & (2 + high)) < 3 {
+        if f == 0.0 {
+            return if exponent == 0 {
+                0.0
+            } else {
+                k * LN2_HIGH + k * LN2_LOW
+            };
+        }
+        let r = f * f * (0.5 - 0.333_333_333_333_333_33 * f);
+        return if exponent == 0 {
+            f - r
+        } else {
+            k * LN2_HIGH - ((r - k * LN2_LOW) - f)
+        };
+    }
+
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let t1 = w * (LG2 + w * (LG4 + w * LG6));
+    let t2 = z * (LG1 + w * (LG3 + w * (LG5 + w * LG7)));
+    let r = t2 + t1;
+    if (high - 0x6147a) | (0x6b851 - high) > 0 {
+        let half_square = 0.5 * f * f;
+        if exponent == 0 {
+            f - (half_square - s * (half_square + r))
+        } else {
+            k * LN2_HIGH - ((half_square - (s * (half_square + r) + k * LN2_LOW)) - f)
+        }
+    } else if exponent == 0 {
+        f - s * (f - r)
+    } else {
+        k * LN2_HIGH - ((s * (f - r) - k * LN2_LOW) - f)
+    }
+}
+
 pub(crate) fn double_to_raw_long_bits(invocation: &DexInvocation) -> Option<i64> {
     if invocation.arguments.len() != 2 {
         return None;
@@ -1073,26 +1238,6 @@ pub(crate) fn read_float_argument(value: &DexValue) -> Option<f32> {
         | DexValue::Object(_)
         | DexValue::Reference(_) => None,
     }
-}
-
-pub(crate) fn java_float_to_string(value: f32) -> Option<String> {
-    // cite: libcore Float.java#toString
-    if value.is_nan() {
-        return Some("NaN".to_owned());
-    }
-    if value == f32::INFINITY {
-        return Some("Infinity".to_owned());
-    }
-    if value == f32::NEG_INFINITY {
-        return Some("-Infinity".to_owned());
-    }
-
-    let mut value = value.to_string();
-    if !value.contains('.') && !value.contains('e') && !value.contains('E') {
-        value.push_str(".0");
-    }
-
-    Some(value)
 }
 
 pub(crate) fn java_float_to_int_bits(value: f32) -> i32 {

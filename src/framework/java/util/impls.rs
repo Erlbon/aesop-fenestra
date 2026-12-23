@@ -4344,7 +4344,7 @@ impl dyn FrameworkVm + '_ {
             {
                 self.json_array_to_string_by_key(&map_identity_key(value), depth)
             }
-            DexValue::Reference(reference) => boxed_reference_display_value(reference),
+            DexValue::Reference(reference) => json_boxed_value_text(reference),
             // cite: libcore JSONStringer.java#value
             DexValue::Object(_) => {
                 if let Ok(Some(DexExecutionResult::Value(DexValue::String(text)))) =
@@ -6535,6 +6535,32 @@ pub(crate) fn json_coerce_to_string(value: &DexValue) -> Option<String> {
             None
         }
     }
+}
+
+// cite: libcore JSONObject.java#numberToString
+// cite: libcore JSONStringer.java#value
+fn json_boxed_value_text(reference: &str) -> Option<String> {
+    let text = boxed_reference_display_value(reference)?;
+    if reference.starts_with("Ljava/lang/Character;:") {
+        return Some(json_quote(&text));
+    }
+    let double = boxed_double_reference_value(reference).map(|bits| f64::from_bits(bits as u64));
+    let Some(number) = double.or_else(|| boxed_float_reference_value(reference).map(f64::from))
+    else {
+        return Some(text);
+    };
+    if !number.is_finite() {
+        return None;
+    }
+    if double.is_some_and(|value| value == 0.0 && value.is_sign_negative()) {
+        return Some("-0".to_owned());
+    }
+    let whole = number as i64;
+    Some(if number == whole as f64 {
+        whole.to_string()
+    } else {
+        text
+    })
 }
 
 pub(crate) fn json_quote(value: &str) -> String {

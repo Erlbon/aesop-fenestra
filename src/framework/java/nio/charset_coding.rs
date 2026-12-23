@@ -5,6 +5,9 @@ use super::decode::{decode, supported_charset_name, CoderOutcome};
 use super::encode::encode;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::throwable::{
+    throwable_class, throwable_get_message, throwable_init_message,
+};
 use crate::framework::state::{CharsetDecoderState, CharsetEncoderState, CodingAction};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
@@ -17,6 +20,20 @@ const CODING_ACTION_PREFIX: &str = "Ljava/nio/charset/CodingErrorAction;:";
 const DECODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetDecoder;";
 const ENCODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetEncoder;";
 
+const CHARSET_NAME_EXCEPTION_METHODS: &[MethodSpec] = &[
+    // cite: libcore UnsupportedCharsetException.java#UnsupportedCharsetException, getCharsetName
+    MethodSpec {
+        name: "<init>",
+        proto: "(Ljava/lang/String;)V",
+        handler: throwable_init_message,
+    },
+    MethodSpec {
+        name: "getCharsetName",
+        proto: "()Ljava/lang/String;",
+        handler: throwable_get_message,
+    },
+];
+
 // cite: libcore CharsetEncoder.java#CharsetEncoder, onMalformedInput, onUnmappableCharacter, encode, flush, reset, charset
 // cite: libcore CharsetDecoder.java#CharsetDecoder, onMalformedInput, onUnmappableCharacter, decode, flush, reset, charset
 // cite: libcore CoderResult.java#CoderResult, UNDERFLOW, OVERFLOW, isUnderflow, isOverflow, isError, isMalformed, isUnmappable, length, throwException
@@ -25,7 +42,19 @@ const ENCODER_DESCRIPTOR: &str = "Ljava/nio/charset/CharsetEncoder;";
 // cite: libcore MalformedInputException.java#MalformedInputException
 // cite: libcore UnmappableCharacterException.java#UnmappableCharacterException
 // cite: libcore BufferUnderflowException.java#BufferUnderflowException
+// cite: libcore IllegalCharsetNameException.java#IllegalCharsetNameException, getCharsetName
+// cite: libcore UnsupportedCharsetException.java#UnsupportedCharsetException, getCharsetName
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    throwable_class(
+        "Ljava/nio/charset/IllegalCharsetNameException;",
+        "Ljava/lang/IllegalArgumentException;",
+        CHARSET_NAME_EXCEPTION_METHODS,
+    ),
+    throwable_class(
+        "Ljava/nio/charset/UnsupportedCharsetException;",
+        "Ljava/lang/IllegalArgumentException;",
+        CHARSET_NAME_EXCEPTION_METHODS,
+    ),
     FrameworkClassSpec {
         descriptor: "Ljava/nio/charset/CharsetDecoder;",
         superclass: Some("Ljava/lang/Object;"),
@@ -242,6 +271,34 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
 ];
+
+pub(crate) fn charset_reference_name(reference: &str) -> Option<String> {
+    reference.strip_prefix(CHARSET_PREFIX).map(str::to_owned)
+}
+
+// cite: libcore Charset.java#decode
+pub(crate) fn decode_text(charset: &str, bytes: &[u8]) -> Option<String> {
+    let mut state = CharsetDecoderState {
+        charset: supported_charset_name(charset)?.to_owned(),
+        malformed: CodingAction::Replace,
+        unmappable: CodingAction::Replace,
+        utf16_big_endian: None,
+    };
+    let decoded = decode(&mut state, bytes, usize::MAX, true)?;
+    String::from_utf16(&decoded.units).ok()
+}
+
+// cite: libcore Charset.java#encode
+pub(crate) fn encode_text(charset: &str, text: &str) -> Option<Vec<u8>> {
+    let mut state = CharsetEncoderState {
+        charset: supported_charset_name(charset)?.to_owned(),
+        malformed: CodingAction::Replace,
+        unmappable: CodingAction::Replace,
+        byte_order_mark_written: false,
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    encode(&mut state, &units, usize::MAX, true).map(|encoded| encoded.bytes)
+}
 
 fn reference(prefix: &str, suffix: &str) -> DexValue {
     DexValue::Reference(Rc::from(format!("{prefix}{suffix}")))

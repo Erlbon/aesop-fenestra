@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::*;
+use crate::framework::java::lang::floating_decimal::java_float_to_string;
 
 pub(super) type FastFrameBuiltinFn = fn(
     &mut DexRunInvocationHandler<'_>,
@@ -4311,9 +4312,7 @@ fn fast_string_builder_append_float(
     ) else {
         return Ok(None);
     };
-    let Some(formatted) = java_float_to_string(val) else {
-        return Ok(None);
-    };
+    let formatted = java_float_to_string(val);
     handler
         .program
         .runtime

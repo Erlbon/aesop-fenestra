@@ -1,6 +1,7 @@
 pub(crate) mod character;
 pub(crate) mod class;
 pub(crate) mod core_impl;
+pub(crate) mod floating_decimal;
 pub(crate) mod generic_types;
 pub(crate) mod invoke;
 pub(crate) mod object;

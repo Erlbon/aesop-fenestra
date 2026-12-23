@@ -1,6 +1,198 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: libcore Math.java#addExact, subtractExact, multiplyExact, toIntExact, floorDiv, floorMod
+// cite: libcore StrictMath.java#log, sqrt
+#[test]
+fn exact_and_floor_math_follow_libcore_at_the_edges() {
+    let program = DexProgram::new(Vec::new());
+    let math = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/Math;", signature, arguments)
+    };
+    let ints = |values: &[i32]| -> Vec<DexValue> {
+        values.iter().map(|value| DexValue::Int(*value)).collect()
+    };
+    let int = |value: i32| Some(DexExecutionResult::Int(value));
+    let long = |value: i64| Some(DexExecutionResult::Value(DexValue::Long(value)));
+    let long_by_int = |first: i64, second: i32| {
+        let mut arguments = wide_arguments(&[first]);
+        arguments.push(DexValue::Int(second));
+        arguments
+    };
+
+    assert_eq!(
+        math("addExact(II)I", ints(&[i32::MAX, -1])),
+        int(i32::MAX - 1)
+    );
+    assert_eq!(
+        math("subtractExact(JJ)J", wide_arguments(&[-1, i64::MAX])),
+        long(i64::MIN)
+    );
+    assert_eq!(math("floorMod(II)I", ints(&[-7, 3])), int(2));
+    assert_eq!(math("floorMod(II)I", ints(&[7, -3])), int(-2));
+    assert_eq!(math("floorMod(JI)I", long_by_int(-7, 3)), int(2));
+    assert_eq!(math("floorDiv(JI)J", long_by_int(-7, 3)), long(-3));
+    assert_eq!(
+        math("floorDiv(JJ)J", wide_arguments(&[i64::MIN, -1])),
+        long(i64::MIN)
+    );
+    for (outcome, expected) in [
+        (
+            math("addExact(II)I", ints(&[i32::MAX, 1])),
+            "integer overflow",
+        ),
+        (
+            math("addExact(JJ)J", wide_arguments(&[i64::MIN, -1])),
+            "long overflow",
+        ),
+        (
+            math("subtractExact(II)I", ints(&[i32::MIN, 1])),
+            "integer overflow",
+        ),
+        (
+            math("multiplyExact(II)I", ints(&[i32::MIN, -1])),
+            "integer overflow",
+        ),
+        (
+            math("multiplyExact(JI)J", long_by_int(i64::MIN, -1)),
+            "long overflow",
+        ),
+        (
+            math("multiplyExact(JJ)J", wide_arguments(&[1 << 32, 1 << 31])),
+            "long overflow",
+        ),
+        (
+            math("toIntExact(J)I", wide_arguments(&[1 << 31])),
+            "integer overflow",
+        ),
+        (math("floorMod(II)I", ints(&[1, 0])), "divide by zero"),
+    ] {
+        assert_eq!(
+            thrown_text(&program, outcome),
+            format!("java.lang.ArithmeticException: {expected}")
+        );
+    }
+    for (bits, expected) in [
+        (0x3fe0_0000_0000_0000_u64, 0xbfe6_2e42_fefa_39ef_u64),
+        (0x4024_0000_0000_0000, 0x4002_6bb1_bbb5_5516),
+        (0x7e8, 0xc087_069e_3078_e52d),
+        (0x3fef_ffff_fff2_4190, 0xbddb_7ce0_0005_e728),
+    ] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/StrictMath;",
+                "log(D)D",
+                wide_arguments(&[bits as i64])
+            ),
+            long(expected as i64)
+        );
+    }
+}
+
+// cite: libcore Throwable.java#toString, printStackTrace, getCause
+// cite: libcore AssertionError.java#AssertionError
+// cite: libcore ExceptionInInitializerError.java#ExceptionInInitializerError, getException
+// cite: libcore InvocationTargetException.java#InvocationTargetException, getTargetException
+// cite: libcore ArrayIndexOutOfBoundsException.java#ArrayIndexOutOfBoundsException
+#[test]
+fn throwable_text_and_causes_follow_libcore_constructors() {
+    let program = DexProgram::new(Vec::new());
+    let build = |class: &str, parameters: &str, arguments: Vec<DexValue>| {
+        let exception = program.allocate_object_descriptor(class);
+        let mut all = vec![exception.clone()];
+        all.extend(arguments);
+        assert_eq!(
+            call_builtin(&program, class, &format!("<init>({parameters})V"), all),
+            Some(DexExecutionResult::Void),
+            "{class}"
+        );
+        exception
+    };
+    let text = |exception: &DexValue| program.fw().string_value_of_object(exception, 0).unwrap();
+    let throwable = "Ljava/lang/Throwable;";
+
+    let cause = build(
+        "Ljava/lang/InterruptedException;",
+        "Ljava/lang/String;",
+        vec![string_value("stop")],
+    );
+    let assertion = build(
+        "Ljava/lang/AssertionError;",
+        "Ljava/lang/Object;",
+        vec![cause.clone()],
+    );
+    let internal = build("Ljava/lang/InternalError;", throwable, vec![cause.clone()]);
+    let initializer = build(
+        "Ljava/lang/ExceptionInInitializerError;",
+        throwable,
+        vec![cause.clone()],
+    );
+    let invocation = build(
+        "Ljava/lang/reflect/InvocationTargetException;",
+        "Ljava/lang/Throwable;Ljava/lang/String;",
+        vec![cause.clone(), string_value("called")],
+    );
+    let index = build(
+        "Ljava/lang/ArrayIndexOutOfBoundsException;",
+        "I",
+        vec![DexValue::Int(-1)],
+    );
+    let number = build(
+        "Ljava/lang/AssertionError;",
+        "D",
+        wide_arguments(&[1.0e10_f64.to_bits() as i64]),
+    );
+    for (exception, expected) in [
+        (&cause, "java.lang.InterruptedException: stop"),
+        (
+            &assertion,
+            "java.lang.AssertionError: java.lang.InterruptedException: stop",
+        ),
+        (
+            &internal,
+            "java.lang.InternalError: java.lang.InterruptedException: stop",
+        ),
+        (&initializer, "java.lang.ExceptionInInitializerError"),
+        (
+            &invocation,
+            "java.lang.reflect.InvocationTargetException: called",
+        ),
+        (
+            &index,
+            "java.lang.ArrayIndexOutOfBoundsException: Array index out of range: -1",
+        ),
+        (&number, "java.lang.AssertionError: 1.0E10"),
+    ] {
+        assert_eq!(text(exception), expected);
+    }
+    for (exception, class, name) in [
+        (&assertion, throwable, "getCause"),
+        (&internal, throwable, "getCause"),
+        (
+            &initializer,
+            "Ljava/lang/ExceptionInInitializerError;",
+            "getException",
+        ),
+        (
+            &invocation,
+            "Ljava/lang/reflect/InvocationTargetException;",
+            "getTargetException",
+        ),
+    ] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                class,
+                &format!("{name}()Ljava/lang/Throwable;"),
+                vec![exception.clone()]
+            ),
+            Some(DexExecutionResult::Value(cause.clone())),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn builtin_object_constructor_returns_void() {
     let program = DexProgram::new(Vec::new());

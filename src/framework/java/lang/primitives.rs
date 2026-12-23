@@ -1,8 +1,11 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::string::string_value_of_float;
+use crate::framework::java::lang::system_math::{divide_by_zero, system_property};
 use crate::framework::java::lang::{
     character, core_impl as java_core, primitives_impl as java_primitives,
 };
+use crate::framework::java::net::errors::throw;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
     StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -75,13 +78,52 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
         proto: "()I",
         handler: boolean_hash_code,
     },
+    // cite: libcore Boolean.java#compare, valueOf, getBoolean
+    MethodSpec {
+        name: "compare",
+        proto: "(ZZ)I",
+        handler: compare_by_difference,
+    },
+    MethodSpec {
+        name: "valueOf",
+        proto: "(Ljava/lang/String;)Ljava/lang/Boolean;",
+        handler: boolean_value_of_string,
+    },
+    MethodSpec {
+        name: "getBoolean",
+        proto: "(Ljava/lang/String;)Z",
+        handler: boolean_get_boolean,
+    },
 ];
 
-const SHORT_METHODS: &[MethodSpec] = &[MethodSpec {
-    name: "reverseBytes",
-    proto: "(S)S",
-    handler: short_reverse_bytes,
-}];
+const SHORT_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "reverseBytes",
+        proto: "(S)S",
+        handler: short_reverse_bytes,
+    },
+    // cite: libcore Short.java#valueOf, compare, compareUnsigned, parseShort
+    MethodSpec {
+        name: "valueOf",
+        proto: "(S)Ljava/lang/Short;",
+        handler: short_value_of,
+    },
+    MethodSpec {
+        name: "compare",
+        proto: "(SS)I",
+        handler: compare_by_difference,
+    },
+    MethodSpec {
+        name: "compareUnsigned",
+        proto: "(SS)I",
+        handler: short_compare_unsigned,
+    },
+    MethodSpec {
+        name: "parseShort",
+        proto: "(Ljava/lang/String;I)S",
+        handler: short_parse_short_radix,
+    },
+];
 
 const BYTE_METHODS: &[MethodSpec] = &[
     MethodSpec {
@@ -93,6 +135,22 @@ const BYTE_METHODS: &[MethodSpec] = &[
         name: "byteValue",
         proto: "()B",
         handler: byte_byte_value,
+    },
+    // cite: libcore Byte.java#compare, compareUnsigned, parseByte
+    MethodSpec {
+        name: "compare",
+        proto: "(BB)I",
+        handler: compare_by_difference,
+    },
+    MethodSpec {
+        name: "compareUnsigned",
+        proto: "(BB)I",
+        handler: byte_compare_unsigned,
+    },
+    MethodSpec {
+        name: "parseByte",
+        proto: "(Ljava/lang/String;I)B",
+        handler: byte_parse_byte_radix,
     },
 ];
 
@@ -121,6 +179,32 @@ const INTEGER_METHODS: &[MethodSpec] = &[
         name: "parseInt",
         proto: "(Ljava/lang/String;I)I",
         handler: integer_parse_int_radix,
+    },
+    // cite: libcore Integer.java#parseInt, compare, compareUnsigned, numberOfTrailingZeros, sum
+    MethodSpec {
+        name: "parseInt",
+        proto: "(Ljava/lang/CharSequence;III)I",
+        handler: integer_parse_int_range,
+    },
+    MethodSpec {
+        name: "compare",
+        proto: "(II)I",
+        handler: integer_compare,
+    },
+    MethodSpec {
+        name: "compareUnsigned",
+        proto: "(II)I",
+        handler: integer_compare_unsigned,
+    },
+    MethodSpec {
+        name: "numberOfTrailingZeros",
+        proto: "(I)I",
+        handler: integer_number_of_trailing_zeros,
+    },
+    MethodSpec {
+        name: "sum",
+        proto: "(II)I",
+        handler: integer_sum,
     },
     MethodSpec {
         name: "toString",
@@ -238,6 +322,37 @@ const LONG_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/lang/String;)J",
         handler: long_parse_long_dec,
     },
+    // cite: libcore Long.java#parseLong, decode, divideUnsigned, sum, toHexString
+    MethodSpec {
+        name: "parseLong",
+        proto: "(Ljava/lang/String;I)J",
+        handler: long_parse_long_radix,
+    },
+    MethodSpec {
+        name: "parseLong",
+        proto: "(Ljava/lang/CharSequence;III)J",
+        handler: long_parse_long_range,
+    },
+    MethodSpec {
+        name: "decode",
+        proto: "(Ljava/lang/String;)Ljava/lang/Long;",
+        handler: long_decode,
+    },
+    MethodSpec {
+        name: "divideUnsigned",
+        proto: "(JJ)J",
+        handler: long_divide_unsigned,
+    },
+    MethodSpec {
+        name: "sum",
+        proto: "(JJ)J",
+        handler: long_sum,
+    },
+    MethodSpec {
+        name: "toHexString",
+        proto: "(J)Ljava/lang/String;",
+        handler: long_to_hex_string,
+    },
     MethodSpec {
         name: "longValue",
         proto: "()J",
@@ -342,7 +457,12 @@ const FLOAT_METHODS: &[MethodSpec] = &[
         proto: "(F)Z",
         handler: float_is_infinite,
     },
-    // cite: libcore Float.java#parseFloat
+    // cite: libcore Float.java#toString, parseFloat
+    MethodSpec {
+        name: "toString",
+        proto: "(F)Ljava/lang/String;",
+        handler: string_value_of_float,
+    },
     MethodSpec {
         name: "parseFloat",
         proto: "(Ljava/lang/String;)F",
@@ -385,6 +505,32 @@ const DOUBLE_METHODS: &[MethodSpec] = &[
         name: "toString",
         proto: "(D)Ljava/lang/String;",
         handler: double_to_string,
+    },
+    // cite: libcore Double.java#compare, doubleToLongBits, hashCode, isInfinite, longBitsToDouble
+    MethodSpec {
+        name: "compare",
+        proto: "(DD)I",
+        handler: double_compare,
+    },
+    MethodSpec {
+        name: "doubleToLongBits",
+        proto: "(D)J",
+        handler: double_to_long_bits,
+    },
+    MethodSpec {
+        name: "hashCode",
+        proto: "(D)I",
+        handler: double_hash_code,
+    },
+    MethodSpec {
+        name: "isInfinite",
+        proto: "(D)Z",
+        handler: double_is_infinite,
+    },
+    MethodSpec {
+        name: "longBitsToDouble",
+        proto: "(J)D",
+        handler: double_to_raw_long_bits,
     },
 ];
 
@@ -670,13 +816,234 @@ fn boolean_to_string_static(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     ))))
 }
 
+fn parsed_boolean_argument(call: &FrameworkCall<'_>) -> bool {
+    call.arg(0)
+        .and_then(|value| call.vm().string_text(value))
+        .is_some_and(|text| text.eq_ignore_ascii_case("true"))
+}
+
 // cite: libcore Boolean.java#parseBoolean
 fn boolean_parse_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let parsed = call
-        .arg(0)
-        .and_then(|value| call.vm().string_text(value))
-        .is_some_and(|text| text.eq_ignore_ascii_case("true"));
+    let parsed = parsed_boolean_argument(call);
     Ok(Some(DexExecutionResult::Int(i32::from(parsed))))
+}
+
+// cite: libcore Boolean.java#valueOf
+fn boolean_value_of_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let parsed = parsed_boolean_argument(call);
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from(format!("Ljava/lang/Boolean;:{parsed}")),
+    ))))
+}
+
+// cite: libcore Boolean.java#getBoolean
+fn boolean_get_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let value = match call.arg(0).and_then(|name| call.vm().string_text(name)) {
+        Some(name) => system_property(call, &name)?,
+        None => None,
+    };
+    let enabled = value.is_some_and(|text| text.eq_ignore_ascii_case("true"));
+    Ok(Some(DexExecutionResult::Int(i32::from(enabled))))
+}
+
+fn two_int_arguments(call: &FrameworkCall<'_>) -> Option<(i32, i32)> {
+    match call.args()? {
+        [DexValue::Int(first), DexValue::Int(second)] => Some((*first, *second)),
+        _ => None,
+    }
+}
+
+// cite: libcore Boolean.java#compare
+// cite: libcore Byte.java#compare
+// cite: libcore Short.java#compare
+// cite: libcore Character.java#compare
+pub(super) fn compare_by_difference(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call).map(|(first, second)| DexExecutionResult::Int(first - second)))
+}
+
+// cite: libcore Byte.java#compareUnsigned
+fn byte_compare_unsigned(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call).map(|(first, second)| {
+        DexExecutionResult::Int(i32::from(first as u8) - i32::from(second as u8))
+    }))
+}
+
+// cite: libcore Short.java#compareUnsigned
+fn short_compare_unsigned(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call).map(|(first, second)| {
+        DexExecutionResult::Int(i32::from(first as u16) - i32::from(second as u16))
+    }))
+}
+
+// cite: libcore Short.java#valueOf
+fn short_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from(format!("Ljava/lang/Short;:{}", *value as i16)),
+    ))))
+}
+
+// cite: libcore Integer.java#compare
+fn integer_compare(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call).map(|(first, second)| {
+        DexExecutionResult::Int(java_primitives::ordering_to_compare_value(
+            first.cmp(&second),
+        ))
+    }))
+}
+
+// cite: libcore Integer.java#compareUnsigned
+fn integer_compare_unsigned(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call).map(|(first, second)| {
+        DexExecutionResult::Int(java_primitives::ordering_to_compare_value(
+            (first as u32).cmp(&(second as u32)),
+        ))
+    }))
+}
+
+// cite: libcore Integer.java#sum
+fn integer_sum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(two_int_arguments(call)
+        .map(|(first, second)| DexExecutionResult::Int(first.wrapping_add(second))))
+}
+
+// cite: libcore Integer.java#numberOfTrailingZeros
+fn integer_number_of_trailing_zeros(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(value.trailing_zeros() as i32)))
+}
+
+fn number_format_error(call: &FrameworkCall<'_>, message: &str) -> DexExecutionResult {
+    throw(call, "Ljava/lang/NumberFormatException;", message)
+}
+
+fn parse_text_argument(
+    call: &FrameworkCall<'_>,
+    radix: i32,
+    max: i64,
+    null_message: &str,
+) -> std::result::Result<i64, DexExecutionResult> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Err(number_format_error(call, null_message));
+    };
+    java_primitives::parse_java_integer_text(&text, radix, max)
+        .map_err(|message| number_format_error(call, &message))
+}
+
+// cite: libcore Integer.java#parseInt
+fn parse_int_argument(
+    call: &FrameworkCall<'_>,
+    radix: i32,
+) -> std::result::Result<i32, DexExecutionResult> {
+    parse_text_argument(call, radix, i64::from(i32::MAX), "s == null").map(|value| value as i32)
+}
+
+// cite: libcore Integer.java#parseInt
+// cite: libcore Long.java#parseLong
+// cite: libcore NumberFormatException.java#forCharSequence
+fn parse_range_argument(
+    call: &FrameworkCall<'_>,
+    max: i64,
+    empty_message: impl Fn(i32) -> String,
+) -> Option<std::result::Result<i64, DexExecutionResult>> {
+    let [sequence, DexValue::Int(begin), DexValue::Int(end), DexValue::Int(radix)] = call.args()?
+    else {
+        return None;
+    };
+    let Some(text) = call.char_sequence_text(sequence) else {
+        return Some(Err(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let range = usize::try_from(*begin)
+        .ok()
+        .zip(usize::try_from(*end).ok())
+        .and_then(|(begin, end)| units.get(begin..end));
+    let Some(range) = range else {
+        return Some(Err(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"),
+        )));
+    };
+    let parsed = java_primitives::check_java_radix(*radix).and_then(|()| {
+        if range.is_empty() {
+            return Err(empty_message(*radix));
+        }
+        java_primitives::parse_java_integer(range, *radix, max).map_err(|index| {
+            let part = String::from_utf16_lossy(range);
+            format!("Error at index {index} in: \"{part}\"")
+        })
+    });
+    Some(parsed.map_err(|message| number_format_error(call, &message)))
+}
+
+// cite: libcore Integer.java#parseInt
+fn integer_parse_int_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let parsed = parse_range_argument(call, i64::from(i32::MAX), |radix| {
+        java_primitives::number_format_message("", radix)
+    });
+    Ok(parsed.map(|parsed| {
+        parsed.map_or_else(
+            |thrown| thrown,
+            |value| DexExecutionResult::Int(value as i32),
+        )
+    }))
+}
+
+// cite: libcore Long.java#parseLong
+fn long_parse_long_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(parse_range_argument(call, i64::MAX, |_| String::new()).map(long_result))
+}
+
+fn long_result(parsed: std::result::Result<i64, DexExecutionResult>) -> DexExecutionResult {
+    parsed.map_or_else(
+        |thrown| thrown,
+        |value| DexExecutionResult::Value(DexValue::Long(value)),
+    )
+}
+
+fn parse_narrow_argument(
+    call: &FrameworkCall<'_>,
+    range: std::ops::RangeInclusive<i32>,
+) -> Option<DexExecutionResult> {
+    let Some(DexValue::Int(radix)) = call.arg(1) else {
+        return None;
+    };
+    Some(match parse_int_argument(call, *radix) {
+        Err(thrown) => thrown,
+        Ok(value) if range.contains(&value) => DexExecutionResult::Int(value),
+        Ok(_) => {
+            let text = call.vm().string_text(call.arg(0)?)?;
+            number_format_error(
+                call,
+                &format!("Value out of range. Value:\"{text}\" Radix:{radix}"),
+            )
+        }
+    })
+}
+
+// cite: libcore Byte.java#parseByte
+fn byte_parse_byte_radix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(parse_narrow_argument(
+        call,
+        i32::from(i8::MIN)..=i32::from(i8::MAX),
+    ))
+}
+
+// cite: libcore Short.java#parseShort
+fn short_parse_short_radix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(parse_narrow_argument(
+        call,
+        i32::from(i16::MIN)..=i32::from(i16::MAX),
+    ))
 }
 
 fn boolean_hash_code_static(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -752,15 +1119,12 @@ fn integer_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 
 fn integer_value_of_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     // cite: libcore Integer.java#valueOf
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    let Some(value) = java_primitives::integer_parse_int(invocation, 10) else {
-        return Ok(None);
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        std::rc::Rc::from(format!("Ljava/lang/Integer;:{value}")),
-    ))))
+    Ok(Some(match parse_int_argument(call, 10) {
+        Ok(value) => DexExecutionResult::Value(DexValue::Reference(std::rc::Rc::from(format!(
+            "Ljava/lang/Integer;:{value}"
+        )))),
+        Err(thrown) => thrown,
+    }))
 }
 
 fn integer_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -775,33 +1139,19 @@ fn integer_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 
 // cite: libcore Integer.java#parseInt
 fn integer_parse_int_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    match java_primitives::integer_parse_int(invocation, 10) {
-        Some(value) => Ok(Some(DexExecutionResult::Int(value))),
-        None => {
-            let ex = call.alloc_object("Ljava/lang/NumberFormatException;");
-            Ok(Some(DexExecutionResult::Throw(ex)))
-        }
-    }
+    Ok(Some(
+        parse_int_argument(call, 10).map_or_else(|thrown| thrown, DexExecutionResult::Int),
+    ))
 }
 
 // cite: libcore Integer.java#parseInt
 fn integer_parse_int_radix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let Some(DexValue::Int(radix)) = call.arg(1) else {
         return Ok(None);
     };
-    let Some(DexValue::Int(radix)) = invocation.arguments.get(1) else {
-        return Ok(None);
-    };
-    match java_primitives::integer_parse_int(invocation, *radix) {
-        Some(value) => Ok(Some(DexExecutionResult::Int(value))),
-        None => {
-            let ex = call.alloc_object("Ljava/lang/NumberFormatException;");
-            Ok(Some(DexExecutionResult::Throw(ex)))
-        }
-    }
+    Ok(Some(
+        parse_int_argument(call, *radix).map_or_else(|thrown| thrown, DexExecutionResult::Int),
+    ))
 }
 
 fn integer_to_string_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -989,16 +1339,72 @@ fn long_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
 
 // cite: libcore Long.java#parseLong
 fn long_parse_long_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+    Ok(Some(long_result(parse_long_argument(call, 10))))
+}
+
+// cite: libcore Long.java#parseLong
+fn parse_long_argument(
+    call: &FrameworkCall<'_>,
+    radix: i32,
+) -> std::result::Result<i64, DexExecutionResult> {
+    parse_text_argument(call, radix, i64::MAX, "Cannot parse null string")
+}
+
+// cite: libcore Long.java#parseLong
+fn long_parse_long_radix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(radix)) = call.arg(1) else {
         return Ok(None);
     };
-    match i64::from_str_radix(&text, 10) {
-        Ok(value) => Ok(Some(DexExecutionResult::Value(DexValue::Long(value)))),
-        Err(_) => {
-            let exception = call.alloc_object("Ljava/lang/NumberFormatException;");
-            Ok(Some(DexExecutionResult::Throw(exception)))
-        }
+    Ok(Some(long_result(parse_long_argument(call, *radix))))
+}
+
+// cite: libcore Long.java#decode
+fn long_decode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    };
+    Ok(Some(match java_primitives::decode_java_long(&text) {
+        Ok(value) => DexExecutionResult::Value(DexValue::Reference(std::rc::Rc::from(format!(
+            "Ljava/lang/Long;:{value}"
+        )))),
+        Err(message) => number_format_error(call, &message),
+    }))
+}
+
+// cite: libcore Long.java#divideUnsigned
+fn long_divide_unsigned(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some((dividend, divisor)) = call.invocation().and_then(java_primitives::math_two_longs)
+    else {
+        return Ok(None);
+    };
+    if divisor == 0 {
+        return Ok(Some(divide_by_zero(call)));
     }
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        (dividend as u64 / divisor as u64) as i64,
+    ))))
+}
+
+// cite: libcore Long.java#sum
+fn long_sum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(java_primitives::math_two_longs)
+        .map(|(first, second)| {
+            DexExecutionResult::Value(DexValue::Long(first.wrapping_add(second)))
+        }))
+}
+
+// cite: libcore Long.java#toHexString
+fn long_to_hex_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        std::rc::Rc::from(format!("{value:x}")),
+    ))))
 }
 
 fn long_to_string_dec(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1235,6 +1641,42 @@ fn double_is_nan(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(java_primitives::double_is_nan(invocation).map(DexExecutionResult::Int))
+}
+
+// cite: libcore Double.java#compare
+fn double_compare(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(java_primitives::double_pair_arguments)
+        .map(|(first, second)| {
+            DexExecutionResult::Int(java_primitives::compare_java_double_values(first, second))
+        }))
+}
+
+fn double_argument(call: &FrameworkCall<'_>) -> Option<f64> {
+    java_primitives::single_double_argument(call.invocation()?)
+}
+
+// cite: libcore Double.java#doubleToLongBits
+fn double_to_long_bits(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(double_argument(call).map(|value| {
+        DexExecutionResult::Value(DexValue::Long(java_primitives::java_double_to_long_bits(
+            value,
+        )))
+    }))
+}
+
+// cite: libcore Double.java#hashCode
+fn double_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(double_argument(call).map(|value| {
+        let bits = java_primitives::java_double_to_long_bits(value) as u64;
+        DexExecutionResult::Int((bits ^ (bits >> 32)) as i32)
+    }))
+}
+
+// cite: libcore Double.java#isInfinite
+fn double_is_infinite(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(double_argument(call).map(|value| DexExecutionResult::Int(i32::from(value.is_infinite()))))
 }
 
 fn double_to_raw_long_bits(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

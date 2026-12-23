@@ -1,13 +1,28 @@
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::dex_proto;
+use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
     primitives_impl as java_primitives, reflect_impl as reflection,
 };
+use crate::framework::java::net::errors::throw;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
 };
+
+const PROPERTIES: &str = "Ljava/util/Properties;";
+
+const BOOTSTRAP_PROPERTIES: &[&str] = &[
+    "file.separator",
+    "java.io.tmpdir",
+    "java.vm.name",
+    "line.separator",
+    "os.name",
+    "path.separator",
+];
 
 const MATH_METHODS: &[MethodSpec] = &[
     // cite: libcore Math.java#random
@@ -96,6 +111,62 @@ const MATH_METHODS: &[MethodSpec] = &[
         name: "floorMod",
         proto: "(JJ)J",
         handler: math_floor_mod_long,
+    },
+    MethodSpec {
+        name: "floorDiv",
+        proto: "(JI)J",
+        handler: math_floor_div_long,
+    },
+    MethodSpec {
+        name: "floorMod",
+        proto: "(II)I",
+        handler: math_floor_mod_int,
+    },
+    MethodSpec {
+        name: "floorMod",
+        proto: "(JI)I",
+        handler: math_floor_mod_int,
+    },
+    // cite: libcore Math.java#addExact, subtractExact, multiplyExact, toIntExact
+    MethodSpec {
+        name: "addExact",
+        proto: "(II)I",
+        handler: math_add_exact_int,
+    },
+    MethodSpec {
+        name: "addExact",
+        proto: "(JJ)J",
+        handler: math_add_exact_long,
+    },
+    MethodSpec {
+        name: "subtractExact",
+        proto: "(II)I",
+        handler: math_subtract_exact_int,
+    },
+    MethodSpec {
+        name: "subtractExact",
+        proto: "(JJ)J",
+        handler: math_subtract_exact_long,
+    },
+    MethodSpec {
+        name: "multiplyExact",
+        proto: "(II)I",
+        handler: math_multiply_exact_int,
+    },
+    MethodSpec {
+        name: "multiplyExact",
+        proto: "(JI)J",
+        handler: math_multiply_exact_long,
+    },
+    MethodSpec {
+        name: "multiplyExact",
+        proto: "(JJ)J",
+        handler: math_multiply_exact_long,
+    },
+    MethodSpec {
+        name: "toIntExact",
+        proto: "(J)I",
+        handler: math_to_int_exact,
     },
     MethodSpec {
         name: "abs",
@@ -202,6 +273,7 @@ const MATH_METHODS: &[MethodSpec] = &[
 // cite: libcore System.java#System, out, err
 // cite: libcore Runtime.java#Runtime
 // cite: libcore Math.java#Math
+// cite: libcore StrictMath.java#StrictMath
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/System;",
@@ -224,6 +296,32 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         instance_fields: &[],
         methods: &[
+            // cite: libcore System.java#getProperties, lineSeparator, logE, logW
+            MethodSpec {
+                name: "getProperties",
+                proto: "()Ljava/util/Properties;",
+                handler: system_get_properties,
+            },
+            MethodSpec {
+                name: "lineSeparator",
+                proto: "()Ljava/lang/String;",
+                handler: system_line_separator,
+            },
+            MethodSpec {
+                name: "logE",
+                proto: "(Ljava/lang/String;)V",
+                handler: system_log,
+            },
+            MethodSpec {
+                name: "logW",
+                proto: "(Ljava/lang/String;)V",
+                handler: system_log,
+            },
+            MethodSpec {
+                name: "logW",
+                proto: "(Ljava/lang/String;Ljava/lang/Throwable;)V",
+                handler: system_log,
+            },
             // cite: libcore System.java#getSecurityManager
             MethodSpec {
                 name: "getSecurityManager",
@@ -324,6 +422,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: MATH_METHODS,
     },
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/StrictMath;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: libcore StrictMath.java#log, sqrt
+            MethodSpec {
+                name: "log",
+                proto: "(D)D",
+                handler: strict_math_log,
+            },
+            MethodSpec {
+                name: "sqrt",
+                proto: "(D)D",
+                handler: math_sqrt_double,
+            },
+        ],
+    },
 ];
 
 fn system_out(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
@@ -356,32 +477,132 @@ fn system_nano_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     ))))
 }
 
-fn system_get_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+fn properties_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/lang/System;".to_owned(),
+        type_descriptor: PROPERTIES.to_owned(),
+        name: "props".to_owned(),
+    }
+}
+
+// cite: libcore System.java#getProperties, initProperties
+fn system_get_properties(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if let Some(properties) = call.vm().read_stored_static_field(&properties_field()) {
+        return Ok(Some(DexExecutionResult::Value(properties)));
+    }
+    let vm = call.vm();
+    if vm.load_class(PROPERTIES).is_none() {
+        return Ok(None);
+    }
+    let mut values = Vec::new();
+    for key in BOOTSTRAP_PROPERTIES {
+        values.push(((*key).to_owned(), system_property(call, key)?));
+    }
+    for (key, value) in &call.app().system_properties {
+        values.push((key.clone(), Some(value.clone())));
+    }
+    let depth = call.depth() + 1;
+    let properties = call.alloc_object(PROPERTIES);
+    vm.dispatch_object_value_method(
+        &properties,
+        "<init>",
+        dex_proto("V", &[]),
+        Vec::new(),
+        "System.getProperties",
+        depth,
+    )?;
+    for (key, value) in values {
+        if let Some(value) = value {
+            set_property(call, &properties, &key, &value)?;
+        }
+    }
+    vm.write_static_field(&properties_field(), properties.clone());
+    Ok(Some(DexExecutionResult::Value(properties)))
+}
+
+// cite: libcore Properties.java#setProperty
+fn set_property(
+    call: &FrameworkCall<'_>,
+    properties: &DexValue,
+    key: &str,
+    value: &str,
+) -> Result<DexValue> {
+    call.vm().dispatch_object_value_method(
+        properties,
+        "setProperty",
+        dex_proto(
+            "Ljava/lang/Object;",
+            &["Ljava/lang/String;", "Ljava/lang/String;"],
+        ),
+        vec![DexValue::String(key.into()), DexValue::String(value.into())],
+        "System.setProperty",
+        call.depth() + 1,
+    )
+}
+
+// cite: libcore System.java#lineSeparator
+fn system_line_separator(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(java_text::bootstrap_system_property("line.separator")
+        .map(|text| DexExecutionResult::Value(DexValue::String(text.into()))))
+}
+
+// cite: libcore System.java#logE, logW, log
+fn system_log(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([message, throwable @ ..]) = call.args() else {
         return Ok(None);
     };
-    // cite: libcore System.java#getProperty
-    if let Some(DexValue::String(key)) = invocation.arguments.first() {
-        if let Some(value) = call.app().system_properties.get(key.as_ref()) {
-            return Ok(Some(DexExecutionResult::Value(DexValue::String(
-                std::rc::Rc::from(value.as_str()),
-            ))));
+    let level = call.method().name.trim_start_matches("log");
+    let message = call.vm().string_text(message);
+    eprintln!("{level}/System: {}", message.as_deref().unwrap_or("null"));
+    if let Some(throwable) = throwable
+        .first()
+        .filter(|value| call.value_is_object_like(value))
+    {
+        for line in stack_trace_lines(call, throwable)? {
+            eprintln!("{level}/System: {line}");
         }
     }
-    // cite: frameworks-base ActivityThread.java#handleBindApplication
-    if let Some(DexValue::String(key)) = invocation.arguments.first() {
-        if key.as_ref() == "java.io.tmpdir" {
-            let vm = call.vm();
-            if let Some(path) =
-                vm.ensure_private_storage_directory(vm.default_private_storage(), "cache")
-            {
-                return Ok(Some(DexExecutionResult::Value(DexValue::String(
-                    std::rc::Rc::from(path),
-                ))));
-            }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore System.java#getProperty
+// cite: frameworks-base ActivityThread.java#handleBindApplication
+pub(crate) fn system_property(call: &FrameworkCall<'_>, key: &str) -> Result<Option<String>> {
+    if let Some(properties) = call.vm().read_stored_static_field(&properties_field()) {
+        let value = call.vm().dispatch_object_value_method(
+            &properties,
+            "getProperty",
+            dex_proto("Ljava/lang/String;", &["Ljava/lang/String;"]),
+            vec![DexValue::String(key.into())],
+            "System.getProperty",
+            call.depth() + 1,
+        )?;
+        return Ok(call.vm().string_text(&value));
+    }
+    if let Some(value) = call.app().system_properties.get(key) {
+        return Ok(Some(value.clone()));
+    }
+    if key == "java.io.tmpdir" {
+        let vm = call.vm();
+        if let Some(path) =
+            vm.ensure_private_storage_directory(vm.default_private_storage(), "cache")
+        {
+            return Ok(Some(path));
         }
     }
-    Ok(java_text::system_get_property(invocation).map(DexExecutionResult::Value))
+    Ok(java_text::bootstrap_system_property(key))
+}
+
+// cite: libcore System.java#getProperty
+fn system_get_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::String(key), default_value @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let value = match system_property(call, key)? {
+        Some(value) => DexValue::String(std::rc::Rc::from(value)),
+        None => default_value.first().cloned().unwrap_or(DexValue::Null),
+    };
+    Ok(Some(DexExecutionResult::Value(value)))
 }
 
 // cite: libcore System.java#setProperty, checkKey
@@ -392,6 +613,10 @@ fn system_set_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     };
     if key.is_empty() {
         return Ok(None);
+    }
+    if let Some(properties) = call.vm().read_stored_static_field(&properties_field()) {
+        return set_property(call, &properties, key, value)
+            .map(|previous| Some(DexExecutionResult::Value(previous)));
     }
     let previous = call
         .app_mut()
@@ -579,11 +804,91 @@ fn math_abs_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .map(|value| DexExecutionResult::Value(DexValue::Long(value.wrapping_abs()))))
 }
 
-fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+fn integer_pair_arguments(call: &FrameworkCall<'_>) -> Option<(i64, i64)> {
+    match call.args()? {
+        [DexValue::Int(x), DexValue::Int(y)] => Some((i64::from(*x), i64::from(*y))),
+        [DexValue::Long(x), DexValue::Long(_), DexValue::Int(y)] => Some((*x, i64::from(*y))),
+        [DexValue::Long(x), DexValue::Long(_), DexValue::Long(y), DexValue::Long(_)] => {
+            Some((*x, *y))
+        }
+        _ => None,
+    }
+}
+
+fn floor_mod(x: i64, y: i64) -> i64 {
+    let remainder = x.wrapping_rem(y);
+    if remainder != 0 && (remainder ^ y) < 0 {
+        remainder + y
+    } else {
+        remainder
+    }
+}
+
+// cite: libcore Math.java#floorMod
+fn math_floor_mod_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some((x, y)) = integer_pair_arguments(call) else {
         return Ok(None);
     };
-    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+    if y == 0 {
+        return Ok(Some(divide_by_zero(call)));
+    }
+    Ok(Some(DexExecutionResult::Int(floor_mod(x, y) as i32)))
+}
+
+fn exact_int(call: &FrameworkCall<'_>, value: i64) -> DexExecutionResult {
+    match i32::try_from(value) {
+        Ok(value) => DexExecutionResult::Int(value),
+        Err(_) => throw(call, "Ljava/lang/ArithmeticException;", "integer overflow"),
+    }
+}
+
+fn exact_long(call: &FrameworkCall<'_>, value: Option<i64>) -> DexExecutionResult {
+    match value {
+        Some(value) => DexExecutionResult::Value(DexValue::Long(value)),
+        None => throw(call, "Ljava/lang/ArithmeticException;", "long overflow"),
+    }
+}
+
+// cite: libcore Math.java#addExact
+fn math_add_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x + y)))
+}
+
+// cite: libcore Math.java#addExact
+fn math_add_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_add(y))))
+}
+
+// cite: libcore Math.java#subtractExact
+fn math_subtract_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x - y)))
+}
+
+// cite: libcore Math.java#subtractExact
+fn math_subtract_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_sub(y))))
+}
+
+// cite: libcore Math.java#multiplyExact
+fn math_multiply_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x * y)))
+}
+
+// cite: libcore Math.java#multiplyExact
+fn math_multiply_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_mul(y))))
+}
+
+// cite: libcore Math.java#toIntExact
+fn math_to_int_exact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(exact_int(call, *value)))
+}
+
+fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some((x, y)) = integer_pair_arguments(call) else {
         return Ok(None);
     };
     if y == 0 {
@@ -597,26 +902,31 @@ fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 }
 
 fn math_floor_mod_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    let Some((x, y)) = java_primitives::math_two_longs(invocation) else {
+    let Some((x, y)) = integer_pair_arguments(call) else {
         return Ok(None);
     };
     if y == 0 {
         return Ok(Some(divide_by_zero(call)));
     }
-    let remainder = x.wrapping_rem(y);
-    let adjust = remainder != 0 && (remainder ^ y) < 0;
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(if adjust {
-        remainder + y
-    } else {
-        remainder
-    }))))
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(floor_mod(
+        x, y,
+    )))))
 }
 
-fn divide_by_zero(call: &FrameworkCall<'_>) -> DexExecutionResult {
-    crate::framework::java::net::errors::throw(call, "Ljava/lang/ArithmeticException;", "/ by zero")
+// cite: libcore ArithmeticException.java#ArithmeticException
+pub(super) fn divide_by_zero(call: &FrameworkCall<'_>) -> DexExecutionResult {
+    throw(call, "Ljava/lang/ArithmeticException;", "divide by zero")
+}
+
+// cite: libcore StrictMath.java#log
+fn strict_math_log(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(java_primitives::single_double_argument)
+        .map(|value| {
+            let bits = java_primitives::strict_math_log(value).to_bits();
+            DexExecutionResult::Value(DexValue::Long(bits as i64))
+        }))
 }
 
 fn math_abs_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

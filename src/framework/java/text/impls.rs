@@ -3154,7 +3154,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         let builder = invocation.arguments[0].clone();
-        let value = java_float_to_string(read_float_argument(&invocation.arguments[1])?)?;
+        let value = java_float_to_string(read_float_argument(&invocation.arguments[1])?);
         let mut runtime = self.framework().text.borrow_mut();
         let text = runtime
             .string_builder_values
@@ -3339,7 +3339,7 @@ impl dyn FrameworkVm + '_ {
             DexValue::Object(_) | DexValue::Reference(_) => self
                 .string_text(value)
                 .or_else(|| self.object_value_to_string(value)),
-            DexValue::Float(value) => Some(value.to_string()),
+            DexValue::Float(value) => Some(java_float_to_string(*value)),
             DexValue::Uninitialized => None,
         }
     }
@@ -3779,7 +3779,7 @@ pub(crate) fn format_string_argument(value: &DexValue) -> Option<String> {
         DexValue::Null => Some("null".to_owned()),
         DexValue::Int(value) => Some(value.to_string()),
         DexValue::Long(value) => Some(value.to_string()),
-        DexValue::Float(value) => Some(value.to_string()),
+        DexValue::Float(value) => Some(java_float_to_string(*value)),
         DexValue::Reference(reference) => boxed_reference_display_value(reference),
         DexValue::Object(_) | DexValue::Uninitialized => None,
     }
@@ -3840,19 +3840,21 @@ pub(crate) fn boxed_reference_display_value(reference: &str) -> Option<String> {
         return Some("false".to_owned());
     }
 
+    // cite: libcore Character.java#toString
+    if let Some(value) = reference.strip_prefix("Ljava/lang/Character;:") {
+        return String::from_utf16(&[value.parse().ok()?]).ok();
+    }
+
     if let Some(value) = boxed_integer_reference_value(reference) {
         return Some(value.to_string());
     }
 
     if let Some(value) = boxed_float_reference_value(reference) {
-        return Some(value.to_string());
+        return Some(java_float_to_string(value));
     }
 
-    if let Some(value) = boxed_double_reference_value(reference) {
-        return Some(value.to_string());
-    }
-
-    None
+    boxed_double_reference_value(reference)
+        .map(|bits| java_double_to_string(f64::from_bits(bits as u64)))
 }
 
 pub(crate) fn regex_matcher_key(invocation: &DexInvocation) -> Option<String> {
@@ -4449,25 +4451,6 @@ fn boring_layout_metrics_height(program: &dyn FrameworkVm, metrics: &DexValue) -
     };
 
     Some(bottom.saturating_sub(top).max(0))
-}
-
-pub(crate) fn system_get_property(invocation: &DexInvocation) -> Option<DexValue> {
-    let key = match invocation.arguments.as_slice() {
-        [DexValue::String(key)] => key,
-        [DexValue::String(key), DexValue::String(_)] => key,
-        [DexValue::String(key), DexValue::Null] => key,
-        _ => return None,
-    };
-
-    if let Some(value) = bootstrap_system_property(key) {
-        return Some(DexValue::String(std::rc::Rc::from(value)));
-    }
-
-    match invocation.arguments.as_slice() {
-        [DexValue::String(_)] => Some(DexValue::Null),
-        [DexValue::String(_), default_value] => Some(default_value.clone()),
-        _ => None,
-    }
 }
 
 pub(crate) fn print_stream_write(invocation: &DexInvocation) -> Option<()> {

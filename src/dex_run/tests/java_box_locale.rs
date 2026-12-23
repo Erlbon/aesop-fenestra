@@ -1,6 +1,264 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: libcore FloatingDecimal.java#getBinaryToASCIIConverter, toJavaFormatString
+#[test]
+fn double_and_float_text_follows_the_java_exponent_rules() {
+    let program = DexProgram::new(Vec::new());
+    for (bits, expected) in [
+        (0x0_u64, "0.0"),
+        (0x8000_0000_0000_0000, "-0.0"),
+        (0x3fb9_9999_9999_999a, "0.1"),
+        (0x4163_12cf_e000_0000, "9999999.0"),
+        (0x4163_12d0_0000_0000, "1.0E7"),
+        (0x4202_a05f_2000_0000, "1.0E10"),
+        (0x3f50_624d_d2f1_a9fc, "0.001"),
+        (0x3f50_61e2_7327_3f09, "9.999E-4"),
+        (0x3ee4_f8b5_88e3_68f1, "1.0E-5"),
+        (0x44c5_2d02_c7e1_4af6, "1.9999999999999998E23"),
+        (0x4340_0000_0000_0000, "9.007199254740992E15"),
+        (0x3fd5_5555_5555_5555, "0.3333333333333333"),
+        (0xc05e_dd2f_1a9f_be77, "-123.456"),
+        (0x1, "4.9E-324"),
+        (0x7fef_ffff_ffff_ffff, "1.7976931348623157E308"),
+        (0x7ff8_0000_0000_0000, "NaN"),
+        (0x7ff0_0000_0000_0000, "Infinity"),
+        (0xfff0_0000_0000_0000, "-Infinity"),
+    ] {
+        let slots = wide_arguments(&[bits as i64]);
+        let builder = program.allocate_object_descriptor("Ljava/lang/StringBuilder;");
+        let mut append = vec![builder.clone()];
+        append.extend(slots.clone());
+        for (class, signature) in [
+            ("Ljava/lang/Double;", "toString(D)Ljava/lang/String;"),
+            ("Ljava/lang/String;", "valueOf(D)Ljava/lang/String;"),
+        ] {
+            assert_eq!(
+                call_builtin(&program, class, signature, slots.clone()),
+                string_outcome(expected),
+                "{class}"
+            );
+        }
+        call_builtin(
+            &program,
+            "Ljava/lang/StringBuilder;",
+            "append(D)Ljava/lang/StringBuilder;",
+            append,
+        );
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/StringBuilder;",
+                "toString()Ljava/lang/String;",
+                vec![builder]
+            ),
+            string_outcome(expected)
+        );
+    }
+    for (bits, expected) in [
+        (0x8000_0000_u32, "-0.0"),
+        (0x3dcc_cccd, "0.1"),
+        (0x4b18_967f, "9999999.0"),
+        (0x5015_02f9, "1.0E10"),
+        (0x3a82_f0e1, "9.99E-4"),
+        (0x4b80_0000, "1.6777216E7"),
+        (0x3eaa_aaab, "0.33333334"),
+        (0x1, "1.4E-45"),
+        (0x0080_0000, "1.17549435E-38"),
+        (0x7f7f_ffff, "3.4028235E38"),
+        (0x7fc0_0000, "NaN"),
+        (0xff80_0000, "-Infinity"),
+    ] {
+        for class in ["Ljava/lang/Float;", "Ljava/lang/String;"] {
+            let name = if class.contains("Float") {
+                "toString"
+            } else {
+                "valueOf"
+            };
+            assert_eq!(
+                call_builtin(
+                    &program,
+                    class,
+                    &format!("{name}(F)Ljava/lang/String;"),
+                    vec![DexValue::Float(f32::from_bits(bits))]
+                ),
+                string_outcome(expected)
+            );
+        }
+    }
+}
+
+// cite: libcore Integer.java#parseInt, compareUnsigned
+// cite: libcore Long.java#parseLong, decode, divideUnsigned, toHexString
+// cite: libcore NumberFormatException.java#forInputString, forCharSequence
+// cite: libcore Short.java#parseShort
+// cite: libcore Byte.java#parseByte
+#[test]
+fn integer_parsing_and_unsigned_functions_follow_libcore() {
+    let program = DexProgram::new(Vec::new());
+    let int = |value: i32| Some(DexExecutionResult::Int(value));
+    let long = |value: i64| Some(DexExecutionResult::Value(DexValue::Long(value)));
+    let parse = |class: &str, signature: &str, text: &str, radix: i32| {
+        call_builtin(
+            &program,
+            class,
+            signature,
+            vec![string_value(text), DexValue::Int(radix)],
+        )
+    };
+    let integer = "Ljava/lang/Integer;";
+    let long_class = "Ljava/lang/Long;";
+    let parse_int = "parseInt(Ljava/lang/String;I)I";
+    let parse_long = "parseLong(Ljava/lang/String;I)J";
+
+    assert_eq!(parse(integer, parse_int, "-80000000", 16), int(i32::MIN));
+    assert_eq!(parse(integer, parse_int, "+7", 10), int(7));
+    assert_eq!(
+        parse(long_class, parse_long, "-9223372036854775808", 10),
+        long(i64::MIN)
+    );
+    for (outcome, expected) in [
+        (
+            parse(integer, parse_int, "80000000", 16),
+            "For input string: \"80000000\" under radix 16",
+        ),
+        (
+            parse(integer, parse_int, "2147483648", 10),
+            "For input string: \"2147483648\"",
+        ),
+        (parse(integer, parse_int, "", 10), "For input string: \"\""),
+        (
+            parse(long_class, parse_long, "9223372036854775808", 10),
+            "For input string: \"9223372036854775808\"",
+        ),
+        (
+            parse(
+                "Ljava/lang/Byte;",
+                "parseByte(Ljava/lang/String;I)B",
+                "128",
+                10,
+            ),
+            "Value out of range. Value:\"128\" Radix:10",
+        ),
+        (
+            parse(
+                "Ljava/lang/Short;",
+                "parseShort(Ljava/lang/String;I)S",
+                "-32769",
+                10,
+            ),
+            "Value out of range. Value:\"-32769\" Radix:10",
+        ),
+    ] {
+        assert_eq!(
+            thrown_text(&program, outcome),
+            format!("java.lang.NumberFormatException: {expected}")
+        );
+    }
+    assert_eq!(
+        call_builtin(
+            &program,
+            long_class,
+            "parseLong(Ljava/lang/CharSequence;III)J",
+            vec![
+                string_value("ab-42cd"),
+                DexValue::Int(2),
+                DexValue::Int(5),
+                DexValue::Int(10)
+            ]
+        ),
+        long(-42)
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            long_class,
+            "decode(Ljava/lang/String;)Ljava/lang/Long;",
+            vec![string_value("-0x8000000000000000")]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Ljava/lang/Long;:-9223372036854775808")
+        )))
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            long_class,
+            "divideUnsigned(JJ)J",
+            wide_arguments(&[-1, 10])
+        ),
+        long(1_844_674_407_370_955_161)
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            long_class,
+            "toHexString(J)Ljava/lang/String;",
+            wide_arguments(&[-2])
+        ),
+        string_outcome("fffffffffffffffe")
+    );
+    let pair = |first: i32, second: i32| vec![DexValue::Int(first), DexValue::Int(second)];
+    assert_eq!(
+        call_builtin(&program, integer, "compareUnsigned(II)I", pair(-1, 1)),
+        int(1)
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/Byte;",
+            "compareUnsigned(BB)I",
+            pair(-1, 1)
+        ),
+        int(254)
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            integer,
+            "numberOfTrailingZeros(I)I",
+            vec![DexValue::Int(0)]
+        ),
+        int(32)
+    );
+}
+
+// cite: libcore Character.java#digit, isJavaIdentifierStart, isJavaIdentifierPart
+#[test]
+fn character_functions_accept_supplementary_and_non_latin_code_points() {
+    let program = DexProgram::new(Vec::new());
+    let character = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/Character;", signature, arguments)
+    };
+    for (code_point, radix, expected) in [
+        (0x0667, 10, 7),
+        (0x1d7d9, 10, 1),
+        (0xff21, 16, 10),
+        (0x5a, 36, 35),
+        (0x39, 8, -1),
+        (0x31, 37, -1),
+    ] {
+        assert_eq!(
+            character(
+                "digit(II)I",
+                vec![DexValue::Int(code_point), DexValue::Int(radix)]
+            ),
+            Some(DexExecutionResult::Int(expected)),
+            "{code_point:x}"
+        );
+    }
+    for (code_point, start, part) in [(0x24, 1, 1), (0x31, 0, 1), (0x20, 0, 0), (0x1d400, 1, 1)] {
+        assert_eq!(
+            character("isJavaIdentifierStart(I)Z", vec![DexValue::Int(code_point)]),
+            Some(DexExecutionResult::Int(start))
+        );
+        assert_eq!(
+            character("isJavaIdentifierPart(I)Z", vec![DexValue::Int(code_point)]),
+            Some(DexExecutionResult::Int(part))
+        );
+    }
+}
+
 #[test]
 fn builtin_boolean_value_of_round_trips_boolean_value() {
     let program = DexProgram::new(Vec::new());
@@ -810,11 +1068,11 @@ fn builtin_long_long_value_unboxes_reference() {
 
 #[test]
 fn decodes_java_long_property_values() {
-    assert_eq!(java_long_decode("42"), Some(42));
-    assert_eq!(java_long_decode("0x2a"), Some(42));
-    assert_eq!(java_long_decode("#2a"), Some(42));
-    assert_eq!(java_long_decode("052"), Some(42));
-    assert_eq!(java_long_decode("-42"), Some(-42));
+    assert_eq!(decode_java_long("42"), Ok(42));
+    assert_eq!(decode_java_long("0x2a"), Ok(42));
+    assert_eq!(decode_java_long("#2a"), Ok(42));
+    assert_eq!(decode_java_long("052"), Ok(42));
+    assert_eq!(decode_java_long("-42"), Ok(-42));
 }
 
 #[test]

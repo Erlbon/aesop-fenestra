@@ -63,6 +63,7 @@ use crate::framework::android::view::impls::helpers::*;
 use crate::framework::bootstrap::*;
 use crate::framework::constants::*;
 use crate::framework::helpers::*;
+#[cfg(test)]
 use crate::framework::java::lang::primitives_impl::*;
 #[cfg(test)]
 use crate::framework::java::lang::reflect_impl::*;

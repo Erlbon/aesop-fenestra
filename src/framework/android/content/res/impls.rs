@@ -3918,17 +3918,17 @@ fn resource_primitive_coerce_to_string(
         resource_table::ResourcePrimitive::Reference(value) => Some(format!("@{value}")),
         resource_table::ResourcePrimitive::Attribute(value) => Some(format!("?{value}")),
         resource_table::ResourcePrimitive::Float(value) => {
-            java_float_to_string(f32::from_bits(*value))
+            Some(java_float_to_string(f32::from_bits(*value)))
         }
         resource_table::ResourcePrimitive::Dimension(value) => {
             let unit = ["px", "dip", "sp", "pt", "in", "mm"].get((value & 0x0f) as usize)?;
-            java_float_to_string(android_complex_to_float(*value))
-                .map(|value| format!("{value}{unit}"))
+            let text = java_float_to_string(android_complex_to_float(*value));
+            Some(format!("{text}{unit}"))
         }
         resource_table::ResourcePrimitive::Fraction(value) => {
             let unit = ["%", "%p"].get((value & 0x0f) as usize)?;
-            java_float_to_string(android_complex_to_float(*value) * 100.0)
-                .map(|value| format!("{value}{unit}"))
+            let text = java_float_to_string(android_complex_to_float(*value) * 100.0);
+            Some(format!("{text}{unit}"))
         }
         resource_table::ResourcePrimitive::Integer(value) => Some(value.to_string()),
         resource_table::ResourcePrimitive::Hex(value) => Some(format!("0x{value:x}")),

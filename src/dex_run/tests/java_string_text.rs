@@ -1,6 +1,174 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: libcore String.java#compareTo, startsWith, repeat, getBytes, copyValueOf
+#[test]
+fn string_functions_follow_libcore_bounds_and_utf16_order() {
+    let program = DexProgram::new(Vec::new());
+    let string = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/String;", signature, arguments)
+    };
+    let int = |value: i32| Some(DexExecutionResult::Int(value));
+    let compare = |left: &str, right: &str| {
+        string(
+            "compareTo(Ljava/lang/String;)I",
+            vec![string_value(left), string_value(right)],
+        )
+    };
+    assert_eq!(compare("\u{ffff}", "\u{10000}"), int(0xffff - 0xd800));
+    assert_eq!(compare("abc", "a"), int(2));
+    assert_eq!(compare("a", "b"), int(-1));
+
+    let starts_with = |offset: i32| {
+        string(
+            "startsWith(Ljava/lang/String;I)Z",
+            vec![
+                string_value("banana"),
+                string_value("ana"),
+                DexValue::Int(offset),
+            ],
+        )
+    };
+    assert_eq!(
+        [
+            starts_with(1),
+            starts_with(3),
+            starts_with(4),
+            starts_with(-1)
+        ],
+        [int(1), int(1), int(0), int(0)]
+    );
+
+    let repeat = |count: i32| {
+        string(
+            "repeat(I)Ljava/lang/String;",
+            vec![string_value("ab"), DexValue::Int(count)],
+        )
+    };
+    assert_eq!(repeat(3), string_outcome("ababab"));
+    assert_eq!(repeat(0), string_outcome(""));
+    assert_eq!(
+        thrown_text(&program, repeat(-1)),
+        "java.lang.IllegalArgumentException: count is negative: -1"
+    );
+    assert_eq!(
+        thrown_text(&program, repeat(i32::MAX)),
+        "java.lang.OutOfMemoryError: Repeating 2 bytes String 2147483647 times will produce a String exceeding maximum size."
+    );
+
+    let bytes = |values: &[i32]| {
+        program.allocate_filled_array(
+            "[B".to_owned(),
+            values.iter().map(|value| DexValue::Int(*value)).collect(),
+        )
+    };
+    let decode = |charset: &str, values: &[i32]| {
+        call_builtin(
+            &program,
+            "Ljava/lang/StringFactory;",
+            "newStringFromBytes([BLjava/nio/charset/Charset;)Ljava/lang/String;",
+            vec![
+                bytes(values),
+                DexValue::Reference(std::rc::Rc::from(format!(
+                    "Ljava/nio/charset/Charset;:{charset}"
+                ))),
+            ],
+        )
+    };
+    assert_eq!(
+        decode("ISO-8859-1", &[0x41, -23]),
+        string_outcome("A\u{e9}")
+    );
+    assert_eq!(
+        decode("UTF-8", &[0x41, -23, 0x42]),
+        string_outcome("A\u{fffd}B")
+    );
+    assert_eq!(decode("UTF-16BE", &[0, 0x41]), string_outcome("A"));
+
+    let target = bytes(&[0; 3]);
+    assert_eq!(
+        string(
+            "getBytes(II[BI)V",
+            vec![
+                string_value("a\u{141}\u{e9}"),
+                DexValue::Int(1),
+                DexValue::Int(3),
+                target.clone(),
+                DexValue::Int(1)
+            ]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program.array_to_vec(&target),
+        Some(vec![
+            DexValue::Int(0),
+            DexValue::Int(0x41),
+            DexValue::Int(-23)
+        ])
+    );
+}
+
+// cite: libcore AbstractStringBuilder.java#deleteCharAt, insert, replace, setCharAt
+// cite: libcore String.java#checkIndex, checkOffset
+#[test]
+fn string_builder_edits_follow_libcore_bounds() {
+    let program = DexProgram::new(Vec::new());
+    let builder = program.allocate_object_descriptor("Ljava/lang/StringBuilder;");
+    let edit = |signature: &str, mut arguments: Vec<DexValue>| {
+        arguments.insert(0, builder.clone());
+        call_builtin(&program, "Ljava/lang/StringBuilder;", signature, arguments)
+    };
+    let text = || edit("toString()Ljava/lang/String;", Vec::new());
+    let insert = |offset: i32| {
+        let mut arguments = vec![DexValue::Int(offset)];
+        arguments.extend(wide_arguments(&[-5]));
+        edit("insert(IJ)Ljava/lang/StringBuilder;", arguments)
+    };
+    let replace = |start: i32, end: i32| {
+        edit(
+            "replace(IILjava/lang/String;)Ljava/lang/StringBuilder;",
+            vec![DexValue::Int(start), DexValue::Int(end), string_value("XY")],
+        )
+    };
+    let delete = |index: i32| {
+        edit(
+            "deleteCharAt(I)Ljava/lang/StringBuilder;",
+            vec![DexValue::Int(index)],
+        )
+    };
+
+    edit(
+        "append(Ljava/lang/String;)Ljava/lang/StringBuilder;",
+        vec![string_value("abcdef")],
+    );
+    delete(0);
+    insert(5);
+    assert_eq!(text(), string_outcome("bcdef-5"));
+    replace(5, 99);
+    assert_eq!(text(), string_outcome("bcdefXY"));
+    assert_eq!(
+        edit(
+            "setCharAt(IC)V",
+            vec![DexValue::Int(6), DexValue::Int(0x5a)]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(text(), string_outcome("bcdefXZ"));
+    for (outcome, expected) in [
+        (delete(7), "index 7,length 7"),
+        (insert(8), "offset 8,length 7"),
+        (replace(8, 9), "start 8, end 7, length 7"),
+        (replace(-1, 2), "start -1, end 2, length 7"),
+    ] {
+        assert_eq!(
+            thrown_text(&program, outcome),
+            format!("java.lang.StringIndexOutOfBoundsException: {expected}")
+        );
+    }
+    assert_eq!(text(), string_outcome("bcdefXZ"));
+}
+
 #[test]
 fn builtin_char_sequence_to_string_returns_the_underlying_text() {
     let program = DexProgram::new(Vec::new());

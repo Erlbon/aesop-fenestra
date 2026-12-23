@@ -12,6 +12,27 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         proto: "(II)I",
         handler: character_digit,
     },
+    // cite: libcore Character.java#digit, compare, isJavaIdentifierStart, isJavaIdentifierPart
+    MethodSpec {
+        name: "digit",
+        proto: "(CI)I",
+        handler: character_digit,
+    },
+    MethodSpec {
+        name: "compare",
+        proto: "(CC)I",
+        handler: super::primitives::compare_by_difference,
+    },
+    MethodSpec {
+        name: "isJavaIdentifierStart",
+        proto: "(I)Z",
+        handler: character_is_java_identifier_start,
+    },
+    MethodSpec {
+        name: "isJavaIdentifierPart",
+        proto: "(I)Z",
+        handler: character_is_java_identifier_part,
+    },
     MethodSpec {
         name: "valueOf",
         proto: "(C)Ljava/lang/Character;",
@@ -223,33 +244,83 @@ pub(crate) fn simple_lower_case(code_unit: i32) -> i32 {
     }
 }
 
+fn java_identifier_start_regex() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| Regex::new(r"^[\p{L}\p{Sc}\p{Pc}\p{Nl}]$").expect("static pattern"))
+}
+
+fn java_identifier_part_regex() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(
+            r"^[\p{L}\p{Sc}\p{Pc}\p{Nl}\p{Nd}\p{Cf}\p{Mc}\p{Mn}\x00-\x08\x0e-\x1b\x7f-\x{9f}]$",
+        )
+        .expect("static pattern")
+    })
+}
+
+// cite: libcore Character.java#isJavaIdentifierStart
+fn character_is_java_identifier_start(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(matches_code_point(call, java_identifier_start_regex()))
+}
+
+// cite: libcore Character.java#isJavaIdentifierPart
+fn character_is_java_identifier_part(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(matches_code_point(call, java_identifier_part_regex()))
+}
+
+fn matches_code_point(call: &FrameworkCall<'_>, pattern: &Regex) -> Option<DexExecutionResult> {
+    let matches = scalar_value(single_int_argument(call)?)
+        .is_some_and(|character| matches_category(pattern, character));
+    Some(DexExecutionResult::Int(i32::from(matches)))
+}
+
+// cite: libcore Character.java#digit, digitImpl
+pub(crate) fn java_digit(code_point: i32, radix: i32) -> i32 {
+    let Some(character) = scalar_value(code_point) else {
+        return -1;
+    };
+    let value = match character {
+        '0'..='9' => code_point - '0' as i32,
+        'a'..='z' => code_point - 'a' as i32 + 10,
+        'A'..='Z' => code_point - 'A' as i32 + 10,
+        'ａ'..='ｚ' => code_point - 'ａ' as i32 + 10,
+        'Ａ'..='Ｚ' => code_point - 'Ａ' as i32 + 10,
+        _ if !character.is_ascii() && matches_category(decimal_digit_regex(), character) => {
+            decimal_digit_value(code_point)
+        }
+        _ => return -1,
+    };
+    if (2..=36).contains(&radix) && value < radix {
+        value
+    } else {
+        -1
+    }
+}
+
+fn decimal_digit_value(code_point: i32) -> i32 {
+    let preceding_digits = (0..code_point)
+        .rev()
+        .take_while(|previous| {
+            scalar_value(*previous)
+                .is_some_and(|character| matches_category(decimal_digit_regex(), character))
+        })
+        .count();
+    (preceding_digits % 10) as i32
+}
+
 fn character_digit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let Some([DexValue::Int(code_point), DexValue::Int(radix)]) = call.args() else {
         return Ok(None);
     };
-    if invocation.arguments.len() != 2 {
-        return Ok(None);
-    }
-    let DexValue::Int(code_unit) = invocation.arguments[0] else {
-        return Ok(None);
-    };
-    let DexValue::Int(radix) = invocation.arguments[1] else {
-        return Ok(None);
-    };
-    let Some(character) = scalar_value(code_unit) else {
-        return Ok(Some(DexExecutionResult::Int(-1)));
-    };
-    let Ok(radix) = u32::try_from(radix) else {
-        return Ok(None);
-    };
-    if !(2..=36).contains(&radix) {
-        return Ok(Some(DexExecutionResult::Int(-1)));
-    }
-    let digit = character
-        .to_digit(radix)
-        .and_then(|value| i32::try_from(value).ok())
-        .unwrap_or(-1);
-    Ok(Some(DexExecutionResult::Int(digit)))
+    Ok(Some(DexExecutionResult::Int(java_digit(
+        *code_point,
+        *radix,
+    ))))
 }
 
 fn character_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -1,7 +1,10 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::character;
+use crate::framework::java::lang::floating_decimal::{java_double_to_string, java_float_to_string};
 use crate::framework::java::lang::primitives_impl as java_primitives;
+use crate::framework::java::net::errors::throw;
+use crate::framework::java::nio::charset_coding;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
@@ -322,6 +325,57 @@ const STRING_METHODS: &[MethodSpec] = &[
         proto: "(II)Ljava/lang/CharSequence;",
         handler: string_sub_sequence,
     },
+    // cite: libcore String.java#String, compareTo, copyValueOf, formatted, getBytes, intern, repeat, startsWith, toCharArray, valueOf
+    MethodSpec {
+        name: "<init>",
+        proto: "([BIII)V",
+        handler: string_init_high_byte,
+    },
+    MethodSpec {
+        name: "compareTo",
+        proto: "(Ljava/lang/String;)I",
+        handler: string_compare_to,
+    },
+    MethodSpec {
+        name: "copyValueOf",
+        proto: "([CII)Ljava/lang/String;",
+        handler: string_copy_value_of,
+    },
+    MethodSpec {
+        name: "formatted",
+        proto: "([Ljava/lang/Object;)Ljava/lang/String;",
+        handler: string_format,
+    },
+    MethodSpec {
+        name: "getBytes",
+        proto: "(II[BI)V",
+        handler: string_get_low_bytes,
+    },
+    MethodSpec {
+        name: "intern",
+        proto: "()Ljava/lang/String;",
+        handler: string_to_string,
+    },
+    MethodSpec {
+        name: "repeat",
+        proto: "(I)Ljava/lang/String;",
+        handler: string_repeat,
+    },
+    MethodSpec {
+        name: "startsWith",
+        proto: "(Ljava/lang/String;I)Z",
+        handler: string_starts_with_offset,
+    },
+    MethodSpec {
+        name: "toCharArray",
+        proto: "()[C",
+        handler: string_to_char_array,
+    },
+    MethodSpec {
+        name: "valueOf",
+        proto: "(F)Ljava/lang/String;",
+        handler: string_value_of_float,
+    },
 ];
 
 const STRING_BUILDER_METHODS: &[MethodSpec] = &[
@@ -436,9 +490,46 @@ const STRING_BUILDER_METHODS: &[MethodSpec] = &[
         proto: "(I)V",
         handler: sb_set_length,
     },
+    // cite: libcore AbstractStringBuilder.java#append, deleteCharAt, insert, replace, setCharAt
+    MethodSpec {
+        name: "append",
+        proto: "(D)Ljava/lang/StringBuilder;",
+        handler: sb_append_double,
+    },
+    MethodSpec {
+        name: "deleteCharAt",
+        proto: "(I)Ljava/lang/StringBuilder;",
+        handler: sb_delete_char_at,
+    },
+    MethodSpec {
+        name: "insert",
+        proto: "(IJ)Ljava/lang/StringBuilder;",
+        handler: sb_insert_long,
+    },
+    MethodSpec {
+        name: "replace",
+        proto: "(IILjava/lang/String;)Ljava/lang/StringBuilder;",
+        handler: sb_replace,
+    },
+    MethodSpec {
+        name: "setCharAt",
+        proto: "(IC)V",
+        handler: sb_set_char_at,
+    },
 ];
 
 const STRING_BUFFER_METHODS: &[MethodSpec] = &[
+    // cite: libcore AbstractStringBuilder.java#append
+    MethodSpec {
+        name: "append",
+        proto: "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuffer;",
+        handler: sb_append_char_sequence_range,
+    },
+    MethodSpec {
+        name: "append",
+        proto: "([CII)Ljava/lang/StringBuffer;",
+        handler: sb_append_char_array_range,
+    },
     MethodSpec {
         name: "<init>",
         proto: "(Ljava/lang/String;)V",
@@ -522,10 +613,25 @@ const STRING_BUFFER_METHODS: &[MethodSpec] = &[
 ];
 
 // cite: libcore AbstractStringBuilder.java#AbstractStringBuilder
-// cite: libcore String.java#String
+// cite: libcore String.java#String, StringFactory
 // cite: libcore StringBuilder.java#StringBuilder
 // cite: libcore StringBuffer.java#StringBuffer
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/StringFactory;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "newStringFromBytes",
+            proto: "([BLjava/nio/charset/Charset;)Ljava/lang/String;",
+            handler: string_factory_new_string_from_bytes,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/AbstractStringBuilder;",
         superclass: Some("Ljava/lang/Object;"),
@@ -740,7 +846,7 @@ fn string_init_byte_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     let Some(len) = call.vm().array_len(&args[1]) else {
         return Ok(None);
     };
-    string_init_from_bytes(call, &args[0], &args[1], 0, len)
+    string_init_from_bytes(call, &args[0], &args[1], 0, len, args.get(2))
 }
 
 // cite: libcore String.java#String
@@ -762,7 +868,243 @@ fn string_init_byte_array_range(
     let (Ok(offset), Ok(length)) = (usize::try_from(offset), usize::try_from(length)) else {
         return Ok(None);
     };
-    string_init_from_bytes(call, &args[0], &args[1], offset, length)
+    string_init_from_bytes(call, &args[0], &args[1], offset, length, args.get(4))
+}
+
+fn string_result(text: impl Into<std::rc::Rc<str>>) -> DexExecutionResult {
+    DexExecutionResult::Value(DexValue::String(text.into()))
+}
+
+fn string_index_error(call: &FrameworkCall<'_>, message: &str) -> DexExecutionResult {
+    throw(call, "Ljava/lang/StringIndexOutOfBoundsException;", message)
+}
+
+fn null_pointer_error(call: &FrameworkCall<'_>) -> DexExecutionResult {
+    DexExecutionResult::Throw(call.alloc_object("Ljava/lang/NullPointerException;"))
+}
+
+fn byte_array_range(
+    call: &FrameworkCall<'_>,
+    array: &DexValue,
+    range: std::ops::Range<usize>,
+) -> Option<Vec<u8>> {
+    call.vm()
+        .array_to_vec(array)?
+        .get(range)?
+        .iter()
+        .map(|value| match value {
+            DexValue::Int(value) => Some(*value as u8),
+            _ => None,
+        })
+        .collect()
+}
+
+fn charset_argument_name(call: &FrameworkCall<'_>, charset: Option<&DexValue>) -> Option<String> {
+    match charset {
+        None => Some("UTF-8".to_owned()),
+        Some(DexValue::Reference(reference)) => charset_coding::charset_reference_name(reference),
+        Some(name) => call.vm().string_text(name),
+    }
+}
+
+// cite: libcore String.java#String, StringFactory
+fn string_factory_new_string_from_bytes(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([array, charset]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(length) = call.vm().array_len(array) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    Ok(byte_array_range(call, array, 0..length)
+        .zip(charset_argument_name(call, Some(charset)))
+        .and_then(|(bytes, charset)| charset_coding::decode_text(&charset, &bytes))
+        .map(string_result))
+}
+
+// cite: libcore String.java#String, StringFactory
+fn string_init_high_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, array, DexValue::Int(high), DexValue::Int(offset), DexValue::Int(count)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let Some(length) = call.vm().array_len(array) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let range = usize::try_from(*offset)
+        .ok()
+        .zip(usize::try_from(*count).ok())
+        .map(|(offset, count)| offset..offset + count)
+        .filter(|range| range.end <= length);
+    let Some(range) = range else {
+        return Ok(Some(string_index_error(
+            call,
+            &format!("length={length}; regionStart={offset}; regionLength={count}"),
+        )));
+    };
+    let Some(bytes) = byte_array_range(call, array, range) else {
+        return Ok(None);
+    };
+    let units: Vec<u16> = bytes
+        .into_iter()
+        .map(|byte| ((*high as u16) << 8) | u16::from(byte))
+        .collect();
+    let Ok(text) = String::from_utf16(&units) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    call.text_mut().string_values.insert(key, text);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore String.java#compareTo
+fn string_compare_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, other]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(text), Some(other)) = (
+        call.vm().string_text(receiver),
+        call.vm().string_text(other),
+    ) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let first_difference = text
+        .encode_utf16()
+        .zip(other.encode_utf16())
+        .find(|(left, right)| left != right);
+    let result = match first_difference {
+        Some((left, right)) => i32::from(left) - i32::from(right),
+        None => text.encode_utf16().count() as i32 - other.encode_utf16().count() as i32,
+    };
+    Ok(Some(DexExecutionResult::Int(result)))
+}
+
+// cite: libcore String.java#copyValueOf
+fn string_copy_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([array, DexValue::Int(offset), DexValue::Int(count)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(length) = call.vm().array_len(array) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    if *offset < 0 || *count < 0 || i64::from(*offset) + i64::from(*count) > length as i64 {
+        return Ok(Some(string_index_error(
+            call,
+            &format!("length={length}; regionStart={offset}; regionLength={count}"),
+        )));
+    }
+    Ok(call
+        .vm()
+        .char_array_string(array, DexValue::Int(*offset), DexValue::Int(*count))
+        .map(string_result))
+}
+
+// cite: libcore String.java#getBytes, checkBoundsBeginEnd, checkBoundsOffCount
+fn string_get_low_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(
+        [receiver, DexValue::Int(begin), DexValue::Int(end), target, DexValue::Int(target_begin)],
+    ) = call.args()
+    else {
+        return Ok(None);
+    };
+    let Some(text) = call.vm().string_text(receiver) else {
+        return Ok(None);
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if *begin < 0 || begin > end || *end as usize > units.len() {
+        return Ok(Some(string_index_error(
+            call,
+            &format!("begin {begin}, end {end}, length {}", units.len()),
+        )));
+    }
+    let Some(length) = call.vm().array_len(target) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let count = end - begin;
+    if *target_begin < 0 || i64::from(*target_begin) + i64::from(count) > length as i64 {
+        return Ok(Some(string_index_error(
+            call,
+            &format!("offset {target_begin}, count {count}, length {length}"),
+        )));
+    }
+    for (index, unit) in units[*begin as usize..*end as usize].iter().enumerate() {
+        call.vm().array_set(
+            target,
+            *target_begin as usize + index,
+            DexValue::Int(i32::from(*unit as i8)),
+        );
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore String.java#repeat
+fn string_repeat(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(count)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(text) = call.vm().string_text(receiver) else {
+        return Ok(None);
+    };
+    let Ok(times) = usize::try_from(*count) else {
+        return Ok(Some(throw(
+            call,
+            "Ljava/lang/IllegalArgumentException;",
+            &format!("count is negative: {count}"),
+        )));
+    };
+    let length = text.encode_utf16().count();
+    if length * times > i32::MAX as usize {
+        return Ok(Some(throw(
+            call,
+            "Ljava/lang/OutOfMemoryError;",
+            &format!(
+                "Repeating {length} bytes String {count} times will produce a String exceeding maximum size."
+            ),
+        )));
+    }
+    Ok(Some(string_result(text.repeat(times))))
+}
+
+// cite: libcore String.java#startsWith
+fn string_starts_with_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, prefix, DexValue::Int(offset)]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(text), Some(prefix)) = (
+        call.vm().string_text(receiver),
+        call.vm().string_text(prefix),
+    ) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let length = prefix.encode_utf16().count() as i32;
+    let matches = region_matches(&text, false, *offset, &prefix, 0, length);
+    Ok(Some(DexExecutionResult::Int(i32::from(matches))))
+}
+
+// cite: libcore String.java#toCharArray
+fn string_to_char_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
+        return Ok(None);
+    };
+    let units = text
+        .encode_utf16()
+        .map(|unit| DexValue::Int(i32::from(unit)))
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[C", units),
+    )))
+}
+
+// cite: libcore String.java#valueOf
+pub(super) fn string_value_of_float(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(java_primitives::read_float_argument)
+        .map(|value| string_result(java_float_to_string(value))))
 }
 
 fn string_init_from_bytes(
@@ -771,21 +1113,14 @@ fn string_init_from_bytes(
     array: &DexValue,
     offset: usize,
     length: usize,
+    charset: Option<&DexValue>,
 ) -> Result<Option<DexExecutionResult>> {
-    let Some(total) = call.vm().array_len(array) else {
+    let Some(text) = byte_array_range(call, array, offset..offset + length)
+        .zip(charset_argument_name(call, charset))
+        .and_then(|(bytes, charset)| charset_coding::decode_text(&charset, &bytes))
+    else {
         return Ok(None);
     };
-    if offset.checked_add(length).is_none_or(|end| end > total) {
-        return Ok(None);
-    }
-    let mut bytes = Vec::with_capacity(length);
-    for idx in offset..offset + length {
-        match call.vm().array_get(array, idx) {
-            Some(DexValue::Int(v)) => bytes.push(v as u8),
-            _ => return Ok(None),
-        }
-    }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
     let key = call.value_identity_key(receiver);
     call.text_mut().string_values.insert(key, text);
     Ok(Some(DexExecutionResult::Void))
@@ -920,13 +1255,20 @@ fn string_join_iterable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 
 // cite: libcore String.java#getBytes
 fn string_get_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(DexValue::String(text)) = call.arg(0) else {
+    let Some([receiver, charset @ ..]) = call.args() else {
         return Ok(None);
     };
-    let elements = text
-        .as_bytes()
-        .iter()
-        .map(|&byte| DexValue::Int(i32::from(byte as i8)))
+    let Some(bytes) = call
+        .vm()
+        .string_text(receiver)
+        .zip(charset_argument_name(call, charset.first()))
+        .and_then(|(text, charset)| charset_coding::encode_text(&charset, &text))
+    else {
+        return Ok(None);
+    };
+    let elements = bytes
+        .into_iter()
+        .map(|byte| DexValue::Int(i32::from(byte as i8)))
         .collect();
     Ok(Some(DexExecutionResult::Value(
         call.alloc_filled_array("[B", elements),
@@ -1392,6 +1734,119 @@ fn sb_append_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         .vm()
         .append_string_builder_float(invocation)
         .map(DexExecutionResult::Value))
+}
+
+// cite: libcore AbstractStringBuilder.java#append
+fn sb_append_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, low, high]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(java_primitives::read_wide_double(low, high)
+        .and_then(|value| {
+            call.vm()
+                .append_string_builder_text(receiver.clone(), &java_double_to_string(value))
+        })
+        .map(DexExecutionResult::Value))
+}
+
+fn edit_string_builder(
+    call: &FrameworkCall<'_>,
+    builder: &DexValue,
+    edit: impl FnOnce(&mut Vec<u16>) -> std::result::Result<(), String>,
+) -> std::result::Result<Option<DexValue>, DexExecutionResult> {
+    let mut state = call.text_mut();
+    let text = state.string_builder_values.entry_or_default_value(builder);
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    if let Err(message) = edit(&mut units) {
+        drop(state);
+        return Err(string_index_error(call, &message));
+    }
+    let Ok(edited) = String::from_utf16(&units) else {
+        return Ok(None);
+    };
+    *text = edited;
+    Ok(Some(builder.clone()))
+}
+
+// cite: libcore String.java#checkIndex
+fn check_index(index: i32, length: usize) -> std::result::Result<usize, String> {
+    usize::try_from(index)
+        .ok()
+        .filter(|index| *index < length)
+        .ok_or_else(|| format!("index {index},length {length}"))
+}
+
+fn builder_result(
+    edited: std::result::Result<Option<DexValue>, DexExecutionResult>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(match edited {
+        Ok(builder) => builder.map(DexExecutionResult::Value),
+        Err(thrown) => Some(thrown),
+    })
+}
+
+// cite: libcore AbstractStringBuilder.java#deleteCharAt
+fn sb_delete_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(index)]) = call.args() else {
+        return Ok(None);
+    };
+    builder_result(edit_string_builder(call, receiver, |units| {
+        units.remove(check_index(*index, units.len())?);
+        Ok(())
+    }))
+}
+
+// cite: libcore AbstractStringBuilder.java#insert
+// cite: libcore String.java#checkOffset
+fn sb_insert_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(offset), DexValue::Long(value), _]) = call.args() else {
+        return Ok(None);
+    };
+    builder_result(edit_string_builder(call, receiver, |units| {
+        let length = units.len();
+        let index = usize::try_from(*offset)
+            .ok()
+            .filter(|index| *index <= length)
+            .ok_or_else(|| format!("offset {offset},length {length}"))?;
+        units.splice(index..index, value.to_string().encode_utf16());
+        Ok(())
+    }))
+}
+
+// cite: libcore AbstractStringBuilder.java#replace, checkRangeSIOOBE
+fn sb_replace(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(start), DexValue::Int(end), replacement]) = call.args()
+    else {
+        return Ok(None);
+    };
+    let Some(replacement) = call.vm().string_text(replacement) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    builder_result(edit_string_builder(call, receiver, |units| {
+        let length = units.len();
+        let end = (*end).min(length as i32);
+        if *start < 0 || *start > end {
+            return Err(format!("start {start}, end {end}, length {length}"));
+        }
+        units.splice(*start as usize..end as usize, replacement.encode_utf16());
+        Ok(())
+    }))
+}
+
+// cite: libcore AbstractStringBuilder.java#setCharAt
+fn sb_set_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(index), DexValue::Int(unit)]) = call.args() else {
+        return Ok(None);
+    };
+    let edited = edit_string_builder(call, receiver, |units| {
+        let index = check_index(*index, units.len())?;
+        units[index] = *unit as u16;
+        Ok(())
+    });
+    Ok(match edited {
+        Ok(builder) => builder.map(|_| DexExecutionResult::Void),
+        Err(thrown) => Some(thrown),
+    })
 }
 
 fn sb_append_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

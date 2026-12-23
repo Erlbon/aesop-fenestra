@@ -271,7 +271,7 @@ impl dyn FrameworkVm + '_ {
             [DexValue::Long(bits)] | [DexValue::Long(bits), DexValue::Long(_)] => *bits,
             _ => return None,
         };
-        let value = java_double_to_string(f64::from_bits(bits as u64))?;
+        let value = plain_decimal_text(f64::from_bits(bits as u64))?;
 
         let result = self.allocate_object("Ljava/math/BigDecimal;".to_owned());
         let key = map_identity_key(&result);
@@ -917,13 +917,13 @@ pub(crate) fn exact_f64_decimal_string(value: f64) -> Option<String> {
     strip_trailing_fraction_zeros(value)
 }
 
-pub(crate) fn java_double_to_string(value: f64) -> Option<String> {
+fn plain_decimal_text(value: f64) -> Option<String> {
     if !value.is_finite() {
         return None;
     }
 
     let mut value = value.to_string();
-    if !value.contains('.') && !value.contains('e') && !value.contains('E') {
+    if !value.contains('.') {
         value.push_str(".0");
     }
 

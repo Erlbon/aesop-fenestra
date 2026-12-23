@@ -110,6 +110,18 @@ pub(crate) fn proto_shorty(return_type: &str, parameters: &[String]) -> Option<S
     Some(shorty)
 }
 
+pub(crate) fn dex_proto(return_type: &str, parameters: &[&str]) -> crate::dex::DexProto {
+    let parameters: Vec<String> = parameters
+        .iter()
+        .map(|parameter| (*parameter).to_owned())
+        .collect();
+    crate::dex::DexProto {
+        shorty: proto_shorty(return_type, &parameters).expect("static descriptors"),
+        return_type: return_type.to_owned(),
+        parameters,
+    }
+}
+
 pub(crate) fn descriptor_package_name(descriptor: &str) -> Option<String> {
     let java_name = descriptor_to_java_name(descriptor)?;
     let last_dot = java_name.rfind('.')?;
@@ -208,46 +220,6 @@ pub(crate) fn descriptor_to_pretty_name(descriptor: &str) -> Option<String> {
     }
 
     Some(name)
-}
-
-pub(crate) fn java_long_decode(value: &str) -> Option<i64> {
-    let value = value.trim();
-    if value.is_empty() {
-        return None;
-    }
-
-    let (negative, unsigned) = if let Some(rest) = value.strip_prefix('-') {
-        (true, rest)
-    } else if let Some(rest) = value.strip_prefix('+') {
-        (false, rest)
-    } else {
-        (false, value)
-    };
-
-    let (radix, digits) = if let Some(rest) = unsigned
-        .strip_prefix("0x")
-        .or_else(|| unsigned.strip_prefix("0X"))
-    {
-        (16, rest)
-    } else if let Some(rest) = unsigned.strip_prefix('#') {
-        (16, rest)
-    } else if unsigned.starts_with('0') && unsigned.len() > 1 {
-        (8, &unsigned[1..])
-    } else {
-        (10, unsigned)
-    };
-
-    if digits.is_empty() {
-        return None;
-    }
-
-    let parsed = i64::from_str_radix(digits, radix).ok()?;
-
-    if negative {
-        parsed.checked_neg()
-    } else {
-        Some(parsed)
-    }
 }
 
 pub(crate) fn utf16_units_before_byte(input: &str, byte_index: usize) -> Option<i32> {

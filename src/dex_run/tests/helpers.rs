@@ -30,6 +30,56 @@ pub(super) fn test_method(
     }
 }
 
+pub(super) fn call_builtin(
+    program: &DexProgram,
+    class_descriptor: &str,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    let (name, proto) = signature.split_once('(').expect("signature");
+    let (mut rest, return_type) = proto.split_once(')').expect("signature");
+    let mut parameters = Vec::new();
+    while !rest.is_empty() {
+        let element = rest.trim_start_matches('[');
+        let element_length = match element.strip_prefix('L') {
+            Some(_) => element.find(';').expect("signature") + 1,
+            None => 1,
+        };
+        let (parameter, tail) = rest.split_at(rest.len() - element.len() + element_length);
+        parameters.push(parameter);
+        rest = tail;
+    }
+    program.invoke_builtin_method(
+        &test_method(class_descriptor, name, return_type, &parameters),
+        Some(&test_invocation(arguments)),
+    )
+}
+
+pub(super) fn string_value(text: &str) -> DexValue {
+    DexValue::String(std::rc::Rc::from(text))
+}
+
+pub(super) fn string_outcome(text: &str) -> Option<DexExecutionResult> {
+    Some(DexExecutionResult::Value(string_value(text)))
+}
+
+pub(super) fn wide_arguments(values: &[i64]) -> Vec<DexValue> {
+    values
+        .iter()
+        .flat_map(|value| [DexValue::Long(*value), DexValue::Long(*value)])
+        .collect()
+}
+
+pub(super) fn thrown_text(program: &DexProgram, outcome: Option<DexExecutionResult>) -> String {
+    match outcome {
+        Some(DexExecutionResult::Throw(exception)) => program
+            .fw()
+            .string_value_of_object(&exception, 0)
+            .expect("exception text"),
+        other => panic!("nothing was thrown: {other:?}"),
+    }
+}
+
 pub(super) fn minimal_field_class_dex() -> Vec<u8> {
     const DEX_HEADER_SIZE: usize = 0x70;
     const DEX_HEADER_SIZE_U32: u32 = 0x70;
