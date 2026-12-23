@@ -3,7 +3,9 @@ use super::helpers::{write_test_u32, write_test_uleb128};
 const DEX_HEADER_SIZE: usize = 0x70;
 const ACC_PUBLIC: u32 = 0x1;
 const ACC_STATIC: u32 = 0x8;
+const ACC_ENUM: u32 = 0x4000;
 const ACC_CONSTRUCTOR: u32 = 0x10000;
+const ENUM: &str = "Ljava/lang/Enum;";
 const NO_INDEX: u32 = u32::MAX;
 
 pub(super) enum Op {
@@ -60,6 +62,16 @@ pub(super) struct TestClass {
     pub(super) superclass: &'static str,
     pub(super) static_fields: &'static [(&'static str, &'static str)],
     pub(super) methods: Vec<TestMethod>,
+}
+
+impl TestClass {
+    fn is_static(&self, method: &TestMethod) -> bool {
+        self.superclass == ENUM && method.name == "values"
+    }
+
+    fn is_direct(&self, method: &TestMethod) -> bool {
+        method.constructor || self.is_static(method)
+    }
 }
 
 #[derive(Default)]
@@ -294,7 +306,7 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         for op in &method.code {
             encode(op, &static_field_ids, super_init, &refs, &mut code);
         }
-        let ins = method.parameters.len() as u16 + 1;
+        let ins = method.parameters.len() as u16 + u16::from(!class.is_static(method));
         data.extend_from_slice(&method.registers.to_le_bytes());
         data.extend_from_slice(&ins.to_le_bytes());
         data.extend_from_slice(&1u16.to_le_bytes());
@@ -307,10 +319,10 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
     }
 
     let direct: Vec<usize> = (0..class.methods.len())
-        .filter(|index| class.methods[*index].constructor)
+        .filter(|index| class.is_direct(&class.methods[*index]))
         .collect();
     let virtual_methods: Vec<usize> = (0..class.methods.len())
-        .filter(|index| !class.methods[*index].constructor)
+        .filter(|index| !class.is_direct(&class.methods[*index]))
         .collect();
     let class_data_off = data.len() as u32;
     write_test_uleb128(&mut data, class.static_fields.len() as u32);
@@ -328,8 +340,11 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         for position in list {
             let index = u32::from(method_ids[*position]);
             write_test_uleb128(&mut data, index - previous);
-            let flags = if class.methods[*position].constructor {
+            let method = &class.methods[*position];
+            let flags = if method.constructor {
                 ACC_PUBLIC | ACC_CONSTRUCTOR
+            } else if class.is_static(method) {
+                ACC_PUBLIC | ACC_STATIC
             } else {
                 ACC_PUBLIC
             };
@@ -371,7 +386,11 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
     let class_defs_off = data.len();
     for value in [
         u32::from(class_type),
-        ACC_PUBLIC,
+        if class.superclass == ENUM {
+            ACC_PUBLIC | ACC_ENUM
+        } else {
+            ACC_PUBLIC
+        },
         u32::from(super_type),
         0,
         NO_INDEX,

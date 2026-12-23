@@ -992,10 +992,10 @@ fn reflected_no_arg_constructor_allocates_existing_class_without_dex_constructor
             .fw()
             .reflect_constructor_new_instance(&invocation, 0)
             .expect("no-arg reflected construction should allocate"),
-        DexValue::Object(DexObjectRef {
+        DexExecutionResult::Value(DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Lcom/example/Test;")
-        })
+        }))
     );
 }
 
@@ -2588,4 +2588,351 @@ fn locale_language_tag_and_script_come_from_its_subtags() {
     assert_eq!(call("toLanguageTag", "zh_hant_tw"), "zh-Hant-TW");
     assert_eq!(call("getScript", "zh-Hant-TW"), "Hant");
     assert_eq!(call("getScript", "US"), "");
+}
+
+const SAMPLE_UNIT: &str = "Lcom/example/Unit;";
+const SAMPLE_UNIT_BODY: &str = "Lcom/example/Unit$1;";
+const SAMPLE_PARSER: &str = "Lcom/example/Parser;";
+
+fn enum_and_parser_program() -> DexProgram {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    let method = |name, return_type, parameters, constructor, registers, code| TestMethod {
+        name,
+        return_type,
+        parameters,
+        constructor,
+        registers,
+        code,
+    };
+    let values = method(
+        "values",
+        "[Lcom/example/Unit;",
+        &[],
+        false,
+        1,
+        vec![
+            Op::InvokeStatic {
+                owner: "Ljava/text/DecimalFormatSymbols;",
+                name: "getAvailableLocales",
+                return_type: "[Ljava/util/Locale;",
+                parameters: &[],
+                registers: &[],
+            },
+            Op::MoveResultObject(0),
+            Op::ReturnObject(0),
+        ],
+    );
+    let failing_constructor = method(
+        "<init>",
+        "V",
+        &[],
+        true,
+        2,
+        vec![
+            Op::InvokeDirectSuperInit(1),
+            Op::ConstString(0, "x"),
+            Op::InvokeStatic {
+                owner: "Ljava/lang/Integer;",
+                name: "parseInt",
+                return_type: "I",
+                parameters: &["Ljava/lang/String;"],
+                registers: &[0],
+            },
+            Op::ReturnVoid,
+        ],
+    );
+    let class = |descriptor, superclass, methods| {
+        let bytes = build_dex(&TestClass {
+            descriptor,
+            superclass,
+            static_fields: &[("count", "I")],
+            methods,
+        });
+        crate::dex::parse_dex_file("classes.dex", bytes).expect("dex")
+    };
+    DexProgram::new(vec![
+        class(SAMPLE_UNIT, "Ljava/lang/Enum;", vec![values]),
+        class(SAMPLE_UNIT_BODY, SAMPLE_UNIT, Vec::new()),
+        class(
+            SAMPLE_PARSER,
+            "Ljava/lang/Object;",
+            vec![failing_constructor],
+        ),
+    ])
+}
+
+fn class_object(descriptor: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+}
+
+// cite: libcore Class.java#getEnumConstantsShared
+// cite: libcore Enum.java#getDeclaringClass
+#[test]
+fn enum_constants_come_from_the_dex_values_method_and_from_our_enums() {
+    let program = enum_and_parser_program();
+    let constants = |class: &str| {
+        let outcome = call_builtin(
+            &program,
+            "Ljava/lang/Class;",
+            "getEnumConstantsShared()[Ljava/lang/Object;",
+            vec![class_object(class)],
+        );
+        match outcome {
+            Some(DexExecutionResult::Value(DexValue::Null)) => None,
+            Some(DexExecutionResult::Value(array)) => program.fw().array_to_vec(&array),
+            other => panic!("getEnumConstantsShared returned {other:?}"),
+        }
+    };
+    assert_eq!(constants(SAMPLE_UNIT).expect("DEX enum").len(), 8);
+    let states = constants("Ljava/lang/Thread$State;").expect("our enum");
+    assert_eq!(states.len(), 6);
+    assert_eq!(
+        states[5],
+        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread$State;:TERMINATED"))
+    );
+    assert_eq!(constants("Ljava/lang/String;"), None);
+
+    for constant in [
+        program.allocate_object_descriptor(SAMPLE_UNIT),
+        program.allocate_object_descriptor(SAMPLE_UNIT_BODY),
+    ] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/Enum;",
+                "getDeclaringClass()Ljava/lang/Class;",
+                vec![constant]
+            ),
+            Some(DexExecutionResult::Value(class_object(SAMPLE_UNIT)))
+        );
+    }
+}
+
+// cite: libcore Class.java#getDeclaredConstructors, getConstructor
+// cite: libcore Constructor.java#newInstance, getModifiers, getDeclaringClass, serializationCopy
+#[test]
+fn constructors_report_missing_ones_and_wrap_what_they_throw() {
+    let program = enum_and_parser_program();
+    let parser = class_object(SAMPLE_PARSER);
+    let empty = |element: &str| program.allocate_filled_array(element.to_owned(), Vec::new());
+    let strings = program.allocate_filled_array(
+        "[Ljava/lang/Class;".to_owned(),
+        vec![class_object("Ljava/lang/String;")],
+    );
+    let missing = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![parser.clone(), strings],
+    );
+    assert!(thrown_text(&program, missing).starts_with("java.lang.NoSuchMethodException"));
+
+    let Some(DexExecutionResult::Value(declared)) = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getDeclaredConstructors()[Ljava/lang/reflect/Constructor;",
+        vec![parser.clone()],
+    ) else {
+        panic!("getDeclaredConstructors returns an array");
+    };
+    let declared = program.fw().array_to_vec(&declared).expect("array");
+    assert_eq!(declared.len(), 1);
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Constructor;",
+            signature,
+            arguments,
+        )
+    };
+    assert_eq!(
+        ask("getModifiers()I", vec![declared[0].clone()]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        ask(
+            "getDeclaringClass()Ljava/lang/Class;",
+            vec![declared[0].clone()]
+        ),
+        Some(DexExecutionResult::Value(parser))
+    );
+
+    let new_instance = "newInstance([Ljava/lang/Object;)Ljava/lang/Object;";
+    let Some(DexExecutionResult::Throw(wrapper)) = ask(
+        new_instance,
+        vec![declared[0].clone(), empty("[Ljava/lang/Object;")],
+    ) else {
+        panic!("the constructor throws");
+    };
+    let target = call_builtin(
+        &program,
+        "Ljava/lang/reflect/InvocationTargetException;",
+        "getTargetException()Ljava/lang/Throwable;",
+        vec![wrapper],
+    );
+    let Some(DexExecutionResult::Value(target)) = target else {
+        panic!("InvocationTargetException has a target");
+    };
+    assert_eq!(
+        program.fw().string_value_of_object(&target, 0).unwrap(),
+        "java.lang.NumberFormatException: For input string: \"x\""
+    );
+
+    let Some(DexExecutionResult::Value(object_constructor)) = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getDeclaredConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![
+            class_object("Ljava/lang/Object;"),
+            empty("[Ljava/lang/Class;"),
+        ],
+    ) else {
+        panic!("Object has a constructor");
+    };
+    let Some(DexExecutionResult::Value(copy)) = ask(
+        "serializationCopy(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![
+            object_constructor,
+            class_object("Ljava/lang/Object;"),
+            class_object(SAMPLE_PARSER),
+        ],
+    ) else {
+        panic!("serializationCopy returns a constructor");
+    };
+    let Some(DexExecutionResult::Value(instance)) =
+        ask(new_instance, vec![copy, empty("[Ljava/lang/Object;")])
+    else {
+        panic!("the copy skips the constructor that throws");
+    };
+    assert_eq!(value_class_descriptor(&instance), Some(SAMPLE_PARSER));
+}
+
+// cite: libcore Array.java#getLength
+// cite: libcore Field.java#getLong
+// cite: libcore Class.java#getPackageName
+// cite: libcore Modifier.java#isVolatile
+#[test]
+fn small_reflection_functions_match_libcore() {
+    let program = enum_and_parser_program();
+    let array = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(1); 3]);
+    let length = |value: DexValue| {
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Array;",
+            "getLength(Ljava/lang/Object;)I",
+            vec![value],
+        )
+    };
+    assert_eq!(length(array), Some(DexExecutionResult::Int(3)));
+    assert_eq!(
+        thrown_text(&program, length(DexValue::Null)),
+        "java.lang.NullPointerException: array == null"
+    );
+    assert_eq!(
+        thrown_text(&program, length(string_value("x"))),
+        "java.lang.IllegalArgumentException: Not an array: class java.lang.String"
+    );
+    let class_call = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/Class;", signature, arguments)
+    };
+    for (class, package) in [
+        ("Ljava/util/Locale$Category;", "java.util"),
+        ("[[I", "java.lang"),
+    ] {
+        assert_eq!(
+            class_call(
+                "getPackageName()Ljava/lang/String;",
+                vec![class_object(class)]
+            ),
+            string_outcome(package)
+        );
+    }
+    program.write_stored_static_field(
+        &DexFieldId {
+            class_descriptor: SAMPLE_PARSER.to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "count".to_owned(),
+        },
+        DexValue::Int(-3),
+    );
+    let Some(DexExecutionResult::Value(count)) = class_call(
+        "getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;",
+        vec![class_object(SAMPLE_PARSER), string_value("count")],
+    ) else {
+        panic!("count is a field");
+    };
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Field;",
+            "getLong(Ljava/lang/Object;)J",
+            vec![count, DexValue::Null]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(-3)))
+    );
+    for (modifiers, volatile) in [(0x40, 1), (0x80, 0)] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/reflect/Modifier;",
+                "isVolatile(I)Z",
+                vec![DexValue::Int(modifiers)]
+            ),
+            Some(DexExecutionResult::Int(volatile))
+        );
+    }
+}
+
+// cite: libcore ClassLoader.java#getParent, getResourceAsStream, getSystemResourceAsStream, BootClassLoader
+// cite: libcore Proxy.java#getProxyClass
+#[test]
+fn class_loaders_have_parents_and_miss_resources_that_do_not_exist() {
+    let program = DexProgram::new(Vec::new());
+    let loader = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/ClassLoader;", signature, arguments)
+    };
+    let app = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ClassLoader;.app"));
+    let boot = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ClassLoader;.bootstrap"));
+    let parent = "getParent()Ljava/lang/ClassLoader;";
+    let null = Some(DexExecutionResult::Value(DexValue::Null));
+    assert_eq!(
+        loader(parent, vec![app.clone()]),
+        Some(DexExecutionResult::Value(boot.clone()))
+    );
+    assert_eq!(loader(parent, vec![boot]), null);
+    assert_eq!(
+        loader(
+            "getResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream;",
+            vec![app.clone(), string_value("absent.properties")]
+        ),
+        null
+    );
+    assert_eq!(
+        loader(
+            "getSystemResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream;",
+            vec![string_value("absent.properties")]
+        ),
+        null
+    );
+    let interfaces = program.allocate_filled_array(
+        "[Ljava/lang/Class;".to_owned(),
+        vec![class_object("Ljava/lang/Runnable;")],
+    );
+    let Some(DexExecutionResult::Value(proxy)) = call_builtin(
+        &program,
+        "Ljava/lang/reflect/Proxy;",
+        "getProxyClass(Ljava/lang/ClassLoader;[Ljava/lang/Class;)Ljava/lang/Class;",
+        vec![app, interfaces],
+    ) else {
+        panic!("getProxyClass returns a class");
+    };
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Proxy;",
+            "isProxyClass(Ljava/lang/Class;)Z",
+            vec![proxy]
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
 }

@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::{abstract_method, descriptor_to_java_name};
 use crate::framework::java::lang::reflect_impl as reflection;
+use crate::framework::java::net::errors;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
     ACC_PUBLIC,
@@ -13,6 +15,7 @@ const JAVA_ACC_PRIVATE: u32 = 0x0002;
 const JAVA_ACC_PROTECTED: u32 = 0x0004;
 const JAVA_ACC_STATIC: u32 = 0x0008;
 const JAVA_ACC_FINAL: u32 = 0x0010;
+const JAVA_ACC_VOLATILE: u32 = 0x0040;
 const JAVA_ACC_TRANSIENT: u32 = 0x0080;
 const JAVA_ACC_ABSTRACT: u32 = 0x0400;
 
@@ -83,7 +86,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore Member.java#getModifiers
+        methods: &[MethodSpec {
+            name: "getModifiers",
+            proto: "()I",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/reflect/AccessibleObject;",
@@ -158,6 +166,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "newInstance",
                 proto: "([Ljava/lang/Object;)Ljava/lang/Object;",
                 handler: constructor_new_instance,
+            },
+            // cite: libcore Constructor.java#getDeclaringClass, getModifiers, getName, serializationCopy
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: constructor_get_declaring_class,
+            },
+            MethodSpec {
+                name: "getModifiers",
+                proto: "()I",
+                handler: constructor_get_modifiers,
+            },
+            MethodSpec {
+                name: "getName",
+                proto: "()Ljava/lang/String;",
+                handler: constructor_get_name,
+            },
+            MethodSpec {
+                name: "serializationCopy",
+                proto: "(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+                handler: constructor_serialization_copy,
             },
         ],
     },
@@ -266,6 +295,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Object;)I",
                 handler: field_get_int,
             },
+            // cite: libcore Field.java#getLong
+            MethodSpec {
+                name: "getLong",
+                proto: "(Ljava/lang/Object;)J",
+                handler: field_get_long,
+            },
             MethodSpec {
                 name: "get",
                 proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
@@ -351,6 +386,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore Array.java#getLength
+            MethodSpec {
+                name: "getLength",
+                proto: "(Ljava/lang/Object;)I",
+                handler: array_get_length,
+            },
             MethodSpec {
                 name: "newInstance",
                 proto: "(Ljava/lang/Class;I)Ljava/lang/Object;",
@@ -374,7 +415,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
-            // cite: libcore Modifier.java#isAbstract, isStatic, isTransient, isFinal, isPrivate, isProtected, isPublic
+            // cite: libcore Modifier.java#isVolatile, isAbstract, isStatic, isTransient, isFinal, isPrivate, isProtected, isPublic
+            MethodSpec {
+                name: "isVolatile",
+                proto: "(I)Z",
+                handler: modifier_is_volatile,
+            },
             MethodSpec {
                 name: "isAbstract",
                 proto: "(I)Z",
@@ -471,10 +517,49 @@ fn constructor_new_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    let value = call
-        .vm()
-        .reflect_constructor_new_instance(invocation, call.depth())?;
-    Ok(Some(DexExecutionResult::Value(value)))
+    call.vm()
+        .reflect_constructor_new_instance(invocation, call.depth())
+        .map(Some)
+}
+
+// cite: libcore Constructor.java#getDeclaringClass
+fn constructor_get_declaring_class(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(reflection::reflect_constructor_declaring_class)
+        .map(|class| DexExecutionResult::Value(reflection::class_reference(class))))
+}
+
+// cite: libcore Constructor.java#getModifiers
+fn constructor_get_modifiers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(|constructor| call.vm().reflect_constructor_get_modifiers(constructor))
+        .map(DexExecutionResult::Int))
+}
+
+// cite: libcore Constructor.java#getName
+fn constructor_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(reflection::reflect_constructor_declaring_class)
+        .and_then(descriptor_to_java_name)
+        .map(|name| DexExecutionResult::Value(DexValue::String(Rc::from(name)))))
+}
+
+// cite: libcore Constructor.java#serializationCopy
+fn constructor_serialization_copy(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_, constructor_class, allocated_class]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(
+        reflection::reflect_constructor_serialization_copy(constructor_class, allocated_class)
+            .map(DexExecutionResult::Value),
+    )
 }
 
 fn method_invoke(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -594,6 +679,15 @@ fn field_get_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .map(DexExecutionResult::Int))
 }
 
+// cite: libcore Field.java#getLong
+fn field_get_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([field, object]) = call.args() else {
+        return Ok(None);
+    };
+    call.vm()
+        .reflect_field_get_long(field, object, call.depth())
+}
+
 fn field_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -711,6 +805,32 @@ fn field_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(reflection::reflect_field_hash_code(invocation).map(DexExecutionResult::Int))
 }
 
+// cite: libcore Array.java#getLength, badArray, notAnArray
+fn array_get_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(array) = call.arg(0) else {
+        return Ok(None);
+    };
+    if matches!(array, DexValue::Null | DexValue::Int(0)) {
+        return Ok(Some(errors::throw(
+            call,
+            "Ljava/lang/NullPointerException;",
+            "array == null",
+        )));
+    }
+    if let Some(length) = call.vm().array_length(array) {
+        return Ok(Some(DexExecutionResult::Int(length)));
+    }
+    let class = call
+        .value_class_descriptor(array)
+        .and_then(descriptor_to_java_name)
+        .unwrap_or_default();
+    Ok(Some(errors::throw(
+        call,
+        errors::ILLEGAL_ARGUMENT_EXCEPTION,
+        &format!("Not an array: class {class}"),
+    )))
+}
+
 fn array_new_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -776,6 +896,10 @@ fn array_new_instance_dims(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
 fn modifier_flag(call: &FrameworkCall<'_>, flag: u32) -> Option<DexExecutionResult> {
     let invocation = call.invocation()?;
     reflection::modifier_has_flag(invocation, flag).map(DexExecutionResult::Int)
+}
+
+fn modifier_is_volatile(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(modifier_flag(call, JAVA_ACC_VOLATILE))
 }
 
 fn modifier_is_abstract(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -1,6 +1,17 @@
 use crate::capability_fs::MetadataKind;
 use crate::external_storage::ExternalStorageAccess;
 use crate::framework::prelude::*;
+use crate::framework::FrameworkCall;
+
+// cite: libcore ByteArrayInputStream.java#ByteArrayInputStream
+pub(crate) fn byte_array_input_stream(call: &FrameworkCall<'_>, bytes: Vec<u8>) -> DexValue {
+    let stream = call.alloc_object("Ljava/io/ByteArrayInputStream;");
+    let key = call.value_identity_key(&stream);
+    call.io_net_mut()
+        .input_stream_values
+        .insert(key, InputStreamState::from_bytes(bytes));
+    stream
+}
 
 impl dyn FrameworkVm + '_ {
     pub(crate) fn initialize_file_from_parent_and_child(

@@ -1,4 +1,7 @@
-use crate::dex_interpreter::DexValue;
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
+use crate::framework::bootstrap::is_primitive_descriptor;
+use crate::framework::FrameworkCall;
 
 pub(crate) fn dex_value_is_object_like(value: &DexValue) -> bool {
     matches!(value, DexValue::Object(_) | DexValue::Reference(_))
@@ -120,6 +123,19 @@ pub(crate) fn dex_proto(return_type: &str, parameters: &[&str]) -> crate::dex::D
         return_type: return_type.to_owned(),
         parameters,
     }
+}
+
+// cite: libcore Class.java#getPackageName
+pub(crate) fn class_package_name(descriptor: &str) -> String {
+    let element = descriptor.trim_start_matches('[');
+    if is_primitive_descriptor(element) {
+        return "java.lang".to_owned();
+    }
+    descriptor_package_name(element).unwrap_or_default()
+}
+
+pub(crate) fn abstract_method(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(None)
 }
 
 pub(crate) fn descriptor_package_name(descriptor: &str) -> Option<String> {

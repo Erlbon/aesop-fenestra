@@ -5,13 +5,12 @@ use zip::ZipArchive;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::io::impls::file_path_from_value;
+use crate::framework::java::io::impls::{byte_array_input_stream, file_path_from_value};
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::java::net::errors;
 use crate::framework::java::security::cert::{certificate_array, CERTIFICATE_ARRAY};
 use crate::framework::java::security::code_signer::new_code_signer;
 use crate::framework::javax::net::ssl::values::{field, string_value, text_of};
-use crate::framework::state::InputStreamState;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 use crate::jar_signature::{
     manifest_section_text, section_attribute, section_attribute_names, verify_entry,
@@ -362,12 +361,9 @@ fn archive_get_input_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
             &format!("{name}: {error}"),
         )));
     }
-    let stream = call.alloc_object("Ljava/io/ByteArrayInputStream;");
-    let key = call.value_identity_key(&stream);
-    call.io_net_mut()
-        .input_stream_values
-        .insert(key, InputStreamState::from_bytes(bytes));
-    Ok(Some(DexExecutionResult::Value(stream)))
+    Ok(Some(DexExecutionResult::Value(byte_array_input_stream(
+        call, bytes,
+    ))))
 }
 
 fn archive_close(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

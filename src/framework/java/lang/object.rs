@@ -1,5 +1,7 @@
 use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::abstract_method;
+use crate::framework::java::lang::reflect_impl::class_reference;
 use crate::framework::java::lang::{
     core_impl as java_core, primitives_impl as java_primitives, reflect_impl as reflection,
 };
@@ -161,7 +163,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore Runnable.java#run
+        methods: &[MethodSpec {
+            name: "run",
+            proto: "()V",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/CharSequence;",
@@ -215,6 +222,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
                 handler: enum_value_of,
             },
+            // cite: libcore Enum.java#getDeclaringClass
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: enum_get_declaring_class,
+            },
+            // cite: libcore Enum.java#compareTo, ordinal, name, toString
             MethodSpec {
                 name: "compareTo",
                 proto: "(Ljava/lang/Enum;)I",
@@ -588,6 +602,22 @@ fn enum_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(call.vm().enum_value_of(invocation))
+}
+
+// cite: libcore Enum.java#getDeclaringClass
+fn enum_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(class) = call
+        .arg(0)
+        .and_then(|constant| call.value_class_descriptor(constant))
+    else {
+        return Ok(None);
+    };
+    let declaring = call
+        .vm()
+        .superclass_descriptor(class)
+        .filter(|superclass| superclass != "Ljava/lang/Enum;")
+        .unwrap_or_else(|| class.to_owned());
+    Ok(Some(DexExecutionResult::Value(class_reference(&declaring))))
 }
 
 fn enum_compare_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -1,5 +1,13 @@
 use crate::framework::prelude::*;
 
+pub(crate) const APP_CLASS_LOADER: &str = "Ljava/lang/ClassLoader;.app";
+pub(crate) const BOOT_CLASS_LOADER: &str = "Ljava/lang/ClassLoader;.bootstrap";
+const SERIALIZATION_COPY_KEY: &str = "serialization:";
+
+pub(crate) fn class_reference(descriptor: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+}
+
 impl dyn FrameworkVm + '_ {
     pub(crate) fn class_for_name(
         &self,
@@ -197,9 +205,13 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
+        self.class_loader_of(class_reference_descriptor_from_value(
+            &invocation.arguments[0],
+        )?)
+    }
 
-        // cite: libcore Class.java#getClassLoader
+    // cite: libcore Class.java#getClassLoader
+    pub(crate) fn class_loader_of(&self, descriptor: &str) -> Option<DexValue> {
         if is_primitive_descriptor(descriptor) {
             return Some(DexValue::Null);
         }
@@ -208,9 +220,9 @@ impl dyn FrameworkVm + '_ {
 
         Some(DexValue::Reference(std::rc::Rc::from(
             if bootstrap_loader {
-                "Ljava/lang/ClassLoader;.bootstrap"
+                BOOT_CLASS_LOADER
             } else {
-                "Ljava/lang/ClassLoader;.app"
+                APP_CLASS_LOADER
             },
         )))
     }
@@ -1530,20 +1542,28 @@ impl dyn FrameworkVm + '_ {
         {
             return None;
         }
+        Some(self.no_such_method(class_descriptor, name, &parameters))
+    }
+
+    // cite: libcore Class.java#getMethod, getConstructor0
+    fn no_such_method(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+        parameters: &[String],
+    ) -> DexExecutionResult {
         let rendered: Vec<String> = parameters
             .iter()
             .map(|descriptor| self.class_to_string_for_descriptor(descriptor))
             .collect();
-        Some(DexExecutionResult::Throw(
-            self.allocate_generated_exception(DexGeneratedException {
-                class_descriptor: "Ljava/lang/NoSuchMethodException;".to_owned(),
-                detail_message: Some(format!(
-                    "{}.{name} [{}]",
-                    descriptor_to_java_name(class_descriptor).unwrap_or_default(),
-                    rendered.join(", ")
-                )),
-            }),
-        ))
+        DexExecutionResult::Throw(self.allocate_generated_exception(DexGeneratedException {
+            class_descriptor: "Ljava/lang/NoSuchMethodException;".to_owned(),
+            detail_message: Some(format!(
+                "{}.{name} [{}]",
+                descriptor_to_java_name(class_descriptor).unwrap_or_default(),
+                rendered.join(", ")
+            )),
+        }))
     }
 
     // cite: libcore Class.java#getPublicMethodRecursive, findInterfaceMethod
@@ -1777,18 +1797,10 @@ impl dyn FrameworkVm + '_ {
             }
         }
 
-        match self.ensure_class_initialized(class_descriptor, depth + 1)? {
-            ClassInitializationResult::Complete => {}
-            ClassInitializationResult::Throw(exception) => {
-                return Ok(Some(DexExecutionResult::Throw(exception)));
-            }
-            ClassInitializationResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                return Err(FenestraError::new(format!(
-                    "Method.invoke could not finish initializing the declaring class\nmethod: {}",
-                    invocation.arguments[0]
-                )));
-            }
+        if let Some(exception) =
+            self.initialize_declaring_class(class_descriptor, &invocation.arguments[0], depth)?
+        {
+            return Ok(Some(DexExecutionResult::Throw(exception)));
         }
 
         let result = match &resolved {
@@ -1838,23 +1850,45 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Value(value) => {
                 Ok(box_result(value).map(DexExecutionResult::Value))
             }
-            DexExecutionResult::Throw(cause) => {
-                let wrapper = self.allocate_generated_exception(DexGeneratedException {
-                    class_descriptor: "Ljava/lang/reflect/InvocationTargetException;".to_owned(),
-                    detail_message: None,
-                });
-                self.write_stored_instance_field(
-                    &wrapper,
-                    &super::core_impl::throwable_cause_field(),
-                    cause,
-                );
-                Ok(Some(DexExecutionResult::Throw(wrapper)))
-            }
+            DexExecutionResult::Throw(cause) => Ok(Some(self.invocation_target_exception(cause))),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
                 Err(FenestraError::new(format!(
                     "Method.invoke target method did not complete normally\nmethod: {}",
                     invocation.arguments[0]
+                )))
+            }
+        }
+    }
+
+    // cite: libcore InvocationTargetException.java#InvocationTargetException
+    fn invocation_target_exception(&self, target: DexValue) -> DexExecutionResult {
+        let wrapper = self.allocate_generated_exception(DexGeneratedException {
+            class_descriptor: "Ljava/lang/reflect/InvocationTargetException;".to_owned(),
+            detail_message: None,
+        });
+        self.write_stored_instance_field(
+            &wrapper,
+            &super::core_impl::throwable_cause_field(),
+            target,
+        );
+        DexExecutionResult::Throw(wrapper)
+    }
+
+    // cite: art java_lang_reflect_Field.cc#GetFieldValue
+    fn initialize_declaring_class(
+        &self,
+        class_descriptor: &str,
+        member: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        match self.ensure_class_initialized(class_descriptor, depth + 1)? {
+            ClassInitializationResult::Complete => Ok(None),
+            ClassInitializationResult::Throw(exception) => Ok(Some(exception)),
+            ClassInitializationResult::Parked(execution) => {
+                self.discard_parked_execution(&execution);
+                Err(FenestraError::new(format!(
+                    "reflection could not finish initializing the declaring class\nmember: {member}"
                 )))
             }
         }
@@ -1872,11 +1906,12 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: libcore Constructor.java#newInstance, newInstanceFromSerialization
     pub(crate) fn reflect_constructor_new_instance(
         &self,
         invocation: &DexInvocation,
         depth: usize,
-    ) -> Result<DexValue> {
+    ) -> Result<DexExecutionResult> {
         if invocation.arguments.len() != 2 {
             return Err(FenestraError::new(format!(
                 "Constructor.newInstance expected 2 arguments, got {}",
@@ -1891,6 +1926,11 @@ impl dyn FrameworkVm + '_ {
                     invocation.arguments[0]
                 ))
             })?;
+        let (allocated_class, parameter_key) =
+            match parameter_key.strip_prefix(SERIALIZATION_COPY_KEY) {
+                Some(allocated_class) => (allocated_class, "null"),
+                None => (class_descriptor, parameter_key),
+            };
         let parameters =
             self.reflect_constructor_parameter_descriptors(parameter_key)
                 .ok_or_else(|| {
@@ -1930,21 +1970,27 @@ impl dyn FrameworkVm + '_ {
                 parameters,
             },
         };
+        if let Some(exception) =
+            self.initialize_declaring_class(allocated_class, &invocation.arguments[0], depth)?
+        {
+            return Ok(DexExecutionResult::Throw(exception));
+        }
         let Some(resolved) = self.resolve_exact_method(&constructor_method)? else {
-            return self.allocate_reflected_no_arg_object(class_descriptor, &constructor_method);
+            return self
+                .allocate_reflected_no_arg_object(allocated_class, &constructor_method)
+                .map(DexExecutionResult::Value);
         };
 
-        let object = self.allocate_object(class_descriptor.to_owned());
+        let object = self.allocate_object(allocated_class.to_owned());
         let mut initial_arguments = Vec::with_capacity(arguments.len() + 1);
         initial_arguments.push(object.clone());
         initial_arguments.extend(arguments);
 
         let result = self.execute_method(None, &resolved, Some(&initial_arguments), depth + 1)?;
         match result {
-            DexExecutionResult::Void => Ok(object),
-            DexExecutionResult::Int(_)
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => {
+            DexExecutionResult::Void => Ok(DexExecutionResult::Value(object)),
+            DexExecutionResult::Throw(cause) => Ok(self.invocation_target_exception(cause)),
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {
                 Err(FenestraError::new(format!(
                     "Constructor.newInstance target constructor did not complete normally\nconstructor: {}",
                     invocation.arguments[0]
@@ -1984,8 +2030,70 @@ impl dyn FrameworkVm + '_ {
         Ok(self.allocate_object(class_descriptor.to_owned()))
     }
 
-    // cite: libcore Class.java#getConstructors
-    pub(crate) fn class_get_constructors(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    // cite: libcore Class.java#getConstructor, getDeclaredConstructor, getConstructor0
+    pub(crate) fn class_get_constructor(
+        &self,
+        invocation: &DexInvocation,
+        public_only: bool,
+    ) -> Option<DexExecutionResult> {
+        let [class, parameter_types] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        if *class == DexValue::Null {
+            return Some(DexExecutionResult::Value(DexValue::Null));
+        }
+        let descriptor = class_reference_descriptor_from_value(class)?;
+        let parameter_key = map_identity_key(parameter_types);
+        if self.load_class(descriptor).is_some() {
+            let parameters = self.reflect_constructor_parameter_descriptors(&parameter_key)?;
+            let accessible = self
+                .declared_constructor_access_flags(descriptor, &parameters)
+                .is_some_and(|flags| !public_only || flags & JAVA_ACC_PUBLIC != 0);
+            if !accessible {
+                return Some(self.no_such_method(descriptor, "<init>", &parameters));
+            }
+        }
+
+        Some(DexExecutionResult::Value(constructor_reference(
+            descriptor,
+            &parameter_key,
+        )))
+    }
+
+    fn declared_constructor_access_flags(
+        &self,
+        class_descriptor: &str,
+        parameters: &[String],
+    ) -> Option<u32> {
+        let loaded = self.load_class(class_descriptor)?;
+        loaded.class_def.direct_methods.iter().find_map(|encoded| {
+            let method = self
+                .method_id(loaded.dex_file_index, encoded.method_index)
+                .ok()?;
+            (method.name == "<init>" && method.proto.parameters == parameters)
+                .then_some(encoded.access_flags)
+        })
+    }
+
+    // cite: libcore Constructor.java#getModifiers
+    pub(crate) fn reflect_constructor_get_modifiers(&self, constructor: &DexValue) -> Option<i32> {
+        let (class_descriptor, parameter_key) = declared_constructor(constructor)?;
+        if self.load_class(class_descriptor).is_none() {
+            return crate::framework::FrameworkRegistry::global()
+                .is_framework_class(class_descriptor)
+                .then_some(JAVA_ACC_PUBLIC as i32);
+        }
+        let parameters = self.reflect_constructor_parameter_descriptors(parameter_key)?;
+        self.declared_constructor_access_flags(class_descriptor, &parameters)
+            .map(|flags| (flags & 0xFFFF) as i32)
+    }
+
+    // cite: libcore Class.java#getConstructors, getDeclaredConstructors
+    pub(crate) fn class_get_constructors(
+        &self,
+        invocation: &DexInvocation,
+        public_only: bool,
+    ) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;
         }
@@ -1999,7 +2107,7 @@ impl dyn FrameworkVm + '_ {
 
         let mut constructors = Vec::new();
         for encoded in &loaded.class_def.direct_methods {
-            if encoded.access_flags & JAVA_ACC_PUBLIC == 0 {
+            if public_only && encoded.access_flags & JAVA_ACC_PUBLIC == 0 {
                 continue;
             }
             let method = self
@@ -2010,10 +2118,10 @@ impl dyn FrameworkVm + '_ {
             }
 
             let parameter_array = self.allocate_class_array(&method.proto.parameters)?;
-            let parameter_key = map_identity_key(&parameter_array);
-            constructors.push(DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/lang/reflect/Constructor;:{descriptor}:{parameter_key}"
-            ))));
+            constructors.push(constructor_reference(
+                descriptor,
+                &map_identity_key(&parameter_array),
+            ));
         }
 
         let array = self.allocate_array(
@@ -2337,21 +2445,33 @@ pub(crate) fn class_get_package(invocation: &DexInvocation) -> Option<DexValue> 
     ))))
 }
 
-pub(crate) fn class_get_declared_constructor(invocation: &DexInvocation) -> Option<DexValue> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
+fn constructor_reference(class_descriptor: &str, parameter_key: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/reflect/Constructor;:{class_descriptor}:{parameter_key}"
+    )))
+}
 
-    if invocation.arguments[0] == DexValue::Null {
-        return Some(DexValue::Null);
-    }
+// cite: libcore Constructor.java#serializationCopy
+pub(crate) fn reflect_constructor_serialization_copy(
+    constructor_class: &DexValue,
+    allocated_class: &DexValue,
+) -> Option<DexValue> {
+    let constructor_class = class_reference_descriptor_from_value(constructor_class)?;
+    let allocated_class = class_reference_descriptor_from_value(allocated_class)?;
+    Some(constructor_reference(
+        constructor_class,
+        &format!("{SERIALIZATION_COPY_KEY}{allocated_class}"),
+    ))
+}
 
-    let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
-    let parameter_key = map_identity_key(&invocation.arguments[1]);
+fn declared_constructor(value: &DexValue) -> Option<(&str, &str)> {
+    reflect_constructor_reference(value)
+        .filter(|(_, parameter_key)| !parameter_key.starts_with(SERIALIZATION_COPY_KEY))
+}
 
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
-        "Ljava/lang/reflect/Constructor;:{descriptor}:{parameter_key}"
-    ))))
+// cite: libcore Constructor.java#getDeclaringClass, getName
+pub(crate) fn reflect_constructor_declaring_class(value: &DexValue) -> Option<&str> {
+    declared_constructor(value).map(|(class_descriptor, _)| class_descriptor)
 }
 
 pub(crate) fn reflect_method_reference(value: &DexValue) -> Option<(&str, &str)> {
@@ -2515,30 +2635,60 @@ impl dyn FrameworkVm + '_ {
         let Some(field) = reflect_field_reference(&invocation.arguments[0]) else {
             return Ok(None);
         };
-        if field
-            .access_flags
-            .is_some_and(|flags| flags & DEX_ACC_STATIC != 0)
+        if let Some(exception) =
+            self.initialize_static_field_class(&field, &invocation.arguments[0], depth)?
         {
-            // cite: art java_lang_reflect_Field.cc#GetFieldValue
-            match self.ensure_class_initialized(&field.field.class_descriptor, depth + 1)? {
-                ClassInitializationResult::Complete => {}
-                ClassInitializationResult::Throw(exception) => {
-                    return Ok(Some(DexExecutionResult::Throw(exception)));
-                }
-                ClassInitializationResult::Parked(execution) => {
-                    self.discard_parked_execution(&execution);
-                    return Err(FenestraError::new(format!(
-                        "Field.get could not finish initializing the declaring class\nfield: {}",
-                        field.field.display_signature()
-                    )));
-                }
-            }
+            return Ok(Some(DexExecutionResult::Throw(exception)));
         }
         let Some(value) = self.reflect_field_read_value(&field, &invocation.arguments[1]) else {
             return Ok(None);
         };
 
         Ok(box_reflected_field_value(&field.field, value).map(DexExecutionResult::Value))
+    }
+
+    fn initialize_static_field_class(
+        &self,
+        field: &ReflectFieldReference,
+        member: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        if field
+            .access_flags
+            .is_none_or(|flags| flags & DEX_ACC_STATIC == 0)
+        {
+            return Ok(None);
+        }
+        self.initialize_declaring_class(&field.field.class_descriptor, member, depth)
+    }
+
+    // cite: libcore Field.java#getLong
+    pub(crate) fn reflect_field_get_long(
+        &self,
+        field_value: &DexValue,
+        object: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexExecutionResult>> {
+        let Some(field) = reflect_field_reference(field_value) else {
+            return Ok(None);
+        };
+        if !matches!(
+            field.field.type_descriptor.as_str(),
+            "B" | "C" | "S" | "I" | "J"
+        ) {
+            return Ok(Some(DexExecutionResult::Throw(self.allocate_object(
+                "Ljava/lang/IllegalArgumentException;".to_owned(),
+            ))));
+        }
+        if let Some(exception) = self.initialize_static_field_class(&field, field_value, depth)? {
+            return Ok(Some(DexExecutionResult::Throw(exception)));
+        }
+        Ok(match self.reflect_field_read_value(&field, object) {
+            Some(DexValue::Int(value)) => Some(i64::from(value)),
+            Some(DexValue::Long(value)) => Some(value),
+            _ => None,
+        }
+        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
     }
 
     // cite: libcore Field.java#set
