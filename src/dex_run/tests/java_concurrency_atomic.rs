@@ -543,74 +543,6 @@ fn thread_start_runs_future_task_target_and_marks_done() {
 }
 
 #[test]
-fn builtin_lock_support_park_nanos_accepts_wide_timeout_argument() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/LockSupport;".to_owned(),
-        name: "parkNanos".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Long(1_000), DexValue::Long(1_000)]);
-
-    assert!(matches!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Parked(_))
-    ));
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![DexValue::Long(0), DexValue::Long(0)]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-}
-
-#[test]
-fn builtin_lock_support_park_nanos_with_blocker_accepts_nullable_blocker() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/LockSupport;".to_owned(),
-        name: "parkNanos".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(), "J".to_owned()],
-        },
-    };
-    let blocker = DexValue::Object(DexObjectRef {
-        id: 43,
-        class_descriptor: std::rc::Rc::from("Ljava/lang/Object;"),
-    });
-
-    assert!(matches!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![
-                blocker,
-                DexValue::Long(1_000),
-                DexValue::Long(1_000),
-            ]))
-        ),
-        Some(DexExecutionResult::Parked(_))
-    ));
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![
-                DexValue::Null,
-                DexValue::Long(0),
-                DexValue::Long(0),
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-}
-
-#[test]
 fn builtin_lock_support_unpark_accepts_thread_or_null() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
@@ -3298,4 +3230,254 @@ fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative
         exception.class_descriptor.to_string(),
         "Ljava/lang/IllegalArgumentException;"
     );
+}
+
+fn new_thread(program: &DexProgram) -> DexValue {
+    program.allocate_object_descriptor("Ljava/lang/Thread;")
+}
+
+fn thread_call(
+    program: &DexProgram,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    call_builtin(program, "Ljava/lang/Thread;", signature, arguments)
+}
+
+fn thread_state(program: &DexProgram, thread: &DexValue) -> String {
+    match thread_call(
+        program,
+        "getState()Ljava/lang/Thread$State;",
+        vec![thread.clone()],
+    ) {
+        Some(DexExecutionResult::Value(DexValue::Reference(state))) => state
+            .strip_prefix("Ljava/lang/Thread$State;:")
+            .expect("a Thread.State constant")
+            .to_owned(),
+        other => panic!("getState returned {other:?}"),
+    }
+}
+
+// cite: libcore Thread.java#Thread, getState, isAlive, getThreadGroup, getPriority, isDaemon
+#[test]
+fn thread_constructor_inherits_from_the_starting_thread_and_state_follows_its_life() {
+    let program = DexProgram::new(Vec::new());
+    let parent = new_thread(&program);
+    let group = program.allocate_object_descriptor("Ljava/lang/ThreadGroup;");
+    let group_init = "<init>(Ljava/lang/String;)V";
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/ThreadGroup;",
+            group_init,
+            vec![group.clone(), string_value("workers")]
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    for (signature, value) in [("setPriority(I)V", 7), ("setDaemon(Z)V", 1)] {
+        assert_eq!(
+            thread_call(
+                &program,
+                signature,
+                vec![parent.clone(), DexValue::Int(value)]
+            ),
+            Some(DexExecutionResult::Void)
+        );
+    }
+    let thread = new_thread(&program);
+    let mut arguments = vec![
+        thread.clone(),
+        group.clone(),
+        DexValue::Null,
+        string_value("reader"),
+    ];
+    arguments.extend(wide_arguments(&[0]));
+    program.with_current_guest_thread(parent, || {
+        assert_eq!(
+            thread_call(
+                &program,
+                "<init>(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;J)V",
+                arguments,
+            ),
+            Some(DexExecutionResult::Void)
+        );
+    });
+    let ask = |signature: &str| thread_call(&program, signature, vec![thread.clone()]);
+    assert_eq!(ask("getName()Ljava/lang/String;"), string_outcome("reader"));
+    assert_eq!(ask("getPriority()I"), Some(DexExecutionResult::Int(7)));
+    assert_eq!(ask("isDaemon()Z"), Some(DexExecutionResult::Int(1)));
+    assert_eq!(
+        ask("getThreadGroup()Ljava/lang/ThreadGroup;"),
+        Some(DexExecutionResult::Value(group))
+    );
+    assert_eq!(thread_state(&program, &thread), "NEW");
+    assert_eq!(ask("isAlive()Z"), Some(DexExecutionResult::Int(0)));
+
+    assert_eq!(ask("start()V"), Some(DexExecutionResult::Void));
+    assert_eq!(thread_state(&program, &thread), "RUNNABLE");
+    assert_eq!(ask("isAlive()Z"), Some(DexExecutionResult::Int(1)));
+
+    assert_eq!(ask("join()V"), Some(DexExecutionResult::Void));
+    assert_eq!(thread_state(&program, &thread), "TERMINATED");
+    assert_eq!(ask("isAlive()Z"), Some(DexExecutionResult::Int(0)));
+    assert_eq!(
+        ask("getThreadGroup()Ljava/lang/ThreadGroup;"),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+}
+
+// cite: libcore Thread.java#join, setPriority, getId
+#[test]
+fn thread_rejects_bad_arguments_with_the_messages_of_libcore() {
+    let program = DexProgram::new(Vec::new());
+    let thread = new_thread(&program);
+    let priority = thread_call(
+        &program,
+        "setPriority(I)V",
+        vec![thread.clone(), DexValue::Int(11)],
+    );
+    assert_eq!(
+        thrown_text(&program, priority),
+        "java.lang.IllegalArgumentException: Priority out of range: 11"
+    );
+    let mut negative = vec![thread.clone()];
+    negative.extend(wide_arguments(&[-1]));
+    let mut nanos = vec![thread.clone()];
+    nanos.extend(wide_arguments(&[0]));
+    nanos.push(DexValue::Int(1_000_000));
+    for (signature, arguments, message) in [
+        ("join(J)V", negative, "timeout value is negative"),
+        ("join(JI)V", nanos, "nanosecond timeout value out of range"),
+    ] {
+        let outcome = thread_call(&program, signature, arguments);
+        assert_eq!(
+            thrown_text(&program, outcome),
+            format!("java.lang.IllegalArgumentException: {message}")
+        );
+    }
+    let ids: std::collections::HashSet<i64> = [
+        thread,
+        new_thread(&program),
+        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main")),
+    ]
+    .into_iter()
+    .map(
+        |thread| match thread_call(&program, "getId()J", vec![thread]) {
+            Some(DexExecutionResult::Value(DexValue::Long(id))) => id,
+            other => panic!("getId returned {other:?}"),
+        },
+    )
+    .collect();
+    assert_eq!(ids.len(), 3);
+}
+
+// cite: libcore Thread.java#join, interrupt, interrupted
+// cite: libcore LockSupport.java#park, unpark
+#[test]
+fn an_interrupt_wakes_a_parked_thread_and_keeps_it_from_parking_again() {
+    let program = DexProgram::new(Vec::new());
+    let worker = new_thread(&program);
+    let other = new_thread(&program);
+    for thread in [&worker, &other] {
+        thread_call(&program, "start()V", vec![thread.clone()]);
+    }
+    let as_worker = |class: &str, signature: &str, arguments: Vec<DexValue>| {
+        program.with_current_guest_thread(worker.clone(), || {
+            call_builtin(&program, class, signature, arguments)
+        })
+    };
+    let park = || {
+        as_worker(
+            "Ljava/util/concurrent/locks/LockSupport;",
+            "park()V",
+            Vec::new(),
+        )
+    };
+    let Some(DexExecutionResult::Parked(parked)) = park() else {
+        panic!("a thread without a permit parks");
+    };
+    program.runtime.store_parked_thread(&worker, parked);
+    assert_eq!(thread_state(&program, &worker), "WAITING");
+    assert_eq!(
+        thread_call(&program, "interrupt()V", vec![worker.clone()]),
+        Some(DexExecutionResult::Void)
+    );
+    assert!(!program.runtime.is_thread_parked(&worker));
+    assert_eq!(park(), Some(DexExecutionResult::Void));
+    let join = as_worker("Ljava/lang/Thread;", "join()V", vec![other.clone()]);
+    assert_eq!(
+        thrown_text(&program, join),
+        "java.lang.InterruptedException"
+    );
+    let interrupted = || as_worker("Ljava/lang/Thread;", "interrupted()Z", Vec::new());
+    assert_eq!(interrupted(), Some(DexExecutionResult::Int(0)));
+    assert!(matches!(park(), Some(DexExecutionResult::Parked(_))));
+
+    let Some(DexExecutionResult::Parked(mut joining)) =
+        as_worker("Ljava/lang/Thread;", "join()V", vec![other])
+    else {
+        panic!("joining a live thread parks");
+    };
+    assert_eq!(joining.park_timeout_nanos(), None);
+    assert!(joining.take_retry_invocation());
+}
+
+// cite: libcore LockSupport.java#park, parkNanos, parkUntil, unpark, getBlocker, setCurrentBlocker, getThreadId
+#[test]
+fn every_lock_support_function_is_in_the_class_table_and_parks_the_caller() {
+    let program = DexProgram::new(Vec::new());
+    let lock_support = "Ljava/util/concurrent/locks/LockSupport;";
+    let registry = crate::framework::FrameworkRegistry::global();
+    for (name, proto) in [
+        ("park", "()V"),
+        ("park", "(Ljava/lang/Object;)V"),
+        ("parkNanos", "(J)V"),
+        ("parkNanos", "(Ljava/lang/Object;J)V"),
+        ("parkUntil", "(J)V"),
+        ("parkUntil", "(Ljava/lang/Object;J)V"),
+        ("unpark", "(Ljava/lang/Thread;)V"),
+        ("setCurrentBlocker", "(Ljava/lang/Object;)V"),
+        ("getThreadId", "(Ljava/lang/Thread;)J"),
+    ] {
+        assert!(
+            registry.method(lock_support, name, proto).is_some(),
+            "{name}{proto}"
+        );
+    }
+    let far = program.fw().current_wall_clock_millis() + 60_000;
+    let blocker = new_thread(&program);
+    let with_blocker = |blocker: DexValue, nanos: i64| {
+        let mut arguments = vec![blocker];
+        arguments.extend(wide_arguments(&[nanos]));
+        arguments
+    };
+    program.with_current_guest_thread(new_thread(&program), || {
+        for (signature, arguments, waits) in [
+            ("park()V", Vec::new(), true),
+            ("park(Ljava/lang/Object;)V", vec![blocker.clone()], true),
+            ("parkNanos(J)V", wide_arguments(&[1_000]), true),
+            (
+                "parkNanos(Ljava/lang/Object;J)V",
+                with_blocker(blocker.clone(), 1_000),
+                true,
+            ),
+            (
+                "parkNanos(Ljava/lang/Object;J)V",
+                with_blocker(DexValue::Null, 0),
+                false,
+            ),
+            ("parkNanos(J)V", wide_arguments(&[0]), false),
+            ("parkUntil(J)V", wide_arguments(&[far]), true),
+            ("parkUntil(J)V", wide_arguments(&[1]), false),
+        ] {
+            let outcome = call_builtin(&program, lock_support, signature, arguments);
+            assert_eq!(
+                matches!(outcome, Some(DexExecutionResult::Parked(_))),
+                waits,
+                "{signature}: {outcome:?}"
+            );
+        }
+        let yielded = thread_call(&program, "yield()V", Vec::new());
+        assert!(matches!(yielded, Some(DexExecutionResult::Parked(_))));
+    });
 }

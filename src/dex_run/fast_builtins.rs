@@ -727,13 +727,9 @@ fn resolve_fast_frame_builtin(method: &DexMethodId) -> CachedFastBuiltin {
         ("Ljava/lang/Math;", "ceil", "(D)D") => CachedFastBuiltin::Func(fast_math_ceil_double),
         ("Ljava/lang/Math;", "sqrt", "(D)D") => CachedFastBuiltin::Func(fast_math_sqrt_double),
 
-        // cite: libcore Thread.java#currentThread, getId, interrupted, isInterrupted
+        // cite: libcore Thread.java#currentThread
         ("Ljava/lang/Thread;", "currentThread", "()Ljava/lang/Thread;") => {
             CachedFastBuiltin::Func(fast_thread_current_thread)
-        }
-        ("Ljava/lang/Thread;", "getId", "()J") => CachedFastBuiltin::Func(fast_thread_get_id),
-        ("Ljava/lang/Thread;", "interrupted" | "isInterrupted", "()Z") => {
-            CachedFastBuiltin::Func(fast_const_int_zero)
         }
 
         // cite: libcore System.java#nanoTime, currentTimeMillis, identityHashCode, arraycopy
@@ -2321,38 +2317,6 @@ fn fast_thread_current_thread(
             .current_guest_thread
             .clone(),
     )
-}
-
-// cite: libcore Thread.java#getId
-fn fast_thread_get_id(
-    _handler: &mut DexRunInvocationHandler<'_>,
-    frame: &DexFrame,
-    args: &[u16],
-    _kind: DexInvokeKind,
-) -> Result<Option<DexInvocationResult>> {
-    if args.len() != 1 {
-        return Ok(None);
-    }
-    let Some((tag, _)) = frame.read_tag_word(args[0]) else {
-        return Ok(None);
-    };
-    if matches!(
-        tag,
-        RegTag::Object | RegTag::BoxedObject | RegTag::Reference | RegTag::BoxedReference
-    ) {
-        return raw_long(1);
-    }
-    Ok(None)
-}
-
-// cite: libcore Thread.java#interrupted, isInterrupted
-fn fast_const_int_zero(
-    _handler: &mut DexRunInvocationHandler<'_>,
-    _frame: &DexFrame,
-    _args: &[u16],
-    _kind: DexInvokeKind,
-) -> Result<Option<DexInvocationResult>> {
-    raw_int(0)
 }
 
 // cite: libcore System.java#nanoTime

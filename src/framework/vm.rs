@@ -176,6 +176,7 @@ pub(crate) trait FrameworkVm {
         token: &DexValue,
     );
     fn unpark_thread(&self, thread: &DexValue) -> Option<bool>;
+    fn thread_park_is_timed(&self, thread: &DexValue) -> Option<bool>;
     fn wake_io_waiter(&self, thread: &DexValue) -> bool;
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>);
     fn set_handler_looper(&self, handler_key: String, looper: DexValue);

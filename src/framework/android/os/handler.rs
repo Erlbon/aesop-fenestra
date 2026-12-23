@@ -251,7 +251,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "start",
                 proto: "()V",
-                handler: noop_void,
+                handler: handler_thread_start,
             },
             MethodSpec {
                 name: "getLooper",
@@ -261,12 +261,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "quit",
                 proto: "()Z",
-                handler: return_one,
+                handler: handler_thread_quit,
             },
             MethodSpec {
                 name: "quitSafely",
                 proto: "()Z",
-                handler: return_one,
+                handler: handler_thread_quit,
             },
         ],
     },
@@ -446,6 +446,23 @@ fn messenger_send(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Thread.java#start
+fn handler_thread_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(|invocation| call.vm().thread_start(invocation))
+        .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base HandlerThread.java#quit, quitSafely
+fn handler_thread_quit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(thread) = call.arg(0) else {
+        return Ok(None);
+    };
+    call.vm().mark_thread_terminated(thread);
+    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn return_one(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

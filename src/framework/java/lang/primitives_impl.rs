@@ -1248,16 +1248,14 @@ pub(crate) fn java_float_to_int_bits(value: f32) -> i32 {
     value.to_bits() as i32
 }
 
-pub(crate) fn thread_get_id(invocation: &DexInvocation) -> Option<()> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    match &invocation.arguments[0] {
+// cite: libcore Thread.java#getId, tid
+pub(crate) fn thread_identifier(thread: &DexValue) -> Option<i64> {
+    match thread {
         DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Thread;:main" => {
-            Some(())
+            Some(1)
         }
-        DexValue::Object(_) | DexValue::Reference(_) => Some(()),
+        DexValue::Reference(_) => Some(2),
+        DexValue::Object(object) => Some(object.id as i64 + 3),
         DexValue::Uninitialized
         | DexValue::Null
         | DexValue::Int(_)

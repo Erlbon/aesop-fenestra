@@ -7,27 +7,65 @@ impl dyn FrameworkVm + '_ {
 }
 
 impl dyn FrameworkVm + '_ {
+    // cite: libcore Thread.java#Thread, init2
     pub(crate) fn initialize_thread(
         &self,
         invocation: &DexInvocation,
-        descriptor: &str,
+        parameters: &[String],
     ) -> Option<()> {
-        match descriptor {
-            "()V" if invocation.arguments.len() == 1 => Some(()),
-            "(Ljava/lang/Runnable;)V" if invocation.arguments.len() == 2 => {
-                self.thread_store_target(invocation)?;
-                Some(())
+        let thread = &invocation.arguments[0];
+        let parent = self.current_guest_thread();
+        for field in [
+            thread_daemon_field(),
+            thread_field("priority", "I"),
+            thread_context_class_loader_field(),
+            thread_field("group", THREAD_GROUP),
+        ] {
+            if let Some(value) = self.read_stored_instance_field(&parent, &field) {
+                self.write_stored_instance_field(thread, &field, value);
             }
-            "(Ljava/lang/String;)V" if invocation.arguments.len() == 2 => {
-                self.thread_store_name(invocation)?;
-                Some(())
+        }
+        let mut index = 1;
+        for parameter in parameters {
+            let argument = invocation.arguments.get(index)?;
+            match parameter.as_str() {
+                "Ljava/lang/Runnable;" => {
+                    self.write_stored_instance_field(
+                        thread,
+                        &thread_target_field(),
+                        argument.clone(),
+                    );
+                }
+                "Ljava/lang/String;" => self.thread_store_name_from_argument(invocation, index)?,
+                THREAD_GROUP if dex_value_is_object_like(argument) => {
+                    self.write_stored_instance_field(
+                        thread,
+                        &thread_field("group", THREAD_GROUP),
+                        argument.clone(),
+                    );
+                }
+                _ => {}
             }
-            "(Ljava/lang/Runnable;Ljava/lang/String;)V" if invocation.arguments.len() == 3 => {
-                self.thread_store_target(invocation)?;
-                self.thread_store_name_from_argument(invocation, 2)?;
-                Some(())
-            }
-            _ => None,
+            index += if parameter == "J" { 2 } else { 1 };
+        }
+        Some(())
+    }
+
+    // cite: libcore Thread.java#exit, join
+    pub(crate) fn mark_thread_terminated(&self, thread: &DexValue) {
+        self.write_stored_instance_field(
+            thread,
+            &thread_field("terminated", "Z"),
+            DexValue::Int(1),
+        );
+        let joiners = self
+            .framework()
+            .collections
+            .borrow_mut()
+            .condition_waiters
+            .remove(&thread_join_key(thread));
+        for joiner in joiners.into_iter().flatten() {
+            self.unpark_thread(&joiner);
         }
     }
 
@@ -113,25 +151,6 @@ impl dyn FrameworkVm + '_ {
             DexValue::Reference(_) => Some("main".to_owned()),
             _ => None,
         }
-    }
-
-    fn thread_store_target(&self, invocation: &DexInvocation) -> Option<()> {
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        match &invocation.arguments[1] {
-            DexValue::Null => {}
-            value if dex_value_is_object_like(value) => {}
-            _ => return None,
-        }
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &thread_target_field(),
-            invocation.arguments[1].clone(),
-        )
-        .then_some(())
     }
 
     fn thread_store_name(&self, invocation: &DexInvocation) -> Option<()> {
@@ -404,12 +423,22 @@ pub(crate) fn thread_uncaught_exception(invocation: &DexInvocation) -> Option<()
     Some(())
 }
 
-fn thread_daemon_field() -> DexFieldId {
+pub(crate) const THREAD_GROUP: &str = "Ljava/lang/ThreadGroup;";
+
+pub(crate) fn thread_field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/lang/Thread;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "daemon".to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
     }
+}
+
+pub(crate) fn thread_join_key(thread: &DexValue) -> String {
+    format!("join:{}", map_identity_key(thread))
+}
+
+fn thread_daemon_field() -> DexFieldId {
+    thread_field("daemon", "Z")
 }
 
 fn thread_started_field() -> DexFieldId {

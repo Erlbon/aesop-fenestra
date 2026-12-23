@@ -786,6 +786,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.runtime.unpark_thread(thread)
     }
 
+    fn thread_park_is_timed(&self, thread: &DexValue) -> Option<bool> {
+        self.runtime.thread_park_is_timed(thread)
+    }
+
     fn wake_io_waiter(&self, thread: &DexValue) -> bool {
         self.runtime.wake_io_waiter(thread)
     }

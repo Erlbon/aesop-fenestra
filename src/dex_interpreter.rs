@@ -391,8 +391,21 @@ impl DexParkedExecution {
 
     // cite: libcore LockSupport.java#parkNanos
     pub fn retry_after_timeout(nanos: i64) -> Self {
-        let mut execution = Self::with_park_timeout(nanos);
+        Self::retry_after_wake(Some(nanos))
+    }
+
+    // cite: libcore Thread.java#join
+    pub fn retry_after_wake(timeout_nanos: Option<i64>) -> Self {
+        let mut execution = Self::empty();
+        execution.park_timeout_nanos = timeout_nanos;
         execution.retry_invocation = true;
+        execution.consumes_park_permit = false;
+        execution
+    }
+
+    // cite: libcore Thread.java#yield, onSpinWait
+    pub fn yielding() -> Self {
+        let mut execution = Self::with_park_timeout(0);
         execution.consumes_park_permit = false;
         execution
     }

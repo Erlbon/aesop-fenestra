@@ -3098,8 +3098,16 @@ fn builtin_thread_constructors_return_void() {
         };
 
         assert_eq!(method.proto.descriptor(), descriptor);
+        let mut arguments = vec![program.allocate_object_descriptor("Ljava/lang/Thread;")];
+        arguments.extend(method.proto.parameters.iter().map(|parameter| {
+            if parameter == "Ljava/lang/String;" {
+                string_value("worker")
+            } else {
+                DexValue::Null
+            }
+        }));
         assert_eq!(
-            program.invoke_method(&method, None),
+            program.invoke_method(&method, Some(&test_invocation(arguments))),
             Some(DexExecutionResult::Void)
         );
     }

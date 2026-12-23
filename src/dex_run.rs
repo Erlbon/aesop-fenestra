@@ -85,6 +85,7 @@ use vm::*;
 type MethodCacheKey = u64;
 
 const MAX_PARKED_THREAD_WAIT_PASSES: usize = 100_000;
+const HOST_POLL_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
 
 fn method_cache_key(dex_file_index: usize, method_index: u32) -> MethodCacheKey {
     ((dex_file_index as u64) << 32) | u64::from(method_index)
@@ -3706,9 +3707,29 @@ impl DexProgram {
 
     // cite: libcore Thread.java#start, run
     fn run_started_thread(&self, thread: &DexValue, depth: usize) -> Result<()> {
-        self.with_current_guest_thread(thread.clone(), || {
+        let result = self.with_current_guest_thread(thread.clone(), || {
             self.run_started_thread_as_current(thread, depth)
-        })
+        });
+        self.record_thread_end(thread);
+        result
+    }
+
+    // cite: libcore Thread.java#exit, isAlive
+    fn record_thread_end(&self, thread: &DexValue) {
+        let is_pool_worker = || {
+            let app = self.runtime.framework.app.borrow();
+            app.executor_workers
+                .values()
+                .flatten()
+                .any(|worker| worker == thread)
+        };
+        let waits_inside_a_call = || {
+            let vm = self.runtime.vm.borrow();
+            vm.threads_waiting_inside_a_call.contains(thread)
+        };
+        if !self.runtime.thread_is_waiting(thread) && !waits_inside_a_call() && !is_pool_worker() {
+            self.fw().mark_thread_terminated(thread);
+        }
     }
 
     fn run_started_thread_as_current(&self, thread: &DexValue, depth: usize) -> Result<()> {
@@ -4171,7 +4192,28 @@ impl DexProgram {
         execution: DexParkedExecution,
         depth: usize,
     ) -> Result<()> {
-        let waiting_thread = self.runtime.vm.borrow().current_guest_thread.clone();
+        let waiting_thread = {
+            let mut vm = self.runtime.vm.borrow_mut();
+            let waiting_thread = vm.current_guest_thread.clone();
+            vm.threads_waiting_inside_a_call
+                .push(waiting_thread.clone());
+            waiting_thread
+        };
+        let result = self.wait_inside_a_call(waiting_thread, execution, depth);
+        self.runtime
+            .vm
+            .borrow_mut()
+            .threads_waiting_inside_a_call
+            .pop();
+        result
+    }
+
+    fn wait_inside_a_call(
+        &self,
+        waiting_thread: DexValue,
+        execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<()> {
         let cleanup_execution = execution.clone();
         if self
             .runtime
@@ -4196,10 +4238,13 @@ impl DexProgram {
             if started || resumed {
                 continue;
             }
-            let advanced = self
+            if self.runtime.has_host_polling_thread() {
+                std::thread::sleep(HOST_POLL_PAUSE);
+            }
+            if !self
                 .runtime
-                .advance_main_thread_uptime_to_next_timed_event(i64::MAX);
-            if !advanced {
+                .advance_main_thread_uptime_to_next_park_deadline()
+            {
                 break;
             }
             self.runtime.resume_expired_parked_threads();
@@ -4233,9 +4278,11 @@ impl DexProgram {
             }
             return Ok(());
         }
-        self.with_current_guest_thread(thread.clone(), || {
-            self.resume_parked_thread_as_current(thread, execution, depth)
-        })
+        let result = self.with_current_guest_thread(thread.clone(), || {
+            self.resume_parked_thread_as_current(thread.clone(), execution, depth)
+        });
+        self.record_thread_end(&thread);
+        result
     }
 
     // cite: cts GLSurfaceViewCtsActivity.java#GLSurfaceView, onResume, onPause
