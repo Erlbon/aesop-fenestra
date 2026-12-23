@@ -229,6 +229,40 @@ impl dyn FrameworkVm + '_ {
             .map(DexExecutionResult::Int)
     }
 
+    // cite: frameworks-base ContextImpl.java#openFileInput, makeFilename, getFilesDir
+    pub(crate) fn context_open_file_input(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexExecutionResult> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+        let context = context_receiver(invocation)?;
+        let DexValue::String(name) = &invocation.arguments[1] else {
+            return None;
+        };
+        if name.contains('/') {
+            return Some(DexExecutionResult::Throw(
+                self.allocate_object("Ljava/lang/IllegalArgumentException;".to_owned()),
+            ));
+        }
+        let directory = self.ensure_context_private_directory(context, "files")?;
+        let stream = self.allocate_object("Ljava/io/FileInputStream;".to_owned());
+        let open_invocation = DexInvocation {
+            arguments: smallvec::smallvec![
+                stream.clone(),
+                DexValue::String(std::rc::Rc::from(format!("{directory}/{name}")))
+            ],
+            ..invocation.clone()
+        };
+        Some(
+            match self.initialize_file_input_stream_from_file(&open_invocation)? {
+                DexExecutionResult::Void => DexExecutionResult::Value(stream),
+                thrown => thrown,
+            },
+        )
+    }
+
     pub(crate) fn context_database_path_file(
         &self,
         invocation: &DexInvocation,
