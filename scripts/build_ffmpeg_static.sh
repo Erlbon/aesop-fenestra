@@ -84,7 +84,7 @@ cpu_jobs() {
 
 TARGET_TRIPLE="$(detect_target_triple)"
 FLAGS_CANONICAL="$(printf '%s\n' "${FFMPEG_FLAGS[@]}")"
-FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:${FLAGS_CANONICAL}" | cut -c1-12)"
+FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:trimfile:${FLAGS_CANONICAL}" | cut -c1-12)"
 
 is_msvc_target() {
     [[ "${TARGET_TRIPLE}" == *-windows-msvc ]]
@@ -189,6 +189,8 @@ if is_msvc_target; then
         exit 1
     fi
     EXTRA_CONFIGURE_FLAGS+=(--toolchain=msvc)
+    export MSYS2_ENV_CONV_EXCL=CL
+    export CL="-d1trimfile:$(cygpath -w "${SRC_DIR}")\\"
 fi
 
 mkdir -p "${STAGE_DIR}"
