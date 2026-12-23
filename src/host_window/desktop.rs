@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
+#[cfg(windows)]
+use winit::dpi::PhysicalSize;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{
     ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
@@ -78,6 +80,57 @@ fn host_cursor_to_winit(cursor: HostCursorKind) -> CursorIcon {
     }
 }
 
+/// Shrinks a new window that is larger than the free part of its screen, in the
+/// app window's proportions, and moves it inside that part.
+#[cfg(windows)]
+fn keep_on_screen(window: &Window, logical_width: u32, logical_height: u32) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw())
+    else {
+        return;
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let found = unsafe {
+        let monitor = MonitorFromWindow(handle.hwnd.get() as _, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info)
+    };
+    let Ok(position) = window.outer_position() else {
+        return;
+    };
+    if found == 0 {
+        return;
+    }
+    let free = info.rcWork;
+    let (outer, mut inner) = (window.outer_size(), window.inner_size());
+    let frame_width = outer.width - inner.width;
+    let frame_height = outer.height - inner.height;
+    let Some(fit) = crate::ui::fit_fullscreen(
+        logical_width,
+        logical_height,
+        ((free.right - free.left) as u32).saturating_sub(frame_width),
+        ((free.bottom - free.top) as u32).saturating_sub(frame_height),
+    ) else {
+        return;
+    };
+    if f64::from(fit.scale) < window.scale_factor() {
+        inner = PhysicalSize::new(fit.content_width, fit.content_height);
+        let _ = window.request_inner_size(inner);
+    }
+    let right_most = free.right - (inner.width + frame_width) as i32;
+    let lowest = free.bottom - (inner.height + frame_height) as i32;
+    window.set_outer_position(PhysicalPosition::new(
+        position.x.min(right_most).max(free.left),
+        position.y.min(lowest).max(free.top),
+    ));
+}
+
 struct ScreenshotFlash {
     started_at: Instant,
     snapshot_png: Vec<u8>,
@@ -98,9 +151,9 @@ struct DesktopApp {
     window_icon: Option<crate::host_window::WindowIcon>,
     logical_size: (u32, u32),
     fullscreen: bool,
-    fullscreen_content: Vec<u32>,
+    fitted_content: Vec<u32>,
     #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
-    fullscreen_surface: Vec<u32>,
+    fitted_surface: Vec<u32>,
     gui_back_button: bool,
     back_shortcut: crate::config::BackShortcut,
     nav_bar_state: crate::ui::GuiNavBarState,
@@ -134,9 +187,9 @@ impl DesktopApp {
             window_icon: request.window_icon.clone(),
             logical_size: (request.width, request.height),
             fullscreen: request.fullscreen,
-            fullscreen_content: Vec::new(),
+            fitted_content: Vec::new(),
             #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
-            fullscreen_surface: Vec::new(),
+            fitted_surface: Vec::new(),
             gui_back_button: request.gui_back_button,
             back_shortcut: request.back_shortcut,
             nav_bar_state: crate::ui::GuiNavBarState {
@@ -180,15 +233,18 @@ impl DesktopApp {
             .map(|window| DesktopWindowHost(Arc::clone(window)))
     }
 
-    /// Where the app window sits in the full-screen surface, or `None` when
-    /// not full screen.
-    fn fullscreen_fit(&self) -> Option<crate::ui::FullscreenFit> {
-        if !self.fullscreen {
-            return None;
-        }
+    /// Where the app window sits in the surface when the surface is not the
+    /// app window's own size: full screen, maximised, or shrunk to fit a low
+    /// screen. `None` when the sizes match.
+    fn surface_fit(&self) -> Option<crate::ui::FullscreenFit> {
         let window = self.window.as_ref()?;
         let surface = window.inner_size();
         let (width, height) = self.window_logical_size();
+        let own_size =
+            skia_renderer::scaled_surface_size(width, height, window.scale_factor() as f32);
+        if !self.fullscreen && own_size == (surface.width, surface.height) {
+            return None;
+        }
         crate::ui::fit_fullscreen(width, height, surface.width, surface.height)
     }
 
@@ -204,7 +260,7 @@ impl DesktopApp {
     }
 
     fn logical_point(&self, position: PhysicalPosition<f64>) -> (f64, f64) {
-        if let Some(fit) = self.fullscreen_fit() {
+        if let Some(fit) = self.surface_fit() {
             return fit.logical_point(position.x, position.y);
         }
         let scale = self
@@ -390,10 +446,10 @@ impl DesktopApp {
         Ok(true)
     }
 
-    /// Full-screen frame: the app window (nav bar included) is rendered at the
-    /// fit scale and centred on black. The direct-GPU path is not used here
-    /// because it positions the frame with the window scale factor.
-    fn present_fullscreen(&mut self, fit: crate::ui::FullscreenFit) -> Result<()> {
+    /// The app window (nav bar included) is rendered at the fit scale and
+    /// centred on black. The direct-GPU path is not used here because it
+    /// positions the frame with the window scale factor.
+    fn present_fitted(&mut self, fit: crate::ui::FullscreenFit) -> Result<()> {
         let Some(window) = self.window.as_ref() else {
             return Ok(());
         };
@@ -405,12 +461,12 @@ impl DesktopApp {
             skia_renderer::scaled_surface_size(win_width, win_height, fit.scale);
         if content_width != fit.content_width || content_height != fit.content_height {
             return Err(FenestraError::new(format!(
-                "full-screen content size mismatch\nfit: {}x{}\nrendered: {content_width}x{content_height}",
+                "fitted content size mismatch\nfit: {}x{}\nrendered: {content_width}x{content_height}",
                 fit.content_width, fit.content_height
             )));
         }
         let nav_bar = self.nav_bar_render_state();
-        let mut content = std::mem::take(&mut self.fullscreen_content);
+        let mut content = std::mem::take(&mut self.fitted_content);
         content.resize((content_width as usize) * (content_height as usize), 0);
         let rendered = with_scrolled_active_render_surface(app_width, app_height, |render_state| {
             skia_renderer::render_surface_state_pixels_with_nav_bar_into_scaled(
@@ -424,16 +480,16 @@ impl DesktopApp {
         });
         let result = match rendered {
             Some(Ok(_)) => {
-                self.present_fullscreen_pixels(&fit, &content, surface_width, surface_height)
+                self.present_fitted_pixels(&fit, &content, surface_width, surface_height)
             }
             Some(Err(error)) => Err(error),
             None => Ok(()),
         };
-        self.fullscreen_content = content;
+        self.fitted_content = content;
         result
     }
 
-    fn present_fullscreen_pixels(
+    fn present_fitted_pixels(
         &mut self,
         fit: &crate::ui::FullscreenFit,
         content: &[u32],
@@ -443,13 +499,13 @@ impl DesktopApp {
         let total = (surface_width as usize) * (surface_height as usize);
         #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
         if self.wgpu_presenter.is_some() {
-            let mut composed = std::mem::take(&mut self.fullscreen_surface);
+            let mut composed = std::mem::take(&mut self.fitted_surface);
             composed.resize(total, 0);
             crate::ui::compose_centered(fit, content, &mut composed, surface_width);
             let presented = self.wgpu_presenter.as_mut().map(|presenter| {
                 presenter.present_xrgb8888(surface_width, surface_height, &composed)
             });
-            self.fullscreen_surface = composed;
+            self.fitted_surface = composed;
             return match presented {
                 Some(Err(error)) => Err(FenestraError::new(error)),
                 _ => Ok(()),
@@ -493,8 +549,8 @@ impl DesktopApp {
                     }
                 }
             }
-            if let Some(fit) = self.fullscreen_fit() {
-                return self.present_fullscreen(fit);
+            if let Some(fit) = self.surface_fit() {
+                return self.present_fitted(fit);
             }
             let Some(window) = self.window.as_ref() else {
                 return Ok(());
@@ -628,8 +684,8 @@ impl DesktopApp {
 
         println!("Host screenshot saved");
         println!("  path: {}", path.display());
-        // The flash animation is drawn at window size, so it is skipped full screen.
-        if self.fullscreen {
+        // The flash animation is drawn at the app window's own size.
+        if self.surface_fit().is_some() {
             return Ok(());
         }
         self.screenshot_flash = Some(ScreenshotFlash {
@@ -930,6 +986,10 @@ impl ApplicationHandler for DesktopApp {
                 return;
             }
         };
+        #[cfg(windows)]
+        if !self.fullscreen {
+            keep_on_screen(&window, win_width, win_height);
+        }
         window.set_ime_allowed(self.interactive_input);
         self.surface = Some(surface);
         self.last_surface_size = None;

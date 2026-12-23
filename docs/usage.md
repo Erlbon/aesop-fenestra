@@ -80,8 +80,11 @@ aesopfenestra clear-cache org.example.app
   named size keeps that size. The app window, nav bar included, is scaled
   evenly to fit the monitor and centred on black. `F11` or the button at the
   right of the nav bar switches between windowed and full screen at any time;
-  the app's own display size does not change, only how it is shown. Full screen
-  does not use the direct-GPU present path, and the screenshot flash is skipped.
+  the app's own display size does not change, only how it is shown. A maximised
+  window is scaled the same way, and on Windows a window that is taller or wider
+  than the free part of the screen opens smaller, in the same proportions. A
+  scaled window does not use the direct-GPU present path, and the screenshot
+  flash is skipped.
 - The window title is the app's label and its icon is the app's icon. The
   process gets the Windows app identity `Roda.Android.<package>`.
 - Installing an APK over a package signed by a different certificate is
