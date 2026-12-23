@@ -324,6 +324,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: input_stream_mark_supported_true,
             },
+            // cite: libcore FileDescriptor.java#sync
+            MethodSpec {
+                name: "sync",
+                proto: "()V",
+                handler: file_descriptor_sync,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -1375,6 +1381,18 @@ fn file_output_stream_get_fd(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     let fd_key = call.value_identity_key(&fd);
     call.resources_mut().writable_fd_paths.insert(fd_key, path);
     Ok(Some(DexExecutionResult::Value(fd)))
+}
+
+// cite: libcore FileDescriptor.java#sync
+fn file_descriptor_sync(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let fd_key = call.value_identity_key(receiver);
+    let Some(path) = call.resources().writable_fd_paths.get(&fd_key).cloned() else {
+        return Ok(None);
+    };
+    Ok(Some(call.vm().sync_guest_file(&path)))
 }
 
 fn byte_array_output_stream_init(

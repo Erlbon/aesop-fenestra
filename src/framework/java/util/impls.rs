@@ -2510,6 +2510,16 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn projected_collection_values(&self, value: &DexValue) -> Option<Vec<DexValue>> {
+        // cite: libcore TreeSet.java#descendingSet
+        if let Some(source) = self.read_stored_instance_field(
+            value,
+            &crate::framework::java::util::collections::descending_source_field(),
+        ) {
+            let mut values = self.projected_collection_values(&source)?;
+            values.reverse();
+            return Some(values);
+        }
+
         let list_key = map_identity_key(value);
         {
             let collections = self.framework().collections.borrow();

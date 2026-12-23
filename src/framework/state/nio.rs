@@ -183,6 +183,34 @@ impl NioBuffer {
         dst.copy_from_slice(&bytes);
         true
     }
+
+    pub(crate) fn read_u64_at(&self, byte_index: usize) -> Option<u64> {
+        let guard = self.storage.borrow();
+        let start = self.byte_offset.checked_add(byte_index)?;
+        let bytes: [u8; 8] = guard.get(start..start + 8)?.try_into().ok()?;
+        Some(if self.little_endian {
+            u64::from_le_bytes(bytes)
+        } else {
+            u64::from_be_bytes(bytes)
+        })
+    }
+
+    pub(crate) fn write_u64_at(&self, byte_index: usize, value: u64) -> bool {
+        let mut guard = self.storage.borrow_mut();
+        let Some(start) = self.byte_offset.checked_add(byte_index) else {
+            return false;
+        };
+        let Some(dst) = guard.get_mut(start..start + 8) else {
+            return false;
+        };
+        let bytes = if self.little_endian {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        };
+        dst.copy_from_slice(&bytes);
+        true
+    }
 }
 
 pub(crate) struct NioBufferState {

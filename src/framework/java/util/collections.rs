@@ -2269,7 +2269,7 @@ fn init_tree_set_from(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
 
 const DESCENDING_SET: &str = "Ljava/util/TreeSet$DescendingSet;";
 
-fn descending_source_field() -> DexFieldId {
+pub(crate) fn descending_source_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: DESCENDING_SET.to_owned(),
         type_descriptor: "Ljava/util/TreeSet;".to_owned(),

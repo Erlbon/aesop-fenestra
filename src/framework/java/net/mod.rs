@@ -34,6 +34,12 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/lang/String;Ljava/lang/String;)V",
         handler: set_request_property,
     },
+    // cite: libcore URLConnection.java#addRequestProperty, setRequestProperty
+    MethodSpec {
+        name: "addRequestProperty",
+        proto: "(Ljava/lang/String;Ljava/lang/String;)V",
+        handler: add_request_property,
+    },
     // cite: libcore HttpURLConnection.java#setRequestMethod, getResponseCode, getErrorStream
     MethodSpec {
         name: "setRequestMethod",
@@ -59,6 +65,17 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
         name: "getInputStream",
         proto: "()Ljava/io/InputStream;",
         handler: get_input_stream,
+    },
+    // cite: libcore URLConnection.java#setUseCaches, getUseCaches
+    MethodSpec {
+        name: "setUseCaches",
+        proto: "(Z)V",
+        handler: set_use_caches,
+    },
+    MethodSpec {
+        name: "getUseCaches",
+        proto: "()Z",
+        handler: get_use_caches,
     },
     MethodSpec {
         name: "disconnect",
@@ -333,6 +350,17 @@ fn set_read_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 }
 
 fn set_request_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    store_request_property(call, false)
+}
+
+fn add_request_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    store_request_property(call, true)
+}
+
+fn store_request_property(
+    call: &mut FrameworkCall<'_>,
+    keep_existing: bool,
+) -> Result<Option<DexExecutionResult>> {
     let Some(connection) = call.arg(0) else {
         return Ok(None);
     };
@@ -346,8 +374,10 @@ fn set_request_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         Some(DexValue::String(existing)) => existing
             .lines()
             .filter(|line| {
-                line.split_once(':')
-                    .is_none_or(|(key, _)| !key.eq_ignore_ascii_case(name))
+                keep_existing
+                    || line
+                        .split_once(':')
+                        .is_none_or(|(key, _)| !key.eq_ignore_ascii_case(name))
             })
             .map(str::to_owned)
             .collect::<Vec<_>>(),
@@ -377,6 +407,32 @@ fn set_request_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         DexValue::String(method.clone()),
     );
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn set_use_caches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([connection, DexValue::Int(value)]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.write_field(
+        connection,
+        &connection_use_caches_field(),
+        DexValue::Int(*value),
+    ) {
+        return Ok(None);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn get_use_caches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(connection) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        match call.read_field(connection, &connection_use_caches_field()) {
+            Some(DexValue::Int(value)) => DexExecutionResult::Int(value),
+            _ => DexExecutionResult::Int(1),
+        },
+    ))
 }
 
 fn get_response_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -811,7 +867,7 @@ fn server_socket_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 }
 
 fn url_encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(DexValue::String(value)) = call.arg(0) else {
+    let Some(value) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
         return Ok(None);
     };
     let Some(DexValue::String(charset)) = call.arg(1) else {
@@ -821,7 +877,7 @@ fn url_encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        url_encode_form(value),
+        url_encode_form(&value),
     )))))
 }
 
@@ -932,6 +988,14 @@ fn connection_read_timeout_field() -> DexFieldId {
         class_descriptor: "Ljava/net/URLConnection;".to_owned(),
         type_descriptor: "I".to_owned(),
         name: "readTimeout".to_owned(),
+    }
+}
+
+fn connection_use_caches_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "useCaches".to_owned(),
     }
 }
 

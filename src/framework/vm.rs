@@ -140,7 +140,7 @@ pub(crate) trait FrameworkVm {
 
     fn insert_annotation_element(&self, object_key: String, name: String, value: DexValue);
     fn get_annotation_element(&self, object_key: &str, name: &str) -> Option<DexValue>;
-    fn insert_unsafe_field_offset(&self, offset: i64, field: DexFieldId);
+    fn unsafe_field_offset(&self, field: DexFieldId) -> i64;
     fn get_unsafe_field_offset(&self, offset: i64) -> Option<DexFieldId>;
 
     fn read_static_field(&self, field: &DexFieldId) -> Option<DexValue>;

@@ -417,6 +417,26 @@ impl dyn FrameworkVm + '_ {
         Some(DexExecutionResult::Void)
     }
 
+    // cite: libcore FileDescriptor.java#sync
+    pub(crate) fn sync_guest_file(&self, guest_path: &str) -> DexExecutionResult {
+        let synced = self
+            .resolved_guest_path_result(guest_path, ExternalStorageAccess::Write)
+            .and_then(|path| {
+                path.open_append()
+                    .and_then(|file| file.sync_all())
+                    .map_err(|error| error.to_string())
+            });
+        match synced {
+            Ok(()) => DexExecutionResult::Void,
+            Err(detail) => DexExecutionResult::Throw(self.allocate_generated_exception(
+                DexGeneratedException {
+                    class_descriptor: "Ljava/io/SyncFailedException;".to_owned(),
+                    detail_message: Some(detail),
+                },
+            )),
+        }
+    }
+
     // cite: libcore OutputStream.java#flush
     pub(crate) fn output_stream_flush(&self, receiver: &DexValue) -> Option<DexExecutionResult> {
         if let Some(out) =

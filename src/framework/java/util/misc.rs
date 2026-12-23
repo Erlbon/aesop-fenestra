@@ -37,6 +37,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Object;)Ljava/lang/String;",
                 handler: objects_to_string,
             },
+            // cite: libcore Objects.java#nonNull, isNull
+            MethodSpec {
+                name: "nonNull",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: objects_non_null,
+            },
+            MethodSpec {
+                name: "isNull",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: objects_is_null,
+            },
             MethodSpec {
                 name: "requireNonNull",
                 proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
@@ -486,6 +497,18 @@ fn objects_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     Ok(Some(DexExecutionResult::Value(DexValue::String(
         std::rc::Rc::from(value),
     ))))
+}
+
+fn objects_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .map(|value| DexExecutionResult::Int(i32::from(!matches!(value, DexValue::Null)))))
+}
+
+fn objects_is_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .map(|value| DexExecutionResult::Int(i32::from(matches!(value, DexValue::Null)))))
 }
 
 fn objects_require_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
