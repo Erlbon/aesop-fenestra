@@ -226,6 +226,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: is_array,
             },
+            // cite: libcore Class.java#isSealed, getPermittedSubclasses
+            MethodSpec {
+                name: "isSealed",
+                proto: "()Z",
+                handler: is_sealed,
+            },
+            MethodSpec {
+                name: "getPermittedSubclasses",
+                proto: "()[Ljava/lang/Class;",
+                handler: get_permitted_subclasses,
+            },
             // cite: libcore Class.java#isRecord, getRecordComponents
             MethodSpec {
                 name: "isRecord",
@@ -644,6 +655,24 @@ fn is_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         return Ok(None);
     };
     Ok(reflection::class_is_array(invocation).map(DexExecutionResult::Int))
+}
+
+// cite: libcore Class.java#getPermittedSubclasses
+// cite: art dex_file_annotations.cc#GetPermittedSubclasses
+fn declares_permitted_subclasses(call: &FrameworkCall<'_>) -> Option<bool> {
+    let descriptor =
+        crate::framework::prelude::class_reference_descriptor_from_value(call.arg(0)?)?;
+    call.vm()
+        .class_has_annotation(descriptor, "Ldalvik/annotation/PermittedSubclasses;")
+}
+
+fn is_sealed(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok((declares_permitted_subclasses(call) == Some(false)).then_some(DexExecutionResult::Int(0)))
+}
+
+fn get_permitted_subclasses(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok((declares_permitted_subclasses(call) == Some(false))
+        .then_some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 // cite: libcore Class.java#isRecord

@@ -181,7 +181,7 @@ fn interpolate(
     state: &AnimatorState,
     animator: &DexValue,
     fraction: f32,
-) -> Result<f32> {
+) -> Result<Option<f32>> {
     let interpolator = state
         .interpolator
         .clone()
@@ -191,14 +191,13 @@ fn interpolate(
         Some(interpolator) => interpolator,
         None => call.alloc_object("Landroid/view/animation/AccelerateDecelerateInterpolator;"),
     };
-    Ok(call_float_method(
+    call_float_method(
         call,
         &interpolator,
         "getInterpolation",
         &["F"],
         vec![DexValue::Float(fraction)],
-    )?
-    .unwrap_or(fraction))
+    )
 }
 
 // cite: frameworks-base ValueAnimator.java#animateValue
@@ -362,7 +361,9 @@ fn apply_fraction(
     state: &AnimatorState,
     fraction: f32,
 ) -> Result<bool> {
-    let eased = interpolate(call, state, animator, fraction)?;
+    let Some(eased) = interpolate(call, state, animator, fraction)? else {
+        return Ok(false);
+    };
     match &state.kind {
         AnimatorKind::Value => {}
         AnimatorKind::Object { target, property } => {

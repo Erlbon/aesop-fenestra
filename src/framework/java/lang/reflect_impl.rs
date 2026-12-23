@@ -1110,6 +1110,24 @@ impl dyn FrameworkVm + '_ {
         Some(i32::from(is_enum))
     }
 
+    pub(crate) fn class_has_annotation(
+        &self,
+        descriptor: &str,
+        annotation_type: &str,
+    ) -> Option<bool> {
+        let Some(loaded_class) = self.load_class(descriptor) else {
+            return Some(false);
+        };
+        let annotations = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+            .ok()?;
+        Some(
+            annotations
+                .iter()
+                .any(|annotation| annotation.type_descriptor == annotation_type),
+        )
+    }
+
     // cite: art dex_file_annotations.cc#GetDeclaredClasses (dalvik.annotation.MemberClasses)
     pub(crate) fn class_get_declared_classes(
         &self,
@@ -1610,7 +1628,7 @@ impl dyn FrameworkVm + '_ {
         // cite: libcore Method.java#invoke
         let is_static = match &resolved {
             Some(resolved) => resolved.encoded_method.access_flags & REFLECT_ACC_STATIC != 0,
-            None => *receiver == DexValue::Null,
+            None => matches!(receiver, DexValue::Null | DexValue::Int(0)),
         };
 
         let Some(arguments) = self.reflect_method_argument_values(&invocation.arguments[2]) else {

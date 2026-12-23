@@ -321,12 +321,6 @@ fn invoke_guest_callback(
         argument_registers: smallvec::SmallVec::new(),
         arguments: args.iter().cloned().collect(),
     };
-    if let Some(result) =
-        call.vm()
-            .invoke_registered_framework_method(&method, Some(&invocation), depth, None)?
-    {
-        return Ok(Some(result));
-    }
     call.vm()
         .invoke_builtin_method_in_hierarchy_at_depth(&method, &invocation, depth, None)
 }

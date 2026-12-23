@@ -5182,13 +5182,12 @@ impl dyn FrameworkVm + '_ {
                 },
             };
             if let Some(DexExecutionResult::Int(value)) = self
-                .invoke_registered_framework_method(&candidate, Some(&invocation), depth + 1, None)?
-                .or(self.invoke_builtin_method_in_hierarchy_at_depth(
+                .invoke_builtin_method_in_hierarchy_at_depth(
                     &candidate,
                     &invocation,
                     depth + 1,
                     None,
-                )?)
+                )?
             {
                 return Ok(Some(value.cmp(&0)));
             }
