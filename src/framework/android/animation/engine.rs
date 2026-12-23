@@ -229,23 +229,54 @@ fn property_getter(property: &str) -> String {
     property_setter(property).replacen("set", "get", 1)
 }
 
+// cite: frameworks-base ArgbEvaluator.java#evaluate
+fn argb_at(colors: &[i32], position: f32) -> i32 {
+    let Some(last) = colors.len().checked_sub(1) else {
+        return 0;
+    };
+    let index = (position.floor().max(0.0) as usize).min(last.saturating_sub(1));
+    let fraction = position - index as f32;
+    let start = colors[index] as u32;
+    let end = colors[(index + 1).min(last)] as u32;
+    [24, 16, 8, 0].into_iter().fold(0u32, |color, shift| {
+        let gamma: f32 = if shift == 24 { 1.0 } else { 2.2 };
+        let channel = |value: u32| (((value >> shift) & 0xff) as f32 / 255.0).powf(gamma);
+        let mixed = channel(start) + fraction * (channel(end) - channel(start));
+        let byte = (mixed.max(0.0).powf(1.0 / gamma) * 255.0)
+            .round()
+            .min(255.0);
+        color | ((byte as u32) << shift)
+    }) as i32
+}
+
+fn int_value(state: &AnimatorState, value: f32) -> Option<i32> {
+    if !state.is_int {
+        return None;
+    }
+    Some(if state.colors.is_empty() {
+        value as i32
+    } else {
+        argb_at(&state.colors, value)
+    })
+}
+
 // cite: frameworks-base ObjectAnimator.java#setupSetter, animateValue
 fn set_property(
     call: &FrameworkCall<'_>,
     target: &DexValue,
     property: &str,
     value: f32,
-    is_int: bool,
+    int_value: Option<i32>,
 ) -> Result<bool> {
     let setter = property_setter(property);
-    let result = if is_int {
+    let result = if let Some(int_value) = int_value {
         invoke_method(
             call,
             target,
             &setter,
             &["I"],
             "V",
-            vec![DexValue::Int(value as i32)],
+            vec![DexValue::Int(int_value)],
         )?
     } else {
         invoke_method(
@@ -368,14 +399,14 @@ fn apply_fraction(
         AnimatorKind::Value => {}
         AnimatorKind::Object { target, property } => {
             let value = value_at(&state.values, eased);
-            if !set_property(call, target, property, value, state.is_int)? {
+            if !set_property(call, target, property, value, int_value(state, value))? {
                 return Ok(false);
             }
         }
         AnimatorKind::ViewProperty { view, targets } => {
             for target in targets {
                 let value = target.start + (target.end - target.start) * eased;
-                if !set_property(call, view, &target.property, value, false)? {
+                if !set_property(call, view, &target.property, value, None)? {
                     return Ok(false);
                 }
             }
@@ -552,14 +583,14 @@ pub(super) fn get_animated_value(
         return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
     };
     let value = value_at(&state.values, state.fraction);
-    let boxed = if state.is_int {
+    let boxed = if let Some(int_value) = int_value(&state, value) {
         box_reflected_field_value(
             &DexFieldId {
                 class_descriptor: String::new(),
                 name: String::new(),
                 type_descriptor: "I".to_owned(),
             },
-            DexValue::Int(value as i32),
+            DexValue::Int(int_value),
         )
     } else {
         box_reflected_field_value(
@@ -607,6 +638,7 @@ pub(super) fn set_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     with_state(call, &animator, |state| {
         state.values = values;
         state.is_int = is_int;
+        state.colors.clear();
     });
     Ok(Some(DexExecutionResult::Void))
 }
@@ -761,4 +793,55 @@ pub(super) fn set_target(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         }
     });
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ValueAnimator.java#ofArgb
+// cite: frameworks-base ObjectAnimator.java#ofArgb
+pub(super) fn of_argb(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(arguments) = call.args() else {
+        return Ok(None);
+    };
+    let (kind, array) = match arguments {
+        [array] => (AnimatorKind::Value, array),
+        [target, DexValue::String(property), array] => (
+            AnimatorKind::Object {
+                target: target.clone(),
+                property: property.to_string(),
+            },
+            array,
+        ),
+        _ => return Ok(None),
+    };
+    let Some(elements) = call.vm().array_to_vec(array) else {
+        return Ok(None);
+    };
+    let colors: Vec<i32> = elements
+        .iter()
+        .filter_map(|element| match element {
+            DexValue::Int(color) => Some(*color),
+            _ => None,
+        })
+        .collect();
+    let descriptor = if matches!(kind, AnimatorKind::Value) {
+        ANIMATOR
+    } else {
+        "Landroid/animation/ObjectAnimator;"
+    };
+    let positions = (0..colors.len()).map(|index| index as f32).collect();
+    let animator = new_animator(call, descriptor, kind, positions, true);
+    with_state(call, &animator, |state| state.colors = colors);
+    Ok(Some(DexExecutionResult::Value(animator)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::argb_at;
+
+    // cite: frameworks-base ArgbEvaluator.java#evaluate
+    #[test]
+    fn argb_mixes_colour_channels_in_linear_light_and_alpha_directly() {
+        let colors = [0x0000_0000, 0xffff_ffffu32 as i32];
+        assert_eq!(argb_at(&colors, 0.5) as u32, 0x80ba_baba);
+        assert_eq!(argb_at(&colors, 1.0) as u32, 0xffff_ffff);
+    }
 }

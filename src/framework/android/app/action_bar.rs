@@ -94,6 +94,16 @@ pub(crate) fn mark_present(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
 }
 
 pub(crate) fn set_title(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let result = set_activity_title(call)?;
+    if call.arg(1).is_some() && matches!(result, Some(DexExecutionResult::Void)) {
+        call.app_mut().action_bar_present = true;
+    }
+    Ok(result)
+}
+
+pub(crate) fn set_activity_title(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     let Some(value) = call.arg(1) else {
         return Ok(Some(DexExecutionResult::Void));
     };
@@ -106,9 +116,7 @@ pub(crate) fn set_title(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         }
     };
     if let Some(title) = title {
-        let mut app = call.app_mut();
-        app.action_bar_present = true;
-        app.action_bar_title = Some(title);
+        call.app_mut().action_bar_title = Some(title);
     }
     Ok(Some(DexExecutionResult::Void))
 }

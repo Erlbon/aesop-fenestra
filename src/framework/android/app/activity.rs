@@ -4,7 +4,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
-use super::action_bar::get_action_bar_shared;
+use super::action_bar::{get_action_bar_shared, set_activity_title};
 
 // cite: frameworks-base Activity.java#Activity
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -34,6 +34,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "onCreate",
             proto: "(Landroid/os/Bundle;)V",
             handler: activity_on_create,
+        },
+        // cite: frameworks-base Activity.java#setTitle, onTitleChanged
+        MethodSpec {
+            name: "setTitle",
+            proto: "(Ljava/lang/CharSequence;)V",
+            handler: set_activity_title,
+        },
+        MethodSpec {
+            name: "setTitle",
+            proto: "(I)V",
+            handler: set_activity_title,
         },
         // cite: frameworks-base Activity.java#onNewIntent
         MethodSpec {

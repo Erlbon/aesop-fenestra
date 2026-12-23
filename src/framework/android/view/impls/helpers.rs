@@ -669,6 +669,15 @@ pub(crate) fn adapter_data_set_observer_field() -> DexFieldId {
     }
 }
 
+pub(crate) fn list_activity_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: crate::framework::android::app::list_activity::ITEM_CLICK_LISTENER
+            .to_owned(),
+        type_descriptor: "Landroid/app/ListActivity;".to_owned(),
+        name: "this$0".to_owned(),
+    }
+}
+
 pub(crate) fn adapter_view_item_click_listener_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/AdapterView;".to_owned(),

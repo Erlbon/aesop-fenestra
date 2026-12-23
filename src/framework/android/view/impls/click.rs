@@ -1,3 +1,4 @@
+use crate::framework::android::app::list_activity::ITEM_CLICK_LISTENER;
 use crate::framework::prelude::*;
 
 // cite: frameworks-base MotionEvent.java#ACTION_DOWN, ACTION_UP, ACTION_MOVE
@@ -1072,14 +1073,31 @@ impl dyn FrameworkVm + '_ {
         let Some(listener_descriptor) = value_class_descriptor(&listener) else {
             return Ok(0);
         };
+        // cite: frameworks-base ListActivity.java#mOnClickListener, onListItemClick
+        let (receiver, name) = if listener_descriptor == ITEM_CLICK_LISTENER {
+            let activity = self
+                .read_stored_instance_field(&listener, &list_activity_field())
+                .unwrap_or(DexValue::Null);
+            (activity, "onListItemClick")
+        } else {
+            (listener.clone(), "onItemClick")
+        };
+        let Some(receiver_descriptor) = value_class_descriptor(&receiver) else {
+            return Ok(0);
+        };
+        let parent_descriptor = if name == "onListItemClick" {
+            "Landroid/widget/ListView;"
+        } else {
+            "Landroid/widget/AdapterView;"
+        };
         let on_item_click_method = DexMethodId {
-            class_descriptor: listener_descriptor.to_owned(),
-            name: "onItemClick".to_owned(),
+            class_descriptor: receiver_descriptor.to_owned(),
+            name: name.to_owned(),
             proto: crate::dex::DexProto {
                 shorty: "VLLIJ".to_owned(),
                 return_type: "V".to_owned(),
                 parameters: vec![
-                    "Landroid/widget/AdapterView;".to_owned(),
+                    parent_descriptor.to_owned(),
                     "Landroid/view/View;".to_owned(),
                     "I".to_owned(),
                     "J".to_owned(),
@@ -1087,8 +1105,11 @@ impl dyn FrameworkVm + '_ {
             },
         };
         let Some(resolved) = self
-            .resolve_exact_method_in_class_hierarchy(listener_descriptor, &on_item_click_method)?
+            .resolve_exact_method_in_class_hierarchy(receiver_descriptor, &on_item_click_method)?
         else {
+            if name == "onListItemClick" {
+                return Ok(1);
+            }
             return Err(WinedroidError::new(format!(
                 "AdapterView item click listener method was not found\nlistener class: {listener_descriptor}\nnext missing primitive: AdapterView.OnItemClickListener dispatch"
             )));
@@ -1101,7 +1122,7 @@ impl dyn FrameworkVm + '_ {
             None,
             &resolved,
             Some(&[
-                listener,
+                receiver,
                 list_view.clone(),
                 item_view,
                 DexValue::Int(position),

@@ -3600,6 +3600,8 @@ pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option
             continue;
         }
 
+        // cite: libcore Formatter.java#Flags, leadingSign
+        let plus_sign = chars.next_if_eq(&'+').is_some();
         let mut leading_zero = false;
         let mut first_number = 0usize;
         let mut saw_first_digits = false;
@@ -3662,7 +3664,14 @@ pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option
         let formatted = match conversion {
             's' => format_string_argument(argument)?,
             'S' => format_string_argument(argument)?.to_uppercase(),
-            'd' => format_integer_argument(argument)?.to_string(),
+            'd' => {
+                let value = format_integer_argument(argument)?;
+                if plus_sign && value >= 0 {
+                    format!("+{value}")
+                } else {
+                    value.to_string()
+                }
+            }
             'x' => format!("{:x}", unsigned_integer_argument(argument)?),
             'X' => format!("{:X}", unsigned_integer_argument(argument)?),
             'f' => {
@@ -3682,6 +3691,9 @@ pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option
             }
             _ => return None,
         };
+        if plus_sign && conversion != 'd' {
+            return None;
+        }
 
         if width > formatted.chars().count() {
             let padding = width - formatted.chars().count();

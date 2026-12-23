@@ -2230,14 +2230,31 @@ fn set_background_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(Some(DexExecutionResult::Void))
 }
 
+// cite: frameworks-base View.java#getBackground
+// cite: frameworks-base styles_material.xml#Widget.Material.Button
 fn get_background(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .read_view_background(invocation)
-        .map(DexExecutionResult::Value))
+    let Some(background) = call.vm().read_view_background(invocation) else {
+        return Ok(None);
+    };
+    let receiver = &invocation.arguments[0];
+    if matches!(background, DexValue::Null)
+        && call.value_class_descriptor(receiver) == Some("Landroid/widget/Button;")
+    {
+        let field = view_field("Landroid/graphics/drawable/Drawable;", "mDefaultBackground");
+        let drawable = match call.read_field(receiver, &field) {
+            Some(drawable) => drawable,
+            None => {
+                let drawable = call.alloc_object("Landroid/graphics/drawable/RippleDrawable;");
+                call.write_field(receiver, &field, drawable.clone());
+                drawable
+            }
+        };
+        return Ok(Some(DexExecutionResult::Value(drawable)));
+    }
+    Ok(Some(DexExecutionResult::Value(background)))
 }
 
 fn minimum_size_field(method_name: &str) -> DexFieldId {

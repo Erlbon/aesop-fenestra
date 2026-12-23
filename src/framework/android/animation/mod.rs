@@ -142,6 +142,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: engine::of_values,
             },
             MethodSpec {
+                name: "ofArgb",
+                proto: "([I)Landroid/animation/ValueAnimator;",
+                handler: engine::of_argb,
+            },
+            MethodSpec {
                 name: "ofInt",
                 proto: "([I)Landroid/animation/ValueAnimator;",
                 handler: engine::of_values,
@@ -220,6 +225,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "ofFloat",
                 proto: "(Ljava/lang/Object;Ljava/lang/String;[F)Landroid/animation/ObjectAnimator;",
                 handler: engine::of_values,
+            },
+            MethodSpec {
+                name: "ofArgb",
+                proto: "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;",
+                handler: engine::of_argb,
             },
             MethodSpec {
                 name: "ofInt",
