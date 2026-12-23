@@ -317,6 +317,11 @@ const INFLATER_METHODS: &[MethodSpec] = &[
         handler: inflater_get_remaining,
     },
     MethodSpec {
+        name: "getBytesWritten",
+        proto: "()J",
+        handler: inflater_get_bytes_written,
+    },
+    MethodSpec {
         name: "inflate",
         proto: "([B)I",
         handler: inflater_inflate_all,
@@ -333,7 +338,7 @@ const INFLATER_METHODS: &[MethodSpec] = &[
     },
 ];
 
-// cite: libcore Inflater.java#Inflater, setInput, needsInput, finished, getRemaining, inflate, end
+// cite: libcore Inflater.java#Inflater, setInput, needsInput, finished, getRemaining, getBytesWritten, inflate, end
 pub(crate) const INFLATER_CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: DATA_FORMAT_EXCEPTION,
@@ -465,6 +470,16 @@ fn inflater_finished(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
 
 fn inflater_get_remaining(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     inflater_query(call, |state| (state.input.len() - state.consumed) as i32)
+}
+
+fn inflater_get_bytes_written(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = map_identity_key(receiver);
+    Ok(call.collections().inflaters.get(&key).map(|state| {
+        DexExecutionResult::Value(DexValue::Long(state.decompress.total_out() as i64))
+    }))
 }
 
 fn inflater_inflate_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
