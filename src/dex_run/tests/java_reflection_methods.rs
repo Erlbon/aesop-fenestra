@@ -292,3 +292,15 @@ fn method_invoke_runs_a_framework_method_and_boxes_the_result() {
         ))))
     );
 }
+
+// cite: libcore Class.java#getMethod, isRecord
+#[test]
+fn class_get_method_finds_is_record_on_class() {
+    let program = DexProgram::new(Vec::new());
+    assert_eq!(
+        get_method_result(&program, "Ljava/lang/Class;", "isRecord", false),
+        Some(DexExecutionResult::Value(DexValue::Reference(Rc::from(
+            "Ljava/lang/reflect/Method;:Ljava/lang/Class;:isRecord:()Z"
+        ))))
+    );
+}

@@ -1,3 +1,4 @@
+mod animation;
 mod app;
 mod audio;
 mod binder_hub;
@@ -22,6 +23,7 @@ mod window;
 
 use std::cell::RefCell;
 
+pub(crate) use animation::*;
 pub(crate) use app::*;
 pub(crate) use audio::*;
 pub(crate) use binder_hub::*;
@@ -46,6 +48,7 @@ pub(crate) use window::*;
 
 pub(crate) struct FrameworkState {
     pub(crate) text: RefCell<TextState>,
+    pub(crate) animation: RefCell<AnimationState>,
     pub(crate) collections: RefCell<CollectionState>,
     pub(crate) graphics: RefCell<GraphicsState>,
     pub(crate) view: RefCell<ViewState>,
@@ -69,6 +72,7 @@ impl FrameworkState {
     pub(crate) fn new() -> Self {
         Self {
             text: RefCell::new(TextState::new()),
+            animation: RefCell::new(AnimationState::new()),
             collections: RefCell::new(CollectionState::new()),
             graphics: RefCell::new(GraphicsState::new()),
             view: RefCell::new(ViewState::new()),

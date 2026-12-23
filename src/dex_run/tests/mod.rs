@@ -5,6 +5,7 @@ mod missing_support;
 use std::path::{Path, PathBuf};
 
 mod activity_window;
+mod android_animation;
 mod android_app_job;
 mod android_content_resources;
 mod android_content_storage;

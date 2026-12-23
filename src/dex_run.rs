@@ -5001,6 +5001,27 @@ impl DexProgram {
                 self.future_task_run(receiver, depth + 1)?;
                 return Ok(());
             }
+            // cite: art interpreter_common.h#FindMethodToCall
+            let mut builtin_arguments = Vec::with_capacity(arguments.len() + 1);
+            builtin_arguments.push(receiver.clone());
+            builtin_arguments.append(&mut arguments);
+            let invocation = DexInvocation {
+                kind: DexInvokeKind::Virtual,
+                range: false,
+                method_index: 0,
+                argument_registers: Default::default(),
+                arguments: builtin_arguments.into_iter().collect(),
+            };
+            if let Some(DexExecutionResult::Void) = self
+                .invoke_builtin_method_in_hierarchy_at_depth(
+                    &method,
+                    &invocation,
+                    depth + 1,
+                    None,
+                )?
+            {
+                return Ok(());
+            }
             return Err(WinedroidError::new(format!(
                 "{context} callback method was not found\ncallback class: {class_descriptor}\nmethod: {method_name}{}\nnext missing primitive: Android UI thread callback dispatch",
                 method.proto.descriptor()

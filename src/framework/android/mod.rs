@@ -172,6 +172,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     view::view_configuration::CLASSES,
     view::view_group::CLASSES,
     view::view_manager::CLASSES,
+    view::view_property_animator::CLASSES,
     view::view_tree_observer::CLASSES,
     view::window::CLASSES,
     view::window_insets::CLASSES,

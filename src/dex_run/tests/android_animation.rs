@@ -1,0 +1,234 @@
+use super::super::*;
+use super::helpers::{test_invocation, test_method};
+
+const ANIMATOR: &str = "Landroid/animation/Animator;";
+const VALUE_ANIMATOR: &str = "Landroid/animation/ValueAnimator;";
+const VIEW_ANIMATOR: &str = "Landroid/view/ViewPropertyAnimator;";
+
+fn object(id: u64, class_descriptor: &str) -> DexValue {
+    DexValue::Object(DexObjectRef {
+        id,
+        class_descriptor: std::rc::Rc::from(class_descriptor),
+    })
+}
+
+fn call(
+    program: &DexProgram,
+    class: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+    arguments: Vec<DexValue>,
+) -> DexExecutionResult {
+    let method = test_method(class, name, return_type, parameters);
+    program
+        .invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+        .unwrap_or_else(|| panic!("missing builtin {class}->{name}"))
+}
+
+fn frame(program: &DexProgram, class: &str, animator: &DexValue, millis: i64) {
+    let nanos = DexValue::Long(millis * 1_000_000);
+    call(
+        program,
+        class,
+        "doFrame",
+        "V",
+        &["J"],
+        vec![animator.clone(), nanos.clone(), nanos],
+    );
+}
+
+fn float_animator(program: &DexProgram) -> DexValue {
+    let values = program.fw().allocate_filled_array(
+        "[F".to_owned(),
+        vec![DexValue::Float(0.0), DexValue::Float(10.0)],
+    );
+    let DexExecutionResult::Value(animator) = call(
+        program,
+        VALUE_ANIMATOR,
+        "ofFloat",
+        VALUE_ANIMATOR,
+        &["[F"],
+        vec![values],
+    ) else {
+        panic!("ofFloat returned no animator");
+    };
+    animator
+}
+
+fn animated_value(program: &DexProgram, animator: &DexValue) -> DexExecutionResult {
+    call(
+        program,
+        VALUE_ANIMATOR,
+        "getAnimatedValue",
+        "Ljava/lang/Object;",
+        &[],
+        vec![animator.clone()],
+    )
+}
+
+fn boxed_float(value: f32) -> DexExecutionResult {
+    DexExecutionResult::Value(DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/Float;:{:08x}",
+        value.to_bits()
+    ))))
+}
+
+fn is_running(program: &DexProgram, animator: &DexValue) -> DexExecutionResult {
+    call(
+        program,
+        ANIMATOR,
+        "isRunning",
+        "Z",
+        &[],
+        vec![animator.clone()],
+    )
+}
+
+// cite: frameworks-base ValueAnimator.java#animateBasedOnTime, animateValue, endAnimation
+#[test]
+fn value_animator_follows_frame_time_from_start_to_end() {
+    let program = DexProgram::new(Vec::new());
+    let animator = float_animator(&program);
+    let linear = object(90, "Landroid/view/animation/LinearInterpolator;");
+    call(
+        &program,
+        ANIMATOR,
+        "setInterpolator",
+        "V",
+        &["Landroid/animation/TimeInterpolator;"],
+        vec![animator.clone(), linear],
+    );
+    call(
+        &program,
+        ANIMATOR,
+        "start",
+        "V",
+        &[],
+        vec![animator.clone()],
+    );
+
+    frame(&program, ANIMATOR, &animator, 1000);
+    assert_eq!(animated_value(&program, &animator), boxed_float(0.0));
+    frame(&program, ANIMATOR, &animator, 1150);
+    assert_eq!(animated_value(&program, &animator), boxed_float(5.0));
+    assert_eq!(is_running(&program, &animator), DexExecutionResult::Int(1));
+    frame(&program, ANIMATOR, &animator, 1400);
+    assert_eq!(animated_value(&program, &animator), boxed_float(10.0));
+    assert_eq!(is_running(&program, &animator), DexExecutionResult::Int(0));
+}
+
+// cite: frameworks-base ValueAnimator.java#start, doAnimationFrame
+// cite: frameworks-base Choreographer.java#postFrameCallback
+#[test]
+fn main_loop_drives_a_started_animator_to_its_end() {
+    let program = DexProgram::new(Vec::new());
+    let animator = float_animator(&program);
+    call(
+        &program,
+        ANIMATOR,
+        "start",
+        "V",
+        &[],
+        vec![animator.clone()],
+    );
+
+    for _ in 0..60 {
+        program
+            .dispatch_pending_main_loop_with_budget(100, 100, 0, 1, None)
+            .expect("main loop");
+    }
+
+    assert_eq!(animated_value(&program, &animator), boxed_float(10.0));
+    assert_eq!(is_running(&program, &animator), DexExecutionResult::Int(0));
+}
+
+// cite: frameworks-base View.java#animate
+// cite: frameworks-base ViewPropertyAnimator.java#alpha, startAnimation
+#[test]
+fn view_animate_alpha_runs_from_the_current_alpha() {
+    let program = DexProgram::new(Vec::new());
+    let view = object(91, "Landroid/view/View;");
+    let DexExecutionResult::Value(animator) = call(
+        &program,
+        "Landroid/view/View;",
+        "animate",
+        VIEW_ANIMATOR,
+        &[],
+        vec![view.clone()],
+    ) else {
+        panic!("animate returned no animator");
+    };
+    call(
+        &program,
+        VIEW_ANIMATOR,
+        "alpha",
+        VIEW_ANIMATOR,
+        &["F"],
+        vec![animator.clone(), DexValue::Float(0.0)],
+    );
+    let alpha = |program: &DexProgram| {
+        call(
+            program,
+            "Landroid/view/View;",
+            "getAlpha",
+            "F",
+            &[],
+            vec![view.clone()],
+        )
+    };
+
+    frame(&program, VIEW_ANIMATOR, &animator, 0);
+    assert_eq!(
+        alpha(&program),
+        DexExecutionResult::Value(DexValue::Float(1.0))
+    );
+    frame(&program, VIEW_ANIMATOR, &animator, 150);
+    assert_eq!(
+        alpha(&program),
+        DexExecutionResult::Value(DexValue::Float(0.5))
+    );
+    frame(&program, VIEW_ANIMATOR, &animator, 300);
+    assert_eq!(
+        alpha(&program),
+        DexExecutionResult::Value(DexValue::Float(0.0))
+    );
+}
+
+// cite: frameworks-base View.java#getAccessibilityDelegate, setAccessibilityDelegate, onCheckIsTextEditor
+#[test]
+fn view_returns_the_delegate_it_was_given_and_is_not_a_text_editor() {
+    let program = DexProgram::new(Vec::new());
+    let view = object(92, "Landroid/view/View;");
+    let delegate = object(93, "Landroid/view/View$AccessibilityDelegate;");
+    call(
+        &program,
+        "Landroid/view/View;",
+        "setAccessibilityDelegate",
+        "V",
+        &["Landroid/view/View$AccessibilityDelegate;"],
+        vec![view.clone(), delegate.clone()],
+    );
+    assert_eq!(
+        call(
+            &program,
+            "Landroid/view/View;",
+            "getAccessibilityDelegate",
+            "Landroid/view/View$AccessibilityDelegate;",
+            &[],
+            vec![view.clone()],
+        ),
+        DexExecutionResult::Value(delegate)
+    );
+    assert_eq!(
+        call(
+            &program,
+            "Landroid/view/View;",
+            "onCheckIsTextEditor",
+            "Z",
+            &[],
+            vec![view],
+        ),
+        DexExecutionResult::Int(0)
+    );
+}
