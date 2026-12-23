@@ -747,15 +747,19 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn class_get_modifiers(&self, invocation: &DexInvocation) -> Option<i32> {
         let descriptor = class_reference_descriptor(invocation)?;
 
-        let mut access_flags = self
-            .load_class(descriptor)
-            .map(|loaded_class| loaded_class.class_def.access_flags)
-            .unwrap_or_else(|| bootstrap_class_modifiers(descriptor));
+        let mut access_flags = self.class_access_flags(descriptor);
         if descriptor.contains('$') {
             access_flags |= DEX_ACC_STATIC;
         }
 
         i32::try_from(access_flags).ok()
+    }
+
+    // cite: libcore Class.java#getAccessFlags
+    pub(crate) fn class_access_flags(&self, descriptor: &str) -> u32 {
+        self.load_class(descriptor)
+            .map(|loaded_class| loaded_class.class_def.access_flags)
+            .unwrap_or_else(|| bootstrap_class_modifiers(descriptor))
     }
 
     // cite: libcore Class.java#getAnnotation
@@ -2845,6 +2849,34 @@ impl dyn FrameworkVm + '_ {
             .or_else(|| self.default_field_value(&field.field))
     }
 
+    // cite: libcore Unsafe.java#objectFieldOffset
+    pub(crate) fn unsafe_named_field_offset(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+    ) -> Option<i64> {
+        let field = match self.load_class(class_descriptor) {
+            Some(loaded) => loaded
+                .class_def
+                .instance_fields
+                .iter()
+                .find_map(|encoded| {
+                    self.field_id(loaded.dex_file_index, encoded.field_index)
+                        .ok()
+                        .filter(|field| field.name == name)
+                        .map(|field| field.as_ref().clone())
+                })?,
+            None => DexFieldId {
+                class_descriptor: class_descriptor.to_owned(),
+                type_descriptor: crate::framework::FrameworkRegistry::global()
+                    .instance_field_type(class_descriptor, name)?
+                    .to_owned(),
+                name: name.to_owned(),
+            },
+        };
+        Some(self.unsafe_field_offset(field))
+    }
+
     pub(crate) fn unsafe_object_field_offset(&self, invocation: &DexInvocation) -> Option<i64> {
         if invocation.arguments.len() != 2 {
             return None;
@@ -2867,13 +2899,13 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#arrayBaseOffset
     pub(crate) fn unsafe_array_base_offset(&self, invocation: &DexInvocation) -> Option<i32> {
         let component = unsafe_array_class_component(invocation)?;
-        unsafe_array_layout(component).map(|(base, _)| base)
+        component_layout(component).map(|(base, _)| base)
     }
 
     // cite: libcore Unsafe.java#arrayIndexScale
     pub(crate) fn unsafe_array_index_scale(&self, invocation: &DexInvocation) -> Option<i32> {
         let component = unsafe_array_class_component(invocation)?;
-        unsafe_array_layout(component).map(|(_, scale)| scale)
+        component_layout(component).map(|(_, scale)| scale)
     }
 
     // cite: libcore Unsafe.java#compareAndSwapObject
@@ -2927,7 +2959,7 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
     fn unsafe_array_index<'a>(&self, target: &'a DexValue, offset: i64) -> Option<(i32, &'a str)> {
         let component = value_class_descriptor(target)?.strip_prefix('[')?;
-        let (base, scale) = unsafe_array_layout(component)?;
+        let (base, scale) = component_layout(component)?;
         let delta = offset.checked_sub(i64::from(base))?;
         if delta < 0 || delta % i64::from(scale) != 0 {
             return None;
@@ -3083,35 +3115,23 @@ impl dyn FrameworkVm + '_ {
             .then_some(1)
     }
 
-    // cite: libcore Unsafe.java#getAndSetInt
-    pub(crate) fn unsafe_get_and_set_int(&self, invocation: &DexInvocation) -> Option<i32> {
+    // cite: libcore Unsafe.java#getAndSetInt, getAndAddInt, getAndBitwiseAndInt
+    pub(crate) fn unsafe_get_and_update_int(
+        &self,
+        invocation: &DexInvocation,
+        update: fn(i32, i32) -> i32,
+    ) -> Option<i32> {
         let slot = self.unsafe_slot(invocation, 5)?;
         if !slot.holds_int() {
             return None;
         }
-        let DexValue::Int(next) = invocation.arguments[4] else {
+        let DexValue::Int(operand) = invocation.arguments[4] else {
             return None;
         };
         let DexValue::Int(current) = self.unsafe_slot_read(&slot)? else {
             return None;
         };
-        self.unsafe_slot_write(&slot, DexValue::Int(next))
-            .then_some(current)
-    }
-
-    // cite: libcore Unsafe.java#getAndAddInt
-    pub(crate) fn unsafe_get_and_add_int(&self, invocation: &DexInvocation) -> Option<i32> {
-        let slot = self.unsafe_slot(invocation, 5)?;
-        if !slot.holds_int() {
-            return None;
-        }
-        let DexValue::Int(delta) = invocation.arguments[4] else {
-            return None;
-        };
-        let DexValue::Int(current) = self.unsafe_slot_read(&slot)? else {
-            return None;
-        };
-        self.unsafe_slot_write(&slot, DexValue::Int(current.wrapping_add(delta)))
+        self.unsafe_slot_write(&slot, DexValue::Int(update(current, operand)))
             .then_some(current)
     }
 
@@ -3310,9 +3330,13 @@ fn unsafe_array_class_component(invocation: &DexInvocation) -> Option<&str> {
     class_reference_descriptor_from_value(&invocation.arguments[1])?.strip_prefix('[')
 }
 
+fn component_layout(component: &str) -> Option<(i32, i32)> {
+    unsafe_array_layout(*component.as_bytes().first()?)
+}
+
 // cite: libcore Unsafe.java#arrayBaseOffset, arrayIndexScale
-fn unsafe_array_layout(component: &str) -> Option<(i32, i32)> {
-    let scale = match component.as_bytes().first()? {
+pub(crate) const fn unsafe_array_layout(component: u8) -> Option<(i32, i32)> {
+    let scale = match component {
         b'Z' | b'B' => 1,
         b'C' | b'S' => 2,
         b'I' | b'F' | b'L' | b'[' => 4,

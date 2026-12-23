@@ -1259,6 +1259,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.package_name.as_deref()
     }
 
+    fn target_sdk_version(&self) -> i32 {
+        self.target_sdk_version
+    }
+
     fn installed_package(
         &self,
         package_name: &str,

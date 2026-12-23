@@ -43,6 +43,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     security::code_signer::CLASSES,
     security::digest_input_stream::CLASSES,
     security::key_store::CLASSES,
+    security::permissions::CLASSES,
     security::secure_random::CLASSES,
     text::break_iterator::CLASSES,
     text::date_format::CLASSES,

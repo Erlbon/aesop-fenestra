@@ -5085,3 +5085,114 @@ fn builtin_file_observer_constructs_and_stops_but_start_watching_is_a_missing_pr
     );
     assert_eq!(call("startWatching", &[], vec![observer]), None);
 }
+
+// cite: libcore AccessController.java#doPrivileged, getContext
+// cite: libcore PrivilegedActionException.java#toString, getCause
+// cite: libcore BasicPermission.java#BasicPermission
+// cite: libcore ReflectUtil.java#needsPackageAccessCheck, ensureMemberAccess
+// cite: libcore VMRuntime.java#getTargetSdkVersion
+#[test]
+fn security_classes_answer_like_libcore() {
+    let program = DexProgram::new(Vec::new());
+    let ask = |class: &str, signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, class, signature, arguments)
+    };
+    let action_exception =
+        program.allocate_object_descriptor("Ljava/security/PrivilegedActionException;");
+    let cause = program.allocate_object_descriptor("Ljava/io/IOException;");
+    let wrapper = "Ljava/security/PrivilegedActionException;";
+    ask(
+        wrapper,
+        "<init>(Ljava/lang/Exception;)V",
+        vec![action_exception.clone(), cause.clone()],
+    );
+    assert_eq!(
+        ask(
+            wrapper,
+            "getCause()Ljava/lang/Throwable;",
+            vec![action_exception.clone()]
+        ),
+        Some(DexExecutionResult::Value(cause))
+    );
+    assert_eq!(
+        ask(
+            wrapper,
+            "toString()Ljava/lang/String;",
+            vec![action_exception]
+        ),
+        string_outcome("java.security.PrivilegedActionException: java.io.IOException")
+    );
+
+    let permission = program.allocate_object_descriptor("Ljava/lang/RuntimePermission;");
+    ask(
+        "Ljava/lang/RuntimePermission;",
+        "<init>(Ljava/lang/String;)V",
+        vec![permission.clone(), string_value("modifyThread")],
+    );
+    assert_eq!(
+        ask(
+            "Ljava/security/Permission;",
+            "getName()Ljava/lang/String;",
+            vec![permission]
+        ),
+        string_outcome("")
+    );
+
+    let loader = |name: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/ClassLoader;.{name}")))
+    };
+    let util = "Lsun/reflect/misc/ReflectUtil;";
+    for (from, to, needed) in [("app", "bootstrap", 1), ("bootstrap", "app", 0)] {
+        assert_eq!(
+            ask(
+                util,
+                "needsPackageAccessCheck(Ljava/lang/ClassLoader;Ljava/lang/ClassLoader;)Z",
+                vec![loader(from), loader(to)]
+            ),
+            Some(DexExecutionResult::Int(needed)),
+            "{from} to {to}"
+        );
+    }
+    let class = |descriptor: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+    };
+    let member_access = |modifiers: i32| {
+        ask(
+            util,
+            "ensureMemberAccess(Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/Object;I)V",
+            vec![
+                class("Ljava/util/Locale;"),
+                class("Ljava/lang/String;"),
+                DexValue::Null,
+                DexValue::Int(modifiers),
+            ],
+        )
+    };
+    assert_eq!(member_access(1), Some(DexExecutionResult::Void));
+    let denied = member_access(2);
+    assert_eq!(
+        thrown_text(&program, denied),
+        "java.lang.IllegalAccessException: Class java.util.Locale can not access a member of class java.lang.String with modifiers \"private\""
+    );
+    assert_eq!(
+        ask(
+            "Ldalvik/system/VMRuntime;",
+            "getTargetSdkVersion()I",
+            vec![DexValue::Null]
+        ),
+        Some(DexExecutionResult::Int(program.fw().target_sdk_version()))
+    );
+    let seed = ask(
+        "Ljava/security/SecureRandom;",
+        "getSeed(I)[B",
+        vec![DexValue::Int(16)],
+    );
+    let Some(DexExecutionResult::Value(seed)) = seed else {
+        panic!("getSeed returns bytes");
+    };
+    let seed = program.fw().array_to_vec(&seed).expect("array");
+    assert_eq!(seed.len(), 16);
+    assert!(seed
+        .iter()
+        .all(|byte| matches!(byte, DexValue::Int(-128..=127))));
+}

@@ -1,14 +1,18 @@
+use std::rc::Rc;
+
 use crate::dex::DexProto;
 use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
-use crate::framework::helpers::value_class_descriptor;
+use crate::framework::helpers::{abstract_method, descriptor_to_java_name, value_class_descriptor};
 use crate::framework::java::lang::core_impl::throwable_cause_field;
+use crate::framework::java::security::permissions::{do_nothing, return_null};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
     ACC_PUBLIC,
 };
 
 const OBJECT: &str = "Ljava/lang/Object;";
+const ACCESS_CONTROL_CONTEXT: &str = "Ljava/security/AccessControlContext;";
 const PRIVILEGED_ACTION: &str = "Ljava/security/PrivilegedAction;";
 const PRIVILEGED_EXCEPTION_ACTION: &str = "Ljava/security/PrivilegedExceptionAction;";
 const PRIVILEGED_ACTION_EXCEPTION: &str = "Ljava/security/PrivilegedActionException;";
@@ -27,7 +31,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore PrivilegedAction.java#run
+        methods: &[MethodSpec {
+            name: "run",
+            proto: "()Ljava/lang/Object;",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: PRIVILEGED_EXCEPTION_ACTION,
@@ -38,7 +47,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore PrivilegedExceptionAction.java#run
+        methods: &[MethodSpec {
+            name: "run",
+            proto: "()Ljava/lang/Object;",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: PRIVILEGED_ACTION_EXCEPTION,
@@ -50,15 +64,55 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore PrivilegedActionException.java#getException, getCause
             MethodSpec {
                 name: "getException",
                 proto: "()Ljava/lang/Exception;",
                 handler: get_exception,
             },
             MethodSpec {
+                name: "getCause",
+                proto: "()Ljava/lang/Throwable;",
+                handler: get_exception,
+            },
+            // cite: libcore PrivilegedActionException.java#PrivilegedActionException, toString
+            MethodSpec {
+                name: "toString",
+                proto: "()Ljava/lang/String;",
+                handler: privileged_action_exception_to_string,
+            },
+            MethodSpec {
                 name: "<init>",
                 proto: "(Ljava/lang/Exception;)V",
                 handler: init_exception,
+            },
+        ],
+    },
+    // cite: libcore AccessControlContext.java#AccessControlContext, checkPermission, getDomainCombiner
+    FrameworkClassSpec {
+        descriptor: ACCESS_CONTROL_CONTEXT,
+        superclass: Some(OBJECT),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "([Ljava/security/ProtectionDomain;)V",
+                handler: do_nothing,
+            },
+            MethodSpec {
+                name: "checkPermission",
+                proto: "(Ljava/security/Permission;)V",
+                handler: do_nothing,
+            },
+            MethodSpec {
+                name: "getDomainCombiner",
+                proto: "()Ljava/security/DomainCombiner;",
+                handler: return_null,
             },
         ],
     },
@@ -82,6 +136,37 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/security/PrivilegedExceptionAction;)Ljava/lang/Object;",
                 handler: do_privileged_exception,
             },
+            // cite: libcore AccessController.java#doPrivileged, getContext, checkPermission
+            MethodSpec {
+                name: "doPrivileged",
+                proto: "(Ljava/security/PrivilegedAction;Ljava/security/AccessControlContext;)Ljava/lang/Object;",
+                handler: do_privileged,
+            },
+            MethodSpec {
+                name: "doPrivileged",
+                proto: "(Ljava/security/PrivilegedAction;Ljava/security/AccessControlContext;[Ljava/security/Permission;)Ljava/lang/Object;",
+                handler: do_privileged,
+            },
+            MethodSpec {
+                name: "doPrivileged",
+                proto: "(Ljava/security/PrivilegedExceptionAction;Ljava/security/AccessControlContext;)Ljava/lang/Object;",
+                handler: do_privileged_exception,
+            },
+            MethodSpec {
+                name: "doPrivileged",
+                proto: "(Ljava/security/PrivilegedExceptionAction;Ljava/security/AccessControlContext;[Ljava/security/Permission;)Ljava/lang/Object;",
+                handler: do_privileged_exception,
+            },
+            MethodSpec {
+                name: "getContext",
+                proto: "()Ljava/security/AccessControlContext;",
+                handler: get_context,
+            },
+            MethodSpec {
+                name: "checkPermission",
+                proto: "(Ljava/security/Permission;)V",
+                handler: do_nothing,
+            },
         ],
     },
 ];
@@ -99,6 +184,35 @@ fn run(call: &FrameworkCall<'_>, action: &DexValue) -> Result<DexExecutionResult
         "AccessController.doPrivileged",
         call.depth(),
     )
+}
+
+// cite: libcore AccessController.java#getContext
+fn get_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_object(ACCESS_CONTROL_CONTEXT),
+    )))
+}
+
+// cite: libcore PrivilegedActionException.java#toString
+fn privileged_action_exception_to_string(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(wrapper) = call.arg(0) else {
+        return Ok(None);
+    };
+    let class = value_class_descriptor(wrapper)
+        .and_then(descriptor_to_java_name)
+        .unwrap_or_default();
+    let text = match call.read_field(wrapper, &throwable_cause_field()) {
+        Some(exception) if call.value_is_object_like(&exception) => format!(
+            "{class}: {}",
+            call.vm().string_value_of_object(&exception, call.depth())?
+        ),
+        _ => class,
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
+        text,
+    )))))
 }
 
 // cite: libcore AccessController.java#doPrivileged

@@ -7,9 +7,22 @@ use crate::framework::java::lang::core_impl::{thread_field, thread_join_key, THR
 use crate::framework::java::lang::{core_impl as java_core, primitives_impl as java_primitives};
 use crate::framework::java::net::errors::{throw, ILLEGAL_ARGUMENT_EXCEPTION};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_ENUM, ACC_FINAL,
-    ACC_INTERFACE, ACC_PUBLIC, ACC_STATIC,
+    FrameworkCall, FrameworkClassSpec, InstanceFieldGetterFn, InstanceFieldSpec, MethodSpec,
+    ACC_ABSTRACT, ACC_ENUM, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC, ACC_STATIC,
 };
+
+const fn thread_state_field(
+    name: &'static str,
+    type_descriptor: &'static str,
+    default: InstanceFieldGetterFn,
+) -> InstanceFieldSpec {
+    InstanceFieldSpec {
+        name,
+        type_descriptor,
+        default,
+        writable: true,
+    }
+}
 
 // cite: libcore Thread.java#Thread, UncaughtExceptionHandler
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -21,7 +34,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         new_instance: None,
         enum_constants: &[],
         static_fields: &[],
-        instance_fields: &[],
+        // cite: libcore Thread.java#threadLocalRandomSeed, threadLocalRandomProbe, threadLocalRandomSecondarySeed, threadLocals, inheritableThreadLocals, inheritedAccessControlContext
+        instance_fields: &[
+            thread_state_field("threadLocalRandomSeed", "J", |_, _| Some(DexValue::Long(0))),
+            thread_state_field("threadLocalRandomProbe", "I", |_, _| Some(DexValue::Int(0))),
+            thread_state_field("threadLocalRandomSecondarySeed", "I", |_, _| {
+                Some(DexValue::Int(0))
+            }),
+            thread_state_field(
+                "threadLocals",
+                "Ljava/lang/ThreadLocal$ThreadLocalMap;",
+                |_, _| Some(DexValue::Null),
+            ),
+            thread_state_field(
+                "inheritableThreadLocals",
+                "Ljava/lang/ThreadLocal$ThreadLocalMap;",
+                |_, _| Some(DexValue::Null),
+            ),
+            thread_state_field(
+                "inheritedAccessControlContext",
+                "Ljava/security/AccessControlContext;",
+                |_, _| Some(DexValue::Null),
+            ),
+        ],
         methods: &[
             MethodSpec {
                 name: "<init>",
@@ -345,7 +380,7 @@ fn thread_get_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 }
 
 // cite: libcore Thread.java#getThreadGroup
-fn thread_group_of(call: &FrameworkCall<'_>, thread: &DexValue) -> DexValue {
+pub(crate) fn thread_group_of(call: &FrameworkCall<'_>, thread: &DexValue) -> DexValue {
     if !thread_runs(call, thread) && thread_flag(call, thread, "terminated") {
         return DexValue::Null;
     }

@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::net::errors;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 // cite: libcore SecureRandom.java#SecureRandom, next
@@ -19,6 +20,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "<init>",
             proto: "()V",
             handler: init,
+        },
+        // cite: libcore SecureRandom.java#getSeed
+        MethodSpec {
+            name: "getSeed",
+            proto: "(I)[B",
+            handler: get_seed,
         },
         MethodSpec {
             name: "nextInt",
@@ -48,13 +55,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     ],
 }];
 
-fn secure_u64() -> Option<u64> {
-    let mut bytes = [0u8; 8];
+fn fill_secure(bytes: &mut [u8]) -> bool {
     rustls::crypto::ring::default_provider()
         .secure_random
-        .fill(&mut bytes)
-        .ok()?;
-    Some(u64::from_le_bytes(bytes))
+        .fill(bytes)
+        .is_ok()
+}
+
+fn secure_u64() -> Option<u64> {
+    let mut bytes = [0u8; 8];
+    fill_secure(&mut bytes).then(|| u64::from_le_bytes(bytes))
 }
 
 fn secure_bits(bits: u32) -> Option<u64> {
@@ -63,6 +73,31 @@ fn secure_bits(bits: u32) -> Option<u64> {
 
 fn init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore SecureRandom.java#getSeed
+fn get_seed(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(&DexValue::Int(count)) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Ok(count) = usize::try_from(count) else {
+        return Ok(Some(errors::throw(
+            call,
+            "Ljava/lang/NegativeArraySizeException;",
+            &count.to_string(),
+        )));
+    };
+    let mut seed = vec![0u8; count];
+    if !fill_secure(&mut seed) {
+        return Ok(None);
+    }
+    let values = seed
+        .into_iter()
+        .map(|byte| DexValue::Int(i32::from(byte as i8)))
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[B", values),
+    )))
 }
 
 fn next_int(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

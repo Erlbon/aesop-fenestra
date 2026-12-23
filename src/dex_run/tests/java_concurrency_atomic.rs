@@ -3481,3 +3481,118 @@ fn every_lock_support_function_is_in_the_class_table_and_parks_the_caller() {
         assert!(matches!(yielded, Some(DexExecutionResult::Parked(_))));
     });
 }
+
+// cite: libcore Unsafe.java#getUnsafe, getAndBitwiseAndInt, compareAndSetInt, getAndAddLong, arrayBaseOffset, arrayIndexScale
+#[test]
+fn jdk_unsafe_shares_the_memory_of_arrays_and_fields_with_the_program() {
+    let program = DexProgram::new(Vec::new());
+    let unsafe_call = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljdk/internal/misc/Unsafe;", signature, arguments)
+    };
+    let Some(DexExecutionResult::Value(the_unsafe)) =
+        unsafe_call("getUnsafe()Ljdk/internal/misc/Unsafe;", Vec::new())
+    else {
+        panic!("getUnsafe returns the instance");
+    };
+    let static_field = |name: &str, type_descriptor: &str| {
+        program.fw().bootstrap_static_field(&DexFieldId {
+            class_descriptor: "Ljdk/internal/misc/Unsafe;".to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
+            name: name.to_owned(),
+        })
+    };
+    assert_eq!(
+        static_field("theUnsafe", "Ljdk/internal/misc/Unsafe;"),
+        Some(the_unsafe.clone())
+    );
+    let class = |descriptor: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+    };
+    let layout = |array: &str, name: &str| {
+        let signature = format!("{name}(Ljava/lang/Class;)I");
+        match unsafe_call(&signature, vec![the_unsafe.clone(), class(array)]) {
+            Some(DexExecutionResult::Int(value)) => value,
+            other => panic!("{name} returned {other:?}"),
+        }
+    };
+    for (array, constant) in [("[J", "LONG"), ("[B", "BYTE"), ("[I", "INT")] {
+        assert_eq!(
+            static_field(&format!("ARRAY_{constant}_BASE_OFFSET"), "I"),
+            Some(DexValue::Int(layout(array, "arrayBaseOffset")))
+        );
+        assert_eq!(
+            static_field(&format!("ARRAY_{constant}_INDEX_SCALE"), "I"),
+            Some(DexValue::Int(layout(array, "arrayIndexScale")))
+        );
+    }
+
+    let ints = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(7); 2]);
+    let second = i64::from(layout("[I", "arrayBaseOffset") + layout("[I", "arrayIndexScale"));
+    let at = |target: &DexValue, offset: i64, rest: Vec<DexValue>| {
+        let mut arguments = vec![the_unsafe.clone(), target.clone()];
+        arguments.extend(wide_arguments(&[offset]));
+        arguments.extend(rest);
+        arguments
+    };
+    assert_eq!(
+        unsafe_call(
+            "getAndBitwiseAndInt(Ljava/lang/Object;JI)I",
+            at(&ints, second, vec![DexValue::Int(3)])
+        ),
+        Some(DexExecutionResult::Int(7))
+    );
+    assert_eq!(
+        unsafe_call(
+            "compareAndSetInt(Ljava/lang/Object;JII)Z",
+            at(&ints, second, vec![DexValue::Int(7), DexValue::Int(9)])
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        program.fw().array_to_vec(&ints),
+        Some(vec![DexValue::Int(7), DexValue::Int(3)])
+    );
+
+    let longs = program.allocate_filled_array("[J".to_owned(), vec![DexValue::Long(i64::MAX)]);
+    let first = i64::from(layout("[J", "arrayBaseOffset"));
+    assert_eq!(
+        unsafe_call(
+            "getAndAddLong(Ljava/lang/Object;JJ)J",
+            at(&longs, first, wide_arguments(&[1]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(i64::MAX)))
+    );
+    assert_eq!(
+        program.fw().array_to_vec(&longs),
+        Some(vec![DexValue::Long(i64::MIN)])
+    );
+
+    let offset_of = |name: DexValue| {
+        unsafe_call(
+            "objectFieldOffset(Ljava/lang/Class;Ljava/lang/String;)J",
+            vec![the_unsafe.clone(), class("Ljava/lang/Thread;"), name],
+        )
+    };
+    let Some(DexExecutionResult::Value(DexValue::Long(probe))) =
+        offset_of(string_value("threadLocalRandomProbe"))
+    else {
+        panic!("Thread.threadLocalRandomProbe has an offset");
+    };
+    let thread = program.allocate_object_descriptor("Ljava/lang/Thread;");
+    let read_probe = || {
+        unsafe_call(
+            "getInt(Ljava/lang/Object;J)I",
+            at(&thread, probe, Vec::new()),
+        )
+    };
+    assert_eq!(read_probe(), Some(DexExecutionResult::Int(0)));
+    unsafe_call(
+        "putInt(Ljava/lang/Object;JI)V",
+        at(&thread, probe, vec![DexValue::Int(-5)]),
+    );
+    assert_eq!(read_probe(), Some(DexExecutionResult::Int(-5)));
+    assert_eq!(
+        thrown_text(&program, offset_of(DexValue::Null)),
+        "java.lang.NullPointerException"
+    );
+}

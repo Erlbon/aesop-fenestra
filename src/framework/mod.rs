@@ -3,6 +3,7 @@ pub(crate) mod androidx;
 pub(crate) mod bootstrap;
 pub(crate) mod call;
 pub(crate) mod constants;
+pub(crate) mod dalvik;
 pub(crate) mod helpers;
 pub(crate) mod java;
 pub(crate) mod java_calls;
@@ -123,6 +124,7 @@ impl FrameworkRegistry {
             Self::build_from_packages(&[
                 android::ALL_CLASS_GROUPS,
                 androidx::ALL_CLASS_GROUPS,
+                dalvik::ALL_CLASS_GROUPS,
                 java::ALL_CLASS_GROUPS,
                 javax::ALL_CLASS_GROUPS,
                 jdk::ALL_CLASS_GROUPS,
@@ -308,6 +310,19 @@ impl FrameworkRegistry {
             .collect();
         names.sort_unstable();
         names
+    }
+
+    pub(crate) fn instance_field_type(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+    ) -> Option<&'static str> {
+        self.classes
+            .get(class_descriptor)?
+            .instance_fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.type_descriptor)
     }
 
     #[inline]
