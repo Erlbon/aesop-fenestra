@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
@@ -14,89 +15,175 @@ const FLAG_URL_SAFE: i32 = 8;
 const STD_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const URL_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+const OUTPUT_STREAM: &str = "Landroid/util/Base64OutputStream;";
+
 // cite: frameworks-base Base64.java#Base64
-pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
-    descriptor: "Landroid/util/Base64;",
-    superclass: Some("Ljava/lang/Object;"),
-    interfaces: &[],
-    modifiers: ACC_PUBLIC,
-    new_instance: None,
-    enum_constants: &[],
-    static_fields: &[
-        // cite: frameworks-base Base64.java#DEFAULT, NO_PADDING, NO_WRAP, CRLF, URL_SAFE, NO_CLOSE
-        StaticFieldSpec {
-            name: "DEFAULT",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(0),
-        },
-        StaticFieldSpec {
-            name: "NO_PADDING",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(1),
-        },
-        StaticFieldSpec {
-            name: "NO_WRAP",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(2),
-        },
-        StaticFieldSpec {
-            name: "CRLF",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(4),
-        },
-        StaticFieldSpec {
-            name: "URL_SAFE",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(8),
-        },
-        StaticFieldSpec {
-            name: "NO_CLOSE",
-            type_descriptor: "I",
-            value: StaticFieldValue::Int(16),
-        },
-    ],
-    instance_fields: &[],
-    methods: &[
-        // cite: frameworks-base Base64.java#decode
-        MethodSpec {
-            name: "decode",
-            proto: "(Ljava/lang/String;I)[B",
-            handler: decode_string,
-        },
-        MethodSpec {
-            name: "decode",
-            proto: "([BI)[B",
-            handler: decode_bytes,
-        },
-        MethodSpec {
-            name: "decode",
-            proto: "([BIII)[B",
-            handler: decode_bytes_slice,
-        },
-        // cite: frameworks-base Base64.java#encode
-        MethodSpec {
-            name: "encode",
-            proto: "([BI)[B",
-            handler: encode_bytes,
-        },
-        MethodSpec {
-            name: "encode",
-            proto: "([BIII)[B",
-            handler: encode_bytes_slice,
-        },
-        // cite: frameworks-base Base64.java#encodeToString
-        MethodSpec {
-            name: "encodeToString",
-            proto: "([BI)Ljava/lang/String;",
-            handler: encode_to_string,
-        },
-        MethodSpec {
-            name: "encodeToString",
-            proto: "([BIII)Ljava/lang/String;",
-            handler: encode_to_string_slice,
-        },
-    ],
-}];
+// cite: frameworks-base Base64OutputStream.java#Base64OutputStream, close
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: OUTPUT_STREAM,
+        superclass: Some("Ljava/io/FilterOutputStream;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/io/OutputStream;I)V",
+                handler: output_stream_init,
+            },
+            MethodSpec {
+                name: "flush",
+                proto: "()V",
+                handler: output_stream_flush,
+            },
+            MethodSpec {
+                name: "close",
+                proto: "()V",
+                handler: output_stream_close,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/util/Base64;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[
+            // cite: frameworks-base Base64.java#DEFAULT, NO_PADDING, NO_WRAP, CRLF, URL_SAFE, NO_CLOSE
+            StaticFieldSpec {
+                name: "DEFAULT",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(0),
+            },
+            StaticFieldSpec {
+                name: "NO_PADDING",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(1),
+            },
+            StaticFieldSpec {
+                name: "NO_WRAP",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(2),
+            },
+            StaticFieldSpec {
+                name: "CRLF",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(4),
+            },
+            StaticFieldSpec {
+                name: "URL_SAFE",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(8),
+            },
+            StaticFieldSpec {
+                name: "NO_CLOSE",
+                type_descriptor: "I",
+                value: StaticFieldValue::Int(16),
+            },
+        ],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base Base64.java#decode
+            MethodSpec {
+                name: "decode",
+                proto: "(Ljava/lang/String;I)[B",
+                handler: decode_string,
+            },
+            MethodSpec {
+                name: "decode",
+                proto: "([BI)[B",
+                handler: decode_bytes,
+            },
+            MethodSpec {
+                name: "decode",
+                proto: "([BIII)[B",
+                handler: decode_bytes_slice,
+            },
+            // cite: frameworks-base Base64.java#encode
+            MethodSpec {
+                name: "encode",
+                proto: "([BI)[B",
+                handler: encode_bytes,
+            },
+            MethodSpec {
+                name: "encode",
+                proto: "([BIII)[B",
+                handler: encode_bytes_slice,
+            },
+            // cite: frameworks-base Base64.java#encodeToString
+            MethodSpec {
+                name: "encodeToString",
+                proto: "([BI)Ljava/lang/String;",
+                handler: encode_to_string,
+            },
+            MethodSpec {
+                name: "encodeToString",
+                proto: "([BIII)Ljava/lang/String;",
+                handler: encode_to_string_slice,
+            },
+        ],
+    },
+];
+
+fn stream_field(type_descriptor: &str, name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: OUTPUT_STREAM.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(receiver), Some(out), Some(DexValue::Int(flags))) = (
+        call.arg(0).cloned(),
+        call.arg(1).cloned(),
+        call.arg(2).cloned(),
+    ) else {
+        return Ok(None);
+    };
+    if !call.write_field(
+        &receiver,
+        &stream_field("Ljava/io/OutputStream;", "out"),
+        out,
+    ) || !call.write_field(&receiver, &stream_field("I", "flags"), DexValue::Int(flags))
+    {
+        return Ok(None);
+    }
+    let key = call.value_identity_key(&receiver);
+    call.io_net_mut()
+        .byte_array_output_streams
+        .insert(key, Vec::new());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn output_stream_flush(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(receiver) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(&receiver);
+    let Some(plain) = call.io_net_mut().byte_array_output_streams.remove(&key) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    let (Some(out), Some(DexValue::Int(flags))) = (
+        call.read_field(&receiver, &stream_field("Ljava/io/OutputStream;", "out")),
+        call.read_field(&receiver, &stream_field("I", "flags")),
+    ) else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .output_stream_write_slice(&out, &base64_encode(&plain, flags)))
+}
 
 fn read_byte_array(call: &FrameworkCall<'_>, array: &DexValue) -> Option<Vec<u8>> {
     let values = call.vm().array_to_vec(array)?;
