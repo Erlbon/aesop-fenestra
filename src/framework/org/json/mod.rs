@@ -6,6 +6,11 @@ use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC
 const JSON_OBJECT_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "<init>",
+        proto: "(Ljava/util/Map;)V",
+        handler: json_object_init_map,
+    },
+    MethodSpec {
+        name: "<init>",
         proto: "()V",
         handler: void_noop,
     },
@@ -217,6 +222,17 @@ fn json_object_init_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore JSONObject.java#JSONObject
+fn json_object_init_map(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([object, map]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .initialize_json_object_from_map(object, map)
+        .map(|()| DexExecutionResult::Void))
 }
 
 fn json_object_put_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

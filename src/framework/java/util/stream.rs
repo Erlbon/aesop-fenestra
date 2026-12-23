@@ -283,7 +283,7 @@ fn materialize_source_elements(
     }
 }
 
-fn invoke_guest_callback(
+pub(crate) fn invoke_guest_callback(
     call: &mut FrameworkCall<'_>,
     target: &DexValue,
     name: &str,

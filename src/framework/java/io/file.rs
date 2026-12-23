@@ -139,6 +139,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: list_files_with_filter,
         },
         MethodSpec {
+            name: "list",
+            proto: "(Ljava/io/FilenameFilter;)[Ljava/lang/String;",
+            handler: list_names_with_name_filter,
+        },
+        MethodSpec {
+            name: "listFiles",
+            proto: "(Ljava/io/FilenameFilter;)[Ljava/io/File;",
+            handler: list_files_with_name_filter,
+        },
+        MethodSpec {
             name: "lastModified",
             proto: "()J",
             handler: last_modified,
@@ -343,6 +353,27 @@ fn list_names(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .vm()
         .file_list_names(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn list_names_with_name_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    list_with_name_filter(call, false)
+}
+
+fn list_files_with_name_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    list_with_name_filter(call, true)
+}
+
+fn list_with_name_filter(
+    call: &mut FrameworkCall<'_>,
+    as_files: bool,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let value = call
+        .vm()
+        .file_list_with_name_filter(invocation, call.depth(), as_files)?;
+    Ok(Some(DexExecutionResult::Value(value)))
 }
 
 fn list_files_with_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

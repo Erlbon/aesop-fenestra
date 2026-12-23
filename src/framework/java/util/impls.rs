@@ -3280,6 +3280,47 @@ impl dyn FrameworkVm + '_ {
         Some(object)
     }
 
+    // cite: libcore JSONObject.java#JSONObject, wrap
+    pub(crate) fn initialize_json_object_from_map(
+        &self,
+        object: &DexValue,
+        map: &DexValue,
+    ) -> Option<()> {
+        let entries: Vec<(DexValue, DexValue)> = self
+            .framework()
+            .collections
+            .borrow()
+            .map_entries
+            .get_value(map)?
+            .iter()
+            .map(|(_, (key, value))| (key.clone(), value.clone()))
+            .collect();
+        let object_key = map_identity_key(object);
+        for (key, value) in entries {
+            let key = self.string_text(&key)?;
+            let is_map = self
+                .framework()
+                .collections
+                .borrow()
+                .map_entries
+                .get_value(&value)
+                .is_some();
+            let value = if is_map {
+                let nested = self.allocate_object("Lorg/json/JSONObject;".to_owned());
+                self.initialize_json_object_from_map(&nested, &value)?;
+                nested
+            } else {
+                value
+            };
+            self.framework()
+                .collections
+                .borrow_mut()
+                .json_entries
+                .insert((object_key.clone(), key.to_string()), value);
+        }
+        Some(())
+    }
+
     pub(crate) fn write_json_object_long(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 4 {
             return None;

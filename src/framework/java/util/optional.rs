@@ -1,11 +1,12 @@
-use crate::dex::DexFieldId;
+use crate::dex::{DexFieldId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
+use crate::framework::java::util::stream::invoke_guest_callback;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 const OPTIONAL: &str = "Ljava/util/Optional;";
 
-// cite: libcore Optional.java#Optional, empty, of, ofNullable, get, isPresent, orElse
+// cite: libcore Optional.java#Optional, empty, of, ofNullable, get, isPresent, orElse, ifPresent
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: OPTIONAL,
     superclass: Some("Ljava/lang/Object;"),
@@ -45,6 +46,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "orElse",
             proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
             handler: or_else,
+        },
+        MethodSpec {
+            name: "ifPresent",
+            proto: "(Ljava/util/function/Consumer;)V",
+            handler: if_present,
         },
     ],
 }];
@@ -135,6 +141,23 @@ fn get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
             Some("No value present"),
         ),
     }))
+}
+
+// cite: libcore Optional.java#ifPresent
+fn if_present(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(optional), Some(consumer)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    let Some(value) = stored_value(call, optional) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    let consumer = consumer.clone();
+    let proto = DexProto {
+        shorty: "VL".to_owned(),
+        return_type: "V".to_owned(),
+        parameters: vec!["Ljava/lang/Object;".to_owned()],
+    };
+    invoke_guest_callback(call, &consumer, "accept", proto, &[consumer.clone(), value])
 }
 
 // cite: libcore Optional.java#orElse
