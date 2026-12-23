@@ -24,7 +24,7 @@ use choose::DEFAULT_LOCALE;
 use view::View;
 
 pub(crate) const USAGE: &str =
-    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n]";
+    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n] | info <package> [--locale tag]";
 const DEFAULT_LIMIT: usize = 50;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -170,6 +170,7 @@ fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
         ["search", words @ ..] => {
             View::open(&prefix, &locale, now)?.search(&words.join(" "), limit, offset)
         }
+        ["info", name] => View::open(&prefix, &locale, now)?.info(name),
         _ => Err(Failure::usage("unknown fdroid command")),
     }
 }

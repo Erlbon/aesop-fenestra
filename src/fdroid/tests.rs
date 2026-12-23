@@ -689,6 +689,68 @@ fn search_shows_apps_with_native_code_and_anti_features_decisions_4234a_4235a() 
 }
 
 #[test]
+fn info_adds_what_the_app_page_needs_and_only_web_links_and_hashes_decision_2653c() {
+    let mut app = app_with_everything();
+    app["versions"]["1"] = version(60, b"F-Droid", json!({}));
+    app["versions"]["1"]["releaseChannels"] = json!(["Beta"]);
+    let folder = TestFolder::with_apps(json!({ "org.example.calc": app }));
+    folder.install("org.example.calc", 53, b"dev");
+    let view = folder.view("nb-NO");
+
+    let info = view.info("org.example.calc").unwrap();
+    let mut expected = view.search("calc", 1, 0).unwrap()["apps"][0].take();
+    assert_eq!(expected["update"], false);
+    for (field, value) in [
+        ("description", json!("En kalkulator")),
+        ("whats_new", json!("Faster")),
+        ("author", json!("Ada")),
+        ("web_site", json!("https://example.org")),
+        ("source_code", json!(null)),
+        ("issue_tracker", json!(null)),
+        (
+            "anti_features",
+            json!([{ "id": "NonFreeNet", "name": "Ufri tjeneste", "reason": "Uses a closed server" }]),
+        ),
+        (
+            "permissions",
+            json!([
+                "android.permission.INTERNET",
+                "com.google.android.c2dm.permission.RECEIVE"
+            ]),
+        ),
+        (
+            "google_signs",
+            json!(["com.google.android.c2dm.permission.RECEIVE"]),
+        ),
+        (
+            "screenshots",
+            json!([{ "id": sha256_hex(b"1"), "path": null }]),
+        ),
+        (
+            "versions",
+            json!([
+                {
+                    "version_name": "v60", "version_code": 60, "download_size": 60_000,
+                    "min_sdk": 21, "target_sdk": 34, "abis": [],
+                    "signer_sha256": [sha256_hex(b"F-Droid")], "channels": ["Beta"],
+                    "blocks": ["other_signer"], "warnings": [],
+                },
+                {
+                    "version_name": "v53", "version_code": 53, "download_size": 53_000,
+                    "min_sdk": 21, "target_sdk": 34, "abis": ["arm64-v8a"],
+                    "signer_sha256": [sha256_hex(b"dev")], "channels": [],
+                    "blocks": [], "warnings": ["native_code"],
+                },
+            ]),
+        ),
+    ] {
+        expected[field] = value;
+    }
+    assert_eq!(info, expected);
+    assert_eq!(code(view.info("org.example.missing")), "not_found");
+}
+
+#[test]
 fn reading_works_during_a_refresh_and_says_so_when_there_is_no_list_decision_2653c() {
     let folder = TestFolder::new();
     let open = |now| View::open(&folder.prefix, "en-US", now);

@@ -1,13 +1,18 @@
+use std::cmp::Reverse;
+
 use serde_json::{json, Value};
 
 use crate::apk_signature::read_signers_of_all_schemes;
 use crate::install::{self, InstalledPackageArtifact};
 use crate::prefix::FenestraPrefix;
 
-use super::choose::{self, localized_text, Choice};
+use super::choose::{self, localized, localized_text, Choice};
+use super::download::is_sha256;
 use super::entry::is_stale;
 use super::store::{State, Store};
 use super::{Failure, Folder};
+
+const SCREENS: [&str; 5] = ["phone", "sevenInch", "tenInch", "tv", "wear"];
 
 pub(super) struct View<'a> {
     store: Store,
@@ -56,6 +61,56 @@ impl<'a> View<'a> {
             }
         }
         Ok(json!({ "index": self.index(), "total": found.len(), "apps": apps }))
+    }
+
+    pub(super) fn info(&self, name: &str) -> Result<Value, Failure> {
+        let package = self.store.package(name)?.ok_or_else(|| {
+            Failure::new("not_found", format!("F-Droid has no app named `{name}`"))
+        })?;
+        let installed = self.installed(name);
+        let choice = choose_for(&package, installed.as_ref());
+        let metadata = &package["metadata"];
+        let version = choice.version;
+        let mut info = self.app(name, &package, &choice, installed.as_ref());
+        for (field, value) in [
+            (
+                "description",
+                json!(localized_text(&metadata["description"], self.locale)),
+            ),
+            (
+                "whats_new",
+                json!(localized_text(&version["whatsNew"], self.locale)),
+            ),
+            ("author", json!(metadata["authorName"].as_str())),
+            ("web_site", json!(web_link(&metadata["webSite"]))),
+            ("source_code", json!(web_link(&metadata["sourceCode"]))),
+            ("issue_tracker", json!(web_link(&metadata["issueTracker"]))),
+            ("anti_features", self.explained_anti_features(version)),
+            ("permissions", json!(choose::permissions(version))),
+            ("google_signs", json!(choose::google_signs(version))),
+            (
+                "screenshots",
+                screenshots(&metadata["screenshots"], self.locale),
+            ),
+            ("versions", versions(&package, installed.as_ref())),
+        ] {
+            info[field] = value;
+        }
+        Ok(info)
+    }
+
+    fn explained_anti_features(&self, version: &Value) -> Value {
+        choose::anti_features(version)
+            .into_iter()
+            .map(|id| {
+                let name = &self.state.repo["antiFeatures"][id]["name"];
+                json!({
+                    "id": id,
+                    "name": localized_text(name, self.locale).unwrap_or(id),
+                    "reason": localized_text(&version["antiFeatures"][id], self.locale),
+                })
+            })
+            .collect()
     }
 
     fn index(&self) -> Value {
@@ -126,6 +181,46 @@ fn choose_for<'a>(package: &'a Value, installed: Option<&Installed>) -> Choice<'
         package,
         installed.map(|installed| installed.signers.as_slice()),
     )
+}
+
+fn web_link(link: &Value) -> Option<&str> {
+    link.as_str()
+        .filter(|link| link.starts_with("https://") || link.starts_with("http://"))
+}
+
+fn screenshots(screenshots: &Value, locale: &str) -> Value {
+    SCREENS
+        .iter()
+        .find_map(|screen| localized(&screenshots[screen], locale)?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|file| file["sha256"].as_str().filter(|hash| is_sha256(hash)))
+        .map(|id| json!({ "id": id, "path": null }))
+        .collect()
+}
+
+fn versions(package: &Value, installed: Option<&Installed>) -> Value {
+    let signers = installed.map(|installed| installed.signers.as_slice());
+    let mut versions: Vec<&Value> = choose::versions(package).collect();
+    versions.sort_by_key(|version| Reverse(choose::version_code(version)));
+    versions
+        .into_iter()
+        .map(|version| {
+            let manifest = &version["manifest"];
+            json!({
+                "version_name": manifest["versionName"].as_str(),
+                "version_code": choose::version_code(version),
+                "download_size": version["file"]["size"].as_u64(),
+                "min_sdk": manifest["usesSdk"]["minSdkVersion"].as_i64(),
+                "target_sdk": manifest["usesSdk"]["targetSdkVersion"].as_i64(),
+                "abis": choose::strings(&manifest["nativecode"]),
+                "signer_sha256": choose::strings(&manifest["signer"]["sha256"]),
+                "channels": choose::strings(&version["releaseChannels"]),
+                "blocks": choose::blocks(version, signers),
+                "warnings": choose::warnings(version),
+            })
+        })
+        .collect()
 }
 
 fn is_update(choice: &Choice<'_>, installed: Option<&Installed>) -> bool {
