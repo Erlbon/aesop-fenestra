@@ -28,6 +28,7 @@ const FEATURES: &[&str] = &[
     "clear-cache",
     "fullscreen",
     "error-file",
+    "fdroid",
 ];
 
 #[derive(Debug, Default)]

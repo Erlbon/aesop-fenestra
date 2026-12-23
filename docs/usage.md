@@ -62,8 +62,8 @@ aesopfenestra clear-cache org.example.app
 
 - `version --json` prints `{"version", "features"}`; the feature words are
   `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
-  `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen` and
-  `error-file`.
+  `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen`,
+  `error-file` and `fdroid` (all six `fdroid` commands below are there).
 - `list --json` and `inspect --json` give `package`, `label` (the app's own
   name as text, else the package), `version_name`, `version_code`,
   `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
@@ -96,6 +96,63 @@ aesopfenestra clear-cache org.example.app
   `data_de` folders, which a later install of the same package picks up.
 - `aesopfenestraw.exe` is the same program built for the Windows GUI subsystem
   (no console window), for shortcuts.
+
+F-Droid
+-------
+
+`aesopfenestra fdroid` searches F-Droid's list of apps and installs from it.
+The list is downloaded once with `refresh` and kept under the prefix in
+`fdroid/`; `search`, `info` and `updates` read that copy and never use the
+network. Only `refresh`, `get` and `images` talk to f-droid.org, so a caller can
+ask the user before it runs one of them.
+
+```sh
+aesopfenestra fdroid refresh
+aesopfenestra fdroid search [words] [--locale nb-NO] [--limit 50] [--offset 0]
+aesopfenestra fdroid info org.example.app [--locale nb-NO]
+aesopfenestra fdroid updates [--locale nb-NO]
+aesopfenestra fdroid get org.example.app [--version-code 12]
+aesopfenestra fdroid images org.example.app org.example.other [--screenshots] [--locale nb-NO]
+```
+
+- Every command answers with JSON. The first line of stdout is the whole
+  answer; read only that line. A failure prints
+  `{"error":{"code","message"}}` on stdout and exits with status 1, and the
+  last line on stderr is `error: <message>`.
+- The error `code` is one of: `offline`, `server`, `gone`, `truncated`,
+  `index_signature`, `index_rollback`, `index_stale`, `index_format`,
+  `hash_mismatch`, `apk_mismatch`, `signer_mismatch`, `not_found`,
+  `incompatible`, `downgrade`, `no_launcher`, `no_index`, `busy`, `disk`,
+  `install_failed` and `usage`.
+- `refresh`, `get` and `images` print progress on stderr, one JSON line each,
+  at most ten a second: `{"progress":"download","done":1,"total":9}`. The
+  steps are `download`, `check`, `store` and `install`. `get` is safe to stop
+  until its `install` line; after it, the app is being written.
+- The list is verified against F-Droid's signing key before it is used. A
+  second `refresh`, `get` or `images` while one runs gets `busy`.
+- `search` and `info` give the local path of the icon (`icon`) and of each
+  screenshot (`path`) once `images` has stored it, otherwise `null`.
+- `get` picks the newest stable version that fits this Android level and the
+  installed app's signing key, or the version in `--version-code`. It refuses
+  before downloading when the version is blocked (`incompatible`, or
+  `signer_mismatch` when the installed app's key is not one F-Droid lists for
+  that version), older than the installed one (`downgrade`) or the list is too
+  old (`index_stale`). The downloaded file must match the list's size and
+  SHA-256, be the package and version code asked for, be signed by a key the
+  list names and by the installed app's key, and have one launch activity.
+  Only then is it installed; if any check fails the installed app is not
+  touched, and the downloaded file is deleted either way. An update keeps the
+  app's data. The answer is `package`, `label`, `version_name`,
+  `version_code`, `updated_from` (the version code that was installed, else
+  `null`), `changed` (false when the same version code was installed again),
+  `signer_sha256` and `google_services` (`none_found` or `possible`).
+- `images` takes one or more packages and answers
+  `{"images":[{"package","kind","id","path"}],"failed":[]}`. `kind` is `icon`
+  or `screenshot` and `id` is the picture's SHA-256. A picture that cannot be
+  fetched or fails its hash goes in `failed` as
+  `{"package","kind","id","error":{"code","message"}}` and the others still
+  come through; a package F-Droid does not list is there with `kind` and `id`
+  `null`. Pictures already stored are not downloaded again.
 
 Display configuration
 ---------------------
