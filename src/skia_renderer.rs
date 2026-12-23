@@ -3698,14 +3698,17 @@ pub fn measure_label_text_height(text: &str, width: u32, font_size: f32) -> u32 
         return 0;
     }
 
+    let (_, metrics) = ui_font(font_size, false).metrics();
+    let line_height = (metrics.descent - metrics.ascent + metrics.leading).max(font_size * 1.3);
+
+    (label_line_count(text, width, font_size) as f32 * line_height).ceil() as u32
+}
+
+pub fn label_line_count(text: &str, width: u32, font_size: f32) -> usize {
     let font = ui_font(font_size, false);
     let paint = fill_paint(android_argb_color(0xff00_0000));
     let wrap_width = width as f32 - LABEL_TEXT_INSET;
-    let lines = wrap_render_lines(&clean_render_text_lines(text), &font, &paint, wrap_width);
-    let (_, metrics) = font.metrics();
-    let line_height = (metrics.descent - metrics.ascent + metrics.leading).max(font_size * 1.3);
-
-    (lines.len() as f32 * line_height).ceil() as u32
+    wrap_render_lines(&clean_render_text_lines(text), &font, &paint, wrap_width).len()
 }
 
 fn clean_render_text_lines(text: &str) -> Vec<String> {

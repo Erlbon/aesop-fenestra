@@ -800,47 +800,82 @@ fn style_attribute_shadowed_by_inline(node: &ViewNode, name: &str) -> bool {
     }
 }
 
-// cite: frameworks-base AttributeResolution.cpp#GetXmlStyleBag
+// cite: frameworks-base AttributeResolution.cpp#GetXmlStyleBag, ApplyStyle
+// cite: frameworks-base LayoutInflater.java#createViewFromTag
 pub(crate) fn apply_style_attributes(
     node: &mut ViewNode,
     resources: &[u8],
     theme: &LayoutTheme,
     cache: &mut LayoutResolutionCache,
 ) {
+    let mut overlaid;
+    let theme = match attribute(node, "theme").map(|attribute| &attribute.typed_value) {
+        Some(&XmlValue::Reference(resource_id)) if resource_id != 0 => {
+            overlaid = theme.clone();
+            overlaid.styles.push(LayoutThemeStyle {
+                resource_id,
+                force: true,
+            });
+            &overlaid
+        }
+        _ => theme,
+    };
+
+    let mut entries = BTreeMap::new();
     if let Some(style_resource_id) = node_style_resource_id(node, resources, Some(theme), cache) {
-        let mut entries = BTreeMap::new();
-        let mut visited = BTreeSet::new();
         collect_style_bag_entries(
             resources,
             theme,
             cache,
             style_resource_id,
-            &mut visited,
+            &mut BTreeSet::new(),
             &mut entries,
         );
-        for (name, primitive) in entries {
-            if matches!(
-                name.as_str(),
-                "id" | "style" | "text" | "background" | "backgroundTint" | "textColor"
-            ) || style_attribute_shadowed_by_inline(node, &name)
-            {
-                continue;
-            }
-            if let Some((value, typed_value, reference)) =
-                style_primitive_to_view_attribute(&primitive)
-            {
-                node.attributes.push(ViewAttribute {
-                    name,
-                    value,
-                    typed_value,
-                    reference,
-                });
-            }
+    }
+    for (name, primitive) in &entries {
+        if matches!(
+            name.as_str(),
+            "id" | "style" | "text" | "background" | "backgroundTint" | "textColor"
+        ) || style_attribute_shadowed_by_inline(node, name)
+        {
+            continue;
+        }
+        push_style_attribute(node, name, primitive);
+    }
+    // cite: frameworks-base public-final.xml#background, textColor, textSize, padding
+    for (name, attribute_id) in [
+        ("background", 0x0101_00d4),
+        ("textColor", 0x0101_0098),
+        ("textSize", 0x0101_0095),
+        ("padding", 0x0101_00d5),
+    ] {
+        if entries.contains_key(name) || style_attribute_shadowed_by_inline(node, name) {
+            continue;
+        }
+        if let Some(primitive) =
+            resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)
+        {
+            push_style_attribute(node, name, &primitive);
         }
     }
 
     for child in &mut node.children {
         apply_style_attributes(child, resources, theme, cache);
+    }
+}
+
+fn push_style_attribute(
+    node: &mut ViewNode,
+    name: &str,
+    primitive: &resource_table::ResourcePrimitive,
+) {
+    if let Some((value, typed_value, reference)) = style_primitive_to_view_attribute(primitive) {
+        node.attributes.push(ViewAttribute {
+            name: name.to_owned(),
+            value,
+            typed_value,
+            reference,
+        });
     }
 }
 

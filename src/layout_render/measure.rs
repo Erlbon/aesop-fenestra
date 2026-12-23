@@ -1245,7 +1245,7 @@ pub(crate) fn wrap_content_height(
     }
 
     if node_text(node).is_some() {
-        return text_height(node).min(available_height);
+        return text_height(node, measured_width).min(available_height);
     }
 
     // cite: frameworks-base ImageView.java#onMeasure, getSuggestedMinimumWidth
@@ -1478,17 +1478,29 @@ fn measured_width_for_wrap_child(child: &ViewNode, content_width: u32, margins: 
     measured_width(child, content_width.saturating_sub(margins.horizontal()))
 }
 
-pub(crate) fn text_height(node: &ViewNode) -> u32 {
+// cite: frameworks-base TextView.java#onMeasure, getCompoundPaddingTop, getCompoundPaddingBottom
+pub(crate) fn text_height(node: &ViewNode, measured_width: u32) -> u32 {
     let line_height = dimension_attribute(node, "textSize")
         .map(|size| size.saturating_add(10))
         .unwrap_or(DEFAULT_TEXT_HEIGHT);
 
     // cite: frameworks-base StaticLayout.java#generate
+    let padding = padding_edges(node);
+    let text_size = dimension_attribute(node, "textSize").unwrap_or(DEFAULT_TEXT_SIZE);
     let line_count = node_text(node)
-        .map(|text| text.lines().count().max(1) as u32)
+        .map(|text| {
+            crate::skia_renderer::label_line_count(
+                &text,
+                measured_width.saturating_sub(padding.horizontal()),
+                text_size as f32,
+            )
+            .max(1) as u32
+        })
         .unwrap_or(1);
 
-    line_height.saturating_mul(line_count)
+    line_height
+        .saturating_mul(line_count)
+        .saturating_add(padding.vertical())
 }
 
 // cite: frameworks-base TextView.java#onMeasure, getCompoundPaddingLeft, getCompoundPaddingRight
