@@ -1661,6 +1661,40 @@ mod tests {
     }
 
     #[test]
+    fn an_app_with_a_damaged_apk_is_still_listed() {
+        let (root, prefix, layout) = installed_fixture("damaged-apk");
+        let artifact = InstalledPackageArtifact {
+            version_name: Some("1.2".to_owned()),
+            version_code: Some("12".to_owned()),
+            package_name: "com.example".to_owned(),
+            uid: Some(10007),
+            launch_activity: "com.example.MainActivity".to_owned(),
+            source_apk: layout.source_apk.clone(),
+            source_size: 3,
+            source_modified_unix_millis: 456,
+            entry_count: 0,
+            dex_files: Vec::new(),
+            dex_metadata: Vec::new(),
+            resource_table_summary: None,
+            resource_files: Vec::new(),
+            native_abi_names: Vec::new(),
+            selected_guest_abi: None,
+            native_libraries: Vec::new(),
+            android_system_libraries: Vec::new(),
+            missing_native_libraries: Vec::new(),
+        };
+        write_package_artifact(&layout.package_artifact, &artifact).unwrap();
+
+        let listed = crate::package_info::installed_json(&prefix).unwrap();
+
+        assert_eq!(listed[0]["package"], "com.example");
+        assert_eq!(listed[0]["label"], "com.example");
+        assert_eq!(listed[0]["version_code"], 12);
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
     fn uninstall_keeping_data_leaves_only_the_data_directories() {
         let (root, prefix, layout) = installed_fixture("keep-data");
 

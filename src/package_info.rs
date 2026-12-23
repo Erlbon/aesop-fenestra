@@ -60,10 +60,13 @@ impl ApkMetadata {
 pub fn installed_json(prefix: &WinedroidPrefix) -> Result<Value> {
     let mut apps = Vec::new();
     for artifact in install::list_installed(prefix)? {
-        let metadata = read_apk_metadata(&artifact.source_apk)?;
+        let label = read_apk_metadata(&artifact.source_apk).map_or_else(
+            |_| artifact.package_name.clone(),
+            |metadata| metadata.label(&artifact.package_name),
+        );
         apps.push(json!({
             "package": artifact.package_name,
-            "label": metadata.label(&artifact.package_name),
+            "label": label,
             "version_name": artifact.version_name,
             "version_code": version_code_value(artifact.version_code.as_deref()),
             "launch_activity": artifact.launch_activity,
