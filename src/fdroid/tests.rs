@@ -22,6 +22,7 @@ use crate::prefix::FenestraPrefix;
 use super::choose::{choose, version_code};
 use super::entry::{Entry, SIGNER_SHA256};
 use super::get::get;
+use super::images::images;
 use super::refresh::refresh;
 use super::view::View;
 use super::{https, Failure, Folder};
@@ -1315,4 +1316,85 @@ fn get_refuses_a_version_this_android_level_cannot_run() {
 
     assert_eq!(code(shop.get(None)), "incompatible");
     assert!(shop.repo.asked.borrow().is_empty());
+}
+
+fn remote(name: &str, content: &[u8]) -> Value {
+    json!({ "name": name, "sha256": sha256_hex(content), "size": content.len() })
+}
+
+#[test]
+fn images_stores_what_matches_its_hash_and_reports_the_rest_without_failing_the_batch() {
+    let (icon, first, second) = (b"icon-bytes", b"shot-one", b"shot-two");
+    let mut app = package("App", 1);
+    app["metadata"]["icon"] = json!({ "en-US": remote("/org.example.app/en-US/icon.png", icon) });
+    app["metadata"]["screenshots"] = json!({ "phone": { "en-US": [
+        remote("/org.example.app/en-US/phoneScreenshots/1.png", first),
+        remote("/org.example.app/en-US/phoneScreenshots/2.png", second),
+    ] } });
+    let folder = TestFolder::with_apps(json!({ APP: app }));
+    let repo = Repo {
+        files: HashMap::from([
+            ("/org.example.app/en-US/icon.png".to_owned(), icon.to_vec()),
+            (
+                "/org.example.app/en-US/phoneScreenshots/1.png".to_owned(),
+                first.to_vec(),
+            ),
+            (
+                "/org.example.app/en-US/phoneScreenshots/2.png".to_owned(),
+                b"shot-twX".to_vec(),
+            ),
+        ]),
+        cut_off: false,
+        asked: RefCell::default(),
+    };
+
+    let answer = images(
+        &folder.folder,
+        &|name| repo.fetch(name),
+        &[APP, "org.example.missing"],
+        true,
+        "en-US",
+    )
+    .unwrap();
+
+    let stored = answer["images"].as_array().unwrap();
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[0]["kind"], "icon");
+    assert_eq!(stored[1]["kind"], "screenshot");
+    assert_eq!(stored[1]["id"], sha256_hex(first));
+    let icon_path = stored[0]["path"].as_str().unwrap().to_owned();
+    assert_eq!(std::fs::read(&icon_path).unwrap(), icon);
+    assert_eq!(
+        std::fs::read(stored[1]["path"].as_str().unwrap()).unwrap(),
+        first
+    );
+    let failed: Vec<_> = answer["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|picture| {
+            (
+                picture["package"].as_str(),
+                picture["kind"].as_str(),
+                picture["error"]["code"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            (Some("org.example.missing"), None, Some("not_found")),
+            (Some(APP), Some("screenshot"), Some("hash_mismatch")),
+        ]
+    );
+    assert_eq!(folder.staged_files(), 0);
+
+    let view = folder.view("en-US");
+    assert_eq!(
+        view.search("app", 1, 0).unwrap()["apps"][0]["icon"],
+        icon_path
+    );
+    let shots = view.info(APP).unwrap()["screenshots"].clone();
+    assert_eq!(shots[0]["path"], stored[1]["path"]);
+    assert_eq!(shots[1]["path"], json!(null));
 }

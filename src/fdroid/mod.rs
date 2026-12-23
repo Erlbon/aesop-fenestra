@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::cli::take_option;
+use crate::cli::{take_flag, take_option};
 use crate::error::{FenestraError, Result};
 use crate::prefix::FenestraPrefix;
 
@@ -15,6 +15,7 @@ mod download;
 mod entry;
 mod get;
 mod https;
+mod images;
 mod refresh;
 mod store;
 #[cfg(test)]
@@ -25,7 +26,7 @@ use choose::DEFAULT_LOCALE;
 use view::View;
 
 pub(crate) const USAGE: &str =
-    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n] | info <package> [--locale tag] | updates [--locale tag] | get <package> [--version-code n]";
+    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n] | info <package> [--locale tag] | updates [--locale tag] | get <package> [--version-code n] | images <package>... [--screenshots] [--locale tag]";
 const DEFAULT_LIMIT: usize = 50;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -74,6 +75,10 @@ impl Folder {
         self.root.join("index.db")
     }
 
+    fn images(&self) -> PathBuf {
+        self.root.join("images")
+    }
+
     fn staging(&self) -> PathBuf {
         self.root.join("staging")
     }
@@ -110,6 +115,7 @@ fn remove_files(folder: &Path) -> io::Result<()> {
 struct Progress {
     step: &'static str,
     reported: Instant,
+    quiet: bool,
 }
 
 impl Progress {
@@ -117,11 +123,19 @@ impl Progress {
         Self {
             step: "",
             reported: Instant::now(),
+            quiet: false,
+        }
+    }
+
+    fn silent() -> Self {
+        Self {
+            quiet: true,
+            ..Self::new()
         }
     }
 
     fn report(&mut self, step: &'static str, done: u64, total: u64) {
-        if step == self.step && self.reported.elapsed() < PROGRESS_INTERVAL {
+        if self.quiet || (step == self.step && self.reported.elapsed() < PROGRESS_INTERVAL) {
             return;
         }
         eprintln!(
@@ -157,6 +171,7 @@ fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
                 .map_err(|_| Failure::usage("--version-code is not a number"))
         })
         .transpose()?;
+    let screenshots = take_flag(&mut args, "--screenshots");
     args.extend(literal);
     let words: Vec<String> = args
         .into_iter()
@@ -181,6 +196,13 @@ fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
         ["info", name] => View::open(&prefix, &locale, now)?.info(name),
         ["updates"] => View::open(&prefix, &locale, now)?.updates(),
         ["get", name] => get::get(&prefix, &https::get, name, version_code, &locale, now),
+        ["images", names @ ..] if !names.is_empty() => images::images(
+            &Folder::new(&prefix),
+            &https::get,
+            names,
+            screenshots,
+            &locale,
+        ),
         _ => Err(Failure::usage("unknown fdroid command")),
     }
 }

@@ -230,7 +230,7 @@ fn trace_argument_value(value: &OsStr) -> Result<String> {
     Ok(value.to_owned())
 }
 
-fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
+pub(crate) fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
     let before = args.len();
     args.retain(|arg| arg != OsStr::new(flag));
 

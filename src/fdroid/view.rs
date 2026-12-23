@@ -6,19 +6,20 @@ use crate::apk_signature::read_signers_of_all_schemes;
 use crate::install::{self, InstalledPackageArtifact};
 use crate::prefix::FenestraPrefix;
 
-use super::choose::{self, localized, localized_text, Choice};
-use super::download::is_sha256;
+use super::choose::{self, localized_text, Choice};
+use super::download::RemoteFile;
 use super::entry::is_stale;
+use super::images;
 use super::store::{State, Store};
 use super::{Failure, Folder};
 
 const KNOWN_VULNERABILITY: &str = "KnownVuln";
-const SCREENS: [&str; 5] = ["phone", "sevenInch", "tenInch", "tv", "wear"];
 
 pub(super) struct View<'a> {
     store: Store,
     state: State,
     installed: Vec<InstalledPackageArtifact>,
+    folder: Folder,
     locale: &'a str,
     now: i64,
 }
@@ -50,13 +51,15 @@ impl<'a> View<'a> {
         locale: &'a str,
         now: i64,
     ) -> Result<Self, Failure> {
-        let (store, state) = Store::read(&Folder::new(prefix).database())?;
+        let folder = Folder::new(prefix);
+        let (store, state) = Store::read(&folder.database())?;
         let installed = install::list_installed(prefix)
             .map_err(|error| Failure::disk(&prefix.apps_root(), error))?;
         Ok(Self {
             store,
             state,
             installed,
+            folder,
             locale,
             now,
         })
@@ -105,10 +108,7 @@ impl<'a> View<'a> {
             ("anti_features", self.explained_anti_features(version)),
             ("permissions", json!(choose::permissions(version))),
             ("google_signs", json!(choose::google_signs(version))),
-            (
-                "screenshots",
-                screenshots(&metadata["screenshots"], self.locale),
-            ),
+            ("screenshots", self.screenshots(&package)),
             ("versions", versions(&package, installed.as_ref())),
         ] {
             info[field] = value;
@@ -174,6 +174,17 @@ impl<'a> View<'a> {
             .map(Installed::of)
     }
 
+    fn path(&self, file: &RemoteFile) -> Option<String> {
+        images::stored(&self.folder, file).map(|path| path.display().to_string())
+    }
+
+    fn screenshots(&self, package: &Value) -> Value {
+        images::screenshots(package, self.locale)
+            .iter()
+            .map(|file| json!({ "id": file.sha256, "path": self.path(file) }))
+            .collect()
+    }
+
     fn app(
         &self,
         name: &str,
@@ -187,7 +198,7 @@ impl<'a> View<'a> {
             "package": name,
             "label": self.label(name, package),
             "summary": localized_text(&metadata["summary"], self.locale),
-            "icon": null,
+            "icon": images::icon(package, self.locale).and_then(|file| self.path(&file)),
             "version_name": version["manifest"]["versionName"].as_str(),
             "version_code": choose::version_code(version),
             "download_size": version["file"]["size"].as_u64(),
@@ -218,17 +229,6 @@ fn choose_for<'a>(package: &'a Value, installed: Option<&Installed>) -> Choice<'
 fn web_link(link: &Value) -> Option<&str> {
     link.as_str()
         .filter(|link| link.starts_with("https://") || link.starts_with("http://"))
-}
-
-fn screenshots(screenshots: &Value, locale: &str) -> Value {
-    SCREENS
-        .iter()
-        .find_map(|screen| localized(&screenshots[screen], locale)?.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|file| file["sha256"].as_str().filter(|hash| is_sha256(hash)))
-        .map(|id| json!({ "id": id, "path": null }))
-        .collect()
 }
 
 fn versions(package: &Value, installed: Option<&Installed>) -> Value {

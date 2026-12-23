@@ -13,7 +13,7 @@ pub(super) type Fetch<'a> = &'a dyn Fn(&str) -> Result<Box<dyn Read>, Failure>;
 #[derive(Debug)]
 pub(super) struct RemoteFile {
     name: String,
-    sha256: String,
+    pub(super) sha256: String,
     size: u64,
 }
 
@@ -26,6 +26,16 @@ impl RemoteFile {
             sha256: sha256.to_owned(),
             size: file["size"].as_u64()?,
         })
+    }
+
+    pub(super) fn stored_name(&self) -> String {
+        let extension = self
+            .name
+            .rsplit_once('.')
+            .map(|(_, extension)| extension)
+            .filter(|extension| extension.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+            .filter(|extension| !extension.is_empty());
+        format!("{}.{}", self.sha256, extension.unwrap_or("img"))
     }
 }
 
