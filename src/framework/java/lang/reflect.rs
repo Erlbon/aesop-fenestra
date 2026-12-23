@@ -214,6 +214,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: method_get_modifiers,
             },
+            // cite: libcore Method.java#isDefault
+            // cite: art modifiers.h#kAccDefault
+            MethodSpec {
+                name: "isDefault",
+                proto: "()Z",
+                handler: method_is_default,
+            },
             MethodSpec {
                 name: "getDeclaringClass",
                 proto: "()Ljava/lang/Class;",
@@ -547,6 +554,16 @@ fn method_get_modifiers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     Ok(call
         .vm()
         .reflect_method_get_modifiers(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn method_is_default(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .reflect_method_is_default(invocation)
         .map(DexExecutionResult::Int))
 }
 

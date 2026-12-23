@@ -1659,6 +1659,20 @@ impl dyn FrameworkVm + '_ {
         None
     }
 
+    // cite: libcore Method.java#isDefault
+    pub(crate) fn reflect_method_is_default(&self, invocation: &DexInvocation) -> Option<i32> {
+        const PUBLIC: i32 = 0x0001;
+        const STATIC: i32 = 0x0008;
+        const ABSTRACT: i32 = 0x0400;
+        let modifiers = self.reflect_method_get_modifiers(invocation)?;
+        let (class_descriptor, _, _) = reflect_method_parts(&invocation.arguments[0])?;
+        let is_interface =
+            self.load_class(class_descriptor)?.class_def.access_flags & JAVA_ACC_INTERFACE != 0;
+        Some(i32::from(
+            is_interface && modifiers & (PUBLIC | STATIC | ABSTRACT) == PUBLIC,
+        ))
+    }
+
     // cite: libcore Method.java#invoke; art reflection.cc#InvokeMethod (boxes the result, wraps a
     // thrown exception in InvocationTargetException)
     pub(crate) fn reflect_method_invoke_dex(
