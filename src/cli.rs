@@ -26,6 +26,7 @@ const FEATURES: &[&str] = &[
     "clear-data",
     "clear-cache",
     "fullscreen",
+    "error-file",
 ];
 
 #[derive(Debug, Default)]
@@ -471,8 +472,15 @@ fn run_launch_installed(program: &OsStr, mut args: Vec<OsString>) -> Result<()> 
     let size_word = take_option(&mut args, "--size")?;
     let fullscreen_flag = take_flag(&mut args, "--fullscreen");
     let (size, fullscreen) = parse_launch_window(size_word.as_deref(), fullscreen_flag)?;
+    let error_file = take_option(&mut args, "--error-file")?;
     let package_name = single_package_argument(program, "launch", &args)?;
-    launch::launch_installed_with_window(package_name, size, fullscreen)
+    let result = launch::launch_installed_with_window(package_name, size, fullscreen);
+    if let (Err(error), Some(path)) = (&result, error_file) {
+        std::fs::write(&path, error.to_string()).map_err(|write_error| {
+            FenestraError::with_source(format!("failed to write `{path}`"), write_error)
+        })?;
+    }
+    result
 }
 
 /// Turns `--size <word>` and `--fullscreen` into a display size and a
@@ -559,7 +567,7 @@ fn usage(program: &OsStr) -> String {
         "dex-run <apk> <class> <method>",
         "install <apk>",
         "list [--json]",
-        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] <package>",
+        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] [--error-file path] <package>",
         "bind-service [--transact code [--parcel script] [--as package] [--then code:script]] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",
@@ -667,6 +675,19 @@ mod tests {
     #[test]
     fn version_lists_the_fullscreen_feature() {
         assert!(FEATURES.contains(&"fullscreen"));
+    }
+
+    #[test]
+    fn a_failed_launch_writes_its_error_to_the_error_file() {
+        let file = std::env::temp_dir().join(format!("fenestra-error-{}.txt", std::process::id()));
+        let args = os(&["--error-file", file.to_str().unwrap(), "no.such.app"]);
+
+        let error = run_launch_installed(OsStr::new("aesopfenestra"), args).unwrap_err();
+
+        let written = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(written, error.to_string());
+        assert!(written.contains("no.such.app"));
     }
 
     #[test]
