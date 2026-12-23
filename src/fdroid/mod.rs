@@ -13,6 +13,7 @@ use crate::prefix::FenestraPrefix;
 mod choose;
 mod download;
 mod entry;
+mod get;
 mod https;
 mod refresh;
 mod store;
@@ -24,7 +25,7 @@ use choose::DEFAULT_LOCALE;
 use view::View;
 
 pub(crate) const USAGE: &str =
-    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n] | info <package> [--locale tag] | updates [--locale tag]";
+    "fdroid refresh | search [words] [--locale tag] [--limit n] [--offset n] | info <package> [--locale tag] | updates [--locale tag] | get <package> [--version-code n]";
 const DEFAULT_LIMIT: usize = 50;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -47,6 +48,10 @@ impl Failure {
             "disk",
             format!("failed to use `{}`: {error}", path.display()),
         )
+    }
+
+    fn json(&self) -> Value {
+        json!({ "code": self.code, "message": self.message })
     }
 
     fn usage(message: &str) -> Self {
@@ -134,12 +139,9 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<()> {
             println!("{answer}");
             Ok(())
         }
-        Err(Failure { code, message }) => {
-            println!(
-                "{}",
-                json!({ "error": { "code": code, "message": message } })
-            );
-            Err(FenestraError::new(message))
+        Err(failure) => {
+            println!("{}", json!({ "error": failure.json() }));
+            Err(FenestraError::new(failure.message))
         }
     }
 }
@@ -149,6 +151,12 @@ fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
     let locale = option(&mut args, "--locale")?.unwrap_or_else(|| DEFAULT_LOCALE.to_owned());
     let limit = number(&mut args, "--limit", DEFAULT_LIMIT)?;
     let offset = number(&mut args, "--offset", 0)?;
+    let version_code = option(&mut args, "--version-code")?
+        .map(|code| {
+            code.parse::<i64>()
+                .map_err(|_| Failure::usage("--version-code is not a number"))
+        })
+        .transpose()?;
     args.extend(literal);
     let words: Vec<String> = args
         .into_iter()
@@ -172,6 +180,7 @@ fn answer(mut args: Vec<OsString>) -> std::result::Result<Value, Failure> {
         }
         ["info", name] => View::open(&prefix, &locale, now)?.info(name),
         ["updates"] => View::open(&prefix, &locale, now)?.updates(),
+        ["get", name] => get::get(&prefix, &https::get, name, version_code, &locale, now),
         _ => Err(Failure::usage("unknown fdroid command")),
     }
 }

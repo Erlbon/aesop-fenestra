@@ -1,7 +1,9 @@
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{self, Cursor, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -14,10 +16,12 @@ use crate::apk_signature::{
 };
 use crate::framework::android::util::base64::base64_encode;
 use crate::framework::state::provider;
+use crate::install::{list_installed, InstalledApp};
 use crate::prefix::FenestraPrefix;
 
 use super::choose::{choose, version_code};
 use super::entry::{Entry, SIGNER_SHA256};
+use super::get::get;
 use super::refresh::refresh;
 use super::view::View;
 use super::{https, Failure, Folder};
@@ -646,7 +650,7 @@ fn app_with_everything() -> Value {
         (
             "screenshots",
             json!({ "phone": { "en-US": [
-                { "name": "/org.example.calc/1.png", "sha256": sha256_hex(b"1") },
+                { "name": "/org.example.calc/1.png", "sha256": sha256_hex(b"1"), "size": 1 },
                 { "name": "/org.example.calc/2.png", "sha256": "../../evil" },
             ] } }),
         ),
@@ -932,4 +936,383 @@ fn get_from_local_tls_server(host: &'static str) -> Result<Vec<u8>, &'static str
 fn https_client_accepts_a_trusted_certificate_only_for_its_own_host_name() {
     assert_eq!(get_from_local_tls_server("localhost"), Ok(b"ok".to_vec()));
     assert_eq!(get_from_local_tls_server("f-droid.org"), Err("server"));
+}
+
+struct Repo {
+    files: HashMap<String, Vec<u8>>,
+    cut_off: bool,
+    asked: RefCell<Vec<String>>,
+}
+
+struct CutOff;
+
+impl Read for CutOff {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(ErrorKind::UnexpectedEof.into())
+    }
+}
+
+impl Repo {
+    fn fetch(&self, name: &str) -> Result<Box<dyn Read>, Failure> {
+        self.asked.borrow_mut().push(name.to_owned());
+        let content = self
+            .files
+            .get(name)
+            .ok_or_else(|| Failure::new("gone", name))?;
+        if self.cut_off {
+            let half = content[..content.len() / 2].to_vec();
+            return Ok(Box::new(Cursor::new(half).chain(CutOff)));
+        }
+        Ok(Box::new(Cursor::new(content.clone())))
+    }
+}
+
+fn certificate(name: &str) -> Vec<u8> {
+    der(DER_SEQUENCE, &[name.as_bytes()])
+}
+
+fn pkcs7(certificate: &[u8]) -> Vec<u8> {
+    let signed_data_id = [
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02,
+    ];
+    let signed_data = der(
+        DER_SEQUENCE,
+        &[
+            &[DER_INTEGER, 1, 1],
+            &der(DER_SET, &[]),
+            &der(DER_SEQUENCE, &[]),
+            &der(0xa0, &[certificate]),
+        ],
+    );
+    der(
+        DER_SEQUENCE,
+        &[&signed_data_id, &der(0xa0, &[&signed_data])],
+    )
+}
+
+fn xml_chunk(kind: u16, header_size: u16, body: &[u8]) -> Vec<u8> {
+    let mut chunk = kind.to_le_bytes().to_vec();
+    chunk.extend(header_size.to_le_bytes());
+    chunk.extend((body.len() as u32 + 8).to_le_bytes());
+    chunk.extend(body);
+    chunk
+}
+
+#[derive(Default)]
+struct BinaryXml {
+    strings: Vec<String>,
+    chunks: Vec<u8>,
+}
+
+impl BinaryXml {
+    fn index(&mut self, text: &str) -> u32 {
+        let position = self.strings.iter().position(|known| known == text);
+        position.unwrap_or_else(|| {
+            self.strings.push(text.to_owned());
+            self.strings.len() - 1
+        }) as u32
+    }
+
+    fn start(&mut self, name: &str, attributes: &[(Option<&str>, &str, &str)]) {
+        let name = self.index(name);
+        let mut body = vec![0; 4];
+        body.extend(u32::MAX.to_le_bytes());
+        body.extend(u32::MAX.to_le_bytes());
+        body.extend(name.to_le_bytes());
+        body.extend(20u16.to_le_bytes());
+        body.extend(20u16.to_le_bytes());
+        body.extend((attributes.len() as u16).to_le_bytes());
+        body.extend([0; 6]);
+        for (namespace, attribute, value) in attributes {
+            let namespace = namespace.map_or(u32::MAX, |namespace| self.index(namespace));
+            let attribute = self.index(attribute);
+            let value = self.index(value);
+            body.extend(namespace.to_le_bytes());
+            body.extend(attribute.to_le_bytes());
+            body.extend(value.to_le_bytes());
+            body.extend(8u16.to_le_bytes());
+            body.extend([0, 3]);
+            body.extend(value.to_le_bytes());
+        }
+        self.chunks.extend(xml_chunk(0x0102, 16, &body));
+    }
+
+    fn end(&mut self, name: &str) {
+        let name = self.index(name);
+        let mut body = vec![0; 4];
+        body.extend(u32::MAX.to_le_bytes());
+        body.extend(u32::MAX.to_le_bytes());
+        body.extend(name.to_le_bytes());
+        self.chunks.extend(xml_chunk(0x0103, 16, &body));
+    }
+
+    fn finish(self) -> Vec<u8> {
+        let mut offsets = Vec::new();
+        let mut text = Vec::new();
+        for string in &self.strings {
+            offsets.extend((text.len() as u32).to_le_bytes());
+            text.extend([string.len() as u8, string.len() as u8]);
+            text.extend(string.as_bytes());
+            text.push(0);
+        }
+        let mut pool = (self.strings.len() as u32).to_le_bytes().to_vec();
+        pool.extend(0u32.to_le_bytes());
+        pool.extend(0x100u32.to_le_bytes());
+        pool.extend((28 + offsets.len() as u32).to_le_bytes());
+        pool.extend(0u32.to_le_bytes());
+        pool.extend(offsets);
+        pool.extend(text);
+        let document = [xml_chunk(1, 28, &pool), self.chunks].concat();
+        xml_chunk(3, 8, &document)
+    }
+}
+
+fn manifest(package: &str, code: i64, launcher: bool) -> Vec<u8> {
+    const ANDROID: Option<&str> = Some("http://schemas.android.com/apk/res/android");
+    let mut xml = BinaryXml::default();
+    xml.start(
+        "manifest",
+        &[
+            (None, "package", package),
+            (ANDROID, "versionCode", &code.to_string()),
+            (ANDROID, "versionName", &format!("v{code}")),
+        ],
+    );
+    xml.start("application", &[]);
+    if launcher {
+        xml.start("activity", &[(ANDROID, "name", ".Main")]);
+        xml.start("intent-filter", &[]);
+        xml.start("action", &[(ANDROID, "name", "android.intent.action.MAIN")]);
+        xml.end("action");
+        xml.start(
+            "category",
+            &[(ANDROID, "name", "android.intent.category.LAUNCHER")],
+        );
+        xml.end("category");
+        xml.end("intent-filter");
+        xml.end("activity");
+    }
+    xml.end("application");
+    xml.end("manifest");
+    xml.finish()
+}
+
+fn apk(package: &str, code: i64, certificate: &[u8], launcher: bool) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, content) in [
+        ("AndroidManifest.xml", manifest(package, code, launcher)),
+        ("META-INF/CERT.EC", pkcs7(certificate)),
+        ("assets/release", code.to_string().into_bytes()),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(&content).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+const APP: &str = "org.example.app";
+
+fn apk_name(code: i64) -> String {
+    format!("/{APP}_{code}.apk")
+}
+
+fn listed(code: i64, apk: &[u8], certificate: &[u8], manifest: Value) -> Value {
+    let mut version = version(code, certificate, manifest);
+    version["file"] =
+        json!({ "name": apk_name(code), "sha256": sha256_hex(apk), "size": apk.len() });
+    version
+}
+
+fn release(code: i64, certificate: &[u8]) -> (Vec<u8>, Value) {
+    let apk = apk(APP, code, certificate, true);
+    let version = listed(code, &apk, certificate, json!({}));
+    (apk, version)
+}
+
+struct Shop {
+    folder: TestFolder,
+    repo: Repo,
+}
+
+impl Shop {
+    fn new(releases: Vec<(i64, Vec<u8>, Value)>) -> Self {
+        let versions: Vec<Value> = releases
+            .iter()
+            .map(|(_, _, version)| version.clone())
+            .collect();
+        let files = releases
+            .into_iter()
+            .map(|(code, apk, _)| (apk_name(code), apk))
+            .collect();
+        Self {
+            folder: TestFolder::with_apps(
+                json!({ APP: with_versions(package("App", 1), &versions) }),
+            ),
+            repo: Repo {
+                files,
+                cut_off: false,
+                asked: RefCell::default(),
+            },
+        }
+    }
+
+    fn of(releases: &[(i64, &[u8])]) -> Self {
+        Self::new(
+            releases
+                .iter()
+                .map(|(code, certificate)| {
+                    let (apk, version) = release(*code, certificate);
+                    (*code, apk, version)
+                })
+                .collect(),
+        )
+    }
+
+    fn get_at(&self, wanted: Option<i64>, now: i64) -> Result<Value, Failure> {
+        let fetch = |name: &str| self.repo.fetch(name);
+        get(&self.folder.prefix, &fetch, APP, wanted, "en-US", now)
+    }
+
+    fn get(&self, wanted: Option<i64>) -> Result<Value, Failure> {
+        self.get_at(wanted, FIRST)
+    }
+
+    fn installed_version(&self) -> Option<String> {
+        let installed = list_installed(&self.folder.prefix).unwrap();
+        installed
+            .iter()
+            .find(|artifact| artifact.package_name == APP)
+            .and_then(|artifact| artifact.version_code.clone())
+    }
+
+    fn app_files(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        let root = self.folder.prefix.apps_root();
+        collect_files(&root, &root, &mut files);
+        files
+    }
+}
+
+fn collect_files(root: &Path, folder: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_files(root, &path, files);
+        } else {
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            files.insert(name, std::fs::read(&path).unwrap());
+        }
+    }
+}
+
+#[test]
+fn get_installs_the_app_f_droid_signed_for_and_leaves_nothing_in_staging() {
+    let dev = certificate("dev");
+    let shop = Shop::of(&[(1, &dev)]);
+
+    assert_eq!(
+        shop.get(None).unwrap(),
+        json!({
+            "package": APP,
+            "label": "App",
+            "version_name": "v1",
+            "version_code": 1,
+            "updated_from": null,
+            "changed": true,
+            "signer_sha256": sha256_hex(&dev),
+            "google_services": "none_found",
+        })
+    );
+
+    assert_eq!(shop.installed_version().as_deref(), Some("1"));
+    assert_eq!(shop.folder.staged_files(), 0);
+    assert_eq!(*shop.repo.asked.borrow(), [apk_name(1)]);
+}
+
+#[test]
+fn update_keeps_the_apps_data() {
+    let dev = certificate("dev");
+    let shop = Shop::of(&[(1, &dev), (2, &dev)]);
+    shop.get(Some(1)).unwrap();
+    let data = InstalledApp::load(&shop.folder.prefix, APP)
+        .unwrap()
+        .data_dir
+        .join("notes.txt");
+    std::fs::write(&data, b"keep me").unwrap();
+
+    let answer = shop.get(None).unwrap();
+
+    assert_eq!(answer["version_code"], 2);
+    assert_eq!(answer["updated_from"], 1);
+    assert_eq!(shop.installed_version().as_deref(), Some("2"));
+    assert_eq!(std::fs::read(data).unwrap(), b"keep me");
+}
+
+#[test]
+fn a_file_that_fails_any_check_leaves_the_installed_app_and_staging_as_they_were() {
+    let dev = certificate("dev");
+    let other = certificate("other");
+    let tamper: fn(&mut Shop) = |shop| {
+        let file = shop.repo.files.get_mut(&apk_name(2)).unwrap();
+        *file.last_mut().unwrap() ^= 1;
+    };
+    let cases: [(Vec<u8>, &str, fn(&mut Shop)); 6] = [
+        (apk(APP, 2, &dev, true), "hash_mismatch", tamper),
+        (apk(APP, 2, &other, true), "signer_mismatch", |_| {}),
+        (
+            apk("org.example.other", 2, &dev, true),
+            "apk_mismatch",
+            |_| {},
+        ),
+        (apk(APP, 3, &dev, true), "apk_mismatch", |_| {}),
+        (apk(APP, 2, &dev, false), "no_launcher", |_| {}),
+        (apk(APP, 2, &dev, true), "truncated", |shop| {
+            shop.repo.cut_off = true
+        }),
+    ];
+
+    for (second, expected, change) in cases {
+        let (first_apk, first) = release(1, &dev);
+        let listed_second = listed(2, &second, &dev, json!({}));
+        let mut shop = Shop::new(vec![(1, first_apk, first), (2, second, listed_second)]);
+        shop.get(Some(1)).unwrap();
+        let before = shop.app_files();
+        change(&mut shop);
+
+        assert_eq!(code(shop.get(None)), expected);
+
+        assert_eq!(shop.app_files(), before, "{expected}");
+        assert_eq!(shop.installed_version().as_deref(), Some("1"), "{expected}");
+        assert_eq!(shop.folder.staged_files(), 0, "{expected}");
+    }
+}
+
+#[test]
+fn get_refuses_before_downloading_anything_for_a_downgrade_another_signer_or_a_stale_list() {
+    let dev = certificate("dev");
+    let other = certificate("other");
+    let shop = Shop::of(&[(1, &dev), (2, &dev), (4, &other)]);
+    shop.get(Some(2)).unwrap();
+    let before = shop.app_files();
+    shop.repo.asked.borrow_mut().clear();
+
+    assert_eq!(code(shop.get(Some(1))), "downgrade");
+    assert_eq!(code(shop.get(Some(4))), "signer_mismatch");
+    assert_eq!(code(shop.get(Some(9))), "not_found");
+    assert_eq!(code(shop.get_at(None, FIRST + 15 * DAY)), "index_stale");
+
+    assert!(shop.repo.asked.borrow().is_empty());
+    assert_eq!(shop.app_files(), before);
+}
+
+#[test]
+fn get_refuses_a_version_this_android_level_cannot_run() {
+    let dev = certificate("dev");
+    let apk = apk(APP, 3, &dev, true);
+    let version = listed(3, &apk, &dev, json!({ "usesSdk": { "minSdkVersion": 99 } }));
+    let shop = Shop::new(vec![(3, apk, version)]);
+
+    assert_eq!(code(shop.get(None)), "incompatible");
+    assert!(shop.repo.asked.borrow().is_empty());
 }

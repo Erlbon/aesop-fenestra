@@ -57,14 +57,22 @@ pub(super) struct Choice<'a> {
     pub(super) blocks: Vec<&'static str>,
 }
 
+pub(super) fn allowed_signers(
+    package: &Value,
+    installed: Option<&[String]>,
+) -> Option<Vec<String>> {
+    installed.map(<[String]>::to_vec).or_else(|| {
+        package["metadata"]["preferredSigner"]
+            .as_str()
+            .map(|signer| vec![signer.to_owned()])
+    })
+}
+
 pub(super) fn choose<'a>(package: &'a Value, installed: Option<&[String]>) -> Choice<'a> {
-    let preferred = package["metadata"]["preferredSigner"]
-        .as_str()
-        .map(|signer| vec![signer.to_owned()]);
-    let signers = installed.or(preferred.as_deref());
+    let signers = allowed_signers(package, installed);
     versions(package)
         .map(|version| {
-            let mut blocks = blocks(version, signers);
+            let mut blocks = blocks(version, signers.as_deref());
             if !strings(&version["releaseChannels"]).is_empty() {
                 blocks.push("beta");
             }
@@ -166,6 +174,14 @@ pub(super) fn google_signs(version: &Value) -> Vec<&str> {
                 .any(|prefix| permission.starts_with(prefix))
         }))
         .collect()
+}
+
+pub(super) fn google_services(version: &Value) -> &'static str {
+    if google_signs(version).is_empty() {
+        "none_found"
+    } else {
+        "possible"
+    }
 }
 
 pub(super) fn strings(list: &Value) -> Vec<&str> {

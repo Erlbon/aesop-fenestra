@@ -23,9 +23,25 @@ pub(super) struct View<'a> {
     now: i64,
 }
 
-struct Installed {
-    version_code: Option<i64>,
-    signers: Vec<String>,
+pub(super) struct Installed {
+    pub(super) version_code: Option<i64>,
+    pub(super) signers: Vec<String>,
+}
+
+impl Installed {
+    pub(super) fn of(artifact: &InstalledPackageArtifact) -> Self {
+        Self {
+            version_code: artifact
+                .version_code
+                .as_deref()
+                .and_then(|code| code.parse().ok()),
+            signers: read_signers_of_all_schemes(&artifact.source_apk)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|signer| signer.certificate_sha256)
+                .collect(),
+        }
+    }
 }
 
 impl<'a> View<'a> {
@@ -152,21 +168,10 @@ impl<'a> View<'a> {
     }
 
     fn installed(&self, name: &str) -> Option<Installed> {
-        let artifact = self
-            .installed
+        self.installed
             .iter()
-            .find(|artifact| artifact.package_name == name)?;
-        Some(Installed {
-            version_code: artifact
-                .version_code
-                .as_deref()
-                .and_then(|code| code.parse().ok()),
-            signers: read_signers_of_all_schemes(&artifact.source_apk)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|signer| signer.certificate_sha256)
-                .collect(),
-        })
+            .find(|artifact| artifact.package_name == name)
+            .map(Installed::of)
     }
 
     fn app(
@@ -192,11 +197,7 @@ impl<'a> View<'a> {
             "anti_features": choose::anti_features(version),
             "blocks": choice.blocks,
             "warnings": choose::warnings(version),
-            "google_services": if choose::google_signs(version).is_empty() {
-                "none_found"
-            } else {
-                "possible"
-            },
+            "google_services": choose::google_services(version),
             "installed_version_code": installed.and_then(|installed| installed.version_code),
             "update": is_update(choice, installed),
         })
