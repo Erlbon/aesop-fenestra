@@ -9,6 +9,7 @@ pub(crate) mod lru_cache;
 pub(crate) mod pair;
 pub(crate) mod size;
 pub(crate) mod sparse_array;
+mod sparse_array_impl;
 pub(crate) mod state_set;
 pub(crate) mod typed_value;
 pub(crate) mod xml;

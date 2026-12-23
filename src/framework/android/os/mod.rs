@@ -2,6 +2,7 @@ pub(crate) mod binder;
 pub(crate) mod binder_proxy;
 pub(crate) mod build;
 pub(crate) mod bundle;
+mod bundle_impl;
 pub(crate) mod count_down_timer;
 pub(crate) mod environment;
 pub(crate) mod file_observer;
