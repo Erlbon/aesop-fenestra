@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -444,14 +442,13 @@ impl dyn FrameworkVm + '_ {
         Some(result)
     }
 
-    pub(crate) fn big_decimal_divide(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
+    pub(crate) fn big_decimal_negate(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 {
             return None;
         }
 
-        let left = self.big_decimal_value(&invocation.arguments[0])?;
-        let right = self.big_decimal_value(&invocation.arguments[1])?;
-        let quotient = divide_big_decimal_strings_exact(&left, &right)?;
+        let value = self.big_decimal_value(&invocation.arguments[0])?;
+        let negated = subtract_big_decimal_strings_exact("0", &value)?;
 
         let result = self.allocate_object("Ljava/math/BigDecimal;".to_owned());
         let key = map_identity_key(&result);
@@ -459,9 +456,41 @@ impl dyn FrameworkVm + '_ {
             .text
             .borrow_mut()
             .big_decimal_values
-            .insert(key, quotient);
+            .insert(key, negated);
 
         Some(result)
+    }
+
+    pub(crate) fn big_decimal_divide(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<std::result::Result<DexValue, &'static str>> {
+        let quotient = match invocation.arguments.as_slice() {
+            [left, right] => divide_big_decimal_strings_exact(
+                &self.big_decimal_value(left)?,
+                &self.big_decimal_value(right)?,
+            )?,
+            [left, right, DexValue::Int(scale), rounding_mode] => {
+                divide_big_decimal_strings_to_scale(
+                    &self.big_decimal_value(left)?,
+                    &self.big_decimal_value(right)?,
+                    *scale,
+                    &self.enum_name_value(rounding_mode)?,
+                )?
+            }
+            _ => return None,
+        };
+
+        Some(quotient.map(|quotient| {
+            let result = self.allocate_object("Ljava/math/BigDecimal;".to_owned());
+            let key = map_identity_key(&result);
+            self.framework()
+                .text
+                .borrow_mut()
+                .big_decimal_values
+                .insert(key, quotient);
+            result
+        }))
     }
 
     pub(crate) fn big_decimal_sqrt(&self, invocation: &DexInvocation) -> Option<DexValue> {
@@ -690,11 +719,64 @@ pub(crate) fn multiply_big_decimal_strings_exact(left: &str, right: &str) -> Opt
     format_plain_big_decimal(negative, &digits, scale)
 }
 
-pub(crate) fn divide_big_decimal_strings_exact(left: &str, right: &str) -> Option<String> {
+// cite: libcore BigDecimal.java#divide
+fn division_by_zero_message(
+    dividend: &ParsedBigDecimal,
+    divisor: &ParsedBigDecimal,
+) -> Option<&'static str> {
+    if !is_zero_decimal_digits(&divisor.digits) {
+        return None;
+    }
+    if is_zero_decimal_digits(&dividend.digits) {
+        return Some("Division undefined");
+    }
+
+    Some("Division by zero")
+}
+
+// cite: libcore BigDecimal.java#divide, divideAndRound
+pub(crate) fn divide_big_decimal_strings_to_scale(
+    left: &str,
+    right: &str,
+    scale: i32,
+    rounding_mode: &str,
+) -> Option<std::result::Result<String, &'static str>> {
     let left = parse_plain_big_decimal(left)?;
     let right = parse_plain_big_decimal(right)?;
-    if is_zero_decimal_digits(&right.digits) {
-        return None;
+    let output_scale = usize::try_from(scale).ok()?;
+    if let Some(message) = division_by_zero_message(&left, &right) {
+        return Some(Err(message));
+    }
+
+    let working_scale = output_scale + 1;
+    let mut numerator = left.digits;
+    let mut denominator = right.digits;
+    numerator.extend(std::iter::repeat(0).take(working_scale + right.scale));
+    denominator.extend(std::iter::repeat(0).take(left.scale));
+    let (quotient, remainder) = divide_decimal_digits(&numerator, &denominator)?;
+    let negative = left.negative ^ right.negative;
+    let rounded_digits = round_scaled_decimal_digits(
+        &quotient,
+        working_scale,
+        output_scale,
+        rounding_mode,
+        negative,
+        !is_zero_decimal_digits(&remainder),
+    )?;
+    let negative = negative && !is_zero_decimal_digits(&rounded_digits);
+
+    format_plain_big_decimal(negative, &rounded_digits, output_scale).map(Ok)
+}
+
+// cite: libcore BigDecimal.java#divide
+pub(crate) fn divide_big_decimal_strings_exact(
+    left: &str,
+    right: &str,
+) -> Option<std::result::Result<String, &'static str>> {
+    let left = parse_plain_big_decimal(left)?;
+    let right = parse_plain_big_decimal(right)?;
+    if let Some(message) = division_by_zero_message(&left, &right) {
+        return Some(Err(message));
     }
 
     let preferred_scale = left.scale as isize - right.scale as isize;
@@ -704,18 +786,17 @@ pub(crate) fn divide_big_decimal_strings_exact(left: &str, right: &str) -> Optio
     let mut numerator = left.digits.clone();
     numerator.extend(std::iter::repeat(0).take(initial_power));
 
-    let mut seen_remainders = HashSet::new();
+    let longest_exact_quotient = left.digits.len() + (10 * right.digits.len()).div_ceil(3);
     loop {
-        let (mut quotient, remainder) = divide_decimal_digits(&numerator, &right.digits)?;
+        let (quotient, remainder) = divide_decimal_digits(&numerator, &right.digits)?;
         if is_zero_decimal_digits(&remainder) {
-            trim_decimal_digits(&mut quotient);
             let negative = (left.negative ^ right.negative) && !is_zero_decimal_digits(&quotient);
-            return format_plain_big_decimal(negative, &quotient, scale);
+            return format_plain_big_decimal(negative, &quotient, scale).map(Ok);
         }
-
-        let remainder_key = decimal_digits_key(&remainder);
-        if !seen_remainders.insert(remainder_key) {
-            return None;
+        if quotient.len() > longest_exact_quotient {
+            return Some(Err(
+                "Non-terminating decimal expansion; no exact representable decimal result.",
+            ));
         }
 
         scale = scale.checked_add(1)?;
@@ -1376,15 +1457,6 @@ pub(crate) fn trim_decimal_digits(digits: &mut Vec<u8>) {
 
 pub(crate) fn is_zero_decimal_digits(digits: &[u8]) -> bool {
     digits.iter().all(|digit| *digit == 0)
-}
-
-pub(crate) fn decimal_digits_key(digits: &[u8]) -> String {
-    let mut key = String::with_capacity(digits.len());
-    for digit in digits {
-        key.push(char::from(b'0' + *digit));
-    }
-
-    key
 }
 
 pub(crate) fn format_plain_big_decimal(
