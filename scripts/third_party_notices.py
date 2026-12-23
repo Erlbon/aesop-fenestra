@@ -351,10 +351,11 @@ Cargo.lock.
 
 
 def skia_text():
-    return f"""Skia (BSD-3-Clause) and the libraries bundled in its prebuilt library
+    return f"""Skia (BSD-3-Clause) and the libraries built into it
 {'-' * 40}
-The skia-safe and skia-bindings crates link a prebuilt static Skia library
-(cargo feature binary-cache). Skia's licence and those of the third-party
+The skia-safe and skia-bindings crates link a static Skia library, built from
+https://github.com/rust-skia/skia at the tag that skia-bindings names in its
+Cargo.toml. Skia's licence and those of the third-party
 libraries compiled into that library are reproduced in PART 4 (file
 {SKIA_TEXTS}.txt).
 

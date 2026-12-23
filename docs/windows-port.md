@@ -48,6 +48,24 @@ Rust, and runs `cargo check --all-targets`; `pre-push` runs the test suite.
 Both use `--no-default-features --features jit,gpu,audio` unless
 `WINEDROID_HOOK_FEATURES` names other features.
 
+## Release package
+
+`scripts/package_windows.ps1 -OutDir <folder>` builds both programs from a
+clean commit and writes `winedroid-<version>-win64.zip` and `SHA256SUMS`. The
+C and C++ runtime is linked in (`+crt-static`), so the programs run on a PC
+without the Visual C++ runtime. There is no prebuilt Skia for that, so Skia is
+built from source, which needs LLVM (`clang-cl` and `libclang`), GN and Ninja.
+
+Run it after `build_ffmpeg_static.ps1`, from a shell with `vcvars64.bat`
+loaded, and set these first:
+
+| Variable | Points at |
+| --- | --- |
+| `LLVM_HOME`, `LIBCLANG_PATH` | an unpacked LLVM (22.1.8 was used), and its `bin` |
+| `SKIA_SOURCE_DIR` | https://github.com/rust-skia/skia at the tag in the `skia-bindings` crate's `Cargo.toml` (`m148-0.97.0`), with `expat`, `libjpeg-turbo`, `libpng`, `wuffs` and `zlib` in `third_party/externals` at the commits its `DEPS` file names |
+| `SKIA_GN_COMMAND` | `gn.exe`, the revision named in Skia's `bin/fetch-gn` |
+| `SKIA_NINJA_COMMAND` | `ninja.exe`; the Visual Studio Build Tools have one with their CMake |
+
 ## What changed for Windows
 
 | Area | Unix | Windows |

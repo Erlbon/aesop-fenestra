@@ -13,6 +13,7 @@ $commit = git rev-parse HEAD
 Assert-Exit 'git rev-parse'
 
 $env:CARGO_ENCODED_RUSTFLAGS = @(
+    '-Ctarget-feature=+crt-static'
     "--remap-path-prefix=$repo=winedroid"
     "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo"
 ) -join [char]0x1f
@@ -22,6 +23,7 @@ foreach ($exe in 'winedroid.exe', 'winedroidw.exe') {
     $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$repo\target\release\$exe"))
     $private = [regex]::Match($text, '(?i)[a-z]:[\\/](users|temp)[\\/][ -~]{0,80}')
     if ($private.Success) { throw "$exe contains a path of this PC: $($private.Value)" }
+    if ($text -match 'MSVCP140|VCRUNTIME140') { throw "$exe still needs the Visual C++ runtime ($($Matches[0]).dll)" }
 }
 
 $version = (& "$repo\target\release\winedroid.exe" version --json | ConvertFrom-Json).version
