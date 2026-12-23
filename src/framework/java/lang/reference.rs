@@ -16,6 +16,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore Reference.java#reachabilityFence
+            MethodSpec {
+                name: "reachabilityFence",
+                proto: "(Ljava/lang/Object;)V",
+                handler: noop_void,
+            },
             // cite: libcore Reference.java#get, clear
             MethodSpec {
                 name: "get",

@@ -1465,3 +1465,67 @@ fn text_helpers_answer_like_libcore() {
         "java.text.ParseException: bad"
     );
 }
+
+#[test]
+fn static_fields_read_by_the_library_exist_with_their_types() {
+    let registry = crate::framework::FrameworkRegistry::global();
+    let boxes = [
+        "Boolean",
+        "Byte",
+        "Character",
+        "Double",
+        "Float",
+        "Integer",
+        "Long",
+        "Short",
+        "Void",
+    ];
+    for class in boxes {
+        assert_eq!(
+            registry.static_field_type(&format!("Ljava/lang/{class};"), "TYPE"),
+            Some("Ljava/lang/Class;"),
+            "{class}.TYPE"
+        );
+    }
+    for (class, names) in [
+        ("Ljava/lang/Boolean;", &["TRUE", "FALSE"][..]),
+        ("Ljava/util/Locale;", &["ROOT", "US"][..]),
+        ("Ljava/nio/ByteOrder;", &["BIG_ENDIAN", "LITTLE_ENDIAN"][..]),
+        ("Lsun/misc/Unsafe;", &["theUnsafe"][..]),
+        ("Ljdk/internal/misc/Unsafe;", &["theUnsafe"][..]),
+    ] {
+        for name in names {
+            assert_eq!(
+                registry.static_field_type(class, name),
+                Some(class),
+                "{class}.{name}"
+            );
+        }
+    }
+    for (class, name, field_type) in [
+        ("Ljava/lang/System;", "out", "Ljava/io/PrintStream;"),
+        ("Ljava/lang/System;", "err", "Ljava/io/PrintStream;"),
+        (
+            "Ljava/nio/charset/StandardCharsets;",
+            "ISO_8859_1",
+            "Ljava/nio/charset/Charset;",
+        ),
+        (
+            "Ljava/nio/charset/StandardCharsets;",
+            "UTF_8",
+            "Ljava/nio/charset/Charset;",
+        ),
+    ] {
+        assert_eq!(
+            registry.static_field_type(class, name),
+            Some(field_type),
+            "{class}.{name}"
+        );
+    }
+    for (class, count) in [
+        ("Ljava/lang/Thread$State;", 6),
+        ("Ljava/util/Locale$Category;", 2),
+    ] {
+        assert_eq!(registry.enum_constants(class).map(<[_]>::len), Some(count));
+    }
+}

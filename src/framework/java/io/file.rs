@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::io::impls::file_path_from_value;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_PUBLIC,
 };
@@ -80,6 +81,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "getCanonicalFile",
             proto: "()Ljava/io/File;",
             handler: get_canonical_file,
+        },
+        // cite: libcore File.java#getCanonicalPath
+        MethodSpec {
+            name: "getCanonicalPath",
+            proto: "()Ljava/lang/String;",
+            handler: get_canonical_path,
         },
         MethodSpec {
             name: "getPath",
@@ -263,6 +270,15 @@ fn get_canonical_file(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     Ok(call.vm().file_get_canonical_file(invocation))
+}
+
+// cite: libcore File.java#getCanonicalPath
+fn get_canonical_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(match get_canonical_file(call)? {
+        Some(DexExecutionResult::Value(file)) => file_path_from_value(call.vm(), &file)
+            .map(|path| DexExecutionResult::Value(DexValue::String(Rc::from(path)))),
+        result => result,
+    })
 }
 
 fn get_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

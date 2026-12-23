@@ -458,6 +458,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: file_output_stream_init,
             },
             MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;)V",
+                handler: file_output_stream_init_name,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;Z)V",
+                handler: file_output_stream_init_name,
+            },
+            MethodSpec {
                 name: "getChannel",
                 proto: "()Ljava/nio/channels/FileChannel;",
                 handler: file_output_stream_get_channel,
@@ -670,6 +680,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore PrintStream.java#checkError, format, printf
+            MethodSpec {
+                name: "checkError",
+                proto: "()Z",
+                handler: print_stream_check_error,
+            },
+            MethodSpec {
+                name: "format",
+                proto: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;",
+                handler: print_stream_format,
+            },
+            MethodSpec {
+                name: "printf",
+                proto: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/io/PrintStream;",
+                handler: print_stream_format,
+            },
             MethodSpec {
                 name: "print",
                 proto: "(Ljava/lang/Object;)V",
@@ -713,6 +739,23 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+// cite: libcore PrintStream.java#checkError
+fn print_stream_check_error(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call.arg(0).map(|_| DexExecutionResult::Int(0)))
+}
+
+// cite: libcore PrintStream.java#format, printf
+fn print_stream_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .string_format(invocation)
+        .and_then(|_| call.arg(0).cloned())
+        .map(DexExecutionResult::Value))
+}
 
 fn print_stream_write(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
@@ -1345,6 +1388,23 @@ fn file_output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(call
         .vm()
         .initialize_file_output_stream_from_file(invocation))
+}
+
+// cite: libcore FileOutputStream.java#FileOutputStream
+fn file_output_stream_init_name(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([stream, name, append @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(name) = call.vm().string_text(name) else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    };
+    let append = matches!(append, [DexValue::Int(flag)] if *flag != 0);
+    let path = crate::guest_filesystem::normalize_guest_file_path(&name);
+    Ok(call.vm().open_file_output_stream_at(stream, path, append))
 }
 
 fn file_output_stream_get_channel(

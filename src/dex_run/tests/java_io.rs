@@ -1832,3 +1832,65 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
     };
     assert_eq!(program.array_len(&signers), Some(1));
 }
+
+// cite: libcore FileOutputStream.java#FileOutputStream
+// cite: libcore File.java#getCanonicalPath
+#[test]
+fn file_output_stream_opened_by_name_appends_only_when_asked() {
+    let fixture = GuestIoFixture::new("output_stream_by_name");
+    let program = fixture.program();
+    let class = "Ljava/io/FileOutputStream;";
+    let path = fixture.private.join("files/log.txt");
+    fs::create_dir_all(path.parent().expect("test path should have a parent"))
+        .expect("output stream parent should exist");
+    let guest_path = "/data/user/0/com.example/files/log.txt";
+    for (signature, flags, byte, expected) in [
+        ("<init>(Ljava/lang/String;)V", vec![], b'a', "a"),
+        (
+            "<init>(Ljava/lang/String;Z)V",
+            vec![DexValue::Int(1)],
+            b'b',
+            "ab",
+        ),
+        (
+            "<init>(Ljava/lang/String;Z)V",
+            vec![DexValue::Int(0)],
+            b'c',
+            "c",
+        ),
+    ] {
+        let stream = program.allocate_object_descriptor(class);
+        let mut arguments = vec![stream.clone(), string_value(guest_path)];
+        arguments.extend(flags);
+        let byte = vec![stream, DexValue::Int(i32::from(byte))];
+        for (signature, arguments) in [(signature, arguments), ("write(I)V", byte)] {
+            assert_eq!(
+                call_builtin(&program, class, signature, arguments),
+                Some(DexExecutionResult::Void),
+                "{signature}"
+            );
+        }
+        assert_eq!(fs::read_to_string(&path).expect("written file"), expected);
+    }
+    let unnamed = call_builtin(
+        &program,
+        class,
+        "<init>(Ljava/lang/String;)V",
+        vec![program.allocate_object_descriptor(class), DexValue::Null],
+    );
+    assert_eq!(
+        thrown_text(&program, unnamed),
+        "java.lang.NullPointerException"
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/io/File;",
+            "getCanonicalPath()Ljava/lang/String;",
+            vec![file_value(
+                "/data/user/0/com.example/files/../files/log.txt"
+            )]
+        ),
+        string_outcome(guest_path)
+    );
+}

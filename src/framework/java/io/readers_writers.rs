@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::abstract_method;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
@@ -25,7 +26,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore Readable.java#read
+        methods: &[MethodSpec {
+            name: "read",
+            proto: "(Ljava/nio/CharBuffer;)I",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/io/Reader;",
