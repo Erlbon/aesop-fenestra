@@ -6,6 +6,7 @@ use crate::app_icon;
 use crate::config::DisplaySize;
 use crate::dex_run;
 use crate::error::{FenestraError, Result};
+use crate::fdroid;
 use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::inspect;
 use crate::install;
@@ -100,6 +101,10 @@ pub fn run() -> Result<()> {
 
     if command == OsStr::new("clear-cache") {
         return run_clear_cache(&program, args.collect());
+    }
+
+    if command == OsStr::new("fdroid") {
+        return fdroid::run(args.collect());
     }
 
     run_launch(&program, command, args.collect())
@@ -573,6 +578,7 @@ fn usage(program: &OsStr) -> String {
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",
         "clear-cache <package>",
+        "fdroid refresh",
         "version [--json]",
         "<apk>",
     ];
