@@ -646,3 +646,24 @@ fn builtin_menu_item_get_item_id_decodes_synthetic_action_bar_item() {
         Some(DexExecutionResult::Int(2131034113))
     );
 }
+
+// cite: frameworks-base Menu.java#add
+#[test]
+fn menu_add_title_resource_returns_a_menu_item() {
+    let program = DexProgram::new(Vec::new());
+    let add = test_method(
+        "Landroid/view/Menu;",
+        "add",
+        "Landroid/view/MenuItem;",
+        &["I"],
+    );
+    let menu = DexValue::Reference(std::rc::Rc::from("Landroid/view/Menu;:options"));
+
+    let Some(DexExecutionResult::Value(DexValue::Object(item))) = program.invoke_builtin_method(
+        &add,
+        Some(&test_invocation(vec![menu, DexValue::Int(0x7f05_0001)])),
+    ) else {
+        panic!("Menu.add should return an item");
+    };
+    assert_eq!(item.class_descriptor.as_ref(), "Landroid/view/MenuItem;");
+}
