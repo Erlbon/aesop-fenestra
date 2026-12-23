@@ -99,7 +99,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getDeclaredMethod",
                 proto: "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;",
-                handler: get_method,
+                handler: get_declared_method,
             },
             MethodSpec {
                 name: "getField",
@@ -391,7 +391,14 @@ fn get_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(reflection::class_get_method(invocation).map(DexExecutionResult::Value))
+    Ok(call.vm().class_get_method_reference(invocation, false))
+}
+
+fn get_declared_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call.vm().class_get_method_reference(invocation, true))
 }
 
 fn get_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

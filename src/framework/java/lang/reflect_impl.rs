@@ -1288,8 +1288,7 @@ impl dyn FrameworkVm + '_ {
             )));
         }
 
-        reflect_method_invoke(invocation)?;
-        Some(DexValue::Null)
+        None
     }
 
     pub(crate) fn reflect_method_get_return_type(
@@ -1390,6 +1389,132 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/reflect/Method;".to_owned(), references))
     }
 
+    // cite: libcore Class.java#getMethod, getDeclaredMethod, getPublicMethodRecursive, findInterfaceMethod
+    pub(crate) fn class_get_method_reference(
+        &self,
+        invocation: &DexInvocation,
+        declared_only: bool,
+    ) -> Option<DexExecutionResult> {
+        let [receiver, DexValue::String(name), parameter_array] = invocation.arguments.as_slice()
+        else {
+            return None;
+        };
+        let class_descriptor = class_reference_descriptor_from_value(receiver)?;
+        let parameters = self
+            .reflect_method_argument_values(parameter_array)?
+            .iter()
+            .map(|class| class_reference_descriptor_from_value(class).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+
+        let found = if declared_only {
+            self.declared_method_return_type(class_descriptor, name, &parameters)
+                .map(|return_type| (class_descriptor.to_owned(), return_type))
+        } else {
+            self.public_method_recursive(class_descriptor, name, &parameters)
+        };
+        if let Some((owner, return_type)) = found {
+            return Some(DexExecutionResult::Value(DexValue::Reference(
+                std::rc::Rc::from(format!(
+                    "Ljava/lang/reflect/Method;:{owner}:{name}:({}){return_type}",
+                    parameters.concat()
+                )),
+            )));
+        }
+
+        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor) {
+            return None;
+        }
+        let rendered: Vec<String> = parameters
+            .iter()
+            .map(|descriptor| self.class_to_string_for_descriptor(descriptor))
+            .collect();
+        Some(DexExecutionResult::Throw(
+            self.allocate_generated_exception(DexGeneratedException {
+                class_descriptor: "Ljava/lang/NoSuchMethodException;".to_owned(),
+                detail_message: Some(format!(
+                    "{}.{name} [{}]",
+                    descriptor_to_java_name(class_descriptor).unwrap_or_default(),
+                    rendered.join(", ")
+                )),
+            }),
+        ))
+    }
+
+    // cite: libcore Class.java#getPublicMethodRecursive, findInterfaceMethod
+    fn public_method_recursive(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+        parameters: &[String],
+    ) -> Option<(String, String)> {
+        let mut current = Some(class_descriptor.to_owned());
+        while let Some(descriptor) = current {
+            if let Some(return_type) =
+                self.declared_method_return_type(&descriptor, name, parameters)
+            {
+                return Some((descriptor, return_type));
+            }
+            current = self.superclass_descriptor(&descriptor);
+        }
+        let mut current = Some(class_descriptor.to_owned());
+        while let Some(descriptor) = current {
+            for interface in self.class_interface_descriptors(&descriptor).iter().rev() {
+                if let Some(found) = self.public_method_recursive(interface, name, parameters) {
+                    return Some(found);
+                }
+            }
+            current = self.superclass_descriptor(&descriptor);
+        }
+        None
+    }
+
+    // cite: libcore Class.java#getDeclaredMethodInternal
+    fn declared_method_return_type(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+        parameters: &[String],
+    ) -> Option<String> {
+        if let Some(loaded_class) = self.load_class(class_descriptor) {
+            for encoded_method in loaded_class
+                .class_def
+                .direct_methods
+                .iter()
+                .chain(loaded_class.class_def.virtual_methods.iter())
+            {
+                let Ok(method) =
+                    self.method_id(loaded_class.dex_file_index, encoded_method.method_index)
+                else {
+                    continue;
+                };
+                if method.name == name && method.proto.parameters == parameters {
+                    return Some(method.proto.return_type.clone());
+                }
+            }
+        }
+        let spec = crate::framework::FrameworkRegistry::global().class(class_descriptor)?;
+        spec.methods.iter().find_map(|method| {
+            let (method_parameters, return_type) = parse_reflect_proto_key(method.proto)?;
+            (method.name == name && method_parameters == parameters).then_some(return_type)
+        })
+    }
+
+    // cite: libcore Class.java#toString
+    fn class_to_string_for_descriptor(&self, descriptor: &str) -> String {
+        if descriptor.len() == 1 {
+            return descriptor_to_pretty_name(descriptor).unwrap_or_default();
+        }
+        let prefix = if crate::framework::FrameworkRegistry::global().is_interface(descriptor) {
+            "interface"
+        } else {
+            "class"
+        };
+        format!(
+            "{prefix} {}",
+            descriptor_to_java_name(descriptor).unwrap_or_default()
+        )
+    }
+
     // cite: libcore Method.java#getParameterTypes
     pub(crate) fn reflect_method_get_parameter_types(
         &self,
@@ -1455,7 +1580,9 @@ impl dyn FrameworkVm + '_ {
         let Some((parameters, return_type)) = parse_reflect_proto_key(key) else {
             return Ok(None);
         };
-        if self.load_class(class_descriptor).is_none() {
+        if self.load_class(class_descriptor).is_none()
+            && !crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor)
+        {
             return Ok(None);
         }
         let Some(shorty) = proto_shorty(&return_type, &parameters) else {
@@ -1477,13 +1604,14 @@ impl dyn FrameworkVm + '_ {
         };
         let resolved =
             match self.resolve_exact_method_in_class_hierarchy(dispatch_class, &method)? {
-                Some(resolved) => resolved,
-                None => match self.resolve_exact_method(&method)? {
-                    Some(resolved) => resolved,
-                    None => return Ok(None),
-                },
+                Some(resolved) => Some(resolved),
+                None => self.resolve_exact_method(&method)?,
             };
-        let is_static = resolved.encoded_method.access_flags & REFLECT_ACC_STATIC != 0;
+        // cite: libcore Method.java#invoke
+        let is_static = match &resolved {
+            Some(resolved) => resolved.encoded_method.access_flags & REFLECT_ACC_STATIC != 0,
+            None => *receiver == DexValue::Null,
+        };
 
         let Some(arguments) = self.reflect_method_argument_values(&invocation.arguments[2]) else {
             return Ok(None);
@@ -1543,7 +1671,33 @@ impl dyn FrameworkVm + '_ {
             }
         }
 
-        let result = self.execute_method(None, &resolved, Some(&initial_arguments), depth + 1)?;
+        let result = match &resolved {
+            Some(resolved) => {
+                self.execute_method(None, resolved, Some(&initial_arguments), depth + 1)?
+            }
+            None => {
+                let builtin_invocation = DexInvocation {
+                    kind: if is_static {
+                        DexInvokeKind::Static
+                    } else {
+                        DexInvokeKind::Virtual
+                    },
+                    range: false,
+                    method_index: 0,
+                    argument_registers: Default::default(),
+                    arguments: initial_arguments.iter().cloned().collect(),
+                };
+                match self.invoke_builtin_method_in_hierarchy_at_depth(
+                    &method,
+                    &builtin_invocation,
+                    depth + 1,
+                    None,
+                )? {
+                    Some(result) => result,
+                    None => return Ok(None),
+                }
+            }
+        };
         let box_result = |value: DexValue| {
             if return_type.len() == 1 {
                 let return_field = DexFieldId {
@@ -2074,26 +2228,6 @@ pub(crate) fn class_get_declared_constructor(invocation: &DexInvocation) -> Opti
 
     Some(DexValue::Reference(std::rc::Rc::from(format!(
         "Ljava/lang/reflect/Constructor;:{descriptor}:{parameter_key}"
-    ))))
-}
-
-pub(crate) fn class_get_method(invocation: &DexInvocation) -> Option<DexValue> {
-    if invocation.arguments.len() != 3 {
-        return None;
-    }
-
-    if invocation.arguments[0] == DexValue::Null {
-        return Some(DexValue::Null);
-    }
-
-    let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
-    let DexValue::String(method_name) = &invocation.arguments[1] else {
-        return None;
-    };
-    let parameter_key = map_identity_key(&invocation.arguments[2]);
-
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
-        "Ljava/lang/reflect/Method;:{descriptor}:{method_name}:{parameter_key}"
     ))))
 }
 
@@ -3054,42 +3188,6 @@ pub(crate) fn modifier_has_flag(invocation: &DexInvocation, flag: u32) -> Option
     let flag = i32::try_from(flag).ok()?;
 
     Some(i32::from((modifiers & flag) != 0))
-}
-
-pub(crate) fn reflect_method_invoke(invocation: &DexInvocation) -> Option<()> {
-    if invocation.arguments.len() != 3 {
-        return None;
-    }
-
-    match &invocation.arguments[0] {
-        DexValue::Object(_) | DexValue::Reference(_) => {}
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Int(_)
-        | DexValue::Long(_)
-        | DexValue::Float(_)
-        | DexValue::String(_) => return None,
-    }
-
-    match &invocation.arguments[1] {
-        DexValue::Object(_) | DexValue::Reference(_) | DexValue::Null | DexValue::Int(0) => {}
-        DexValue::Uninitialized
-        | DexValue::Int(_)
-        | DexValue::Long(_)
-        | DexValue::Float(_)
-        | DexValue::String(_) => return None,
-    }
-
-    match &invocation.arguments[2] {
-        DexValue::Object(_) | DexValue::Reference(_) | DexValue::Null | DexValue::Int(0) => {
-            Some(())
-        }
-        DexValue::Uninitialized
-        | DexValue::Int(_)
-        | DexValue::Long(_)
-        | DexValue::Float(_)
-        | DexValue::String(_) => None,
-    }
 }
 
 pub(crate) fn package_get_name(invocation: &DexInvocation) -> Option<String> {

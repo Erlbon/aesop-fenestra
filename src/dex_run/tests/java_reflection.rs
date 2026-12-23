@@ -1000,65 +1000,7 @@ fn reflected_no_arg_constructor_allocates_existing_class_without_dex_constructor
 }
 
 #[test]
-fn builtin_class_get_method_returns_method_reference() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/lang/Class;".to_owned(),
-        name: "getMethod".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/reflect/Method;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/String;".to_owned(),
-                "[Ljava/lang/Class;".to_owned(),
-            ],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Landroid/view/View;")),
-        DexValue::String(std::rc::Rc::from("setOnClickListener")),
-        DexValue::Reference(std::rc::Rc::from("[Ljava/lang/Class;:params")),
-    ]);
-
-    assert_eq!(
-            program.invoke_builtin_method(&method, Some(&invocation)),
-            Some(DexExecutionResult::Value(DexValue::Reference(
-                std::rc::Rc::from("Ljava/lang/reflect/Method;:Landroid/view/View;:setOnClickListener:reference:[Ljava/lang/Class;:params")
-            )))
-        );
-}
-
-#[test]
-fn builtin_class_get_declared_method_returns_method_reference() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/lang/Class;".to_owned(),
-        name: "getDeclaredMethod".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/reflect/Method;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/String;".to_owned(),
-                "[Ljava/lang/Class;".to_owned(),
-            ],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Landroid/os/Handler;")),
-        DexValue::String(std::rc::Rc::from("createAsync")),
-        DexValue::Reference(std::rc::Rc::from("[Ljava/lang/Class;:params")),
-    ]);
-
-    assert_eq!(
-            program.invoke_builtin_method(&method, Some(&invocation)),
-            Some(DexExecutionResult::Value(DexValue::Reference(
-                std::rc::Rc::from("Ljava/lang/reflect/Method;:Landroid/os/Handler;:createAsync:reference:[Ljava/lang/Class;:params")
-            )))
-        );
-}
-
-#[test]
-fn builtin_reflect_method_invoke_returns_null() {
+fn builtin_reflect_method_invoke_of_unresolved_method_is_a_missing_primitive() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
         class_descriptor: "Ljava/lang/reflect/Method;".to_owned(),
@@ -1085,12 +1027,12 @@ fn builtin_reflect_method_invoke_returns_null() {
 
     assert_eq!(
         program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
+        None
     );
 }
 
 #[test]
-fn builtin_reflect_method_invoke_accepts_zero_null_slots() {
+fn builtin_reflect_method_invoke_of_unresolved_static_method_is_a_missing_primitive() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
         class_descriptor: "Ljava/lang/reflect/Method;".to_owned(),
@@ -1115,7 +1057,7 @@ fn builtin_reflect_method_invoke_accepts_zero_null_slots() {
 
     assert_eq!(
         program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
+        None
     );
 }
 
