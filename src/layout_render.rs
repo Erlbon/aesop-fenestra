@@ -3133,6 +3133,56 @@ pub(crate) mod tests {
         }
     }
 
+    // cite: frameworks-base AttributeResolution.cpp#ApplyStyle
+    // cite: frameworks-base TextView.java#onMeasure
+    #[test]
+    fn theme_background_and_padding_apply_to_a_view_without_its_own() {
+        let resources = style_resource_table(&[TestStyleResource {
+            name: "AppTheme",
+            parent: None,
+            entries: vec![
+                TestStyleEntry {
+                    name: 0x0101_00d4,
+                    value_type: 0x1d,
+                    data: 0xff66_9900,
+                },
+                TestStyleEntry {
+                    name: 0x0101_00d5,
+                    value_type: 0x05,
+                    data: 0x0000_0a02,
+                },
+            ],
+        }]);
+        let theme = LayoutTheme {
+            styles: vec![LayoutThemeStyle {
+                resource_id: 0x7f01_0000,
+                force: true,
+            }],
+            config: resource_table::ResourceResolutionConfig::android_with_display(
+                35, 0, 1000, 600,
+            ),
+        };
+        let mut node = ViewNode {
+            name: "TextView".to_owned(),
+            attributes: vec![view_attribute("text", XmlValue::String("one".to_owned()))],
+            children: Vec::new(),
+        };
+        let height_without_theme = text_height(&node, 200);
+
+        apply_style_attributes(
+            &mut node,
+            &resources,
+            &theme,
+            &mut LayoutResolutionCache::default(),
+        );
+
+        assert_eq!(
+            attribute(&node, "background").map(|attribute| attribute.typed_value.clone()),
+            Some(XmlValue::Color(0xff66_9900))
+        );
+        assert_eq!(text_height(&node, 200), height_without_theme + 20);
+    }
+
     #[test]
     fn horizontal_row_does_not_starve_sibling_label_height() {
         let tree = ViewNode {
