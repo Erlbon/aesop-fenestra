@@ -100,6 +100,34 @@ fn unreachable_objects_leave_with_their_entries_and_their_slots_are_used_again()
     assert_ne!(number(&reusing), number(&element));
 }
 
+// cite: art heap.cc#GetBytesAllocated
+#[test]
+fn an_array_that_changed_its_storage_does_not_upset_the_count_of_used_bytes() {
+    let program = DexProgram::new(Vec::new());
+    let array = program
+        .allocate_array("[I".to_owned(), 1000)
+        .expect("array");
+    let text = DexValue::String(std::rc::Rc::from("text"));
+    assert!(program
+        .runtime
+        .heap
+        .borrow_mut()
+        .array_entries
+        .set_value_by_id(number(&array), 0, text));
+
+    program.collect_garbage();
+
+    assert_eq!(
+        program
+            .runtime
+            .heap
+            .borrow()
+            .array_entries
+            .allocated_bytes(),
+        0
+    );
+}
+
 // cite: art class_linker.cc#VisitClassRoots
 // cite: libcore ArrayList.java#Itr
 #[test]

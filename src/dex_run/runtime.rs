@@ -157,10 +157,9 @@ impl VmHeap {
     // cite: art mark_sweep.cc#Sweep, SweepLargeObjects
     pub(in crate::dex_run) fn release_unmarked(&mut self, marks: &Marks) -> usize {
         let vacated = self.instance_fields.release_unmarked(marks);
+        self.array_entries.release_slots(&vacated);
         for slot in &vacated {
-            let slot = *slot as usize;
-            self.array_entries.release_slot(slot);
-            if let Some(ordinal) = self.enum_ordinals.get_mut(slot) {
+            if let Some(ordinal) = self.enum_ordinals.get_mut(*slot as usize) {
                 *ordinal = -1;
             }
         }

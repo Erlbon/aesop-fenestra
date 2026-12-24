@@ -910,10 +910,18 @@ impl ArrayStore {
         pass.owned(&mut self.references);
     }
 
-    pub(in crate::dex_run) fn release_slot(&mut self, slot: usize) {
-        if let Some(array) = self.objects.get_mut(slot).and_then(Option::take) {
-            self.allocated_bytes -= array.byte_len();
+    pub(in crate::dex_run) fn release_slots(&mut self, slots: &[u32]) {
+        for slot in slots {
+            if let Some(entry) = self.objects.get_mut(*slot as usize) {
+                *entry = None;
+            }
         }
+        self.allocated_bytes = self
+            .objects
+            .iter()
+            .flatten()
+            .map(|array| array.byte_len())
+            .sum();
     }
 
     pub(in crate::dex_run) fn insert_object(&mut self, id: u64, mut array: RuntimeArray) {
@@ -1348,9 +1356,8 @@ fn write_slot_value(
             }
         }
         DexValue::Object(obj) => {
-            let registered = usize::try_from(obj.id)
-                .ok()
-                .and_then(|idx| object_classes.get(idx))
+            let registered = object_classes
+                .get(object_slot(obj.id))
                 .and_then(Option::as_ref)
                 .is_some_and(|rc| {
                     Rc::ptr_eq(rc, &obj.class_descriptor) || *rc == obj.class_descriptor
@@ -2494,6 +2501,35 @@ impl RuntimeClassStaticFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // cite: art object_reference.h#ObjectReference
+    #[test]
+    fn a_field_keeps_only_the_number_of_an_object_in_a_reused_slot() {
+        let mut store = InstanceFieldStore::default();
+        let held = object_number(3, 1);
+        let class_descriptor = store.register_object_id(held, "Lexample/Held;");
+        store.define_class_layout(
+            "Lexample/Holder;",
+            &[Rc::from("Lexample/Holder;.held:Ljava/lang/Object;")],
+        );
+        store.register_object_id(2, "Lexample/Holder;");
+        let layout = store.object_layout(2).expect("holder layout");
+
+        assert!(store.set_object_field_if_layout(
+            2,
+            layout,
+            0,
+            DexValue::Object(DexObjectRef {
+                id: held,
+                class_descriptor,
+            }),
+        ));
+
+        assert_eq!(
+            store.object_field_tag_word_if_layout(2, layout, 0),
+            Some((FIELD_TAG_OBJECT, held))
+        );
+    }
 
     // cite: art object.h#Object
     #[test]
