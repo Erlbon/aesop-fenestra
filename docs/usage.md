@@ -55,6 +55,7 @@ aesopfenestra inspect --json /path/to/app.apk
 aesopfenestra icon org.example.app out.png --size 192
 aesopfenestra launch --size phone|large|tablet|fullscreen org.example.app
 aesopfenestra launch --fullscreen org.example.app
+aesopfenestra launch --docked 0,32,367,754 org.example.app
 aesopfenestra uninstall --keep-data org.example.app
 aesopfenestra clear-data org.example.app
 aesopfenestra clear-cache org.example.app
@@ -63,7 +64,8 @@ aesopfenestra clear-cache org.example.app
 - `version --json` prints `{"version", "features"}`; the feature words are
   `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
   `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen`,
-  `error-file` and `fdroid` (all six `fdroid` commands below are there).
+  `error-file`, `fdroid` (all six `fdroid` commands below are there) and
+  `docked`.
 - `list --json` and `inspect --json` give `package`, `label` (the app's own
   name as text, else the package), `version_name`, `version_code`,
   `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
@@ -86,6 +88,16 @@ aesopfenestra clear-cache org.example.app
   than the free part of the screen opens smaller, in the same proportions. A
   scaled window does not use the direct-GPU present path, and the screenshot
   flash is skipped.
+- `launch --docked x,y,width,height` opens the window for a program that shows
+  it inside its own window: no title bar, no taskbar button, not made the active
+  window, its inner size width by height at x,y on the virtual screen, in
+  device pixels (x and y may be negative; width and height above 0). The app
+  window is scaled evenly into that size and centred on black, as when
+  maximised. The program that docks it moves and sizes it from outside after
+  that. The nav bar has no full-screen button while the window is docked. On
+  Windows, the window message registered as `AesopFenestra.Undock` (posted to the
+  window) gives the window its title bar, its taskbar button, its own size and
+  its full-screen button back, and ends the docked state.
 - `launch --error-file <path>` writes the error to that file when the app cannot
   start or stops on an error, for a program that starts apps without a console.
 - The window title is the app's label and its icon is the app's icon. The
