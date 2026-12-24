@@ -212,10 +212,12 @@ run_suite() {
   run_journey_impl best-effort "$mode" "candle-relaunch-$tag" "$CANDLE_APK" \
     "tests/journeys/com.elasticrock.candle/relaunch.auto" "$candle_prefix"
 
-  echo "validate_realworld [$tag]: Open Calculator journeys (math, menu, About, Settings, relaunch)"
+  echo "validate_realworld [$tag]: Open Calculator journeys (math, menu, About, quick keys, Settings, relaunch)"
   local calc_prefix="$WORK_DIR/prefix-calc-$tag"
   run_journey_impl strict "$mode" "calc-math-$tag" "$OPENCALC_APK" \
     "tests/journeys/com.darkempire78.opencalculator/smoke-math-about.auto" "$calc_prefix"
+  run_journey_impl strict "$mode" "calc-quick-keys-$tag" "$OPENCALC_APK" \
+    "tests/journeys/com.darkempire78.opencalculator/quick-keys.auto" "$calc_prefix"
   run_journey_impl strict "$mode" "calc-settings-$tag" "$OPENCALC_APK" \
     "tests/journeys/com.darkempire78.opencalculator/smoke-settings.auto" "$calc_prefix"
   run_journey_impl strict "$mode" "calc-relaunch-$tag" "$OPENCALC_APK" \
