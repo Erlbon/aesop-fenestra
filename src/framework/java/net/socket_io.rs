@@ -26,13 +26,20 @@ pub(crate) fn ensure_buffered(
     stream_key: &str,
     wanted: usize,
 ) -> Result<Option<DexExecutionResult>> {
-    let Some(socket_key) = call.io_net().socket_input_streams.get(stream_key).cloned() else {
+    if !call.io_net().stream_is_live(stream_key) {
         return Ok(None);
-    };
-    if let Some(exit) = ensure_established(call, &socket_key)? {
-        return Ok(Some(exit));
     }
-    let pending_key = format!("read:{socket_key}:{}", current_thread_key(call));
+    let socket_key = call.io_net().socket_input_streams.get(stream_key).cloned();
+    if let Some(socket_key) = &socket_key {
+        if let Some(exit) = ensure_established(call, socket_key)? {
+            return Ok(Some(exit));
+        }
+    }
+    let pending_key = format!(
+        "read:{}:{}",
+        socket_key.as_deref().unwrap_or(stream_key),
+        current_thread_key(call)
+    );
     let needed = wanted.max(1);
     let driven = drive(call, || {
         let mut io_net = call.io_net_mut();
@@ -45,7 +52,7 @@ pub(crate) fn ensure_buffered(
                 io_net.pending_ops.remove(&pending_key);
                 return Ok(Attempt::Ready(Ok(())));
             }
-            match io_net.socket_fill_step(stream_key) {
+            match io_net.fill_step(stream_key) {
                 FillStep::Progress => continue,
                 FillStep::Eof => {
                     io_net.pending_ops.remove(&pending_key);
@@ -63,7 +70,7 @@ pub(crate) fn ensure_buffered(
                     return Ok(Attempt::Ready(Err((SOCKET_EXCEPTION, detail))));
                 }
                 FillStep::WouldBlock => {
-                    let timeout_millis = io_net.socket_read_timeout_millis(stream_key);
+                    let timeout_millis = io_net.read_timeout_millis(stream_key);
                     let since = match io_net.pending_ops.get(&pending_key) {
                         Some(PendingOp::ReadWait { since }) => *since,
                         _ => {
@@ -97,10 +104,15 @@ pub(crate) fn ensure_buffered(
 
 pub(crate) fn fill_available_now(vm: &dyn FrameworkVm, stream_key: &str) {
     let mut io_net = vm.framework().io_net.borrow_mut();
-    if !io_net.socket_input_streams.contains_key(stream_key) {
+    if !io_net.stream_is_live(stream_key) {
         return;
     }
-    while io_net.socket_fill_step(stream_key) == FillStep::Progress {}
+    while io_net.fill_step(stream_key) == FillStep::Progress {}
+}
+
+// cite: libcore InputStream.java#read
+pub(crate) fn fill_to_end(vm: &dyn FrameworkVm, stream_key: &str) {
+    fill_blocking(vm, stream_key, |_| false);
 }
 
 // cite: libcore PlainSocketImpl.java#read
@@ -109,20 +121,14 @@ pub(crate) fn fill_blocking(
     stream_key: &str,
     satisfied: impl Fn(&InputStreamState) -> bool,
 ) {
-    if !vm
-        .framework()
-        .io_net
-        .borrow()
-        .socket_input_streams
-        .contains_key(stream_key)
-    {
+    if !vm.framework().io_net.borrow().stream_is_live(stream_key) {
         return;
     }
     let started = Instant::now();
     loop {
         {
             let mut io_net = vm.framework().io_net.borrow_mut();
-            let timeout_millis = io_net.socket_read_timeout_millis(stream_key);
+            let timeout_millis = io_net.read_timeout_millis(stream_key);
             loop {
                 if io_net
                     .input_stream_values
@@ -131,7 +137,7 @@ pub(crate) fn fill_blocking(
                 {
                     return;
                 }
-                match io_net.socket_fill_step(stream_key) {
+                match io_net.fill_step(stream_key) {
                     FillStep::Progress => continue,
                     FillStep::WouldBlock => {
                         if timeout_millis > 0

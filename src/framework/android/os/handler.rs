@@ -118,6 +118,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: send_empty_message,
             },
             MethodSpec {
+                name: "sendEmptyMessageAtTime",
+                proto: "(IJ)Z",
+                handler: send_empty_message_at_time,
+            },
+            MethodSpec {
                 name: "hasMessages",
                 proto: "(I)Z",
                 handler: has_messages,
@@ -754,7 +759,7 @@ fn enqueue_message(
         .vm_post_handler_runnable(key, message, delay_millis, at_front);
 }
 
-fn delay_argument(arguments: &[DexValue]) -> Option<i64> {
+fn millis_argument(arguments: &[DexValue]) -> Option<i64> {
     match arguments {
         [] => Some(0),
         [DexValue::Long(low), DexValue::Long(high)] if low == high => Some(*low),
@@ -767,7 +772,7 @@ fn send_message(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     let Some([handler, message, delay @ ..]) = call.args() else {
         return Ok(None);
     };
-    let Some(delay) = delay_argument(delay) else {
+    let Some(delay) = millis_argument(delay) else {
         return Ok(None);
     };
     enqueue_message(call, handler, message.clone(), delay, false);
@@ -787,13 +792,35 @@ fn send_empty_message(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     let Some([handler, what @ DexValue::Int(_), delay @ ..]) = call.args() else {
         return Ok(None);
     };
-    let Some(delay) = delay_argument(delay) else {
+    let Some(delay) = millis_argument(delay) else {
         return Ok(None);
     };
-    let message = call.alloc_object("Landroid/os/Message;");
-    call.write_field(&message, &message_int_field("what"), what.clone());
-    enqueue_message(call, handler, message, delay, false);
+    enqueue_empty_message(call, handler, what.clone(), delay);
     Ok(Some(DexExecutionResult::Int(1)))
+}
+
+// cite: frameworks-base Handler.java#sendEmptyMessageAtTime
+fn send_empty_message_at_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([handler, what @ DexValue::Int(_), time @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(uptime_millis) = millis_argument(time) else {
+        return Ok(None);
+    };
+    let delay = (uptime_millis - call.vm().main_thread_uptime_millis()).max(0);
+    enqueue_empty_message(call, handler, what.clone(), delay);
+    Ok(Some(DexExecutionResult::Int(1)))
+}
+
+fn enqueue_empty_message(
+    call: &mut FrameworkCall<'_>,
+    handler: &DexValue,
+    what: DexValue,
+    delay: i64,
+) {
+    let message = call.alloc_object("Landroid/os/Message;");
+    call.write_field(&message, &message_int_field("what"), what);
+    enqueue_message(call, handler, message, delay, false);
 }
 
 fn queued_messages(call: &FrameworkCall<'_>, handler: &DexValue, what: &DexValue) -> Vec<DexValue> {

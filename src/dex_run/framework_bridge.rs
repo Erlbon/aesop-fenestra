@@ -134,6 +134,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::allocate_array(self, class_descriptor, size)
     }
 
+    fn allocated_array_bytes(&self) -> usize {
+        self.runtime.heap.borrow().array_entries.allocated_bytes()
+    }
+
     fn allocate_filled_array(&self, class_descriptor: String, values: Vec<DexValue>) -> DexValue {
         DexProgram::allocate_filled_array(self, class_descriptor, values)
     }
@@ -1368,6 +1372,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn application_theme(&self) -> Option<u32> {
         self.application_theme
+    }
+
+    fn network_security_config(&self) -> Option<u32> {
+        self.network_security_config
     }
 
     fn application_label(&self) -> Option<u32> {

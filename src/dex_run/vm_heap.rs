@@ -323,6 +323,14 @@ impl RuntimeArray {
         }
     }
 
+    fn byte_len(&self) -> usize {
+        match self {
+            Self::Int(v) => v.len() * size_of::<i32>(),
+            Self::Long(v) => v.len() * size_of::<i64>(),
+            Self::Object { tags, .. } => tags.len() * (size_of::<u8>() + size_of::<u64>()),
+        }
+    }
+
     #[inline]
     pub(in crate::dex_run) fn get_value(&self, index: usize) -> Option<DexValue> {
         match self {
@@ -761,6 +769,7 @@ pub(crate) struct ArrayStore {
     objects: Vec<Option<RuntimeArray>>,
     headers: Vec<JitArrayHeader>,
     references: crate::fxhash::FxHashMap<String, RuntimeArray>,
+    allocated_bytes: usize,
     object_class_view: *const ObjectClassView,
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     jit_heap_view: *mut JitHeapView,
@@ -772,6 +781,7 @@ impl Default for ArrayStore {
             objects: Vec::new(),
             headers: Vec::new(),
             references: crate::fxhash::FxHashMap::default(),
+            allocated_bytes: 0,
             object_class_view: std::ptr::null(),
             #[cfg(all(feature = "jit", not(target_family = "wasm")))]
             jit_heap_view: std::ptr::null_mut(),
@@ -801,6 +811,10 @@ impl ArrayStore {
         }
     }
 
+    pub(in crate::dex_run) fn allocated_bytes(&self) -> usize {
+        self.allocated_bytes
+    }
+
     pub(in crate::dex_run) fn insert_object(&mut self, id: u64, mut array: RuntimeArray) {
         let Ok(index) = usize::try_from(id) else {
             return;
@@ -813,7 +827,10 @@ impl ArrayStore {
             grew = true;
         }
         self.headers[index] = array.header();
-        self.objects[index] = Some(array);
+        self.allocated_bytes += array.byte_len();
+        if let Some(replaced) = self.objects[index].replace(array) {
+            self.allocated_bytes -= replaced.byte_len();
+        }
         #[cfg(all(feature = "jit", not(target_family = "wasm")))]
         if grew {
             self.sync_jit_heap_view();

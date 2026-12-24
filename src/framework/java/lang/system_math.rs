@@ -311,6 +311,19 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()J",
                 handler: runtime_max_memory,
             },
+            // cite: libcore Runtime.java#totalMemory, freeMemory
+            // cite: art heap.cc#GetTotalMemory
+            // cite: art heap.h#GetFreeMemory
+            MethodSpec {
+                name: "totalMemory",
+                proto: "()J",
+                handler: runtime_total_memory,
+            },
+            MethodSpec {
+                name: "freeMemory",
+                proto: "()J",
+                handler: runtime_free_memory,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -454,11 +467,28 @@ fn runtime_get_runtime(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     ))))
 }
 
+const HEAP_GROWTH_LIMIT_BYTES: i64 =
+    crate::framework::android::app::activity_manager::HEAP_GROWTH_LIMIT_MEGABYTES as i64
+        * 1024
+        * 1024;
+
 fn runtime_max_memory(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Long(
-        i64::from(crate::framework::android::app::activity_manager::HEAP_GROWTH_LIMIT_MEGABYTES)
-            * 1024
-            * 1024,
+        HEAP_GROWTH_LIMIT_BYTES,
+    ))))
+}
+
+fn runtime_total_memory(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let allocated = call.vm().allocated_array_bytes() as i64;
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        allocated.max(HEAP_GROWTH_LIMIT_BYTES),
+    ))))
+}
+
+fn runtime_free_memory(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let allocated = call.vm().allocated_array_bytes() as i64;
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        (HEAP_GROWTH_LIMIT_BYTES - allocated).max(0),
     ))))
 }
 

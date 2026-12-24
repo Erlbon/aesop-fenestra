@@ -79,6 +79,18 @@ fn factory_generate_certificate(
     Ok(Some(DexExecutionResult::Value(new_certificate(call, &der))))
 }
 
+// cite: frameworks-base ResourceCertificateSource.java#ensureInitialized
+pub(crate) fn read_certificates(input: &[u8]) -> std::result::Result<Vec<Vec<u8>>, String> {
+    let mut remaining = input.trim_ascii_end();
+    let mut certificates = Vec::new();
+    while !remaining.is_empty() {
+        let (der, consumed) = read_one_certificate(remaining)?;
+        certificates.push(der);
+        remaining = &remaining[consumed..];
+    }
+    Ok(certificates)
+}
+
 fn read_one_certificate(input: &[u8]) -> std::result::Result<(Vec<u8>, usize), String> {
     let start = input
         .iter()
@@ -109,6 +121,7 @@ fn read_one_certificate(input: &[u8]) -> std::result::Result<(Vec<u8>, usize), S
 
 fn peek_input_stream(call: &FrameworkCall<'_>, stream: &DexValue) -> Option<Vec<u8>> {
     let key = call.vm().resolve_input_stream_key(stream)?;
+    crate::framework::java::net::socket_io::fill_to_end(call.vm(), &key);
     let io_net = call.io_net();
     let state = io_net.input_stream_values.get(&key)?;
     Some(

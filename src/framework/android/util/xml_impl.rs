@@ -67,6 +67,7 @@ impl dyn FrameworkVm + '_ {
             .clone();
 
         let stream_key = map_identity_key(stream);
+        crate::framework::java::net::socket_io::fill_to_end(self, &stream_key);
         let bytes = self
             .framework()
             .io_net

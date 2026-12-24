@@ -1063,6 +1063,9 @@ fn input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         if let Some(socket_key) = io_net.socket_input_streams.remove(&key) {
             io_net.close_socket(&socket_key);
         }
+        if let Some(exchange) = io_net.http_exchanges.get_mut(&key) {
+            exchange.close();
+        }
         io_net.input_stream_values.remove(&key);
     }
     Ok(Some(DexExecutionResult::Void))
@@ -1114,6 +1117,9 @@ fn input_stream_skip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
             crate::dex_interpreter::DexValue::Long(0),
         )));
     };
+    if let Some(exit) = socket_io::ensure_buffered(call, &key, 1)? {
+        return Ok(Some(exit));
+    }
     let skipped = {
         let mut io_net = call.io_net_mut();
         if let Some(stream) = io_net.input_stream_values.get_mut(&key) {

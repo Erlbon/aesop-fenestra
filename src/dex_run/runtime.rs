@@ -1059,12 +1059,18 @@ pub(crate) enum MainThreadTask {
     },
 }
 
-fn handler_post_dispatch_order(left: &HandlerPost, right: &HandlerPost) -> std::cmp::Ordering {
+// cite: frameworks-base Handler.java#sendMessageAtTime, sendMessageAtFrontOfQueue
+pub(super) fn handler_post_dispatch_order(
+    left: &HandlerPost,
+    right: &HandlerPost,
+) -> std::cmp::Ordering {
     match (left.at_front, right.at_front) {
         (true, true) => right.sequence.cmp(&left.sequence),
         (true, false) => std::cmp::Ordering::Less,
         (false, true) => std::cmp::Ordering::Greater,
-        (false, false) => left.sequence.cmp(&right.sequence),
+        (false, false) => {
+            (left.due_time_millis, left.sequence).cmp(&(right.due_time_millis, right.sequence))
+        }
     }
 }
 

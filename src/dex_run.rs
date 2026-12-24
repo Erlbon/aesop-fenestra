@@ -575,6 +575,7 @@ struct DexProgram {
     application_class_descriptor: Option<String>,
     activity_themes: HashMap<String, u32>,
     application_theme: Option<u32>,
+    network_security_config: Option<u32>,
     activity_labels: HashMap<String, u32>,
     activity_parents: HashMap<String, String>,
     application_label: Option<u32>,
@@ -847,6 +848,7 @@ impl DexProgram {
             application_class_descriptor,
             activity_themes: HashMap::new(),
             application_theme: None,
+            network_security_config: None,
             activity_labels: HashMap::new(),
             activity_parents: HashMap::new(),
             application_label: None,
@@ -1985,6 +1987,7 @@ impl DexProgram {
         self.application_class_descriptor = context.application_class_descriptor;
         self.activity_themes = context.activity_themes;
         self.application_theme = context.application_theme;
+        self.network_security_config = context.network_security_config;
         self.activity_labels = context.activity_labels;
         self.activity_parents = context.activity_parents;
         self.application_label = context.application_label;
@@ -3885,8 +3888,8 @@ impl DexProgram {
                     .is_some_and(|thread| thread != current)
             })
             .collect();
-        others.sort_by_key(|post| (post.due_time_millis, post.sequence));
-        let next_due = others.first().map(|post| post.due_time_millis);
+        others.sort_by(handler_post_dispatch_order);
+        let next_due = others.iter().map(|post| post.due_time_millis).min();
         others.retain(|post| post.due_time_millis <= now);
         for post in &others {
             let removed = {
@@ -7755,6 +7758,7 @@ struct ApkManifestContext {
     application_class_descriptor: Option<String>,
     activity_themes: HashMap<String, u32>,
     application_theme: Option<u32>,
+    network_security_config: Option<u32>,
     activity_labels: HashMap<String, u32>,
     activity_parents: HashMap<String, String>,
     application_label: Option<u32>,
@@ -7817,6 +7821,7 @@ impl ApkManifestContext {
             application_class_descriptor,
             activity_themes,
             application_theme: manifest.application_theme,
+            network_security_config: manifest.network_security_config,
             activity_labels,
             activity_parents,
             application_label: manifest.application_label,

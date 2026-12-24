@@ -902,7 +902,7 @@ impl dyn FrameworkVm + '_ {
         let key = self.resolve_input_stream_key(reader)?;
         if length > 0 {
             crate::framework::java::net::socket_io::fill_blocking(self, &key, |stream| {
-                stream.buffered() > 0
+                complete_utf8_len(&stream.bytes[stream.position..]) > 0
             });
         }
         let (units, eof) = {
@@ -913,7 +913,11 @@ impl dyn FrameworkVm + '_ {
             } else if length == 0 {
                 (Vec::new(), false)
             } else {
-                let remaining = &stream.bytes[stream.position..];
+                let buffered = &stream.bytes[stream.position..];
+                let remaining = match complete_utf8_len(buffered) {
+                    0 => buffered,
+                    complete => &buffered[..complete],
+                };
                 let decoded = String::from_utf8_lossy(remaining);
                 let mut units = Vec::new();
                 let mut bytes_consumed = 0usize;
@@ -1440,4 +1444,19 @@ pub(crate) fn output_stream_writer_out_field() -> DexFieldId {
         type_descriptor: "Ljava/io/OutputStream;".to_owned(),
         name: "out".to_owned(),
     }
+}
+
+// cite: libcore InputStreamReader.java#read
+fn complete_utf8_len(bytes: &[u8]) -> usize {
+    let tail_start = bytes.len().saturating_sub(3);
+    let split_character = (tail_start..bytes.len()).rev().find(|&index| {
+        let sequence_len = match bytes[index] {
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 0,
+        };
+        index + sequence_len > bytes.len()
+    });
+    split_character.unwrap_or(bytes.len())
 }

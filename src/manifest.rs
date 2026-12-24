@@ -13,6 +13,7 @@ pub struct AndroidManifest {
     pub package_name: Option<String>,
     pub application_name: Option<String>,
     pub application_theme: Option<u32>,
+    pub network_security_config: Option<u32>,
     pub version_code: Option<String>,
     pub version_name: Option<String>,
     pub compile_sdk_version: Option<String>,
@@ -534,6 +535,8 @@ fn read_application(manifest: &mut AndroidManifest, element: &XmlStartElement) -
     manifest.application_label_text = non_resource_string_attribute(element, "label");
     manifest.application_icon = reference_attribute(element, "icon");
     manifest.application_theme = reference_attribute(element, "theme");
+    // cite: frameworks-base PackageParser.java#parseBaseApplication, AndroidManifestApplication_networkSecurityConfig
+    manifest.network_security_config = reference_attribute(element, "networkSecurityConfig");
     // cite: frameworks-base PackageParser.java#parseBaseApplication, AndroidManifestApplication_requestLegacyExternalStorage
     manifest.request_legacy_external_storage =
         strict_bool_attribute(element, "requestLegacyExternalStorage")?;

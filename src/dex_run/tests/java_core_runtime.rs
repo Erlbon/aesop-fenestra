@@ -951,6 +951,33 @@ fn builtin_runtime_max_memory_equals_the_memory_class_in_bytes() {
 }
 
 #[test]
+fn builtin_runtime_free_memory_shrinks_by_what_arrays_take_from_total_memory() {
+    // cite: art heap.h#GetFreeMemory
+    // cite: art heap.cc#GetTotalMemory
+    let program = DexProgram::new(Vec::new());
+    let read = |name: &str| {
+        let method = DexMethodId {
+            class_descriptor: "Ljava/lang/Runtime;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "J".to_owned(),
+                return_type: "J".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        match program.invoke_builtin_method(&method, None) {
+            Some(DexExecutionResult::Value(DexValue::Long(value))) => value,
+            other => panic!("{name} should return a long, got {other:?}"),
+        }
+    };
+    let total = read("totalMemory");
+    let free = read("freeMemory");
+    program.allocate_array("[J".to_owned(), 1024).unwrap();
+    assert_eq!(read("totalMemory"), total);
+    assert_eq!(read("freeMemory"), free - 8 * 1024);
+}
+
+#[test]
 fn builtin_math_min_and_max_return_integer_extrema() {
     let program = DexProgram::new(Vec::new());
     let min = DexMethodId {

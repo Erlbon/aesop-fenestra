@@ -175,6 +175,38 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<Vec<XmlEvent>> {
     Ok(events)
 }
 
+// cite: frameworks-base ResourceTypes.h#ResXMLTree_cdataExt
+pub fn parse_binary_xml_texts(data: &[u8]) -> Result<Vec<(usize, String)>> {
+    let root = read_chunk_header(data, 0)?;
+    let document_end = checked_chunk_end(data, 0, root.size)?;
+    let mut offset = root.header_size as usize;
+    let mut string_pool = None;
+    let mut event_count = 0;
+    let mut texts = Vec::new();
+
+    while offset < document_end {
+        let header = read_chunk_header(data, offset)?;
+        let chunk_end = checked_chunk_end(data, offset, header.size)?;
+
+        match header.chunk_type {
+            RES_STRING_POOL_TYPE => {
+                string_pool = Some(StringPool::parse(data, offset, chunk_end, header)?);
+            }
+            RES_XML_START_ELEMENT_TYPE | RES_XML_END_ELEMENT_TYPE => event_count += 1,
+            RES_XML_CDATA_TYPE if event_count > 0 => {
+                let index = read_u32(data, offset + header.header_size as usize)?;
+                let text = require_string_pool(&string_pool)?.required(index)?;
+                texts.push((event_count - 1, text));
+            }
+            _ => {}
+        }
+
+        offset = chunk_end;
+    }
+
+    Ok(texts)
+}
+
 // cite: frameworks-base ResourceTypes.h#RES_XML_RESOURCE_MAP_TYPE
 // cite: frameworks-base XmlBlock.java#getAttributeNameResource
 pub fn parse_binary_xml_attribute_resource_ids(data: &[u8]) -> Result<Vec<Vec<u32>>> {

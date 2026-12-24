@@ -326,6 +326,7 @@ fn read_input_stream_remaining(call: &FrameworkCall<'_>, stream: &DexValue) -> R
     let Some(key) = call.vm().resolve_input_stream_key(stream) else {
         return read_guest_stream_remaining(call, stream);
     };
+    crate::framework::java::net::socket_io::fill_to_end(call.vm(), &key);
     let mut io_net = call.io_net_mut();
     let Some(state) = io_net.input_stream_values.get_mut(&key) else {
         return Ok(StreamBytes::Unsupported);
