@@ -49,7 +49,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::normalizer::CLASSES,
     text::number_format::CLASSES,
     util::concurrent::locks::CLASSES,
-    util::date::CLASSES,
     util::jar::CLASSES,
     util::zip::CLASSES,
     util::zip::INFLATER_CLASSES,

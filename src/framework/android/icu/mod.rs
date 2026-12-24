@@ -3,7 +3,7 @@ mod zone_rules;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::util::misc::receiver_locale_subtags;
+use crate::framework::java::util::misc::locale_subtags;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
     ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
@@ -73,6 +73,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         0,
         methods![
             "<init>" "(Landroid/icu/util/ULocale;)V" => symbols_init,
+            "<init>" "(Ljava/lang/Class;Ljava/util/Locale;)V" => symbols_init_for_locale,
             "getMonths" "(II)[Ljava/lang/String;" => |call| symbols_by_width(call, [&[2, 1, 8], &[11, 10, 12]]),
             "getWeekdays" "(II)[Ljava/lang/String;" => |call| symbols_by_width(call, [&[4, 3, 9, 20], &[14, 13, 15, 21]]),
             "getQuarters" "(II)[Ljava/lang/String;" => |call| symbols_by_width(call, [&[17, 16], &[19, 18]]),
@@ -137,6 +138,8 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods![
             "getInstance" "(Ljava/util/Locale;)Landroid/icu/util/Calendar;" => |call| from_locale(call, CALENDAR),
             "getWeekData" "()Landroid/icu/util/Calendar$WeekData;" => calendar_week_data,
+            "getFirstDayOfWeek" "()I" => |call| Ok(week_data(call).map(|(first_day, _)| DexExecutionResult::Int(first_day))),
+            "getMinimalDaysInFirstWeek" "()I" => |call| Ok(week_data(call).map(|(_, minimal_days)| DexExecutionResult::Int(minimal_days))),
         ]
     ),
     class!(WEEK_DATA, ACC_FINAL, &[]),
@@ -251,8 +254,8 @@ fn id_of(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
     }
 }
 
-fn locale_id(call: &FrameworkCall<'_>) -> Option<String> {
-    let (language, script, region) = receiver_locale_subtags(call)?;
+fn locale_id(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
+    let (language, script, region) = locale_subtags(call, call.arg(index)?)?;
     let mut id = language;
     for part in [script, region] {
         if !part.is_empty() {
@@ -264,7 +267,7 @@ fn locale_id(call: &FrameworkCall<'_>) -> Option<String> {
 }
 
 fn from_locale(call: &FrameworkCall<'_>, class_descriptor: &str) -> HandlerResult {
-    Ok(locale_id(call).map(|id| new_with_id(call, class_descriptor, &id)))
+    Ok(locale_id(call, 0).map(|id| new_with_id(call, class_descriptor, &id)))
 }
 
 fn from_ulocale(call: &FrameworkCall<'_>, class_descriptor: &str) -> HandlerResult {
@@ -317,6 +320,14 @@ fn ulocale_country(call: &mut FrameworkCall<'_>) -> HandlerResult {
 
 fn symbols_init(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let (Some(receiver), Some(id)) = (call.arg(0), id_of(call, 1)) else {
+        return Ok(None);
+    };
+    call.write_field(receiver, &id_field(), DexValue::String(id.into()));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn symbols_init_for_locale(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(receiver), Some(id)) = (call.arg(0), locale_id(call, 2)) else {
         return Ok(None);
     };
     call.write_field(receiver, &id_field(), DexValue::String(id.into()));
@@ -379,7 +390,7 @@ fn calendar_date_time_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn icu_extended_calendar(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let (Some(id), Some(calendar)) = (locale_id(call), string_arg(call, 1)) else {
+    let (Some(id), Some(calendar)) = (locale_id(call, 0), string_arg(call, 1)) else {
         return Ok(None);
     };
     let id = with_keyword(&id, "calendar", calendar);
@@ -418,7 +429,7 @@ fn icu_transform_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn icu_gmt_zero_format(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    Ok(locale_id(call)
+    Ok(locale_id(call, 0)
         .and_then(|id| icu::format_date(&id, "GMT", "OOOO", JANUARY_FIRST_2000))
         .map(text))
 }
@@ -448,8 +459,12 @@ fn display_names_key_value(call: &mut FrameworkCall<'_>) -> HandlerResult {
     Ok(icu::key_value_display_name(&id, key, value).map(text))
 }
 
+fn week_data(call: &FrameworkCall<'_>) -> Option<(i32, i32)> {
+    icu::week_data(&id_of(call, 0)?)
+}
+
 fn calendar_week_data(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let Some((first_day, minimal_days)) = id_of(call, 0).and_then(|id| icu::week_data(&id)) else {
+    let Some((first_day, minimal_days)) = week_data(call) else {
         return Ok(None);
     };
     let data = call.alloc_object(WEEK_DATA);

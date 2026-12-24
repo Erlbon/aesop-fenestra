@@ -5,7 +5,7 @@ use crate::framework::java::net::errors;
 use crate::framework::javax::net::ssl::values::field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
-    StaticFieldValue, ACC_ABSTRACT, ACC_ENUM, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
+    StaticFieldValue, ACC_ENUM, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
 };
 
 // cite: libcore Locale.java#Locale, ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN
@@ -117,6 +117,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "forLanguageTag",
                 proto: "(Ljava/lang/String;)Ljava/util/Locale;",
                 handler: locale_for_language_tag,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;)V",
+                handler: locale_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;Ljava/lang/String;)V",
+                handler: locale_init,
             },
             MethodSpec {
                 name: "<init>",
@@ -419,10 +429,11 @@ fn receiver_locale(call: &FrameworkCall<'_>) -> Option<LocaleParts> {
     locale_parts(call, call.arg(0)?)
 }
 
-pub(crate) fn receiver_locale_subtags(
+pub(crate) fn locale_subtags(
     call: &FrameworkCall<'_>,
+    locale: &DexValue,
 ) -> Option<(String, String, String)> {
-    receiver_locale(call).map(|locale| (locale.language, locale.script, locale.region))
+    locale_parts(call, locale).map(|locale| (locale.language, locale.script, locale.region))
 }
 
 // cite: libcore DecimalFormatSymbols.java#initialize
@@ -467,12 +478,14 @@ fn store_locale(
 
 // cite: libcore Locale.java#Locale
 fn locale_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([receiver, language, country, variant]) = call.args() else {
+    let Some([receiver, language, rest @ ..]) = call.args() else {
         return Ok(None);
     };
-    let script = DexValue::String(std::rc::Rc::from(""));
+    let empty = DexValue::String(std::rc::Rc::from(""));
+    let country = rest.first().unwrap_or(&empty);
+    let variant = rest.get(1).unwrap_or(&empty);
     Ok(Some(
-        match store_locale(call, receiver, [language, &script, country, variant]) {
+        match store_locale(call, receiver, [language, &empty, country, variant]) {
             DexExecutionResult::Value(_) => DexExecutionResult::Void,
             thrown => thrown,
         },

@@ -3,8 +3,10 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
+    ACC_FINAL, ACC_PUBLIC,
 };
 use crate::icu;
 
@@ -17,7 +19,7 @@ const YEAR_MILLIS: i64 = 366 * 86_400_000;
 
 // cite: libcore TimeZone.java#getTimeZone, getDefault, getID, getRawOffset, getOffset, getDSTSavings, toZoneId, createGmtOffsetString
 // cite: libcore SimpleTimeZone.java#SimpleTimeZone
-// cite: libcore ZoneInfo.java#getRawOffset, getOffset, getDSTSavings
+// cite: libcore ZoneInfo.java#getRawOffset, getOffset, getDSTSavings, useDaylightTime, inDaylightTime, hasSameRules, equals
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: TIME_ZONE,
@@ -26,13 +28,23 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC | ACC_ABSTRACT,
         new_instance: None,
         enum_constants: &[],
-        static_fields: &[],
+        // cite: libcore TimeZone.java#NO_TIMEZONE
+        static_fields: &[StaticFieldSpec {
+            name: "NO_TIMEZONE",
+            type_descriptor: TIME_ZONE,
+            value: StaticFieldValue::Null,
+        }],
         instance_fields: &[],
         methods: &[
             MethodSpec {
                 name: "getTimeZone",
                 proto: "(Ljava/lang/String;)Ljava/util/TimeZone;",
                 handler: get_time_zone,
+            },
+            MethodSpec {
+                name: "getTimeZone",
+                proto: "(Ljava/time/ZoneId;)Ljava/util/TimeZone;",
+                handler: get_time_zone_of_id,
             },
             MethodSpec {
                 name: "getDefault",
@@ -71,9 +83,45 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: get_offset,
             },
             MethodSpec {
+                name: "getOffsets",
+                proto: "(J[I)I",
+                handler: get_offsets,
+            },
+            MethodSpec {
                 name: "getDSTSavings",
                 proto: "()I",
                 handler: get_dst_savings,
+            },
+            // cite: libcore TimeZone.java#useDaylightTime, inDaylightTime, hasSameRules, clone
+            MethodSpec {
+                name: "useDaylightTime",
+                proto: "()Z",
+                handler: use_daylight_time,
+            },
+            MethodSpec {
+                name: "inDaylightTime",
+                proto: "(Ljava/util/Date;)Z",
+                handler: in_daylight_time,
+            },
+            MethodSpec {
+                name: "hasSameRules",
+                proto: "(Ljava/util/TimeZone;)Z",
+                handler: has_same_rules,
+            },
+            MethodSpec {
+                name: "equals",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: equals,
+            },
+            MethodSpec {
+                name: "hashCode",
+                proto: "()I",
+                handler: hash_code,
+            },
+            MethodSpec {
+                name: "clone",
+                proto: "()Ljava/lang/Object;",
+                handler: clone,
             },
             MethodSpec {
                 name: "toZoneId",
@@ -106,11 +154,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[MethodSpec {
             name: "getOffsetsByUtcTime",
             proto: "(J[I)I",
-            handler: get_offsets_by_utc_time,
+            handler: get_offsets,
         }],
     },
 ];
 
+#[derive(PartialEq)]
 enum Zone {
     Fixed { raw_offset: i32 },
     Region { id: String },
@@ -196,13 +245,16 @@ fn offset_text(minutes: i32, separator: bool) -> String {
 }
 
 fn receiver_zone(call: &FrameworkCall<'_>) -> Option<Zone> {
-    let receiver = call.arg(0)?;
-    match call.value_class_descriptor(receiver)? {
-        SIMPLE_TIME_ZONE => match call.read_field(receiver, &raw_offset_field())? {
+    zone_of(call, call.arg(0)?)
+}
+
+fn zone_of(call: &FrameworkCall<'_>, zone: &DexValue) -> Option<Zone> {
+    match call.value_class_descriptor(zone)? {
+        SIMPLE_TIME_ZONE => match call.read_field(zone, &raw_offset_field())? {
             DexValue::Int(raw_offset) => Some(Zone::Fixed { raw_offset }),
             _ => None,
         },
-        ZONE_INFO => match call.read_field(receiver, &id_field())? {
+        ZONE_INFO => match call.read_field(zone, &id_field())? {
             DexValue::String(id) => Some(Zone::Region { id: id.to_string() }),
             _ => None,
         },
@@ -213,6 +265,30 @@ fn receiver_zone(call: &FrameworkCall<'_>) -> Option<Zone> {
 fn get_time_zone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(id) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
         return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(time_zone(call, &id))))
+}
+
+// cite: libcore TimeZone.java#getTimeZone
+fn get_time_zone_of_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(zone_id) = call.arg(0) else {
+        return Ok(None);
+    };
+    let id = export!(call.vm().try_java_method(
+        zone_id,
+        "getId",
+        &[],
+        "Ljava/lang/String;",
+        &[],
+        call.depth(),
+    ));
+    let Some(id) = call.vm().string_text(&id) else {
+        return Ok(None);
+    };
+    let id = match id.as_str() {
+        "Z" => "UTC".to_owned(),
+        offset if offset.starts_with(['+', '-']) => format!("GMT{offset}"),
+        _ => id,
     };
     Ok(Some(DexExecutionResult::Value(time_zone(call, &id))))
 }
@@ -253,49 +329,116 @@ fn get_raw_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     }
 }
 
-fn get_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(DexValue::Long(millis)) = call.arg(1).cloned() else {
-        return Ok(None);
-    };
-    match receiver_zone(call) {
-        Some(Zone::Fixed { raw_offset }) => int(raw_offset),
-        Some(Zone::Region { id }) => match icu::zone_transitions(&id, millis, millis) {
-            Some((offsets, _)) => int(offsets.standard_millis + offsets.daylight_millis),
-            None => Ok(None),
-        },
-        None => Ok(None),
+fn offsets_at(call: &FrameworkCall<'_>, millis: i64) -> Option<(i32, i32)> {
+    match receiver_zone(call)? {
+        Zone::Fixed { raw_offset } => Some((raw_offset, 0)),
+        Zone::Region { id } => icu::zone_transitions(&id, millis, millis)
+            .map(|(current, _)| (current.standard_millis, current.daylight_millis)),
     }
 }
 
-fn get_offsets_by_utc_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn get_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(millis)) = call.arg(1) else {
+        return Ok(None);
+    };
+    Ok(offsets_at(call, *millis)
+        .map(|(standard, daylight)| DexExecutionResult::Int(standard + daylight)))
+}
+
+fn get_offsets(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([_, DexValue::Long(millis), _, offsets]) = call.args() else {
         return Ok(None);
     };
-    let Some(Zone::Region { id }) = receiver_zone(call) else {
+    let Some((standard, daylight)) = offsets_at(call, *millis) else {
         return Ok(None);
     };
-    let Some((current, _)) = icu::zone_transitions(&id, *millis, *millis) else {
-        return Ok(None);
-    };
-    let (standard, daylight) = (current.standard_millis, current.daylight_millis);
     call.vm().array_set(offsets, 0, DexValue::Int(standard));
     call.vm().array_set(offsets, 1, DexValue::Int(daylight));
     int(standard + daylight)
 }
 
-fn get_dst_savings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn in_daylight_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(date) = call.arg(1) else {
+        return Ok(None);
+    };
+    let millis = export!(call
+        .vm()
+        .try_java_method(date, "getTime", &[], "J", &[], call.depth()));
+    let DexValue::Long(millis) = millis else {
+        return Ok(None);
+    };
+    Ok(offsets_at(call, millis)
+        .map(|(_, daylight)| DexExecutionResult::Int(i32::from(daylight != 0))))
+}
+
+fn dst_savings(call: &FrameworkCall<'_>) -> Option<i32> {
     let now = call.vm().current_wall_clock_millis();
-    match receiver_zone(call) {
-        Some(Zone::Fixed { .. }) => int(0),
-        Some(Zone::Region { id }) => match icu::zone_transitions(&id, now, now + YEAR_MILLIS) {
-            Some((current, transitions)) => int(transitions
-                .iter()
-                .map(|transition| transition.after.daylight_millis)
-                .fold(current.daylight_millis, i32::max)),
-            None => Ok(None),
-        },
-        None => Ok(None),
+    match receiver_zone(call)? {
+        Zone::Fixed { .. } => Some(0),
+        Zone::Region { id } => {
+            icu::zone_transitions(&id, now, now + YEAR_MILLIS).map(|(current, transitions)| {
+                transitions
+                    .iter()
+                    .map(|transition| transition.after.daylight_millis)
+                    .fold(current.daylight_millis, i32::max)
+            })
+        }
     }
+}
+
+fn get_dst_savings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(dst_savings(call).map(DexExecutionResult::Int))
+}
+
+fn use_daylight_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(dst_savings(call).map(|savings| DexExecutionResult::Int(i32::from(savings != 0))))
+}
+
+fn same_rules(call: &FrameworkCall<'_>) -> bool {
+    let canonical = |zone: Zone| match zone {
+        Zone::Region { id } => Zone::Region {
+            id: icu::canonical_zone_id(&id).map_or(id, |(canonical, _)| canonical),
+        },
+        fixed => fixed,
+    };
+    let other = call.arg(1).and_then(|other| zone_of(call, other));
+    other.is_some() && receiver_zone(call).map(canonical) == other.map(canonical)
+}
+
+fn has_same_rules(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    int(i32::from(same_rules(call)))
+}
+
+fn equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let id = |index| {
+        call.arg(index)
+            .and_then(|zone| call.read_field(zone, &id_field()))
+    };
+    int(i32::from(same_rules(call) && id(0) == id(1)))
+}
+
+fn hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(id) = call
+        .arg(0)
+        .and_then(|zone| call.read_field(zone, &id_field()))
+    else {
+        return Ok(None);
+    };
+    match call
+        .vm()
+        .call_java_method(&id, "hashCode", &[], "I", &[], call.depth())?
+    {
+        DexValue::Int(hash) => int(hash),
+        _ => Ok(None),
+    }
+}
+
+fn clone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let id = call
+        .arg(0)
+        .and_then(|zone| call.read_field(zone, &id_field()))
+        .and_then(|id| call.vm().string_text(&id));
+    Ok(id.map(|id| DexExecutionResult::Value(time_zone(call, &id))))
 }
 
 fn get_display_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

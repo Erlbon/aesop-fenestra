@@ -195,94 +195,123 @@ fn builtin_regex_pattern_matcher_tracks_find_groups_and_utf16_indices() {
     );
 }
 
-// cite: libcore Calendar.java#getInstance, setTimeInMillis, getTimeInMillis, get
-// cite: libcore GregorianCalendar.java#computeFields
+// cite: libcore Calendar.java#getInstance, setTimeInMillis, get, set, add, getActualMaximum, getDisplayName, getFirstDayOfWeek
+// cite: libcore GregorianCalendar.java#GregorianCalendar, computeFields, computeTime
 #[test]
-fn builtin_calendar_computes_gregorian_fields_from_millis() {
+fn a_calendar_follows_its_zone_and_its_locale() {
+    const CALENDAR: &str = "Ljava/util/Calendar;";
+    const TIME_ZONE: &str = "Ljava/util/TimeZone;";
+    const LOCALE: &str = "Ljava/util/Locale;";
+    let (year, month, day_of_month, day_of_week, hour_of_day) = (1, 2, 5, 7, 11);
     let program = DexProgram::new(Vec::new());
-    let get_instance = DexMethodId {
-        class_descriptor: "Ljava/util/Calendar;".to_owned(),
-        name: "getInstance".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Calendar;".to_owned(),
-            parameters: Vec::new(),
-        },
+    let locale = |language: &str, country: &str| {
+        construct(
+            &program,
+            LOCALE,
+            &[STRING, STRING],
+            &[string_value(language), string_value(country)],
+        )
     };
-    let set_time_in_millis = DexMethodId {
-        class_descriptor: "Ljava/util/Calendar;".to_owned(),
-        name: "setTimeInMillis".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
+    let oslo = call_static(
+        &program,
+        TIME_ZONE,
+        "getTimeZone",
+        &[STRING],
+        TIME_ZONE,
+        &[string_value("Europe/Oslo")],
+    );
+    let calendar = call_static(
+        &program,
+        CALENDAR,
+        "getInstance",
+        &[TIME_ZONE, LOCALE],
+        CALENDAR,
+        &[oslo, locale("nb", "NO")],
+    );
+    let get = |field: i32| {
+        call(
+            &program,
+            &calendar,
+            "get",
+            &["I"],
+            "I",
+            &[DexValue::Int(field)],
+        )
     };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/Calendar;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "II".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
+    let change = |name: &str, field: i32, value: i32| {
+        let arguments = [DexValue::Int(field), DexValue::Int(value)];
+        call(&program, &calendar, name, &["I", "I"], "V", &arguments);
     };
-    let Some(DexExecutionResult::Value(cal)) = program.invoke_method(&get_instance, None) else {
-        panic!("Calendar.getInstance() should return a Calendar object");
-    };
-    assert!(matches!(cal, DexValue::Object(_)));
 
+    let ten_past_twelve_utc = DexValue::Long(1_733_832_615_000);
+    call(
+        &program,
+        &calendar,
+        "setTimeInMillis",
+        &["J"],
+        "V",
+        &[ten_past_twelve_utc],
+    );
+    assert_eq!(get(hour_of_day), DexValue::Int(13));
+    change("add", month, -5);
+    assert_eq!(get(month), DexValue::Int(6));
+    assert_eq!(get(hour_of_day), DexValue::Int(13));
     assert_eq!(
-        program.invoke_method(
-            &set_time_in_millis,
-            Some(&test_invocation(vec![
-                cal.clone(),
-                DexValue::Long(1_733_832_615_000),
-            ]))
+        call(&program, &calendar, "getTimeInMillis", &[], "J", &[]),
+        DexValue::Long(1_720_609_815_000)
+    );
+
+    change("set", year, 2024);
+    change("set", month, 1);
+    change("set", day_of_month, 1);
+    assert_eq!(
+        call(
+            &program,
+            &calendar,
+            "getActualMaximum",
+            &["I"],
+            "I",
+            &[DexValue::Int(day_of_month)],
         ),
-        Some(DexExecutionResult::Void)
+        DexValue::Int(29)
+    );
+    let long_style = 2;
+    assert_eq!(
+        call(
+            &program,
+            &calendar,
+            "getDisplayName",
+            &["I", "I", LOCALE],
+            STRING,
+            &[
+                DexValue::Int(day_of_week),
+                DexValue::Int(long_style),
+                locale("en", "GB"),
+            ],
+        ),
+        string_value("Thursday")
     );
     assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![cal.clone(), DexValue::Int(1)]))
-        ),
-        Some(DexExecutionResult::Int(2024))
+        call(&program, &calendar, "getFirstDayOfWeek", &[], "I", &[]),
+        DexValue::Int(2)
+    );
+
+    let new_year = construct(
+        &program,
+        "Ljava/util/GregorianCalendar;",
+        &["I", "I", "I"],
+        &[DexValue::Int(2025), DexValue::Int(0), DexValue::Int(1)],
     );
     assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![cal.clone(), DexValue::Int(2)]))
+        call(
+            &program,
+            &calendar,
+            "before",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&new_year),
         ),
-        Some(DexExecutionResult::Int(11))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![cal.clone(), DexValue::Int(5)]))
-        ),
-        Some(DexExecutionResult::Int(10))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![
-                cal.clone(),
-                DexValue::Int(ANDROID_CALENDAR_HOUR_OF_DAY),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(12))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![cal.clone(), DexValue::Int(12)]))
-        ),
-        Some(DexExecutionResult::Int(10))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![cal, DexValue::Int(13)]))),
-        Some(DexExecutionResult::Int(15))
+        DexValue::Int(1)
     );
 }
 
