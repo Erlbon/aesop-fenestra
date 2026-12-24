@@ -22,11 +22,9 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): numbers are put together from their bytes here in place of in libcore.io.Memory, whose other functions read raw memory addresses.
 
 package java.io;
-
-import java.nio.ByteOrder;
-import libcore.io.Memory;
 
 /**
  * A data input stream lets an application read primitive Java data
@@ -320,7 +318,7 @@ class DataInputStream extends FilterInputStream implements DataInput {
         // b/30268192
         // Android-changed: Use read(byte[], int, int) instead of read().
         readFully(readBuffer, 0, 2);
-        return Memory.peekShort(readBuffer, 0, ByteOrder.BIG_ENDIAN);
+        return (short)((readBuffer[0] << 8) | (readBuffer[1] & 0xff));
     }
 
     /**
@@ -344,7 +342,7 @@ class DataInputStream extends FilterInputStream implements DataInput {
         // b/30268192
         // Android-changed: Use read(byte[], int, int) instead of read().
         readFully(readBuffer, 0, 2);
-        return Memory.peekShort(readBuffer, 0, ByteOrder.BIG_ENDIAN) & 0xffff;
+        return ((readBuffer[0] & 0xff) << 8) | (readBuffer[1] & 0xff);
     }
 
     /**
@@ -368,7 +366,7 @@ class DataInputStream extends FilterInputStream implements DataInput {
         // b/30268192
         // Android-changed: Use read(byte[], int, int) instead of read().
         readFully(readBuffer, 0, 2);
-        return (char)Memory.peekShort(readBuffer, 0, ByteOrder.BIG_ENDIAN);
+        return (char)((readBuffer[0] << 8) | (readBuffer[1] & 0xff));
     }
 
     /**
@@ -392,7 +390,10 @@ class DataInputStream extends FilterInputStream implements DataInput {
         // b/30268192
         // Android-changed: Use read(byte[], int, int) instead of read().
         readFully(readBuffer, 0, 4);
-        return Memory.peekInt(readBuffer, 0, ByteOrder.BIG_ENDIAN);
+        return ((readBuffer[0] & 0xff) << 24) |
+                ((readBuffer[1] & 0xff) << 16) |
+                ((readBuffer[2] & 0xff) << 8) |
+                (readBuffer[3] & 0xff);
     }
 
     private byte readBuffer[] = new byte[8];

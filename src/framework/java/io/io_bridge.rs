@@ -186,12 +186,12 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
     ),
     (
         "Lsun/nio/fs/UnixCopyFile;",
-        methods!["transfer" "(IIJ)V" => transfer],
+        methods!["transfer" "(II)V" => transfer],
     ),
 ];
 
 fn transfer(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let Some([DexValue::Int(to), DexValue::Int(from), ..]) = call.args() else {
+    let Some([DexValue::Int(to), DexValue::Int(from)]) = call.args() else {
         return Ok(None);
     };
     let (to, from) = (numbered_key(*to), numbered_key(*from));
@@ -384,6 +384,7 @@ fn visible_size(call: &FrameworkCall<'_>, path: &str) -> Option<u64> {
 fn access(call: &mut FrameworkCall<'_>) -> HandlerResult {
     const EXECUTE: i32 = 1;
     const WRITE: i32 = 2;
+    const OWNER_EXECUTES: u32 = 0o100;
     let Some([_, path, DexValue::Int(mode)]) = call.args() else {
         return Ok(None);
     };
@@ -400,8 +401,8 @@ fn access(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let allowed = match *mode {
         0 => visible_size(call, &path).is_some(),
         EXECUTE => resolved
-            .and_then(|path| path.metadata().ok())
-            .is_some_and(|metadata| metadata.kind == MetadataKind::Directory),
+            .and_then(|path| path.mode().ok())
+            .is_some_and(|mode| mode & OWNER_EXECUTES != 0),
         _ => resolved.is_some_and(|path| path.can_access(writes).unwrap_or(false)),
     };
     if allowed {

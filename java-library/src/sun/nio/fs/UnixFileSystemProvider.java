@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): newDirectoryStream always gives the plain stream, as the library itself does where openat is missing.
 
 package sun.nio.fs;
 
@@ -415,38 +416,15 @@ public abstract class UnixFileSystemProvider
         if (filter == null)
             throw new NullPointerException();
 
-        // can't return SecureDirectoryStream on kernels that don't support openat
-        // or O_NOFOLLOW
-        if (!openatSupported() || O_NOFOLLOW == 0) {
-            try {
-                long ptr = opendir(dir);
-                return new UnixDirectoryStream(dir, ptr, filter);
-            } catch (UnixException x) {
-                if (x.errno() == ENOTDIR)
-                    throw new NotDirectoryException(dir.getPathForExceptionMessage());
-                x.rethrowAsIOException(dir);
-            }
-        }
-
-        // open directory and dup file descriptor for use by
-        // opendir/readdir/closedir
-        int dfd1 = -1;
-        int dfd2 = -1;
-        long dp = 0L;
         try {
-            dfd1 = open(dir, O_RDONLY, 0);
-            dfd2 = dup(dfd1);
-            dp = fdopendir(dfd1);
+            long ptr = opendir(dir);
+            return new UnixDirectoryStream(dir, ptr, filter);
         } catch (UnixException x) {
-            if (dfd1 != -1)
-                UnixNativeDispatcher.close(dfd1);
-            if (dfd2 != -1)
-                UnixNativeDispatcher.close(dfd2);
-            if (x.errno() == UnixConstants.ENOTDIR)
+            if (x.errno() == ENOTDIR)
                 throw new NotDirectoryException(dir.getPathForExceptionMessage());
             x.rethrowAsIOException(dir);
+            return null;    // keep compiler happy
         }
-        return new UnixSecureDirectoryStream(dir, dp, dfd2, filter);
     }
 
     @Override

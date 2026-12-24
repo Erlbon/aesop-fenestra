@@ -154,6 +154,7 @@ impl FrameworkRegistry {
             registry.add_library_natives(java::util::zip::NATIVES);
             registry.add_library_natives(org::expat::NATIVES);
             registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
+            registry.add_library_natives(&[java::text::collators::NATIVES]);
             registry
         })
     }

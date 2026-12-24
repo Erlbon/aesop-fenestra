@@ -1516,3 +1516,123 @@ fn messages_take_numbers_choices_and_texts() {
     assert_eq!(message(1), string_value("Disk has one file's"));
     assert_eq!(message(1234), string_value("Disk has 1,234 files's"));
 }
+
+// cite: libcore Collator.java#getInstance, setStrength
+// cite: libcore RuleBasedCollator.java#compare, getCollationKey
+#[test]
+fn collators_sort_each_language_by_its_own_rules() {
+    if !crate::icu::is_available() {
+        return;
+    }
+    const COLLATOR: &str = "Ljava/text/Collator;";
+    const KEY: &str = "Ljava/text/CollationKey;";
+    let program = DexProgram::new(Vec::new());
+    let collator = |tag: &str| {
+        let locale = [locale_value(&program, tag)];
+        call_static(
+            &program,
+            COLLATOR,
+            "getInstance",
+            &[LOCALE],
+            COLLATOR,
+            &locale,
+        )
+    };
+    let order = |collator: &DexValue, first: &str, second: &str| {
+        let words = [string_value(first), string_value(second)];
+        match call(
+            &program,
+            collator,
+            "compare",
+            &[STRING, STRING],
+            "I",
+            &words,
+        ) {
+            DexValue::Int(order) => order.signum(),
+            other => panic!("compare returned {other}"),
+        }
+    };
+    let norwegian = collator("nb-NO");
+    assert_eq!(order(&norwegian, "z", "\u{e5}"), -1);
+    assert_eq!(order(&norwegian, "\u{f8}", "\u{e5}"), -1);
+    assert_eq!(order(&norwegian, "\u{e5}", "\u{f8}"), 1);
+
+    let english = collator("en-US");
+    assert_eq!(order(&english, "a", "A"), -1);
+    assert_eq!(order(&english, "\u{e9}", "e"), 1);
+    call(
+        &program,
+        &english,
+        "setStrength",
+        &["I"],
+        "V",
+        &[DexValue::Int(0)],
+    );
+    assert_eq!(order(&english, "a", "A"), 0);
+    assert_eq!(order(&english, "\u{e9}", "e"), 0);
+
+    let tertiary = collator("en-US");
+    let words = ["b", "a", "B", "\u{e9}", "e", "z"];
+    for first in words {
+        for second in words {
+            let keys = [first, second].map(|word| {
+                call(
+                    &program,
+                    &tertiary,
+                    "getCollationKey",
+                    &[STRING],
+                    KEY,
+                    &[string_value(word)],
+                )
+            });
+            let compared = call(&program, &keys[0], "compareTo", &[KEY], "I", &keys[1..]);
+            assert_eq!(
+                compared,
+                DexValue::Int(order(&tertiary, first, second)),
+                "{first} {second}"
+            );
+        }
+    }
+
+    const ITERATOR: &str = "Ljava/text/CollationElementIterator;";
+    let iterator = call(
+        &program,
+        &tertiary,
+        "getCollationElementIterator",
+        &[STRING],
+        ITERATOR,
+        &[string_value("abc")],
+    );
+    let primaries = [0; 3].map(|_| {
+        let DexValue::Int(element) = call(&program, &iterator, "next", &[], "I", &[]) else {
+            panic!("next did not answer an int");
+        };
+        match call_static(
+            &program,
+            ITERATOR,
+            "primaryOrder",
+            &["I"],
+            "I",
+            &[DexValue::Int(element)],
+        ) {
+            DexValue::Int(primary) => primary,
+            other => panic!("primaryOrder returned {other}"),
+        }
+    });
+    assert!(primaries[0] < primaries[1] && primaries[1] < primaries[2]);
+    assert_eq!(
+        call(&program, &iterator, "next", &[], "I", &[]),
+        DexValue::Int(-1)
+    );
+
+    let bad_rules = program.fw().try_new_java_object(
+        "Ljava/text/RuleBasedCollator;",
+        &[STRING],
+        &[string_value("[nonsense]")],
+        0,
+    );
+    let Err(thrown) = bad_rules.expect("no engine error") else {
+        panic!("bad rules were accepted");
+    };
+    assert!(thrown_text(&program, Some(thrown)).starts_with("java.text.ParseException"));
+}

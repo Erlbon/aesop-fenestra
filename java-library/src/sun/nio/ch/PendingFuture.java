@@ -23,6 +23,8 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): without Cancellable, which only asynchronous sockets implement.
+
 package sun.nio.ch;
 
 import java.nio.channels.*;
@@ -227,10 +229,6 @@ final class PendingFuture<V,A> implements Future<V> {
         synchronized (this) {
             if (haveResult)
                 return false;    // already completed
-
-            // notify channel
-            if (channel() instanceof Cancellable)
-                ((Cancellable)channel()).onCancel(this);
 
             // set result and cancel timer
             exc = CANCELLED;

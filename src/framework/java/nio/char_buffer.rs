@@ -360,6 +360,8 @@ fn char_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
             mark: None,
             little_endian: true,
             direct: parent.direct,
+            read_only: false,
+            view: false,
             kind: NioBufferKind::Char,
             array_backing: parent
                 .array_backing

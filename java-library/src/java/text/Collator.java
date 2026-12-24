@@ -23,7 +23,6 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
-// Changed by the Aesop Fenestra project, December 2026 (last change 23 December 2026): methods that need ICU or its native code throw UnsupportedOperationException, so that the library compiles without them.
 
 /*
  * (C) Copyright Taligent, Inc. 1996-1998 -  All Rights Reserved
@@ -228,7 +227,17 @@ public abstract class Collator
      * @see java.util.Locale
      * @see java.util.ResourceBundle
      */
-    public static Collator getInstance(Locale desiredLocale) { throw new UnsupportedOperationException("needs the ICU text library"); }
+    public static Collator getInstance(Locale desiredLocale) {
+        // BEGIN Android-changed: Switched to ICU.
+        synchronized(Collator.class) {
+            if (desiredLocale == null) {
+                throw new NullPointerException("locale == null");
+            }
+            return new RuleBasedCollator((android.icu.text.RuleBasedCollator)
+                    android.icu.text.Collator.getInstance(desiredLocale));
+        }
+        // END Android-changed: Switched to ICU.
+    }
 
     /**
      * Compares the source string to the target string according to the
@@ -311,7 +320,12 @@ public abstract class Collator
      * @see java.text.Collator#IDENTICAL
      */
     public synchronized int getStrength()
-    { throw new UnsupportedOperationException("needs the ICU text library"); }
+    {
+        // Android-changed: Switched to ICU.
+        // The value for IDENTICAL in ICU differs from that used in this class.
+        int value = icuColl.getStrength();
+        return (value == android.icu.text.Collator.IDENTICAL) ? IDENTICAL : value;
+    }
 
     /**
      * Sets this Collator's strength property.  The strength property determines
@@ -326,7 +340,14 @@ public abstract class Collator
      * @throws     IllegalArgumentException If the new strength value is not one of
      * PRIMARY, SECONDARY, TERTIARY or IDENTICAL.
      */
-    public synchronized void setStrength(int newStrength) { throw new UnsupportedOperationException("needs the ICU text library"); }
+    public synchronized void setStrength(int newStrength) {
+        // Android-changed: Switched to ICU.
+        // The ICU value for IDENTICAL differs from that defined in this class.
+        if (newStrength == IDENTICAL) {
+            newStrength = android.icu.text.Collator.IDENTICAL;
+        }
+        icuColl.setStrength(newStrength);
+    }
 
     /**
      * Get the decomposition mode of this Collator. Decomposition mode
@@ -348,7 +369,10 @@ public abstract class Collator
      * @see java.text.Collator#FULL_DECOMPOSITION
      */
     public synchronized int getDecomposition()
-    { throw new UnsupportedOperationException("needs the ICU text library"); }
+    {
+        // Android-changed: Switched to ICU.
+        return decompositionMode_ICU_Java(icuColl.getDecomposition());
+    }
     /**
      * Set the decomposition mode of this Collator. See getDecomposition
      * for a description of decomposition mode.
@@ -360,7 +384,10 @@ public abstract class Collator
      * @throws    IllegalArgumentException If the given value is not a valid decomposition
      * mode.
      */
-    public synchronized void setDecomposition(int decompositionMode) { throw new UnsupportedOperationException("needs the ICU text library"); }
+    public synchronized void setDecomposition(int decompositionMode) {
+        // Android-changed: Switched to ICU.
+        icuColl.setDecomposition(decompositionMode_Java_ICU(decompositionMode));
+    }
 
     // Android-changed: Removed javadoc references to CollatorProvider.
     /**
@@ -371,12 +398,34 @@ public abstract class Collator
      * @return An array of locales for which localized
      *         {@code Collator} instances are available.
      */
-    public static synchronized Locale[] getAvailableLocales() { throw new UnsupportedOperationException("needs the ICU text library"); }
+    public static synchronized Locale[] getAvailableLocales() {
+        // Android-changed: Removed reference to CollatorProvider. Switched to ICU.
+        return android.icu.text.Collator.getAvailableLocales();
+    }
 
     // BEGIN Android-added: conversion method for decompositionMode constants.
-    private int decompositionMode_Java_ICU(int mode) { throw new UnsupportedOperationException("needs the ICU text library"); }
+    private int decompositionMode_Java_ICU(int mode) {
+        switch (mode) {
+            case Collator.CANONICAL_DECOMPOSITION:
+                return android.icu.text.Collator.CANONICAL_DECOMPOSITION;
+            case Collator.NO_DECOMPOSITION:
+                return android.icu.text.Collator.NO_DECOMPOSITION;
+        }
+        throw new IllegalArgumentException("Bad mode: " + mode);
+    }
 
-    private int decompositionMode_ICU_Java(int mode) { throw new UnsupportedOperationException("needs the ICU text library"); }
+    private int decompositionMode_ICU_Java(int mode) {
+        int javaMode = mode;
+        switch (mode) {
+            case android.icu.text.Collator.NO_DECOMPOSITION:
+                javaMode = Collator.NO_DECOMPOSITION;
+                break;
+            case android.icu.text.Collator.CANONICAL_DECOMPOSITION:
+                javaMode = Collator.CANONICAL_DECOMPOSITION;
+                break;
+        }
+        return javaMode;
+    }
     // END Android-added: conversion method for decompositionMode constants.
 
     // Android-changed: improve clone() documentation.
@@ -389,7 +438,16 @@ public abstract class Collator
      */
     @Override
     public Object clone()
-    { throw new UnsupportedOperationException("needs the ICU text library"); }
+    {
+        try {
+            // Android-changed: Switched to ICU.
+            Collator clone = (Collator) super.clone();
+            clone.icuColl = (android.icu.text.Collator) icuColl.clone();
+            return clone;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
 
     /**
      * Compares the equality of two Collators.
@@ -427,7 +485,12 @@ public abstract class Collator
      * @see java.text.Collator#getInstance
      */
     protected Collator()
-    { throw new UnsupportedOperationException("needs the ICU text library"); }
+    {
+        // Android-changed: Switched to ICU.
+        // strength = TERTIARY;
+        // decmp = CANONICAL_DECOMPOSITION;
+        icuColl = android.icu.text.RuleBasedCollator.getInstance(Locale.getDefault());
+    }
 
     // Android-added: ICU Collator this delegates to.
     android.icu.text.Collator icuColl;

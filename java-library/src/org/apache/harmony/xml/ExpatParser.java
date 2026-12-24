@@ -13,14 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): reading an external entity is taken out; the engine's XML reader does not know any.
 
 package org.apache.harmony.xml;
 
 import org.xml.sax.Attributes;
 import org.xml.sax.ContentHandler;
 import org.xml.sax.DTDHandler;
-import org.xml.sax.EntityResolver;
-import org.xml.sax.InputSource;
 import org.xml.sax.Locator;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
@@ -34,7 +33,6 @@ import java.io.Reader;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
-import libcore.io.IoUtils;
 
 import dalvik.annotation.optimization.ReachabilitySensitive;
 
@@ -106,18 +104,6 @@ class ExpatParser {
             this.encoding,
             processNamespaces
         );
-    }
-
-    /**
-     * Used by {@link EntityParser}.
-     */
-    private ExpatParser(String encoding, ExpatReader xmlReader, long pointer,
-            String publicId, String systemId) {
-        this.encoding = encoding;
-        this.xmlReader = xmlReader;
-        this.pointer = pointer;
-        this.systemId = systemId;
-        this.publicId = publicId;
     }
 
     /**
@@ -247,163 +233,6 @@ class ExpatParser {
             dtdHandler.unparsedEntityDecl(name, publicId, systemId, notationName);
         }
     }
-
-    /**
-     * Handles an external entity.
-     *
-     * @param context to be passed back to Expat when we parse the entity
-     * @param publicId the publicId of the entity
-     * @param systemId the systemId of the entity
-     */
-    /*package*/ void handleExternalEntity(String context, String publicId,
-            String systemId) throws SAXException, IOException {
-        EntityResolver entityResolver = xmlReader.entityResolver;
-        if (entityResolver == null) {
-            return;
-        }
-
-        /*
-         * The spec. is terribly under-specified here. It says that if the
-         * systemId is a URL, we should try to resolve it, but it doesn't
-         * specify how to tell whether or not the systemId is a URL let alone
-         * how to resolve it.
-         *
-         * Other implementations do various dangerous things. We try to keep it
-         * simple: if the systemId parses as a URI and it's relative, we try to
-         * resolve it against the parent document's systemId. If anything goes
-         * wrong, we go with the original systemId. If crazybob had designed
-         * the API, he would have left all resolving to the EntityResolver.
-         */
-        if (this.systemId != null) {
-            try {
-                URI systemUri = new URI(systemId);
-                if (!systemUri.isAbsolute() && !systemUri.isOpaque()) {
-                    // It could be relative (or it may not be a URI at all!)
-                    URI baseUri = new URI(this.systemId);
-                    systemUri = baseUri.resolve(systemUri);
-
-                    // Replace systemId w/ resolved URI
-                    systemId = systemUri.toString();
-                }
-            } catch (Exception e) {
-                System.logI("Could not resolve '" + systemId + "' relative to"
-                        + " '" + this.systemId + "' at " + locator, e);
-            }
-        }
-
-        InputSource inputSource = entityResolver.resolveEntity(
-                publicId, systemId);
-        if (inputSource == null) {
-            /*
-             * The spec. actually says that we should try to treat systemId
-             * as a URL and download and parse its contents here, but an
-             * entity resolver can easily accomplish the same by returning
-             * new InputSource(systemId).
-             *
-             * Downloading external entities by default would result in several
-             * unwanted DTD downloads, not to mention pose a security risk
-             * when parsing untrusted XML -- see for example
-             * http://archive.cert.uni-stuttgart.de/bugtraq/2002/10/msg00421.html --
-             * so we just do nothing instead. This also enables the user to
-             * opt out of entity parsing when using
-             * {@link org.xml.sax.helpers.DefaultHandler}, something that
-             * wouldn't be possible otherwise.
-             */
-            return;
-        }
-
-        String encoding = pickEncoding(inputSource);
-        long pointer = createEntityParser(this.pointer, context);
-        try {
-            EntityParser entityParser = new EntityParser(encoding, xmlReader,
-                    pointer, inputSource.getPublicId(),
-                    inputSource.getSystemId());
-
-            parseExternalEntity(entityParser, inputSource);
-        } finally {
-            releaseParser(pointer);
-        }
-    }
-
-    /**
-     * Picks an encoding for an external entity. Defaults to UTF-8.
-     */
-    private String pickEncoding(InputSource inputSource) {
-        Reader reader = inputSource.getCharacterStream();
-        if (reader != null) {
-            return CHARACTER_ENCODING;
-        }
-
-        String encoding = inputSource.getEncoding();
-        return encoding == null ? DEFAULT_ENCODING : encoding;
-    }
-
-    /**
-     * Parses the the external entity provided by the input source.
-     */
-    private void parseExternalEntity(ExpatParser entityParser,
-            InputSource inputSource) throws IOException, SAXException {
-        /*
-         * Expat complains if the external entity isn't wrapped with a root
-         * element so we add one and ignore it later on during parsing.
-         */
-
-        // Try the character stream.
-        Reader reader = inputSource.getCharacterStream();
-        if (reader != null) {
-            try {
-                entityParser.append("<externalEntity>");
-                entityParser.parseFragment(reader);
-                entityParser.append("</externalEntity>");
-            } finally {
-                IoUtils.closeQuietly(reader);
-            }
-            return;
-        }
-
-        // Try the byte stream.
-        InputStream in = inputSource.getByteStream();
-        if (in != null) {
-            try {
-                entityParser.append("<externalEntity>"
-                        .getBytes(entityParser.encoding));
-                entityParser.parseFragment(in);
-                entityParser.append("</externalEntity>"
-                        .getBytes(entityParser.encoding));
-            } finally {
-                IoUtils.closeQuietly(in);
-            }
-            return;
-        }
-
-        // Make sure we use the user-provided systemId.
-        String systemId = inputSource.getSystemId();
-        if (systemId == null) {
-            // TODO: We could just try our systemId here.
-            throw new ParseException("No input specified.", locator);
-        }
-
-        // Try the system id.
-        in = openUrl(systemId);
-        try {
-            entityParser.append("<externalEntity>"
-                    .getBytes(entityParser.encoding));
-            entityParser.parseFragment(in);
-            entityParser.append("</externalEntity>"
-                    .getBytes(entityParser.encoding));
-        } finally {
-            IoUtils.closeQuietly(in);
-        }
-    }
-
-    /**
-     * Creates a native entity parser.
-     *
-     * @param parentPointer pointer to parent Expat parser
-     * @param context passed to {@link #handleExternalEntity}
-     * @return pointer to native parser
-     */
-    private static native long createEntityParser(long parentPointer, String context);
 
     /**
      * Appends part of an XML document. This parser will parse the given XML to
@@ -773,51 +602,6 @@ class ExpatParser {
             IOException ioe = new IOException("Couldn't open " + url);
             ioe.initCause(e);
             throw ioe;
-        }
-    }
-
-    /**
-     * Parses an external entity.
-     */
-    private static class EntityParser extends ExpatParser {
-
-        @UnsupportedAppUsage
-        private int depth = 0;
-
-        private EntityParser(String encoding, ExpatReader xmlReader,
-                long pointer, String publicId, String systemId) {
-            super(encoding, xmlReader, pointer, publicId, systemId);
-        }
-
-        @Override
-        void startElement(String uri, String localName, String qName,
-                long attributePointer, int attributeCount) throws SAXException {
-            /*
-             * Skip topmost element generated by our workaround in
-             * {@link #handleExternalEntity}.
-             */
-            if (depth++ > 0) {
-                super.startElement(uri, localName, qName, attributePointer,
-                        attributeCount);
-            }
-        }
-
-        @Override
-        void endElement(String uri, String localName, String qName)
-                throws SAXException {
-            if (--depth > 0) {
-                super.endElement(uri, localName, qName);
-            }
-        }
-
-        @Override
-        @SuppressWarnings("FinalizeDoesntCallSuperFinalize")
-        protected synchronized void finalize() throws Throwable {
-            /*
-             * Don't release our native resources. We do so explicitly in
-             * {@link #handleExternalEntity} and we don't want to release the
-             * parsing context--our parent is using it.
-             */
         }
     }
 }

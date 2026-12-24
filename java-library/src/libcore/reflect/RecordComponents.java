@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): of() is Class.getRecordComponents0(), because Class is not part of the library.
+
 package libcore.reflect;
 
 import dalvik.annotation.Signature;
@@ -21,6 +23,7 @@ import dalvik.annotation.Signature;
 import libcore.util.EmptyArray;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.RecordComponent;
 
 /**
  * Mirror of the data structure specified in {@link dalvik.annotation.Record}. But annotation type
@@ -53,6 +56,30 @@ public final class RecordComponents {
         componentNames = readElement("componentNames", String[].class);
         componentTypes = readElement("componentTypes", Class[].class);
         componentSignatures = readElement("componentSignatures", Signature[].class);
+    }
+
+    public static RecordComponent[] of(Class<?> declaringClass) {
+        RecordComponents libcoreComponents = new RecordComponents(declaringClass);
+
+        // Every component should have a type and a name.
+        String[] names = libcoreComponents.getNames();
+        Class<?>[] types = libcoreComponents.getTypes();
+        if (names == null || types == null) {
+            // Return non-null array as per getRecordComponent() javadoc if isRecord()
+            // returns true.
+            return new RecordComponent[0];
+        }
+
+        // class_linker.cc should verify that names and types have the same length, or otherwise,
+        // the class isn't loaded.
+        int size = Math.min(names.length, types.length);
+        RecordComponent[] components = new RecordComponent[size];
+        for (int i = 0; i < size; i++) {
+            String name = names[i];
+            Class<?> type = types[i];
+            components[i] = new RecordComponent(declaringClass, name, type, libcoreComponents, i);
+        }
+        return components;
     }
 
     private <T> T[] readElement(String name, Class<T[]> array_class) {

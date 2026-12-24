@@ -9,6 +9,7 @@ use crate::guest_filesystem::{canonical_guest_path, ResolvedGuestPath};
 
 const IO_EXCEPTION: &str = "Ljava/io/IOException;";
 const LONGEST_NAME: i64 = 255;
+const EVERYONE_WRITES: u32 = 0o222;
 
 pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
     // cite: libcore UnixFileSystem_md.c#canonicalize0, getBooleanAttributes0, getLastModifiedTime0, setPermission0, createFileExclusively0, list0, createDirectory0, setLastModifiedTime0, setReadOnly0, getSpace0, getNameMax0, initIDs
@@ -26,7 +27,9 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
                 truth(path.is_some_and(|path| path.mkdir().is_ok()))
             },
             "setLastModifiedTime0" "(Ljava/io/File;J)Z" => set_last_modified,
-            "setReadOnly0" "(Ljava/io/File;)Z" => |_| truth(false),
+            "setReadOnly0" "(Ljava/io/File;)Z" => |call| {
+                truth(change_mode(call, |mode| mode & !EVERYONE_WRITES))
+            },
             "getSpace0" "(Ljava/io/File;I)J" => space,
             "getNameMax0" "(Ljava/lang/String;)J" => |_| long(LONGEST_NAME),
             "initIDs" "()V" => |_| Ok(Some(DexExecutionResult::Void)),
@@ -111,15 +114,27 @@ fn set_last_modified(call: &mut FrameworkCall<'_>) -> HandlerResult {
     }))
 }
 
-// cite: libcore FileSystem.java#ACCESS_EXECUTE
+fn change_mode(call: &FrameworkCall<'_>, change: impl Fn(u32) -> u32) -> bool {
+    let changed = resolved(call, ExternalStorageAccess::Write)
+        .map(|path| path.mode().and_then(|mode| path.set_mode(change(mode))));
+    matches!(changed, Some(Ok(())))
+}
+
+// cite: libcore FileSystem.java#ACCESS_READ, ACCESS_WRITE, ACCESS_EXECUTE
 fn set_permission(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    const EXECUTE: i32 = 1;
-    let Some([_, _, DexValue::Int(access), DexValue::Int(enable), _]) = call.args() else {
+    let Some([_, _, DexValue::Int(access), DexValue::Int(enable), DexValue::Int(owner_only)]) =
+        call.args()
+    else {
         return Ok(None);
     };
-    let exists =
-        resolved(call, ExternalStorageAccess::Write).is_some_and(|path| path.metadata().is_ok());
-    truth(exists && *enable != 0 && access & EXECUTE == 0)
+    let bits = *access as u32 * if *owner_only != 0 { 0o100 } else { 0o111 };
+    truth(change_mode(call, |mode| {
+        if *enable != 0 {
+            mode | bits
+        } else {
+            mode & !bits
+        }
+    }))
 }
 
 fn create_file(call: &mut FrameworkCall<'_>) -> HandlerResult {

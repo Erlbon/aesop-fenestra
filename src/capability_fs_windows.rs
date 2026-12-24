@@ -24,6 +24,10 @@ const PINNED_DIRECTORY_SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
 const DIRECTORY_ACCESS: u32 =
     FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
 
+const READ: u32 = 0o400;
+const WRITE: u32 = 0o200;
+const EXECUTE: u32 = 0o100;
+
 #[derive(Debug, Clone)]
 pub struct Directory {
     inner: Arc<PinnedDirectory>,
@@ -128,12 +132,9 @@ impl Directory {
                         .and_then(|directory| directory_access(directory.path(), write))
                 } else {
                     let mut options = OpenOptions::new();
-                    if write {
-                        options.write(true);
-                    } else {
-                        options.read(true);
-                    }
-                    open_leaf_file(&path, &mut options).map(|_| ())
+                    options.write(write).read(!write);
+                    let wanted = if write { WRITE } else { READ };
+                    open_leaf_file(&path, &mut options, wanted).map(|_| ())
                 }
             }
         };
@@ -155,7 +156,7 @@ impl Directory {
 
     pub fn open_read(&self, components: &[CString]) -> io::Result<File> {
         let parent = self.parent(components)?;
-        open_leaf_file(&parent.path()?, OpenOptions::new().read(true))
+        open_leaf_file(&parent.path()?, OpenOptions::new().read(true), READ)
     }
 
     pub fn read(&self, components: &[CString]) -> io::Result<Vec<u8>> {
@@ -167,7 +168,9 @@ impl Directory {
 
     pub fn open_truncate(&self, components: &[CString]) -> io::Result<File> {
         let parent = self.parent(components)?;
-        let file = open_leaf_file(&parent.path()?, OpenOptions::new().write(true).create(true))?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true);
+        let file = open_leaf_file(&parent.path()?, &mut options, WRITE)?;
         file.set_len(0)?;
         Ok(file)
     }
@@ -176,20 +179,41 @@ impl Directory {
         let parent = self.parent(components)?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true);
-        open_leaf_file(&parent.path()?, &mut options)
+        open_leaf_file(&parent.path()?, &mut options, WRITE)
     }
 
     pub fn open_append(&self, components: &[CString]) -> io::Result<File> {
         let parent = self.parent(components)?;
-        open_leaf_file(&parent.path()?, OpenOptions::new().append(true))
+        open_leaf_file(&parent.path()?, OpenOptions::new().append(true), WRITE)
     }
 
     pub fn create_new(&self, components: &[CString]) -> io::Result<File> {
         let parent = self.parent(components)?;
-        open_leaf_file(
-            &parent.path()?,
-            OpenOptions::new().write(true).create_new(true),
-        )
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        open_leaf_file(&parent.path()?, &mut options, WRITE)
+    }
+
+    pub fn mode(&self, components: &[CString]) -> io::Result<u32> {
+        mode_of(&self.host_path(components)?)
+    }
+
+    pub fn set_mode(&self, components: &[CString], mode: u32) -> io::Result<()> {
+        let path = self.host_path(components)?;
+        let metadata = fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            return Err(symlink_error());
+        }
+        let mut stream = File::create(mode_stream(&path))?;
+        write!(stream, "{mode:o}")?;
+        stream.set_modified(metadata.modified()?)
+    }
+
+    fn host_path(&self, components: &[CString]) -> io::Result<PathBuf> {
+        match self.target(components)? {
+            Target::Directory(directory) => Ok(directory.path().to_path_buf()),
+            Target::Leaf(parent) => parent.path(),
+        }
     }
 
     pub fn mkdir(&self, components: &[CString]) -> io::Result<()> {
@@ -397,7 +421,32 @@ fn open_pinned_directory(path: &Path) -> io::Result<File> {
     Ok(handle)
 }
 
-fn open_leaf_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+fn mode_stream(path: &Path) -> PathBuf {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":mode");
+    PathBuf::from(stream)
+}
+
+fn mode_of(path: &Path) -> io::Result<u32> {
+    let stored = fs::read_to_string(mode_stream(path))
+        .ok()
+        .and_then(|mode| u32::from_str_radix(&mode, 8).ok());
+    match stored {
+        Some(mode) => Ok(mode),
+        None if fs::symlink_metadata(path)?.is_dir() => Ok(READ | WRITE | EXECUTE),
+        None => Ok(READ | WRITE),
+    }
+}
+
+fn check_mode(path: &Path, wanted: u32) -> io::Result<()> {
+    if mode_of(path).is_ok_and(|mode| mode & wanted == 0) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+fn open_leaf_file(path: &Path, options: &mut OpenOptions, wanted: u32) -> io::Result<File> {
+    check_mode(path, wanted)?;
     let file = options
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
@@ -408,6 +457,7 @@ fn open_leaf_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
 }
 
 fn directory_access(path: &Path, write: bool) -> io::Result<()> {
+    check_mode(path, if write { WRITE } else { READ })?;
     let access = if write {
         FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE
     } else {
@@ -576,7 +626,11 @@ fn create_temporary(parent: &Directory, destination: &CStr) -> io::Result<(PathB
         ))
         .expect("generated temporary filename has no NUL");
         let path = parent.child_path(&name)?;
-        match open_leaf_file(&path, OpenOptions::new().write(true).create_new(true)) {
+        match open_leaf_file(
+            &path,
+            OpenOptions::new().write(true).create_new(true),
+            WRITE,
+        ) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),

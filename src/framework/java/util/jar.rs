@@ -14,7 +14,7 @@ const VERIFIER: &str = "Ljava/util/jar/JarVerifier;";
 const JAR_FILE_ENTRY: &str = "Ljava/util/jar/JarFile$JarFileEntry;";
 const DEBUG: &str = "Lsun/security/util/Debug;";
 
-// cite: libcore JarVerifier.java#JarVerifier, beginEntry, update, doneWithMeta, nothingToVerify, getCerts, getCodeSigners, VerifierStream
+// cite: libcore JarVerifier.java#JarVerifier, beginEntry, update, doneWithMeta, nothingToVerify, getCerts, getCodeSigners, isTrustedManifestEntry, VerifierStream
 // cite: libcore ManifestEntryVerifier.java#ManifestEntryVerifier
 // cite: libcore SignatureFileVerifier.java#isBlockOrSF
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -37,6 +37,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             "update" "(I[BIILsun/security/util/ManifestEntryVerifier;)V" => nothing,
             "doneWithMeta" "()V" => nothing,
             "nothingToVerify" "()Z" => |_| Ok(Some(DexExecutionResult::Int(0))),
+            "isTrustedManifestEntry" "(Ljava/lang/String;)Z" => |_| Ok(Some(DexExecutionResult::Int(1))),
             "getCerts" "(Ljava/util/jar/JarFile;Ljava/util/jar/JarEntry;)[Ljava/security/cert/Certificate;" => certificates,
             "getCodeSigners" "(Ljava/util/jar/JarFile;Ljava/util/jar/JarEntry;)[Ljava/security/CodeSigner;" => code_signers,
         ],

@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): attributes relative to an open folder are taken out.
 
 package sun.nio.fs;
 
@@ -78,16 +79,6 @@ class UnixFileAttributes
     static UnixFileAttributes get(int fd) throws UnixException {
         UnixFileAttributes attrs = new UnixFileAttributes();
         UnixNativeDispatcher.fstat(fd, attrs);
-        return attrs;
-    }
-
-    // get the UnixFileAttributes for a given file, relative to open directory
-    static UnixFileAttributes get(int dfd, UnixPath path, boolean followLinks)
-        throws UnixException
-    {
-        UnixFileAttributes attrs = new UnixFileAttributes();
-        int flag = (followLinks) ? 0 : UnixConstants.AT_SYMLINK_NOFOLLOW;
-        UnixNativeDispatcher.fstatat(dfd, path.asByteArray(), flag, attrs);
         return attrs;
     }
 

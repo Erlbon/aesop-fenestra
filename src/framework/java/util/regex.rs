@@ -18,6 +18,7 @@ use crate::framework::{
     FrameworkCall, FrameworkClassSpec, HandlerResult, MethodSpec, ACC_ABSTRACT, ACC_FINAL,
     ACC_INTERFACE, ACC_PUBLIC,
 };
+use crate::icu;
 
 const MATCHER: &str = "Ljava/util/regex/Matcher;";
 const IMMUTABLE_MATCH_RESULT: &str = "Ljava/util/regex/Matcher$ImmutableMatchResult;";
@@ -342,24 +343,54 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
-fn pattern_compile(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+// cite: libcore PatternSyntaxException.java#PatternSyntaxException
+pub(crate) fn refused_pattern(
+    call: &FrameworkCall<'_>,
+    pattern: &DexValue,
+    flags: i32,
+) -> HandlerResult {
+    const SEEN_BY_ICU: i32 = 0x01 | 0x02 | 0x04 | 0x08 | 0x20;
+    let Some(text) = call.vm().string_text(pattern) else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .regex_pattern_compile(invocation)
-        .map(DexExecutionResult::Value))
+    let (description, index) = match icu::pattern_error(&text, flags & SEEN_BY_ICU) {
+        Some(error) => (error.description, error.index),
+        None if icu::is_available() => return Ok(None),
+        None => ("Syntax error in regexp pattern", -1),
+    };
+    let exception = call.vm().new_java_object(
+        "Ljava/util/regex/PatternSyntaxException;",
+        &["Ljava/lang/String;", "Ljava/lang/String;", "I"],
+        &[
+            DexValue::String(description.into()),
+            pattern.clone(),
+            DexValue::Int(index),
+        ],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Throw(exception)))
+}
+
+fn pattern_compile(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(invocation), Some(pattern)) = (call.invocation(), call.arg(0)) else {
+        return Ok(None);
+    };
+    match call.vm().regex_pattern_compile(invocation) {
+        Some(compiled) => Ok(Some(DexExecutionResult::Value(compiled))),
+        None => refused_pattern(call, pattern, 0),
+    }
 }
 
 fn pattern_compile_with_flags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(invocation), Some([pattern, DexValue::Int(flags)])) =
+        (call.invocation(), call.args())
+    else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .regex_pattern_compile_with_flags(invocation)
-        .map(DexExecutionResult::Value))
+    match call.vm().regex_pattern_compile_with_flags(invocation) {
+        Some(compiled) => Ok(Some(DexExecutionResult::Value(compiled))),
+        None => refused_pattern(call, pattern, *flags),
+    }
 }
 
 fn pattern_quote(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

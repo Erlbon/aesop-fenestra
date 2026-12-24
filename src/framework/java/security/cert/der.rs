@@ -100,19 +100,33 @@ fn general_names(content: &[u8]) -> Vec<GeneralName> {
     names
 }
 
-// cite: libcore Certificate.java#getPublicKey
-pub(crate) fn subject_public_key_info(certificate: &[u8]) -> Option<&[u8]> {
+fn field_of_certificate(certificate: &[u8], index: usize) -> Option<&[u8]> {
     let (outer, _) = read_tlv(certificate)?;
     let (tbs, _) = read_tlv(outer.content)?;
     let mut rest = tbs.content;
     if rest.first() == Some(&0xa0) {
         rest = read_tlv(rest)?.1;
     }
-    for _ in 0..5 {
+    for _ in 0..index {
         rest = read_tlv(rest)?.1;
     }
     let (_, after) = read_tlv(rest)?;
     Some(&rest[..rest.len() - after.len()])
+}
+
+// cite: libcore X509Certificate.java#getIssuerX500Principal
+pub(crate) fn issuer_name(certificate: &[u8]) -> Option<&[u8]> {
+    field_of_certificate(certificate, 2)
+}
+
+// cite: libcore X509Certificate.java#getSubjectX500Principal
+pub(crate) fn subject_name(certificate: &[u8]) -> Option<&[u8]> {
+    field_of_certificate(certificate, 4)
+}
+
+// cite: libcore Certificate.java#getPublicKey
+pub(crate) fn subject_public_key_info(certificate: &[u8]) -> Option<&[u8]> {
+    field_of_certificate(certificate, 5)
 }
 
 // cite: libcore X509Certificate.java#getSubjectAlternativeNames

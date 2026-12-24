@@ -6,7 +6,10 @@ use crate::framework::java::lang::floating_decimal::{java_double_to_string, java
 use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::net::errors::throw;
 use crate::framework::java::nio::charset_coding;
-use crate::framework::java::text::impls as java_text;
+use crate::framework::java::text::impls::{
+    self as java_text, cached_regex, regex_replace_all, translate_java_regex_quoting,
+};
+use crate::framework::java::util::regex::refused_pattern;
 use crate::framework::java_calls::export;
 use crate::framework::{
     methods, FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind,
@@ -1115,10 +1118,10 @@ fn string_replace_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     ) else {
         return Ok(None);
     };
-    Ok(
-        crate::framework::java::text::impls::regex_replace_all(&text, &pattern, &replacement)
-            .map(|result| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(result)))),
-    )
+    match regex_replace_all(&text, &pattern, &replacement) {
+        Some(result) => Ok(Some(string_result(result))),
+        None => refused_pattern(call, pattern_arg, 0),
+    }
 }
 
 fn string_matches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1131,11 +1134,16 @@ fn string_matches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     ) else {
         return Ok(None);
     };
-    let anchored = format!("^(?:{pattern})$");
-    let matched = regex::Regex::new(&anchored)
-        .map(|re| re.is_match(&text))
-        .unwrap_or(false);
-    Ok(Some(DexExecutionResult::Int(i32::from(matched))))
+    let translated = translate_java_regex_quoting(&pattern);
+    let whole =
+        cached_regex(&translated).and_then(|_| cached_regex(&format!("\\A(?:{translated})\\z")));
+    match whole {
+        Some(regex) => Ok(regex
+            .is_match(&text)
+            .ok()
+            .map(|matched| DexExecutionResult::Int(i32::from(matched)))),
+        None => refused_pattern(call, pattern_arg, 0),
+    }
 }
 
 // cite: libcore String.java#replace
@@ -1543,13 +1551,13 @@ fn string_last_index_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 }
 
 fn string_split(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(invocation), Some(pattern)) = (call.invocation(), call.arg(1)) else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .string_split(invocation)
-        .map(DexExecutionResult::Value))
+    match call.vm().string_split(invocation) {
+        Some(parts) => Ok(Some(DexExecutionResult::Value(parts))),
+        None => refused_pattern(call, pattern, 0),
+    }
 }
 
 fn string_replace_chars(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -2034,6 +2042,12 @@ fn string_replace_first(call: &mut FrameworkCall<'_>) -> HandlerResult {
         return Ok(None);
     };
     let (vm, depth) = (call.vm(), call.depth());
+    let compiled = vm
+        .string_text(pattern)
+        .and_then(|pattern| cached_regex(&translate_java_regex_quoting(&pattern)));
+    if compiled.is_none() {
+        return refused_pattern(call, pattern, 0);
+    }
     let pattern = std::slice::from_ref(pattern);
     let pattern = vm.call_java_static(PATTERN, "compile", &[STRING], PATTERN, pattern, depth)?;
     let types = ["Ljava/lang/CharSequence;"];

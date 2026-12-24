@@ -23,11 +23,12 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): without the code for a SecurityManager, which Android does not have.
+
 package sun.nio.ch;
 
 import java.util.concurrent.*;
 import java.security.AccessController;
-import java.security.PrivilegedAction;
 import sun.security.action.GetPropertyAction;
 
 /**
@@ -71,31 +72,11 @@ public class ThreadPool {
     }
 
     static ThreadFactory defaultThreadFactory() {
-        // BEGIN Android-changed: System.getSecurityManager always returns null.
-        /*
-        if (System.getSecurityManager() == null) {
-            return (Runnable r) -> {
-                Thread t = new Thread(r);
-                t.setDaemon(true);
-                return t;
-            };
-        } else {
-            return (Runnable r) -> {
-                PrivilegedAction<Thread> action = () -> {
-                    Thread t = new sun.misc.InnocuousThread(r);
-                    t.setDaemon(true);
-                    return t;
-               };
-               return AccessController.doPrivileged(action);
-           };
-        }
-        */
         return (Runnable r) -> {
             Thread t = new Thread(r);
             t.setDaemon(true);
             return t;
         };
-        // END Android-changed: System.getSecurityManager always returns null.
     }
 
     private static class DefaultThreadPoolHolder {

@@ -8,12 +8,28 @@ pub(crate) struct Inflating {
     pub(crate) stream: flate2::Decompress,
     pub(crate) zlib_header: bool,
     pub(crate) adler: u32,
+    pub(crate) first_byte: u8,
+    pub(crate) dictionary: InflatingDictionary,
+}
+
+pub(crate) enum InflatingDictionary {
+    Unused,
+    ReadingId(Vec<u8>),
+    Wanted,
+    Given,
+    ReadingChecksum(Vec<u8>),
+    Finished,
 }
 
 pub(crate) struct Deflating {
     pub(crate) stream: flate2::Compress,
+    pub(crate) level: flate2::Compression,
     pub(crate) zlib_header: bool,
     pub(crate) adler: u32,
+    pub(crate) dictionary: Vec<u8>,
+    pub(crate) own_header: bool,
+    pub(crate) waiting: Vec<u8>,
+    pub(crate) ended: bool,
 }
 
 pub(crate) struct ZipContents {

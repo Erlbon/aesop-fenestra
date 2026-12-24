@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): getFileStores is always empty, as the library itself answers where the table of mounted file systems cannot be read.
 
 package sun.nio.fs;
 
@@ -167,83 +168,6 @@ abstract class UnixFileSystem
         };
     }
 
-    /**
-     * Returns object to iterate over entries in mounttab or equivalent
-     */
-    abstract Iterable<UnixMountEntry> getMountEntries();
-
-    /**
-     * Returns a FileStore to represent the file system for the given mount
-     * mount.
-     */
-    abstract FileStore getFileStore(UnixMountEntry entry) throws IOException;
-
-    /**
-     * Iterator returned by getFileStores method.
-     */
-    private class FileStoreIterator implements Iterator<FileStore> {
-        private final Iterator<UnixMountEntry> entries;
-        private FileStore next;
-
-        FileStoreIterator() {
-            this.entries = getMountEntries().iterator();
-        }
-
-        private FileStore readNext() {
-            assert Thread.holdsLock(this);
-            for (;;) {
-                if (!entries.hasNext())
-                    return null;
-                UnixMountEntry entry = entries.next();
-
-                // skip entries with the "ignore" option
-                if (entry.isIgnored())
-                    continue;
-
-                // check permission to read mount point
-                SecurityManager sm = System.getSecurityManager();
-                if (sm != null) {
-                    try {
-                        sm.checkRead(Util.toString(entry.dir()));
-                    } catch (SecurityException x) {
-                        continue;
-                    }
-                }
-                try {
-                    return getFileStore(entry);
-                } catch (IOException ignore) {
-                    // ignore as per spec
-                }
-            }
-        }
-
-        @Override
-        public synchronized boolean hasNext() {
-            if (next != null)
-                return true;
-            next = readNext();
-            return next != null;
-        }
-
-        @Override
-        public synchronized FileStore next() {
-            if (next == null)
-                next = readNext();
-            if (next == null) {
-                throw new NoSuchElementException();
-            } else {
-                FileStore result = next;
-                next = null;
-                return result;
-            }
-        }
-
-        @Override
-        public void remove() {
-            throw new UnsupportedOperationException();
-        }
-    }
-
     @Override
     public final Iterable<FileStore> getFileStores() {
         SecurityManager sm = System.getSecurityManager();
@@ -254,11 +178,7 @@ abstract class UnixFileSystem
                 return Collections.emptyList();
             }
         }
-        return new Iterable<FileStore>() {
-            public Iterator<FileStore> iterator() {
-                return new FileStoreIterator();
-            }
-        };
+        return Collections.emptyList();
     }
 
     @Override

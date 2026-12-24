@@ -22,15 +22,14 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): a direct buffer is read through its functions in place of its raw address, which the engine does not have.
 package java.util.zip;
 
-import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 import jdk.internal.misc.Unsafe;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
-import sun.nio.ch.DirectBuffer;
 
 /**
  * A class that can be used to compute the CRC-32C of a data stream.
@@ -171,14 +170,7 @@ public final class CRC32C implements Checksum {
             return;
         }
 
-        if (buffer.isDirect()) {
-            try {
-                crc = updateDirectByteBuffer(crc, ((DirectBuffer) buffer).address(),
-                        pos, limit);
-            } finally {
-                Reference.reachabilityFence(buffer);
-            }
-        } else if (buffer.hasArray()) {
+        if (buffer.hasArray()) {
             crc = updateBytes(crc, buffer.array(), pos + buffer.arrayOffset(),
                               limit + buffer.arrayOffset());
         } else {
@@ -278,69 +270,6 @@ public final class CRC32C implements Checksum {
         // Tail
         for (; off < end; off++) {
             crc = (crc >>> 8) ^ byteTable[(crc ^ b[off]) & 0xFF];
-        }
-
-        return crc;
-    }
-
-    /**
-     * Updates the CRC-32C checksum reading from the specified address.
-     */
-    @IntrinsicCandidate
-    private static int updateDirectByteBuffer(int crc, long address,
-                                              int off, int end) {
-
-        // Do only byte reads for arrays so short they can't be aligned
-        if (end - off >= 8) {
-
-            // align on 8 bytes
-            int alignLength = (8 - (int) ((address + off) & 0x7)) & 0x7;
-            for (int alignEnd = off + alignLength; off < alignEnd; off++) {
-                crc = (crc >>> 8)
-                        ^ byteTable[(crc ^ UNSAFE.getByte(address + off)) & 0xFF];
-            }
-
-            if (ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN) {
-                crc = Integer.reverseBytes(crc);
-            }
-
-            // slicing-by-8
-            for (; off <= (end - Long.BYTES); off += Long.BYTES) {
-                // Always reading two ints as reading a long followed by
-                // shifting and casting was slower.
-                int firstHalf = UNSAFE.getInt(address + off);
-                int secondHalf = UNSAFE.getInt(address + off + Integer.BYTES);
-                crc ^= firstHalf;
-                if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
-                    crc = byteTable7[crc & 0xFF]
-                            ^ byteTable6[(crc >>> 8) & 0xFF]
-                            ^ byteTable5[(crc >>> 16) & 0xFF]
-                            ^ byteTable4[crc >>> 24]
-                            ^ byteTable3[secondHalf & 0xFF]
-                            ^ byteTable2[(secondHalf >>> 8) & 0xFF]
-                            ^ byteTable1[(secondHalf >>> 16) & 0xFF]
-                            ^ byteTable0[secondHalf >>> 24];
-                } else { // ByteOrder.BIG_ENDIAN
-                    crc = byteTable0[secondHalf & 0xFF]
-                            ^ byteTable1[(secondHalf >>> 8) & 0xFF]
-                            ^ byteTable2[(secondHalf >>> 16) & 0xFF]
-                            ^ byteTable3[secondHalf >>> 24]
-                            ^ byteTable4[crc & 0xFF]
-                            ^ byteTable5[(crc >>> 8) & 0xFF]
-                            ^ byteTable6[(crc >>> 16) & 0xFF]
-                            ^ byteTable7[crc >>> 24];
-                }
-            }
-
-            if (ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN) {
-                crc = Integer.reverseBytes(crc);
-            }
-        }
-
-        // Tail
-        for (; off < end; off++) {
-            crc = (crc >>> 8)
-                    ^ byteTable[(crc ^ UNSAFE.getByte(address + off)) & 0xFF];
         }
 
         return crc;

@@ -3,6 +3,16 @@ use crate::framework::prelude::*;
 pub(crate) const APP_CLASS_LOADER: &str = "Ljava/lang/ClassLoader;.app";
 pub(crate) const BOOT_CLASS_LOADER: &str = "Ljava/lang/ClassLoader;.bootstrap";
 const SERIALIZATION_COPY_KEY: &str = "serialization:";
+const SERIALIZATION_MEMBERS: [&str; 7] = [
+    "serialVersionUID",
+    "serialPersistentFields",
+    "writeObject",
+    "readObject",
+    "readObjectNoData",
+    "writeReplace",
+    "readResolve",
+];
+const OBJECT_ARRAY: &str = "[Ljava/lang/Object;";
 
 pub(crate) fn class_reference(descriptor: &str) -> DexValue {
     DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
@@ -716,7 +726,9 @@ impl dyn FrameworkVm + '_ {
 
         let Some(field) = reflect_bootstrap_field(descriptor, field_name) else {
             // cite: libcore Buffer.java#Buffer
-            return (descriptor == "Ljava/nio/Buffer;").then(|| {
+            let absent = descriptor == "Ljava/nio/Buffer;"
+                || framework_class_never_has(descriptor, field_name);
+            return absent.then(|| {
                 DexExecutionResult::Throw(self.allocate_generated_exception(
                     DexGeneratedException {
                         class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
@@ -995,7 +1007,7 @@ impl dyn FrameworkVm + '_ {
         let object = self.allocate_object(annotation.type_descriptor.clone());
         let object_key = map_identity_key(&object);
         for element in &annotation.elements {
-            let value = self.annotation_element_dex_value(&element.value)?;
+            let value = self.annotation_element_dex_value(&element.value, OBJECT_ARRAY)?;
             self.insert_annotation_element(object_key.clone(), element.name.clone(), value);
         }
         // cite: art dex_file_annotations.cc#GetAnnotationValue, ProcessAnnotationValue (an element
@@ -1008,7 +1020,7 @@ impl dyn FrameworkVm + '_ {
             {
                 continue;
             }
-            if let Some(value) = self.annotation_element_dex_value(&default.value) {
+            if let Some(value) = self.annotation_element_dex_value(&default.value, OBJECT_ARRAY) {
                 self.insert_annotation_element(object_key.clone(), default.name, value);
             }
         }
@@ -1041,7 +1053,34 @@ impl dyn FrameworkVm + '_ {
         Vec::new()
     }
 
-    fn annotation_element_dex_value(&self, value: &DexAnnotationValue) -> Option<DexValue> {
+    // cite: libcore Class.java#getRecordAnnotationElement
+    // cite: art java_lang_Class.cc#Class_getRecordAnnotationElement
+    pub(crate) fn record_annotation_element(
+        &self,
+        descriptor: &str,
+        name: &str,
+        array_descriptor: &str,
+    ) -> Option<DexValue> {
+        let loaded_class = self.load_class(descriptor)?;
+        let annotations = self.dex_files()[loaded_class.dex_file_index]
+            .class_annotations(&loaded_class.class_def)
+            .ok()?;
+        let element = annotations
+            .iter()
+            .filter(|annotation| annotation.type_descriptor == "Ldalvik/annotation/Record;")
+            .flat_map(|annotation| &annotation.elements)
+            .find(|element| element.name == name);
+        match element {
+            Some(element) => self.annotation_element_dex_value(&element.value, array_descriptor),
+            None => Some(DexValue::Null),
+        }
+    }
+
+    fn annotation_element_dex_value(
+        &self,
+        value: &DexAnnotationValue,
+        array_descriptor: &str,
+    ) -> Option<DexValue> {
         match value {
             DexAnnotationValue::Int(value) => Some(DexValue::Int(*value)),
             DexAnnotationValue::Long(value) => Some(DexValue::Long(*value)),
@@ -1058,10 +1097,10 @@ impl dyn FrameworkVm + '_ {
             DexAnnotationValue::Array(values) => {
                 let values = values
                     .iter()
-                    .map(|value| self.annotation_element_dex_value(value))
+                    .map(|value| self.annotation_element_dex_value(value, &array_descriptor[1..]))
                     .collect::<Option<Vec<DexValue>>>()?;
 
-                Some(self.allocate_filled_array("[Ljava/lang/Object;".to_owned(), values))
+                Some(self.allocate_filled_array(array_descriptor.to_owned(), values))
             }
             // cite: art dex_file_annotations.cc#ProcessAnnotationValue (kEnum reads the static field)
             DexAnnotationValue::Enum(field) => {
@@ -1072,9 +1111,14 @@ impl dyn FrameworkVm + '_ {
                 }
                 self.enum_value_by_name(&field.class_descriptor, &field.name)
             }
-            DexAnnotationValue::Annotation(_)
-            | DexAnnotationValue::Method(_)
-            | DexAnnotationValue::Unsupported { .. } => None,
+            DexAnnotationValue::Annotation(annotation) => {
+                self.annotation_instance(&DexAnnotation {
+                    visibility: DEX_VISIBILITY_RUNTIME,
+                    type_descriptor: annotation.type_descriptor.clone(),
+                    elements: annotation.elements.clone(),
+                })
+            }
+            DexAnnotationValue::Method(_) | DexAnnotationValue::Unsupported { .. } => None,
         }
     }
 
@@ -1545,7 +1589,9 @@ impl dyn FrameworkVm + '_ {
             )));
         }
 
-        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor) {
+        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor)
+            && !framework_class_never_has(class_descriptor, name)
+        {
             return None;
         }
         Some(self.no_such_method(class_descriptor, name, &parameters))
@@ -1786,22 +1832,10 @@ impl dyn FrameworkVm + '_ {
             }
             initial_arguments.push(receiver.clone());
         }
-        for (parameter, argument) in parameters.iter().zip(arguments) {
-            if parameter.len() == 1 {
-                let parameter_field = DexFieldId {
-                    class_descriptor: String::new(),
-                    name: String::new(),
-                    type_descriptor: parameter.clone(),
-                };
-                let Some(unboxed) = self.unbox_reflected_field_value(&parameter_field, &argument)
-                else {
-                    return Ok(None);
-                };
-                initial_arguments.push(unboxed);
-            } else {
-                initial_arguments.push(argument);
-            }
-        }
+        let Some(arguments) = self.unbox_reflected_arguments(&parameters, arguments) else {
+            return Ok(None);
+        };
+        initial_arguments.extend(arguments);
 
         if let Some(exception) =
             self.initialize_declaring_class(class_descriptor, &invocation.arguments[0], depth)?
@@ -1961,6 +1995,14 @@ impl dyn FrameworkVm + '_ {
                 parameters.len()
             )));
         }
+        let arguments = self
+            .unbox_reflected_arguments(&parameters, arguments)
+            .ok_or_else(|| {
+                FenestraError::new(format!(
+                    "Constructor.newInstance arguments do not match the parameter types\nconstructor: {}\narguments: {}",
+                    invocation.arguments[0], invocation.arguments[1]
+                ))
+            })?;
 
         let constructor_method = DexMethodId {
             class_descriptor: class_descriptor.to_owned(),
@@ -2109,9 +2151,15 @@ impl dyn FrameworkVm + '_ {
         }
 
         let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
+        let mut constructors = Vec::new();
+        if !descriptor.starts_with('L') {
+            return Some(self.allocate_filled_array(
+                "[Ljava/lang/reflect/Constructor;".to_owned(),
+                constructors,
+            ));
+        }
         let loaded = self.load_class(descriptor)?;
 
-        let mut constructors = Vec::new();
         for encoded in &loaded.class_def.direct_methods {
             if public_only && encoded.access_flags & JAVA_ACC_PUBLIC == 0 {
                 continue;
@@ -2451,6 +2499,17 @@ pub(crate) fn class_get_package(invocation: &DexInvocation) -> Option<DexValue> 
     ))))
 }
 
+// cite: libcore Object.java#Object
+// cite: libcore Record.java#Record
+// cite: libcore ObjectStreamClass.java#getDeclaredSUID, getSerialFields, getPrivateMethod, getInheritableMethod
+fn framework_class_never_has(class_descriptor: &str, member: &str) -> bool {
+    match class_descriptor {
+        "Ljava/lang/Object;" | "Ljava/lang/Record;" => true,
+        "Ljava/lang/String;" => SERIALIZATION_MEMBERS.contains(&member),
+        _ => false,
+    }
+}
+
 fn constructor_reference(class_descriptor: &str, parameter_key: &str) -> DexValue {
     DexValue::Reference(std::rc::Rc::from(format!(
         "Ljava/lang/reflect/Constructor;:{class_descriptor}:{parameter_key}"
@@ -2719,6 +2778,32 @@ impl dyn FrameworkVm + '_ {
             .then_some(())
     }
 
+    // cite: art reflection.cc#ArgArray, BuildArgArrayFromObjectArray
+    fn unbox_reflected_arguments(
+        &self,
+        parameters: &[String],
+        arguments: Vec<DexValue>,
+    ) -> Option<Vec<DexValue>> {
+        let mut registers = Vec::with_capacity(arguments.len());
+        for (parameter, argument) in parameters.iter().zip(arguments) {
+            if parameter.len() != 1 {
+                registers.push(argument);
+                continue;
+            }
+            let parameter_field = DexFieldId {
+                class_descriptor: String::new(),
+                name: String::new(),
+                type_descriptor: parameter.clone(),
+            };
+            let value = self.unbox_reflected_field_value(&parameter_field, &argument)?;
+            if matches!(parameter.as_str(), "J" | "D") {
+                registers.push(value.clone());
+            }
+            registers.push(value);
+        }
+        Some(registers)
+    }
+
     pub(crate) fn unbox_reflected_field_value(
         &self,
         field: &DexFieldId,
@@ -2786,9 +2871,8 @@ impl dyn FrameworkVm + '_ {
             "F" => match value {
                 DexValue::Float(v) => Some(DexValue::Float(*v)),
                 DexValue::Int(v) => Some(DexValue::Float(f32::from_bits(*v as u32))),
-                DexValue::Reference(r) => {
-                    let tail = r.rsplit(':').next()?;
-                    tail.parse::<f32>().ok().map(DexValue::Float)
+                DexValue::Reference(_) => {
+                    boxed_number_as_f64(value).map(|number| DexValue::Float(number as f32))
                 }
                 _ => self.read_stored_instance_field(
                     value,
@@ -2801,11 +2885,8 @@ impl dyn FrameworkVm + '_ {
             },
             "D" => match value {
                 DexValue::Long(bits) => Some(DexValue::Long(*bits)),
-                DexValue::Reference(r) => {
-                    let tail = r.rsplit(':').next()?;
-                    tail.parse::<f64>()
-                        .ok()
-                        .map(|f| DexValue::Long(f.to_bits() as i64))
+                DexValue::Reference(_) => {
+                    boxed_number_as_f64(value).map(|number| DexValue::Long(number.to_bits() as i64))
                 }
                 _ => self.read_stored_instance_field(
                     value,
@@ -3357,6 +3438,17 @@ pub(crate) const fn unsafe_array_layout(component: u8) -> Option<(i32, i32)> {
     Some((base, scale))
 }
 
+// cite: art reflection.cc#UnboxPrimitive
+fn boxed_number_as_f64(value: &DexValue) -> Option<f64> {
+    let DexValue::Reference(reference) = value else {
+        return None;
+    };
+    boxed_double_reference_value(reference)
+        .map(|bits| f64::from_bits(bits as u64))
+        .or_else(|| boxed_float_reference_value(reference).map(f64::from))
+        .or_else(|| reference.rsplit(':').next()?.parse().ok())
+}
+
 pub(crate) fn box_reflected_field_value(field: &DexFieldId, value: DexValue) -> Option<DexValue> {
     match field.type_descriptor.as_str() {
         "Z" => match value {
@@ -3406,6 +3498,12 @@ pub(crate) fn box_reflected_field_value(field: &DexFieldId, value: DexValue) -> 
             DexValue::Int(value) => Some(DexValue::Reference(std::rc::Rc::from(format!(
                 "Ljava/lang/Float;:{:08x}",
                 value
+            )))),
+            _ => None,
+        },
+        "D" => match value {
+            DexValue::Long(bits) => Some(DexValue::Reference(std::rc::Rc::from(format!(
+                "Ljava/lang/Double;:{bits:016x}"
             )))),
             _ => None,
         },

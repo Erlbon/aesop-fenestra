@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): getFileStore names the general type of what it never returns.
 
 package sun.nio.fs;
 
@@ -45,7 +46,7 @@ public class LinuxFileSystemProvider extends UnixFileSystemProvider {
     }
 
     @Override
-    LinuxFileStore getFileStore(UnixPath path) throws IOException {
+    FileStore getFileStore(UnixPath path) throws IOException {
         // Android-changed: Complete information about file systems is neither available to regular
         // apps nor the system server due to SELinux policies.
         // return new LinuxFileStore(path);

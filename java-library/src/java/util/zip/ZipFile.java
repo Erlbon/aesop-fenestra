@@ -23,6 +23,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): getFileDescriptor is taken out; only Android's own tests call it.
 
 package java.util.zip;
 
@@ -933,17 +934,6 @@ class ZipFile implements ZipConstants, Closeable {
     public boolean startsWithLocHeader() {
         return locsig;
     }
-
-    // BEGIN Android-added: Provide access to underlying file descriptor for testing.
-    // See http://b/111148957 for background information.
-    /** @hide */
-    // @VisibleForTesting
-    public int getFileDescriptor() {
-        return getFileDescriptor(jzfile);
-    }
-
-    private static native int getFileDescriptor(long jzfile);
-    // END Android-added: Provide access to underlying file descriptor for testing.
 
     // Android-changed: Make it as a non-static method, so it can access charset config.
     private native long open(String name, int mode, long lastModified,

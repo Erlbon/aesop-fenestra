@@ -199,6 +199,27 @@ impl Directory {
         self.open_write(components, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL)
     }
 
+    pub fn mode(&self, components: &[CString]) -> io::Result<u32> {
+        let stat = match self.target(components)? {
+            Target::Directory(fd) => fs::fstat(&fd)?,
+            Target::Leaf(parent) => {
+                fs::statat(&parent.directory, &parent.leaf, AtFlags::SYMLINK_NOFOLLOW)?
+            }
+        };
+        Ok(Mode::from_raw_mode(stat.st_mode).bits() as u32)
+    }
+
+    pub fn set_mode(&self, components: &[CString], mode: u32) -> io::Result<()> {
+        let mode = Mode::from_bits_truncate(mode as _);
+        match self.target(components)? {
+            Target::Directory(fd) => fs::fchmod(&fd, mode)?,
+            Target::Leaf(parent) => {
+                fs::chmodat(&parent.directory, &parent.leaf, mode, AtFlags::empty())?
+            }
+        }
+        Ok(())
+    }
+
     pub fn mkdir(&self, components: &[CString]) -> io::Result<()> {
         let parent = self.parent(components)?;
         fs::mkdirat(&parent.directory, &parent.leaf, DIRECTORY_MODE).map_err(io::Error::from)

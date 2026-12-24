@@ -23,6 +23,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): the number of the e-mail attribute is written here in place of in PKCS9Attribute, which would bring in the code for signed messages.
 
 package sun.security.x509;
 
@@ -36,7 +37,6 @@ import java.util.*;
 
 import sun.security.action.GetBooleanAction;
 import sun.security.util.*;
-import sun.security.pkcs.PKCS9Attribute;
 
 
 /**
@@ -60,6 +60,9 @@ import sun.security.pkcs.PKCS9Attribute;
  * @author Hemma Prafullchandra
  */
 public class AVA implements DerEncoder {
+
+    static final ObjectIdentifier EMAIL_ADDRESS_OID =
+        ObjectIdentifier.newInternal(new int[] {1, 2, 840, 113549, 1, 9, 1});
 
     private static final Debug debug = Debug.getInstance("x509", "\t[AVA]");
     // See CR 6391482: if enabled this flag preserves the old but incorrect
@@ -376,7 +379,7 @@ public class AVA implements DerEncoder {
 
         // encode as PrintableString unless value contains
         // non-PrintableString chars
-        if (this.oid.equals((Object)PKCS9Attribute.EMAIL_ADDRESS_OID) ||
+        if (this.oid.equals((Object)AVA.EMAIL_ADDRESS_OID) ||
             (this.oid.equals((Object)X500Name.DOMAIN_COMPONENT_OID) &&
                 PRESERVE_OLD_DC_ENCODING == false)) {
             // EmailAddress and DomainComponent must be IA5String
@@ -517,7 +520,7 @@ public class AVA implements DerEncoder {
 
         // encode as PrintableString unless value contains
         // non-PrintableString chars
-        if (this.oid.equals((Object)PKCS9Attribute.EMAIL_ADDRESS_OID) ||
+        if (this.oid.equals((Object)AVA.EMAIL_ADDRESS_OID) ||
             (this.oid.equals((Object)X500Name.DOMAIN_COMPONENT_OID) &&
                 PRESERVE_OLD_DC_ENCODING == false)) {
             // EmailAddress and DomainComponent must be IA5String
@@ -1371,8 +1374,8 @@ class AVAKeyword {
         new AVAKeyword("INITIALS",     X500Name.INITIALS_OID,     false, false);
         new AVAKeyword("GENERATION",   X500Name.GENERATIONQUALIFIER_OID,
                                                                   false, false);
-        new AVAKeyword("EMAIL", PKCS9Attribute.EMAIL_ADDRESS_OID, false, false);
-        new AVAKeyword("EMAILADDRESS", PKCS9Attribute.EMAIL_ADDRESS_OID,
+        new AVAKeyword("EMAIL", AVA.EMAIL_ADDRESS_OID, false, false);
+        new AVAKeyword("EMAILADDRESS", AVA.EMAIL_ADDRESS_OID,
                                                                   false, false);
         new AVAKeyword("UID",          X500Name.userid_oid,       false, true);
         new AVAKeyword("SERIALNUMBER", X500Name.SERIALNUMBER_OID, false, false);

@@ -9,7 +9,9 @@ use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::javax::net::ssl::values::{
     array_list, byte_array, field, read_byte_array, string_value,
 };
-use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
+use crate::framework::{
+    methods, FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC,
+};
 
 pub(crate) const CERTIFICATE: &str = "Ljava/security/cert/Certificate;";
 pub(crate) const X509_CERTIFICATE: &str = "Ljava/security/cert/X509Certificate;";
@@ -112,11 +114,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "getSubjectAlternativeNames",
-            proto: "()Ljava/util/Collection;",
-            handler: certificate_get_subject_alternative_names,
-        }],
+        methods: methods![
+            "getSubjectAlternativeNames" "()Ljava/util/Collection;" => certificate_get_subject_alternative_names,
+            "getSubjectX500Principal" "()Ljavax/security/auth/x500/X500Principal;" => |call| principal(call, der::subject_name),
+            "getIssuerX500Principal" "()Ljavax/security/auth/x500/X500Principal;" => |call| principal(call, der::issuer_name),
+        ],
     },
     FrameworkClassSpec {
         descriptor: X509_CERTIFICATE_IMPL,
@@ -241,6 +243,25 @@ fn certificate_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         hash.wrapping_mul(31).wrapping_add(i32::from(*byte as i8))
     });
     Ok(Some(DexExecutionResult::Int(hash)))
+}
+
+fn principal(
+    call: &FrameworkCall<'_>,
+    name: impl Fn(&[u8]) -> Option<&[u8]>,
+) -> Result<Option<DexExecutionResult>> {
+    let certificate = call
+        .arg(0)
+        .and_then(|certificate| certificate_der(call, certificate));
+    let Some(name) = certificate.as_deref().and_then(name) else {
+        return Ok(None);
+    };
+    let principal = call.vm().new_java_object(
+        "Ljavax/security/auth/x500/X500Principal;",
+        &["[B"],
+        &[byte_array(call, name)],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Value(principal)))
 }
 
 fn certificate_get_subject_alternative_names(

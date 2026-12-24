@@ -276,21 +276,21 @@ fn text(value: String) -> DexExecutionResult {
     DexExecutionResult::Value(DexValue::String(value.into()))
 }
 
-fn string_arg<'a>(call: &FrameworkCall<'a>, index: usize) -> Option<&'a str> {
+pub(crate) fn string_arg<'a>(call: &FrameworkCall<'a>, index: usize) -> Option<&'a str> {
     match call.arg(index)? {
         DexValue::String(value) => Some(value),
         _ => None,
     }
 }
 
-fn int_arg(call: &FrameworkCall<'_>, index: usize) -> Option<i32> {
+pub(crate) fn int_arg(call: &FrameworkCall<'_>, index: usize) -> Option<i32> {
     match call.arg(index)? {
         DexValue::Int(value) => Some(*value),
         _ => None,
     }
 }
 
-fn string_array(call: &FrameworkCall<'_>, values: Vec<String>) -> DexExecutionResult {
+pub(crate) fn string_array(call: &FrameworkCall<'_>, values: Vec<String>) -> DexExecutionResult {
     let values = values
         .into_iter()
         .map(|value| DexValue::String(value.into()))

@@ -24,13 +24,15 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): makes a record with its constructor in place of a method handle.
+
 package java.io;
 
 import java.io.ObjectStreamClass.RecordSupport;
 import java.io.ObjectStreamClass.WeakClassKey;
-import java.lang.invoke.MethodHandle;
 import java.lang.ref.ReferenceQueue;
 import java.lang.reflect.Array;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.security.AccessControlContext;
@@ -2032,25 +2034,20 @@ public class ObjectInputStream
 
         FieldValues fieldValues = new FieldValues(desc, true);
 
-        // get canonical record constructor adapted to take two arguments:
-        // - byte[] primValues
-        // - Object[] objValues
-        // and return Object
-        MethodHandle ctrMH = RecordSupport.deserializationCtr(desc);
-
         try {
-            return (Object) ctrMH.invokeExact(fieldValues.primValues, fieldValues.objValues);
+            return RecordSupport.newRecord(desc, fieldValues.primValues, fieldValues.objValues);
+        } catch (InvocationTargetException e) {
+            Throwable t = e.getCause();
+            if (t instanceof Error) {
+                throw (Error) t;
+            }
+            InvalidObjectException ioe = new InvalidObjectException(t.getMessage());
+            ioe.initCause(t);
+            throw ioe;
         } catch (Exception e) {
             InvalidObjectException ioe = new InvalidObjectException(e.getMessage());
             ioe.initCause(e);
             throw ioe;
-        } catch (Error e) {
-            throw e;
-        } catch (Throwable t) {
-            ObjectStreamException ose = new InvalidObjectException(
-                    "ReflectiveOperationException during deserialization");
-            ose.initCause(t);
-            throw ose;
         }
     }
 

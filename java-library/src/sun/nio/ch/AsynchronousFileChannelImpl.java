@@ -23,10 +23,14 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): the locks of a channel are kept in a list of its own in place of a FileLockTable.
+
 package sun.nio.ch;
 
 import java.nio.ByteBuffer;
 import java.nio.channels.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.locks.*;
@@ -130,29 +134,16 @@ abstract class AsynchronousFileChannelImpl
         implLock(position, size, shared, attachment, handler);
     }
 
-    private volatile FileLockTable fileLockTable;
+    private final List<FileLockImpl> fileLocks = new ArrayList<>();
 
-    final void ensureFileLockTableInitialized() throws IOException {
-        if (fileLockTable == null) {
-            synchronized (this) {
-                if (fileLockTable == null) {
-                    fileLockTable = FileLockTable.newSharedFileLockTable(this, fdObj);
+    final void invalidateAllLocks() {
+        synchronized (fileLocks) {
+            for (FileLockImpl fli: fileLocks) {
+                synchronized (fli) {
+                    fli.invalidate();
                 }
             }
-        }
-    }
-
-    final void invalidateAllLocks() throws IOException {
-        if (fileLockTable != null) {
-            for (FileLock fl: fileLockTable.removeAll()) {
-                synchronized (fl) {
-                    if (fl.isValid()) {
-                        FileLockImpl fli = (FileLockImpl)fl;
-                        implRelease(fli);
-                        fli.invalidate();
-                    }
-                }
-            }
+            fileLocks.clear();
         }
     }
 
@@ -160,36 +151,25 @@ abstract class AsynchronousFileChannelImpl
      * Adds region to lock table
      */
     protected final FileLockImpl addToFileLockTable(long position, long size, boolean shared) {
-        final FileLockImpl fli;
         try {
             // like begin() but returns null instead of exception
             closeLock.readLock().lock();
             if (closed)
                 return null;
 
-            try {
-                ensureFileLockTableInitialized();
-            } catch (IOException x) {
-                // should not happen
-                throw new AssertionError(x);
+            FileLockImpl fli = new FileLockImpl(this, position, size, shared);
+            synchronized (fileLocks) {
+                for (FileLockImpl other: fileLocks) {
+                    if (other.overlaps(position, size))
+                        throw new OverlappingFileLockException();
+                }
+                fileLocks.add(fli);
             }
-            fli = new FileLockImpl(this, position, size, shared);
-            // may throw OverlappedFileLockException
-            fileLockTable.add(fli);
+            return fli;
         } finally {
             end();
         }
-        return fli;
     }
-
-    protected final void removeFromFileLockTable(FileLockImpl fli) {
-        fileLockTable.remove(fli);
-    }
-
-    /**
-     * Releases the given file lock.
-     */
-    protected abstract void implRelease(FileLockImpl fli) throws IOException;
 
     /**
      * Invoked by FileLockImpl to release the given file lock and remove it
@@ -198,13 +178,13 @@ abstract class AsynchronousFileChannelImpl
     final void release(FileLockImpl fli) throws IOException {
         try {
             begin();
-            implRelease(fli);
-            removeFromFileLockTable(fli);
+            synchronized (fileLocks) {
+                fileLocks.remove(fli);
+            }
         } finally {
             end();
         }
     }
-
 
     // -- reading and writing --
 

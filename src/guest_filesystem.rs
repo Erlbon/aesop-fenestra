@@ -74,6 +74,19 @@ impl ResolvedGuestPath {
         self.root.can_access(&self.components, write)
     }
 
+    pub fn mode(&self) -> io::Result<u32> {
+        self.root.mode(&self.components)
+    }
+
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        match self.mount {
+            GuestMount::Shared => self.metadata().map(|_| ()),
+            GuestMount::CredentialProtected | GuestMount::DeviceProtected => {
+                self.root.set_mode(&self.components, mode)
+            }
+        }
+    }
+
     pub fn open_read(&self) -> io::Result<File> {
         self.root.open_read(&self.components)
     }

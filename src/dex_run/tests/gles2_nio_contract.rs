@@ -282,6 +282,403 @@ fn nio_byte_buffer_and_typed_views_share_backing_memory_with_endianness() {
     );
 }
 
+fn nio_call(
+    program: &DexProgram,
+    class_descriptor: &str,
+    name: &str,
+    return_type: &str,
+    parameters: &[&str],
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    program.invoke_method(
+        &contract_method(class_descriptor, name, return_type, parameters),
+        Some(&test_invocation(arguments)),
+    )
+}
+
+fn nio_value(outcome: Option<DexExecutionResult>) -> DexValue {
+    match outcome {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("expected a value, got {other:?}"),
+    }
+}
+
+#[test]
+fn nio_long_and_double_views_share_bytes_with_the_byte_order_of_their_byte_buffer() {
+    // cite: libcore ByteBuffer.java#asLongBuffer, asDoubleBuffer, order
+    // cite: libcore ByteBufferAsLongBuffer.java#put, order
+    let program = DexProgram::new(Vec::new());
+    let bb_class = "Ljava/nio/ByteBuffer;";
+    for (order, first_byte) in [("LITTLE_ENDIAN", 0x08), ("BIG_ENDIAN", 0x01)] {
+        let bb = nio_value(nio_call(
+            &program,
+            bb_class,
+            "allocate",
+            bb_class,
+            &["I"],
+            vec![DexValue::Int(16)],
+        ));
+        nio_call(
+            &program,
+            bb_class,
+            "order",
+            bb_class,
+            &["Ljava/nio/ByteOrder;"],
+            vec![
+                bb.clone(),
+                DexValue::Reference(Rc::from(format!("Ljava/nio/ByteOrder;:{order}"))),
+            ],
+        );
+        let longs = nio_value(nio_call(
+            &program,
+            bb_class,
+            "asLongBuffer",
+            "Ljava/nio/LongBuffer;",
+            &[],
+            vec![bb.clone()],
+        ));
+        let doubles = nio_value(nio_call(
+            &program,
+            bb_class,
+            "asDoubleBuffer",
+            "Ljava/nio/DoubleBuffer;",
+            &[],
+            vec![bb.clone()],
+        ));
+        let value = 0x0102_0304_0506_0708_i64;
+        nio_call(
+            &program,
+            "Ljava/nio/LongBuffer;",
+            "put",
+            "Ljava/nio/LongBuffer;",
+            &["I", "J"],
+            vec![
+                longs.clone(),
+                DexValue::Int(0),
+                DexValue::Long(value),
+                DexValue::Long(value),
+            ],
+        );
+        let bits = 2.5f64.to_bits() as i64;
+        nio_call(
+            &program,
+            "Ljava/nio/DoubleBuffer;",
+            "put",
+            "Ljava/nio/DoubleBuffer;",
+            &["I", "D"],
+            vec![
+                doubles.clone(),
+                DexValue::Int(1),
+                DexValue::Long(bits),
+                DexValue::Long(bits),
+            ],
+        );
+        assert_eq!(
+            nio_call(
+                &program,
+                bb_class,
+                "get",
+                "B",
+                &["I"],
+                vec![bb.clone(), DexValue::Int(0)]
+            ),
+            Some(DexExecutionResult::Int(first_byte))
+        );
+        assert_eq!(
+            nio_call(
+                &program,
+                "Ljava/nio/DoubleBuffer;",
+                "get",
+                "D",
+                &["I"],
+                vec![doubles, DexValue::Int(1)]
+            ),
+            Some(DexExecutionResult::Value(DexValue::Long(bits)))
+        );
+        assert_eq!(
+            nio_call(
+                &program,
+                bb_class,
+                "getLong",
+                "J",
+                &["I"],
+                vec![bb, DexValue::Int(0)]
+            ),
+            Some(DexExecutionResult::Value(DexValue::Long(value)))
+        );
+    }
+}
+
+#[test]
+fn nio_typed_buffer_slice_shares_content_and_bulk_get_past_the_end_underflows() {
+    // cite: libcore HeapLongBuffer.java#slice, get
+    // cite: libcore HeapFloatBuffer.java#get
+    let program = DexProgram::new(Vec::new());
+    let long_class = "Ljava/nio/LongBuffer;";
+    let array = program.allocate_filled_array(
+        "[J".to_owned(),
+        vec![DexValue::Long(1), DexValue::Long(2), DexValue::Long(3)],
+    );
+    let longs = nio_value(nio_call(
+        &program,
+        long_class,
+        "wrap",
+        long_class,
+        &["[J"],
+        vec![array.clone()],
+    ));
+    nio_call(
+        &program,
+        long_class,
+        "position",
+        long_class,
+        &["I"],
+        vec![longs.clone(), DexValue::Int(1)],
+    );
+    let slice = nio_value(nio_call(
+        &program,
+        long_class,
+        "slice",
+        long_class,
+        &[],
+        vec![longs.clone()],
+    ));
+    nio_call(
+        &program,
+        long_class,
+        "put",
+        long_class,
+        &["I", "J"],
+        vec![
+            slice,
+            DexValue::Int(0),
+            DexValue::Long(9),
+            DexValue::Long(9),
+        ],
+    );
+    assert_eq!(
+        nio_call(
+            &program,
+            long_class,
+            "get",
+            "J",
+            &["I"],
+            vec![longs.clone(), DexValue::Int(1)]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(9)))
+    );
+    assert_eq!(program.fw().array_get(&array, 1), Some(DexValue::Long(9)));
+    program.fw().array_set(&array, 2, DexValue::Long(7));
+    assert_eq!(
+        nio_call(
+            &program,
+            long_class,
+            "get",
+            "J",
+            &["I"],
+            vec![longs.clone(), DexValue::Int(2)]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(7)))
+    );
+    let duplicate = nio_value(nio_call(
+        &program,
+        long_class,
+        "duplicate",
+        long_class,
+        &[],
+        vec![longs.clone()],
+    ));
+    nio_call(
+        &program,
+        long_class,
+        "put",
+        long_class,
+        &["I", "J"],
+        vec![
+            duplicate,
+            DexValue::Int(0),
+            DexValue::Long(5),
+            DexValue::Long(5),
+        ],
+    );
+    assert_eq!(program.fw().array_get(&array, 0), Some(DexValue::Long(5)));
+    assert_eq!(
+        nio_call(
+            &program,
+            long_class,
+            "array",
+            "[J",
+            &[],
+            vec![longs.clone()]
+        ),
+        Some(DexExecutionResult::Value(array))
+    );
+    let too_long = program.allocate_filled_array("[J".to_owned(), vec![DexValue::Long(0); 3]);
+    assert_eq!(
+        thrown_class(nio_call(
+            &program,
+            long_class,
+            "get",
+            long_class,
+            &["[J"],
+            vec![longs, too_long]
+        )),
+        "Ljava/nio/BufferUnderflowException;"
+    );
+
+    let float_class = "Ljava/nio/FloatBuffer;";
+    let floats = nio_value(nio_call(
+        &program,
+        float_class,
+        "allocate",
+        float_class,
+        &["I"],
+        vec![DexValue::Int(2)],
+    ));
+    for value in [1.5f32, -2.0] {
+        nio_call(
+            &program,
+            float_class,
+            "put",
+            float_class,
+            &["F"],
+            vec![floats.clone(), DexValue::Float(value)],
+        );
+    }
+    nio_call(
+        &program,
+        float_class,
+        "flip",
+        float_class,
+        &[],
+        vec![floats.clone()],
+    );
+    let out = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(0.0); 2]);
+    nio_call(
+        &program,
+        float_class,
+        "get",
+        float_class,
+        &["[F"],
+        vec![floats, out.clone()],
+    );
+    assert_eq!(program.fw().array_get(&out, 0), Some(DexValue::Float(1.5)));
+    assert_eq!(program.fw().array_get(&out, 1), Some(DexValue::Float(-2.0)));
+
+    let size = 100_000;
+    let big = program.allocate_filled_array("[J".to_owned(), vec![DexValue::Long(0); size]);
+    let wide = nio_value(nio_call(
+        &program,
+        long_class,
+        "wrap",
+        long_class,
+        &["[J"],
+        vec![big.clone()],
+    ));
+    for index in 0..size {
+        let value = DexValue::Long(index as i64);
+        nio_call(
+            &program,
+            long_class,
+            "put",
+            long_class,
+            &["I", "J"],
+            vec![
+                wide.clone(),
+                DexValue::Int(index as i32),
+                value.clone(),
+                value,
+            ],
+        );
+    }
+    assert_eq!(
+        program.fw().array_get(&big, size - 1),
+        Some(DexValue::Long(size as i64 - 1))
+    );
+}
+
+#[test]
+fn nio_read_only_typed_buffer_refuses_writes() {
+    // cite: libcore HeapLongBuffer.java#asReadOnlyBuffer, put, isReadOnly
+    let program = DexProgram::new(Vec::new());
+    let long_class = "Ljava/nio/LongBuffer;";
+    let longs = nio_value(nio_call(
+        &program,
+        long_class,
+        "allocate",
+        long_class,
+        &["I"],
+        vec![DexValue::Int(2)],
+    ));
+    let read_only = nio_value(nio_call(
+        &program,
+        long_class,
+        "asReadOnlyBuffer",
+        long_class,
+        &[],
+        vec![longs.clone()],
+    ));
+    assert_eq!(
+        nio_call(
+            &program,
+            "Ljava/nio/Buffer;",
+            "isReadOnly",
+            "Z",
+            &[],
+            vec![read_only.clone()]
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        nio_call(
+            &program,
+            "Ljava/nio/Buffer;",
+            "isReadOnly",
+            "Z",
+            &[],
+            vec![longs.clone()]
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        nio_call(&program, long_class, "hasArray", "Z", &[], vec![longs]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        nio_call(
+            &program,
+            long_class,
+            "hasArray",
+            "Z",
+            &[],
+            vec![read_only.clone()]
+        ),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        thrown_class(nio_call(
+            &program,
+            long_class,
+            "array",
+            "[J",
+            &[],
+            vec![read_only.clone()]
+        )),
+        "Ljava/nio/ReadOnlyBufferException;"
+    );
+    assert_eq!(
+        thrown_class(nio_call(
+            &program,
+            long_class,
+            "put",
+            long_class,
+            &["J"],
+            vec![read_only, DexValue::Long(1), DexValue::Long(1)]
+        )),
+        "Ljava/nio/ReadOnlyBufferException;"
+    );
+}
+
 #[test]
 fn bitmap_factory_decode_stream_and_bitmap_get_pixels_decode_png_bytes() {
     // cite: frameworks-base BitmapFactory.java#decodeStream, Options

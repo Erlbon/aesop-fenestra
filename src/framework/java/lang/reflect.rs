@@ -266,29 +266,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
-    // cite: libcore RecordComponent.java#getName, getType
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/reflect/RecordComponent;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            MethodSpec {
-                name: "getName",
-                proto: "()Ljava/lang/String;",
-                handler: record_component_without_record,
-            },
-            MethodSpec {
-                name: "getType",
-                proto: "()Ljava/lang/Class;",
-                handler: record_component_without_record,
-            },
-        ],
-    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/reflect/Field;",
         superclass: Some("Ljava/lang/reflect/AccessibleObject;"),
@@ -792,10 +769,4 @@ fn array_new_instance_dims(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         dims.push(n);
     }
     Ok(alloc_multidim_array(call, &component, &dims).map(DexExecutionResult::Value))
-}
-
-fn record_component_without_record(
-    _call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
-    Ok(None)
 }

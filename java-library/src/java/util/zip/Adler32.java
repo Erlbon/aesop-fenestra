@@ -22,12 +22,11 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): a direct buffer is read through its functions in place of its raw address, which the engine does not have.
 
 package java.util.zip;
 
-import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
-import sun.nio.ch.DirectBuffer;
 
 import jdk.internal.vm.annotation.IntrinsicCandidate;
 
@@ -108,13 +107,7 @@ public class Adler32 implements Checksum {
         int rem = limit - pos;
         if (rem <= 0)
             return;
-        if (buffer.isDirect()) {
-            try {
-                adler = updateByteBuffer(adler, ((DirectBuffer)buffer).address(), pos, rem);
-            } finally {
-                Reference.reachabilityFence(buffer);
-            }
-        } else if (buffer.hasArray()) {
+        if (buffer.hasArray()) {
             adler = updateBytes(adler, buffer.array(), pos + buffer.arrayOffset(), rem);
         } else {
             byte[] b = new byte[Math.min(buffer.remaining(), 4096)];
@@ -148,7 +141,4 @@ public class Adler32 implements Checksum {
     @IntrinsicCandidate
     private static native int updateBytes(int adler, byte[] b, int off,
                                           int len);
-    @IntrinsicCandidate
-    private static native int updateByteBuffer(int adler, long addr,
-                                               int off, int len);
 }

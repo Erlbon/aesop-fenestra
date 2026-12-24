@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
+use flate2::{
+    Compress, CompressError, Compression, Decompress, FlushCompress, FlushDecompress, Status,
+};
 use zip::ZipArchive;
 
 use crate::dex::DexFieldId;
@@ -10,7 +12,7 @@ use crate::framework::java::io::streams::{bytes_in_range, store_bytes};
 use crate::framework::java::net::errors;
 use crate::framework::java_calls::export;
 use crate::framework::javax::net::ssl::values::{byte_array, field, string_array, text_of};
-use crate::framework::state::{Deflating, Inflating, ZipContents, ZipMember};
+use crate::framework::state::{Deflating, Inflating, InflatingDictionary, ZipContents, ZipMember};
 use crate::framework::{methods, FrameworkCall, HandlerResult, MethodSpec};
 
 const INFLATER: &str = "Ljava/util/zip/Inflater;";
@@ -19,6 +21,9 @@ const ZIP_FILE: &str = "Ljava/util/zip/ZipFile;";
 
 const CRC32_POLYNOMIAL: u32 = 0xedb8_8320;
 const ADLER32_MODULUS: u32 = 65521;
+
+const DEFLATE_WINDOW: usize = 32768;
+const ZLIB_HAS_DICTIONARY: u8 = 0x20;
 
 pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
     // cite: libcore CRC32.java#update, updateBytes0
@@ -37,11 +42,12 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
             "updateBytes" "(I[BII)I" => |call| checksum_of_bytes(call, adler32),
         ],
     ),
-    // cite: libcore Inflater.java#init, inflateBytes, getAdler, reset, end
+    // cite: libcore Inflater.java#init, setDictionary, inflateBytes, getAdler, reset, end
     (
         INFLATER,
         methods![
             "init" "(Z)J" => inflater_init,
+            "setDictionary" "(J[BII)V" => inflater_set_dictionary,
             "inflateBytes" "(J[BII)I" => inflate,
             "getAdler" "(J)I" => |call| inflater(call, |stream| stream.adler as i32),
             "reset" "(J)V" => inflater_reset,
@@ -54,11 +60,12 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
             },
         ],
     ),
-    // cite: libcore Deflater.java#init, deflateBytes, getAdler, reset, end
+    // cite: libcore Deflater.java#init, setDictionary, deflateBytes, getAdler, reset, end
     (
         DEFLATER,
         methods![
             "init" "(IIZ)J" => deflater_init,
+            "setDictionary" "(J[BII)V" => deflater_set_dictionary,
             "deflateBytes" "(J[BIII)I" => deflate,
             "getAdler" "(J)I" => |call| {
                 let id = handle(call, 0);
@@ -84,6 +91,7 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
             "initIDs" "()V" => |_| Ok(Some(DexExecutionResult::Void)),
             "open" "(Ljava/lang/String;IJZ)J" => zip_open,
             "close" "(J)V" => zip_close,
+            "getZipMessage" "(J)Ljava/lang/String;" => |_| Ok(Some(DexExecutionResult::Value(DexValue::Null))),
             "getTotal" "(J)I" => |call| zip(call, |zip| DexExecutionResult::Int(zip.members.len() as i32)),
             "startsWithLOC" "(J)Z" => |call| zip(call, |zip| {
                 DexExecutionResult::Int(i32::from(zip.bytes.starts_with(b"PK\x03\x04")))
@@ -216,6 +224,8 @@ fn inflater_init(call: &mut FrameworkCall<'_>) -> HandlerResult {
         stream: Decompress::new(zlib_header),
         zlib_header,
         adler: 1,
+        first_byte: 0,
+        dictionary: InflatingDictionary::Unused,
     };
     call.collections_mut().inflaters.insert(id, stream);
     Ok(Some(DexExecutionResult::Value(DexValue::Long(id))))
@@ -233,6 +243,7 @@ fn inflater_reset(call: &mut FrameworkCall<'_>) -> HandlerResult {
     inflater(call, |inflating| {
         inflating.stream.reset(inflating.zlib_header);
         inflating.adler = 1;
+        inflating.dictionary = InflatingDictionary::Unused;
         0
     })
     .map(|done| done.map(|_| DexExecutionResult::Void))
@@ -252,29 +263,26 @@ fn inflate(call: &mut FrameworkCall<'_>) -> HandlerResult {
         let Some(inflating) = collections.inflaters.get_mut(id) else {
             return Ok(None);
         };
-        let stream = &mut inflating.stream;
-        let (before_in, before_out) = (stream.total_in(), stream.total_out());
-        let status = stream.decompress(&input.bytes, &mut bytes, FlushDecompress::None);
-        bytes.truncate((stream.total_out() - before_out) as usize);
-        let used = (stream.total_in() - before_in) as usize;
-        inflating.adler = adler32(inflating.adler, &bytes);
-        status.map(|status| (status, used))
+        inflating
+            .read(&input.bytes, &mut bytes)
+            .map(|progress| (progress, inflating.needs_dictionary()))
     };
-    let (status, used) = match outcome {
+    let (progress, needs_dictionary) = match outcome {
         Ok(outcome) => outcome,
-        Err(error) => {
-            let message = error.to_string();
+        Err(message) => {
             let exception = "Ljava/util/zip/DataFormatException;";
             return Ok(Some(errors::throw(call, exception, &message)));
         }
     };
-    use_input(call, receiver, INFLATER, &input, used);
-    if status == Status::StreamEnd {
-        call.write_field(
-            receiver,
-            &field(INFLATER, "finished", "Z"),
-            DexValue::Int(1),
-        );
+    bytes.truncate(progress.written);
+    use_input(call, receiver, INFLATER, &input, progress.used);
+    for (name, reached) in [
+        ("finished", progress.finished),
+        ("needDict", needs_dictionary),
+    ] {
+        if reached {
+            call.write_field(receiver, &field(INFLATER, name, "Z"), DexValue::Int(1));
+        }
     }
     store_bytes(call, output, *offset, &bytes);
     Ok(Some(DexExecutionResult::Int(bytes.len() as i32)))
@@ -288,13 +296,8 @@ fn deflater_init(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some([DexValue::Int(level), _, DexValue::Int(nowrap)]) = call.args() else {
         return Ok(None);
     };
-    let zlib_header = *nowrap == 0;
     let id = call.vm().alloc_object_id() as i64;
-    let stream = Deflating {
-        stream: Compress::new(compression(*level), zlib_header),
-        zlib_header,
-        adler: 1,
-    };
+    let stream = Deflating::new(compression(*level), *nowrap == 0);
     call.collections_mut().deflaters.insert(id, stream);
     Ok(Some(DexExecutionResult::Value(DexValue::Long(id))))
 }
@@ -304,8 +307,7 @@ fn deflater_reset(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let mut collections = call.collections_mut();
     let deflating = id.and_then(|id| collections.deflaters.get_mut(&id));
     Ok(deflating.map(|deflating| {
-        deflating.stream.reset();
-        deflating.adler = 1;
+        *deflating = Deflating::new(deflating.level, deflating.zlib_header);
         DexExecutionResult::Void
     }))
 }
@@ -336,18 +338,13 @@ fn deflate(call: &mut FrameworkCall<'_>) -> HandlerResult {
             return Ok(None);
         };
         if let Some(level) = level.filter(|_| deflating.stream.total_in() == 0) {
-            deflating.stream = Compress::new(compression(level), deflating.zlib_header);
+            deflating.level = compression(level);
+            deflating.stream = Compress::new(deflating.level, deflating.zlib_header);
         }
-        let stream = &mut deflating.stream;
-        let (before_in, before_out) = (stream.total_in(), stream.total_out());
-        let status = stream.compress(&input.bytes, &mut bytes, flush);
-        bytes.truncate((stream.total_out() - before_out) as usize);
-        let used = (stream.total_in() - before_in) as usize;
-        deflating.adler = adler32(deflating.adler, &input.bytes[..used]);
-        status.map(|status| (status, used))
+        deflating.write(&input.bytes, &mut bytes, flush)
     };
-    let (status, used) = match outcome {
-        Ok(outcome) => outcome,
+    let progress = match outcome {
+        Ok(progress) => progress,
         Err(error) => {
             let message = error.to_string();
             return Ok(Some(errors::throw(
@@ -357,9 +354,10 @@ fn deflate(call: &mut FrameworkCall<'_>) -> HandlerResult {
             )));
         }
     };
+    bytes.truncate(progress.written);
     call.write_field(receiver, &set_params, DexValue::Int(0));
-    use_input(call, receiver, DEFLATER, &input, used);
-    if status == Status::StreamEnd {
+    use_input(call, receiver, DEFLATER, &input, progress.used);
+    if progress.finished {
         call.write_field(
             receiver,
             &field(DEFLATER, "finished", "Z"),
@@ -368,6 +366,248 @@ fn deflate(call: &mut FrameworkCall<'_>) -> HandlerResult {
     }
     store_bytes(call, output, *offset, &bytes);
     Ok(Some(DexExecutionResult::Int(bytes.len() as i32)))
+}
+
+fn inflater_set_dictionary(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([DexValue::Long(id), _, array, DexValue::Int(offset), DexValue::Int(length)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let dictionary = export!(bytes_in_range(call, array, *offset, *length));
+    let accepted = {
+        let mut collections = call.collections_mut();
+        let Some(inflating) = collections.inflaters.get_mut(id) else {
+            return Ok(None);
+        };
+        if !inflating.zlib_header && inflating.stream.total_in() != 0 {
+            return Ok(None);
+        }
+        let expected = !inflating.zlib_header
+            || inflating.needs_dictionary() && adler32(1, &dictionary) == inflating.adler;
+        expected.then(|| inflating.use_dictionary(&dictionary))
+    };
+    Ok(Some(dictionary_result(call, accepted)))
+}
+
+fn deflater_set_dictionary(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([DexValue::Long(id), _, array, DexValue::Int(offset), DexValue::Int(length)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let dictionary = export!(bytes_in_range(call, array, *offset, *length));
+    let accepted = {
+        let mut collections = call.collections_mut();
+        let Some(deflating) = collections.deflaters.get_mut(id) else {
+            return Ok(None);
+        };
+        let started = deflating.stream.total_in() + deflating.stream.total_out() != 0;
+        if started && !deflating.zlib_header {
+            return Ok(None);
+        }
+        (!started).then(|| {
+            deflating.adler = adler32(deflating.adler, &dictionary);
+            deflating.dictionary.extend(dictionary);
+        })
+    };
+    Ok(Some(dictionary_result(call, accepted)))
+}
+
+fn dictionary_result(call: &FrameworkCall<'_>, accepted: Option<()>) -> DexExecutionResult {
+    match accepted {
+        Some(()) => DexExecutionResult::Void,
+        None => {
+            DexExecutionResult::Throw(call.alloc_object("Ljava/lang/IllegalArgumentException;"))
+        }
+    }
+}
+
+fn end_of(dictionary: &[u8]) -> &[u8] {
+    &dictionary[dictionary.len().saturating_sub(DEFLATE_WINDOW)..]
+}
+
+struct Progress {
+    used: usize,
+    written: usize,
+    finished: bool,
+}
+
+fn take_four<'input>(taken: &mut Vec<u8>, input: &'input [u8]) -> (&'input [u8], Option<u32>) {
+    let (now, rest) = input.split_at(input.len().min(4 - taken.len()));
+    taken.extend(now);
+    let number = <[u8; 4]>::try_from(taken.as_slice()).ok();
+    (rest, number.map(u32::from_be_bytes))
+}
+
+impl Inflating {
+    fn needs_dictionary(&self) -> bool {
+        matches!(self.dictionary, InflatingDictionary::Wanted)
+    }
+
+    fn use_dictionary(&mut self, dictionary: &[u8]) {
+        let dictionary = end_of(dictionary);
+        let length = dictionary.len() as u16;
+        let mut stored_block = vec![0];
+        stored_block.extend(length.to_le_bytes());
+        stored_block.extend((!length).to_le_bytes());
+        stored_block.extend(dictionary);
+        self.stream.reset(false);
+        let _ = self.stream.decompress(
+            &stored_block,
+            &mut vec![0; DEFLATE_WINDOW],
+            FlushDecompress::None,
+        );
+        self.adler = 1;
+        self.dictionary = InflatingDictionary::Given;
+    }
+
+    fn after_dictionary_header<'input>(&mut self, input: &'input [u8]) -> Option<&'input [u8]> {
+        let start = self.stream.total_in();
+        if !self.zlib_header || start > 1 || input.is_empty() {
+            return None;
+        }
+        if start == 0 {
+            self.first_byte = input[0];
+        }
+        let second = 1 - start as usize;
+        let flags = *input.get(second)?;
+        let header = u16::from_be_bytes([self.first_byte, flags]);
+        let valid = header % 31 == 0 && self.first_byte & 15 == 8 && self.first_byte >> 4 <= 7;
+        (valid && flags & ZLIB_HAS_DICTIONARY != 0).then(|| &input[second + 1..])
+    }
+
+    fn read(&mut self, input: &[u8], output: &mut [u8]) -> std::result::Result<Progress, String> {
+        let mut rest = input;
+        let mut written = 0;
+        if matches!(self.dictionary, InflatingDictionary::Unused) {
+            if let Some(after) = self.after_dictionary_header(input) {
+                rest = after;
+                self.dictionary = InflatingDictionary::ReadingId(Vec::new());
+            }
+        }
+        if let InflatingDictionary::ReadingId(taken) = &mut self.dictionary {
+            let (after, id) = take_four(taken, rest);
+            rest = after;
+            if let Some(id) = id {
+                self.adler = id;
+                self.dictionary = InflatingDictionary::Wanted;
+            }
+        }
+        if let InflatingDictionary::Unused | InflatingDictionary::Given = self.dictionary {
+            let (before_in, before_out) = (self.stream.total_in(), self.stream.total_out());
+            let status = self
+                .stream
+                .decompress(rest, output, FlushDecompress::None)
+                .map_err(|error| error.to_string())?;
+            written = (self.stream.total_out() - before_out) as usize;
+            rest = &rest[(self.stream.total_in() - before_in) as usize..];
+            self.adler = adler32(self.adler, &output[..written]);
+            if status == Status::StreamEnd {
+                self.dictionary = match self.dictionary {
+                    InflatingDictionary::Given if self.zlib_header => {
+                        InflatingDictionary::ReadingChecksum(Vec::new())
+                    }
+                    _ => InflatingDictionary::Finished,
+                };
+            }
+        }
+        if let InflatingDictionary::ReadingChecksum(taken) = &mut self.dictionary {
+            let (after, checksum) = take_four(taken, rest);
+            rest = after;
+            match checksum {
+                Some(checksum) if checksum == self.adler => {
+                    self.dictionary = InflatingDictionary::Finished;
+                }
+                Some(_) => return Err("incorrect data check".to_owned()),
+                None => {}
+            }
+        }
+        Ok(Progress {
+            used: input.len() - rest.len(),
+            written,
+            finished: matches!(self.dictionary, InflatingDictionary::Finished),
+        })
+    }
+}
+
+impl Deflating {
+    fn new(level: Compression, zlib_header: bool) -> Self {
+        Self {
+            stream: Compress::new(level, zlib_header),
+            level,
+            zlib_header,
+            adler: 1,
+            dictionary: Vec::new(),
+            own_header: false,
+            waiting: Vec::new(),
+            ended: false,
+        }
+    }
+
+    fn start_with(&mut self, dictionary: &[u8]) -> std::result::Result<(), CompressError> {
+        self.stream = Compress::new(self.level, false);
+        self.stream.compress(
+            end_of(dictionary),
+            &mut vec![0; 2 * DEFLATE_WINDOW],
+            FlushCompress::Sync,
+        )?;
+        self.own_header = self.zlib_header;
+        if self.own_header {
+            let speed = match self.level.level() {
+                0 | 1 => 0,
+                2..=5 => 1,
+                6 => 2,
+                _ => 3,
+            };
+            let header = 0x7800 | speed << 6 | u32::from(ZLIB_HAS_DICTIONARY);
+            let header = header + 31 - header % 31;
+            self.waiting.extend((header as u16).to_be_bytes());
+            self.waiting.extend(self.adler.to_be_bytes());
+            self.adler = 1;
+        }
+        Ok(())
+    }
+
+    fn write_waiting(&mut self, output: &mut [u8]) -> usize {
+        let count = self.waiting.len().min(output.len());
+        output[..count].copy_from_slice(&self.waiting[..count]);
+        self.waiting.drain(..count);
+        count
+    }
+
+    fn write(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+        flush: FlushCompress,
+    ) -> std::result::Result<Progress, CompressError> {
+        if !self.dictionary.is_empty() {
+            let dictionary = std::mem::take(&mut self.dictionary);
+            self.start_with(&dictionary)?;
+        }
+        let mut written = self.write_waiting(output);
+        let mut used = 0;
+        if self.waiting.is_empty() && !self.ended {
+            let (before_in, before_out) = (self.stream.total_in(), self.stream.total_out());
+            let status = self.stream.compress(input, &mut output[written..], flush)?;
+            written += (self.stream.total_out() - before_out) as usize;
+            used = (self.stream.total_in() - before_in) as usize;
+            self.adler = adler32(self.adler, &input[..used]);
+            if status == Status::StreamEnd {
+                self.ended = true;
+                if self.own_header {
+                    self.waiting.extend(self.adler.to_be_bytes());
+                }
+                written += self.write_waiting(&mut output[written..]);
+            }
+        }
+        Ok(Progress {
+            used,
+            written,
+            finished: self.ended && self.waiting.is_empty(),
+        })
+    }
 }
 
 impl ZipContents {

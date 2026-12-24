@@ -70,6 +70,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/String;",
                 handler: get_name,
             },
+            // cite: libcore Class.java#getTypeName
+            MethodSpec {
+                name: "getTypeName",
+                proto: "()Ljava/lang/String;",
+                handler: get_type_name,
+            },
             MethodSpec {
                 name: "getSimpleName",
                 proto: "()Ljava/lang/String;",
@@ -292,7 +298,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()[Ljava/lang/Class;",
                 handler: get_permitted_subclasses,
             },
-            // cite: libcore Class.java#isRecord, getRecordComponents
+            // cite: libcore Class.java#isRecord, getRecordComponents, getRecordAnnotationElement
             MethodSpec {
                 name: "isRecord",
                 proto: "()Z",
@@ -302,6 +308,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getRecordComponents",
                 proto: "()[Ljava/lang/reflect/RecordComponent;",
                 handler: get_record_components,
+            },
+            MethodSpec {
+                name: "getRecordAnnotationElement",
+                proto: "(Ljava/lang/String;Ljava/lang/Class;)[Ljava/lang/Object;",
+                handler: get_record_annotation_element,
             },
             MethodSpec {
                 name: "isPrimitive",
@@ -336,6 +347,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: is_instance,
             },
         ],
+    },
+    // cite: libcore Record.java#Record
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/Record;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: Some(FrameworkNewInstanceKind::Abstract),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: methods!["<init>" "()V" => |_| Ok(Some(DexExecutionResult::Void))],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ClassLoader;",
@@ -477,6 +500,15 @@ fn get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     };
     Ok(reflection::class_get_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn get_type_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let descriptor = call
+        .arg(0)
+        .and_then(crate::framework::prelude::class_reference_descriptor_from_value);
+    Ok(descriptor
+        .and_then(crate::framework::prelude::descriptor_to_pretty_name)
+        .map(|name| DexExecutionResult::Value(DexValue::String(Rc::from(name)))))
 }
 
 fn get_simple_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1090,20 +1122,58 @@ fn get_permitted_subclasses(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
 }
 
 // cite: libcore Class.java#isRecord
-fn record_superclass(call: &FrameworkCall<'_>) -> Option<bool> {
+// cite: art class_linker.cc#VerifyRecordClass
+fn declares_record(call: &FrameworkCall<'_>) -> Option<bool> {
     let descriptor =
         crate::framework::prelude::class_reference_descriptor_from_value(call.arg(0)?)?;
-    Some(call.vm().superclass_descriptor(descriptor).as_deref() == Some("Ljava/lang/Record;"))
+    let extends_record =
+        call.vm().superclass_descriptor(descriptor).as_deref() == Some("Ljava/lang/Record;");
+    let marked = call
+        .vm()
+        .class_has_annotation(descriptor, "Ldalvik/annotation/Record;")?;
+    Some(extends_record && marked)
 }
 
 fn is_record(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(record_superclass(call).map(|record| DexExecutionResult::Int(i32::from(record))))
+    Ok(declares_record(call).map(|record| DexExecutionResult::Int(i32::from(record))))
 }
 
 // cite: libcore Class.java#getRecordComponents
 fn get_record_components(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok((record_superclass(call) == Some(false))
-        .then_some(DexExecutionResult::Value(DexValue::Null)))
+    let (Some(is_record), Some(class)) = (declares_record(call), call.arg(0)) else {
+        return Ok(None);
+    };
+    let components = if is_record {
+        call.vm().call_java_static(
+            "Llibcore/reflect/RecordComponents;",
+            "of",
+            &["Ljava/lang/Class;"],
+            "[Ljava/lang/reflect/RecordComponent;",
+            std::slice::from_ref(class),
+            call.depth(),
+        )?
+    } else {
+        DexValue::Null
+    };
+    Ok(Some(DexExecutionResult::Value(components)))
+}
+
+fn get_record_annotation_element(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([class, name, array_class]) = call.args() else {
+        return Ok(None);
+    };
+    let descriptor = crate::framework::prelude::class_reference_descriptor_from_value;
+    let (Some(class), DexValue::String(name), Some(array)) =
+        (descriptor(class), name, descriptor(array_class))
+    else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .record_annotation_element(class, name, array)
+        .map(DexExecutionResult::Value))
 }
 
 fn is_primitive(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

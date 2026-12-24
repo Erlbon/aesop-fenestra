@@ -23,6 +23,8 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): reads, writes and closes through a FileChannel in place of a FileDispatcher; locks are kept inside this process.
+
 package sun.nio.ch;
 
 import java.nio.channels.*;
@@ -47,12 +49,7 @@ public class SimpleAsynchronousFileChannelImpl
             ThreadPool.createDefault().executor();
     }
 
-    // Used to make native read and write calls
-    private static final FileDispatcher nd = new FileDispatcherImpl();
-
-    // Thread-safe set of IDs of native threads, for signalling
-    private final NativeThreadSet threads = new NativeThreadSet(2);
-
+    private final FileChannel file;
 
     SimpleAsynchronousFileChannelImpl(FileDescriptor fdObj,
                                       boolean reading,
@@ -60,6 +57,7 @@ public class SimpleAsynchronousFileChannelImpl
                                       ExecutorService executor)
     {
         super(fdObj, reading, writing, executor);
+        this.file = FileChannelImpl.open(fdObj, null, reading, writing, null);
     }
 
     public static AsynchronousFileChannel open(FileDescriptor fdo,
@@ -87,9 +85,6 @@ public class SimpleAsynchronousFileChannelImpl
         // Invalidate and release any locks that we still hold
         invalidateAllLocks();
 
-        // signal any threads blocked on this channel
-        threads.signalAndWait();
-
         // wait until all async I/O operations have completely gracefully
         closeLock.writeLock().lock();
         try {
@@ -99,25 +94,16 @@ public class SimpleAsynchronousFileChannelImpl
         }
 
         // close file
-        nd.close(fdObj);
+        file.close();
     }
 
     @Override
     public long size() throws IOException {
-        int ti = threads.add();
         try {
-            long n = 0L;
-            try {
-                begin();
-                do {
-                    n = nd.size(fdObj);
-                } while ((n == IOStatus.INTERRUPTED) && isOpen());
-                return n;
-            } finally {
-                end(n >= 0L);
-            }
+            begin();
+            return file.size();
         } finally {
-            threads.remove(ti);
+            end();
         }
     }
 
@@ -127,45 +113,22 @@ public class SimpleAsynchronousFileChannelImpl
             throw new IllegalArgumentException("Negative size");
         if (!writing)
             throw new NonWritableChannelException();
-        int ti = threads.add();
         try {
-            long n = 0L;
-            try {
-                begin();
-                do {
-                    n = nd.size(fdObj);
-                } while ((n == IOStatus.INTERRUPTED) && isOpen());
-
-                // truncate file if 'size' less than current size
-                if (size < n && isOpen()) {
-                    do {
-                        n = nd.truncate(fdObj, size);
-                    } while ((n == IOStatus.INTERRUPTED) && isOpen());
-                }
-                return this;
-            } finally {
-                end(n > 0);
-            }
+            begin();
+            file.truncate(size);
+            return this;
         } finally {
-            threads.remove(ti);
+            end();
         }
     }
 
     @Override
     public void force(boolean metaData) throws IOException {
-        int ti = threads.add();
         try {
-            int n = 0;
-            try {
-                begin();
-                do {
-                    n = nd.force(fdObj, metaData);
-                } while ((n == IOStatus.INTERRUPTED) && isOpen());
-            } finally {
-                end(n >= 0);
-            }
+            begin();
+            file.force(metaData);
         } finally {
-            threads.remove(ti);
+            end();
         }
     }
 
@@ -176,112 +139,33 @@ public class SimpleAsynchronousFileChannelImpl
                                   final A attachment,
                                   final CompletionHandler<FileLock,? super A> handler)
     {
-        if (shared && !reading)
-            throw new NonReadableChannelException();
-        if (!shared && !writing)
-            throw new NonWritableChannelException();
+        checkLockMode(shared);
 
-        // add to lock table
-        final FileLockImpl fli = addToFileLockTable(position, size, shared);
-        if (fli == null) {
-            Throwable exc = new ClosedChannelException();
-            if (handler == null)
-                return CompletedFuture.withFailure(exc);
-            Invoker.invokeIndirectly(handler, attachment, null, exc, executor);
-            return null;
-        }
-
-        final PendingFuture<FileLock,A> result = (handler == null) ?
-            new PendingFuture<FileLock,A>(this) : null;
-        Runnable task = new Runnable() {
-            public void run() {
-                Throwable exc = null;
-
-                int ti = threads.add();
-                try {
-                    int n;
-                    try {
-                        begin();
-                        do {
-                            n = nd.lock(fdObj, true, position, size, shared);
-                        } while ((n == FileDispatcher.INTERRUPTED) && isOpen());
-                        if (n != FileDispatcher.LOCKED || !isOpen()) {
-                            throw new AsynchronousCloseException();
-                        }
-                    } catch (IOException x) {
-                        removeFromFileLockTable(fli);
-                        if (!isOpen())
-                            x = new AsynchronousCloseException();
-                        exc = x;
-                    } finally {
-                        end();
-                    }
-                } finally {
-                    threads.remove(ti);
-                }
-                if (handler == null) {
-                    result.setResult(fli, exc);
-                } else {
-                    Invoker.invokeUnchecked(handler, attachment, fli, exc);
-                }
-            }
-        };
-        boolean executed = false;
-        try {
-            executor.execute(task);
-            executed = true;
-        } finally {
-            if (!executed) {
-                // rollback
-                removeFromFileLockTable(fli);
-            }
-        }
-        return result;
+        FileLockImpl fli = addToFileLockTable(position, size, shared);
+        Throwable exc = (fli == null) ? new ClosedChannelException() : null;
+        if (handler == null)
+            return CompletedFuture.withResult(fli, exc);
+        Invoker.invokeIndirectly(handler, attachment, fli, exc, executor);
+        return null;
     }
 
     @Override
     public FileLock tryLock(long position, long size, boolean shared)
         throws IOException
     {
+        checkLockMode(shared);
+
+        FileLockImpl fli = addToFileLockTable(position, size, shared);
+        if (fli == null)
+            throw new ClosedChannelException();
+        return fli;
+    }
+
+    private void checkLockMode(boolean shared) {
         if (shared && !reading)
             throw new NonReadableChannelException();
         if (!shared && !writing)
             throw new NonWritableChannelException();
-
-        // add to lock table
-        FileLockImpl fli = addToFileLockTable(position, size, shared);
-        if (fli == null)
-            throw new ClosedChannelException();
-
-        int ti = threads.add();
-        boolean gotLock = false;
-        try {
-            begin();
-            int n;
-            do {
-                n = nd.lock(fdObj, false, position, size, shared);
-            } while ((n == FileDispatcher.INTERRUPTED) && isOpen());
-            if (n == FileDispatcher.LOCKED && isOpen()) {
-                gotLock = true;
-                return fli;    // lock acquired
-            }
-            if (n == FileDispatcher.NO_LOCK)
-                return null;    // locked by someone else
-            if (n == FileDispatcher.INTERRUPTED)
-                throw new AsynchronousCloseException();
-            // should not get here
-            throw new AssertionError();
-        } finally {
-            if (!gotLock)
-                removeFromFileLockTable(fli);
-            end();
-            threads.remove(ti);
-        }
-    }
-
-    @Override
-    protected void implRelease(FileLockImpl fli) throws IOException {
-        nd.release(fdObj, fli.position(), fli.size());
     }
 
     @Override
@@ -296,48 +180,7 @@ public class SimpleAsynchronousFileChannelImpl
             throw new NonReadableChannelException();
         if (dst.isReadOnly())
             throw new IllegalArgumentException("Read-only buffer");
-
-        // complete immediately if channel closed or no space remaining
-        if (!isOpen() || (dst.remaining() == 0)) {
-            Throwable exc = (isOpen()) ? null : new ClosedChannelException();
-            if (handler == null)
-                return CompletedFuture.withResult(0, exc);
-            Invoker.invokeIndirectly(handler, attachment, 0, exc, executor);
-            return null;
-        }
-
-        final PendingFuture<Integer,A> result = (handler == null) ?
-            new PendingFuture<Integer,A>(this) : null;
-        Runnable task = new Runnable() {
-            public void run() {
-                int n = 0;
-                Throwable exc = null;
-
-                int ti = threads.add();
-                try {
-                    begin();
-                    do {
-                        n = IOUtil.read(fdObj, dst, position, nd);
-                    } while ((n == IOStatus.INTERRUPTED) && isOpen());
-                    if (n < 0 && !isOpen())
-                        throw new AsynchronousCloseException();
-                } catch (IOException x) {
-                    if (!isOpen())
-                        x = new AsynchronousCloseException();
-                    exc = x;
-                } finally {
-                    end();
-                    threads.remove(ti);
-                }
-                if (handler == null) {
-                    result.setResult(n, exc);
-                } else {
-                    Invoker.invokeUnchecked(handler, attachment, n, exc);
-                }
-            }
-        };
-        executor.execute(task);
-        return result;
+        return transfer(dst, position, attachment, handler, true);
     }
 
     @Override
@@ -350,9 +193,17 @@ public class SimpleAsynchronousFileChannelImpl
             throw new IllegalArgumentException("Negative position");
         if (!writing)
             throw new NonWritableChannelException();
+        return transfer(src, position, attachment, handler, false);
+    }
 
-        // complete immediately if channel is closed or no bytes remaining
-        if (!isOpen() || (src.remaining() == 0)) {
+    private <A> Future<Integer> transfer(final ByteBuffer buffer,
+                                         final long position,
+                                         final A attachment,
+                                         final CompletionHandler<Integer,? super A> handler,
+                                         final boolean read)
+    {
+        // complete immediately if channel closed or no space remaining
+        if (!isOpen() || (buffer.remaining() == 0)) {
             Throwable exc = (isOpen()) ? null : new ClosedChannelException();
             if (handler == null)
                 return CompletedFuture.withResult(0, exc);
@@ -367,21 +218,15 @@ public class SimpleAsynchronousFileChannelImpl
                 int n = 0;
                 Throwable exc = null;
 
-                int ti = threads.add();
                 try {
                     begin();
-                    do {
-                        n = IOUtil.write(fdObj, src, position, nd);
-                    } while ((n == IOStatus.INTERRUPTED) && isOpen());
-                    if (n < 0 && !isOpen())
-                        throw new AsynchronousCloseException();
+                    n = read ? file.read(buffer, position) : file.write(buffer, position);
                 } catch (IOException x) {
                     if (!isOpen())
                         x = new AsynchronousCloseException();
                     exc = x;
                 } finally {
                     end();
-                    threads.remove(ti);
                 }
                 if (handler == null) {
                     result.setResult(n, exc);

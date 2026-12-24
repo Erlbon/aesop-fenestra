@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): a file is opened by its path only, not relative to an open folder.
 
 package sun.nio.fs;
 
@@ -107,11 +108,9 @@ class UnixChannelFactory {
     }
 
     /**
-     * Constructs a file channel by opening a file using a dfd/path pair
+     * Constructs a file channel by opening the given file.
      */
-    static FileChannel newFileChannel(int dfd,
-                                      UnixPath path,
-                                      String pathForPermissionCheck,
+    static FileChannel newFileChannel(UnixPath path,
                                       Set<? extends OpenOption> options,
                                       int mode)
         throws UnixException
@@ -133,19 +132,8 @@ class UnixChannelFactory {
         if (flags.append && flags.truncateExisting)
             throw new IllegalArgumentException("APPEND + TRUNCATE_EXISTING not allowed");
 
-        FileDescriptor fdObj = open(dfd, path, pathForPermissionCheck, flags, mode);
+        FileDescriptor fdObj = open(path, flags, mode);
         return FileChannelImpl.open(fdObj, path.toString(), flags.read, flags.write, flags.append, null);
-    }
-
-    /**
-     * Constructs a file channel by opening the given file.
-     */
-    static FileChannel newFileChannel(UnixPath path,
-                                      Set<? extends OpenOption> options,
-                                      int mode)
-        throws UnixException
-    {
-        return newFileChannel(-1, path, null, options, mode);
     }
 
     /**
@@ -169,7 +157,7 @@ class UnixChannelFactory {
             throw new UnsupportedOperationException("APPEND not allowed");
 
         // for now use simple implementation
-        FileDescriptor fdObj = open(-1, path, null, flags, mode);
+        FileDescriptor fdObj = open(path, flags, mode);
         return SimpleAsynchronousFileChannelImpl.open(fdObj, flags.read, flags.write, pool);
     }
 
@@ -177,9 +165,7 @@ class UnixChannelFactory {
      * Opens file based on parameters and options, returning a FileDescriptor
      * encapsulating the handle to the open file.
      */
-    protected static FileDescriptor open(int dfd,
-                                         UnixPath path,
-                                         String pathForPermissionCheck,
+    protected static FileDescriptor open(UnixPath path,
                                          Flags flags,
                                          int mode)
         throws UnixException
@@ -239,8 +225,7 @@ class UnixChannelFactory {
         // permission check before we open the file
         SecurityManager sm = System.getSecurityManager();
         if (sm != null) {
-            if (pathForPermissionCheck == null)
-                pathForPermissionCheck = path.getPathForPermissionCheck();
+            String pathForPermissionCheck = path.getPathForPermissionCheck();
             if (flags.read)
                 sm.checkRead(pathForPermissionCheck);
             if (flags.write)
@@ -251,11 +236,7 @@ class UnixChannelFactory {
 
         int fd;
         try {
-            if (dfd >= 0) {
-                fd = openat(dfd, path.asByteArray(), oflags, mode);
-            } else {
-                fd = UnixNativeDispatcher.open(path, oflags, mode);
-            }
+            fd = UnixNativeDispatcher.open(path, oflags, mode);
         } catch (UnixException x) {
             // Linux error can be EISDIR or EEXIST when file exists
             if (flags.createNew && (x.errno() == EISDIR)) {
@@ -275,11 +256,7 @@ class UnixChannelFactory {
         // replaced by an attacker after it is opened.
         if (flags.deleteOnClose) {
             try {
-                if (dfd >= 0) {
-                    unlinkat(dfd, path.asByteArray(), 0);
-                } else {
-                    unlink(path);
-                }
+                unlink(path);
             } catch (UnixException ignore) {
                 // best-effort
             }

@@ -22,13 +22,13 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): newWatchService looks at the folder at set times, since Windows has no inotify; there are no extended attributes to copy; the table of mounted file systems is taken out, which Android does not show to apps either.
 
 package sun.nio.fs;
 
 import java.nio.file.*;
 import java.io.IOException;
 import java.util.*;
-import static sun.nio.fs.LinuxNativeDispatcher.*;
 
 /**
  * Linux implementation of FileSystem
@@ -43,8 +43,7 @@ class LinuxFileSystem extends UnixFileSystem {
     public WatchService newWatchService()
         throws IOException
     {
-        // assume 2.6.13 or newer
-        return new LinuxWatchService(this);
+        return new PollingWatchService();
     }
 
 
@@ -69,48 +68,5 @@ class LinuxFileSystem extends UnixFileSystem {
 
     @Override
     void copyNonPosixAttributes(int ofd, int nfd) {
-        LinuxUserDefinedFileAttributeView.copyExtendedAttributes(ofd, nfd);
-    }
-
-    /**
-     * Returns object to iterate over the mount entries in the given fstab file.
-     */
-    Iterable<UnixMountEntry> getMountEntries(String fstab) {
-        ArrayList<UnixMountEntry> entries = new ArrayList<>();
-        try {
-            long fp = setmntent(Util.toBytes(fstab), Util.toBytes("r"));
-            try {
-                for (;;) {
-                    UnixMountEntry entry = new UnixMountEntry();
-                    int res = getmntent(fp, entry);
-                    if (res < 0)
-                        break;
-                    entries.add(entry);
-                }
-            } finally {
-                endmntent(fp);
-            }
-
-        } catch (UnixException x) {
-            // nothing we can do
-        }
-        return entries;
-    }
-
-    /**
-     * Returns object to iterate over the mount entries in /etc/mtab
-     */
-    @Override
-    Iterable<UnixMountEntry> getMountEntries() {
-        // Android-changed: As /etc/mtab is not available in Android, therefore, using /proc/mounts
-        // instead.
-        return getMountEntries("/proc/mounts");
-    }
-
-
-
-    @Override
-    FileStore getFileStore(UnixMountEntry entry) throws IOException {
-        return new LinuxFileStore(this, entry);
     }
 }

@@ -414,10 +414,14 @@ pub(crate) fn system_property(call: &FrameworkCall<'_>, key: &str) -> Result<Opt
     }
     // cite: libcore System.java#initUnchangeableSystemProperties
     if key == "user.name" {
-        let app = call.vm().process_uid() - FIRST_APPLICATION_UID;
-        return Ok(Some(format!("u0_a{app}")));
+        return Ok(Some(user_name(call)));
     }
     Ok(java_text::bootstrap_system_property(key))
+}
+
+pub(crate) fn user_name(call: &FrameworkCall<'_>) -> String {
+    let app = call.vm().process_uid() - FIRST_APPLICATION_UID;
+    format!("u0_a{app}")
 }
 
 // cite: libcore System.java#getProperty

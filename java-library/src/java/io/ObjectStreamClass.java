@@ -22,17 +22,15 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
-// Changed by the Aesop Fenestra project, December 2026 (last change 23 December 2026): reads Unsafe.theUnsafe in place of calling Unsafe.getUnsafe().
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): reads Unsafe.theUnsafe in place of calling Unsafe.getUnsafe(); makes a record with its constructor in place of method handles.
 
 package java.io;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -45,14 +43,11 @@ import java.security.AccessController;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivilegedAction;
-import java.security.PrivilegedActionException;
-import java.security.PrivilegedExceptionAction;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -188,13 +183,7 @@ public class ObjectStreamClass implements Serializable {
     /** serialization-appropriate constructor, or null if none */
     private Constructor<?> cons;
     /** record canonical constructor (shared among OSCs for same class), or null */
-    private MethodHandle canonicalCtr;
-    /** cache of record deserialization constructors per unique set of stream fields
-     * (shared among OSCs for same class), or null */
-    private DeserializationConstructorsCache deserializationCtrs;
-    /** session-cache of record deserialization constructor
-     * (in de-serialized OSC only), or null */
-    private MethodHandle deserializationCtr;
+    private Constructor<?> canonicalCtr;
     /** class-defined writeObject method, or null if none */
     private Method writeObjectMethod;
     /** class-defined readObject method, or null if none */
@@ -523,7 +512,6 @@ public class ObjectStreamClass implements Serializable {
 
                     if (isRecord) {
                         canonicalCtr = canonicalRecordCtr(cl);
-                        deserializationCtrs = new DeserializationConstructorsCache();
                     } else if (externalizable) {
                         cons = getExternalizableConstructor(cl);
                     } else {
@@ -695,8 +683,6 @@ public class ObjectStreamClass implements Serializable {
             isRecord = localDesc.isRecord;
             // canonical record constructor is shared
             canonicalCtr = localDesc.canonicalCtr;
-            // cache of deserialization constructors is shared
-            deserializationCtrs = localDesc.deserializationCtrs;
             writeObjectMethod = localDesc.writeObjectMethod;
             readObjectMethod = localDesc.readObjectMethod;
             readObjectNoDataMethod = localDesc.readObjectNoDataMethod;
@@ -1488,17 +1474,17 @@ public class ObjectStreamClass implements Serializable {
      * classes ).
      */
     @SuppressWarnings("removal")
-    private static MethodHandle canonicalRecordCtr(Class<?> cls) {
+    private static Constructor<?> canonicalRecordCtr(Class<?> cls) {
         assert cls.isRecord() : "Expected record, got: " + cls;
-        PrivilegedAction<MethodHandle> pa = () -> {
+        PrivilegedAction<Constructor<?>> pa = () -> {
             Class<?>[] paramTypes = Arrays.stream(cls.getRecordComponents())
                     .map(RecordComponent::getType)
                     .toArray(Class<?>[]::new);
             try {
                 Constructor<?> ctr = cls.getDeclaredConstructor(paramTypes);
                 ctr.setAccessible(true);
-                return MethodHandles.lookup().unreflectConstructor(ctr);
-            } catch (IllegalAccessException | NoSuchMethodException e) {
+                return ctr;
+            } catch (NoSuchMethodException e) {
                 return null;
             }
         };
@@ -1509,7 +1495,7 @@ public class ObjectStreamClass implements Serializable {
      * Returns the canonical constructor, if the local class equivalent of this
      * stream class descriptor is a record class, otherwise null.
      */
-    MethodHandle getRecordConstructor() {
+    Constructor<?> getRecordConstructor() {
         return canonicalCtr;
     }
 
@@ -2574,175 +2560,18 @@ public class ObjectStreamClass implements Serializable {
         }
     }
 
-    /**
-     * A LRA cache of record deserialization constructors.
-     */
-    @SuppressWarnings("serial")
-    private static final class DeserializationConstructorsCache
-            extends ConcurrentHashMap<DeserializationConstructorsCache.Key, MethodHandle>  {
-
-        // keep max. 10 cached entries - when the 11th element is inserted the oldest
-        // is removed and 10 remains - 11 is the biggest map size where internal
-        // table of 16 elements is sufficient (inserting 12th element would resize it to 32)
-        private static final int MAX_SIZE = 10;
-        private Key.Impl first, last; // first and last in FIFO queue
-
-        DeserializationConstructorsCache() {
-            // start small - if there is more than one shape of ObjectStreamClass
-            // deserialized, there will typically be two (current version and previous version)
-            super(2);
-        }
-
-        MethodHandle get(ObjectStreamField[] fields) {
-            return get(new Key.Lookup(fields));
-        }
-
-        synchronized MethodHandle putIfAbsentAndGet(ObjectStreamField[] fields, MethodHandle mh) {
-            Key.Impl key = new Key.Impl(fields);
-            var oldMh = putIfAbsent(key, mh);
-            if (oldMh != null) return oldMh;
-            // else we did insert new entry -> link the new key as last
-            if (last == null) {
-                last = first = key;
-            } else {
-                last = (last.next = key);
-            }
-            // may need to remove first
-            if (size() > MAX_SIZE) {
-                assert first != null;
-                remove(first);
-                first = first.next;
-                if (first == null) {
-                    last = null;
-                }
-            }
-            return mh;
-        }
-
-        // a key composed of ObjectStreamField[] names and types
-        static abstract class Key {
-            abstract int length();
-            abstract String fieldName(int i);
-            abstract Class<?> fieldType(int i);
-
-            @Override
-            public final int hashCode() {
-                int n = length();
-                int h = 0;
-                for (int i = 0; i < n; i++) h = h * 31 + fieldType(i).hashCode();
-                for (int i = 0; i < n; i++) h = h * 31 + fieldName(i).hashCode();
-                return h;
-            }
-
-            @Override
-            public final boolean equals(Object obj) {
-                if (!(obj instanceof Key other)) return false;
-                int n = length();
-                if (n != other.length()) return false;
-                for (int i = 0; i < n; i++) if (fieldType(i) != other.fieldType(i)) return false;
-                for (int i = 0; i < n; i++) if (!fieldName(i).equals(other.fieldName(i))) return false;
-                return true;
-            }
-
-            // lookup key - just wraps ObjectStreamField[]
-            static final class Lookup extends Key {
-                final ObjectStreamField[] fields;
-
-                Lookup(ObjectStreamField[] fields) { this.fields = fields; }
-
-                @Override
-                int length() { return fields.length; }
-
-                @Override
-                String fieldName(int i) { return fields[i].getName(); }
-
-                @Override
-                Class<?> fieldType(int i) { return fields[i].getType(); }
-            }
-
-            // real key - copies field names and types and forms FIFO queue in cache
-            static final class Impl extends Key {
-                Impl next;
-                final String[] fieldNames;
-                final Class<?>[] fieldTypes;
-
-                Impl(ObjectStreamField[] fields) {
-                    this.fieldNames = new String[fields.length];
-                    this.fieldTypes = new Class<?>[fields.length];
-                    for (int i = 0; i < fields.length; i++) {
-                        fieldNames[i] = fields[i].getName();
-                        fieldTypes[i] = fields[i].getType();
-                    }
-                }
-
-                @Override
-                int length() { return fieldNames.length; }
-
-                @Override
-                String fieldName(int i) { return fieldNames[i]; }
-
-                @Override
-                Class<?> fieldType(int i) { return fieldTypes[i]; }
-            }
-        }
-    }
-
     /** Record specific support for retrieving and binding stream field values. */
     static final class RecordSupport {
-        /**
-         * Returns canonical record constructor adapted to take two arguments:
-         * {@code (byte[] primValues, Object[] objValues)}
-         * and return
-         * {@code Object}
-         */
-        @SuppressWarnings("removal")
-        static MethodHandle deserializationCtr(ObjectStreamClass desc) {
-            // check the cached value 1st
-            MethodHandle mh = desc.deserializationCtr;
-            if (mh != null) return mh;
-            mh = desc.deserializationCtrs.get(desc.getFields(false));
-            if (mh != null) return desc.deserializationCtr = mh;
-
-            // retrieve record components
-            RecordComponent[] recordComponents;
-            try {
-                Class<?> cls = desc.forClass();
-                PrivilegedExceptionAction<RecordComponent[]> pa = cls::getRecordComponents;
-                recordComponents = AccessController.doPrivileged(pa);
-            } catch (PrivilegedActionException e) {
-                throw new InternalError(e.getCause());
+        /** Makes a record from the field values of its stream class descriptor. */
+        static Object newRecord(ObjectStreamClass desc, byte[] primValues, Object[] objValues)
+                throws ReflectiveOperationException {
+            RecordComponent[] components = desc.forClass().getRecordComponents();
+            Object[] arguments = new Object[components.length];
+            for (int i = 0; i < components.length; i++) {
+                arguments[i] = streamFieldValue(components[i].getName(),
+                        components[i].getType(), desc, primValues, objValues);
             }
-
-            // retrieve the canonical constructor
-            // (T1, T2, ..., Tn):TR
-            mh = desc.getRecordConstructor();
-
-            // change return type to Object
-            // (T1, T2, ..., Tn):TR -> (T1, T2, ..., Tn):Object
-            mh = mh.asType(mh.type().changeReturnType(Object.class));
-
-            // drop last 2 arguments representing primValues and objValues arrays
-            // (T1, T2, ..., Tn):Object -> (T1, T2, ..., Tn, byte[], Object[]):Object
-            mh = MethodHandles.dropArguments(mh, mh.type().parameterCount(), byte[].class, Object[].class);
-
-            for (int i = recordComponents.length-1; i >= 0; i--) {
-                String name = recordComponents[i].getName();
-                Class<?> type = recordComponents[i].getType();
-                // obtain stream field extractor that extracts argument at
-                // position i (Ti+1) from primValues and objValues arrays
-                // (byte[], Object[]):Ti+1
-                MethodHandle combiner = streamFieldExtractor(name, type, desc);
-                // fold byte[] privValues and Object[] objValues into argument at position i (Ti+1)
-                // (..., Ti, Ti+1, byte[], Object[]):Object -> (..., Ti, byte[], Object[]):Object
-                mh = MethodHandles.foldArguments(mh, i, combiner);
-            }
-            // what we are left with is a MethodHandle taking just the primValues
-            // and objValues arrays and returning the constructed record instance
-            // (byte[], Object[]):Object
-
-            // store it into cache and return the 1st value stored
-            return desc.deserializationCtr =
-                    desc.deserializationCtrs.putIfAbsentAndGet(desc.getFields(false), mh);
+            return desc.getRecordConstructor().newInstance(arguments);
         }
 
         /** Returns the number of primitive fields for the given descriptor. */
@@ -2759,13 +2588,11 @@ public class ObjectStreamClass implements Serializable {
         }
 
         /**
-         * Returns extractor MethodHandle taking the primValues and objValues arrays
-         * and extracting the argument of canonical constructor with given name and type
-         * or producing  default value for the given type if the field is absent.
+         * Returns the argument of the canonical constructor with the given name and type,
+         * or the default value for the given type if the field is absent.
          */
-        private static MethodHandle streamFieldExtractor(String pName,
-                Class<?> pType,
-                ObjectStreamClass desc) {
+        private static Object streamFieldValue(String pName, Class<?> pType,
+                ObjectStreamClass desc, byte[] primValues, Object[] objValues) {
             ObjectStreamField[] fields = desc.getFields(false);
 
             for (int i = 0; i < fields.length; i++) {
@@ -2778,63 +2605,24 @@ public class ObjectStreamClass implements Serializable {
                 if (!pType.isAssignableFrom(fType))
                     throw new InternalError(fName + " unassignable, pType:" + pType + ", fType:" + fType);
 
-                if (f.isPrimitive()) {
-                    // (byte[], int):fType
-                    MethodHandle mh = PRIM_VALUE_EXTRACTORS.get(fType);
-                    if (mh == null) {
-                        throw new InternalError("Unexpected type: " + fType);
-                    }
-                    // bind offset
-                    // (byte[], int):fType -> (byte[]):fType
-                    mh = MethodHandles.insertArguments(mh, 1, f.getOffset());
-                    // drop objValues argument
-                    // (byte[]):fType -> (byte[], Object[]):fType
-                    mh = MethodHandles.dropArguments(mh, 1, Object[].class);
-                    // adapt return type to pType
-                    // (byte[], Object[]):fType -> (byte[], Object[]):pType
-                    if (pType != fType) {
-                        mh = mh.asType(mh.type().changeReturnType(pType));
-                    }
-                    return mh;
-                } else { // reference
-                    // (Object[], int):Object
-                    MethodHandle mh = MethodHandles.arrayElementGetter(Object[].class);
-                    // bind index
-                    // (Object[], int):Object -> (Object[]):Object
-                    mh = MethodHandles.insertArguments(mh, 1, i - numberPrimValues(desc));
-                    // drop primValues argument
-                    // (Object[]):Object -> (byte[], Object[]):Object
-                    mh = MethodHandles.dropArguments(mh, 0, byte[].class);
-                    // adapt return type to pType
-                    // (byte[], Object[]):Object -> (byte[], Object[]):pType
-                    if (pType != Object.class) {
-                        mh = mh.asType(mh.type().changeReturnType(pType));
-                    }
-                    return mh;
+                if (!f.isPrimitive()) {
+                    return pType.cast(objValues[i - numberPrimValues(desc)]);
+                }
+                int offset = f.getOffset();
+                switch (f.getTypeCode()) {
+                    case 'B': return primValues[offset];
+                    case 'S': return Bits.getShort(primValues, offset);
+                    case 'I': return Bits.getInt(primValues, offset);
+                    case 'J': return Bits.getLong(primValues, offset);
+                    case 'F': return Bits.getFloat(primValues, offset);
+                    case 'D': return Bits.getDouble(primValues, offset);
+                    case 'C': return Bits.getChar(primValues, offset);
+                    case 'Z': return Bits.getBoolean(primValues, offset);
+                    default: throw new InternalError("Unexpected type: " + fType);
                 }
             }
 
-            // return default value extractor if no field matches pName
-            return MethodHandles.empty(MethodType.methodType(pType, byte[].class, Object[].class));
-        }
-
-        private static final Map<Class<?>, MethodHandle> PRIM_VALUE_EXTRACTORS;
-        static {
-            var lkp = MethodHandles.lookup();
-            try {
-                PRIM_VALUE_EXTRACTORS = Map.of(
-                        byte.class, MethodHandles.arrayElementGetter(byte[].class),
-                        short.class, lkp.findStatic(Bits.class, "getShort", MethodType.methodType(short.class, byte[].class, int.class)),
-                        int.class, lkp.findStatic(Bits.class, "getInt", MethodType.methodType(int.class, byte[].class, int.class)),
-                        long.class, lkp.findStatic(Bits.class, "getLong", MethodType.methodType(long.class, byte[].class, int.class)),
-                        float.class, lkp.findStatic(Bits.class, "getFloat", MethodType.methodType(float.class, byte[].class, int.class)),
-                        double.class, lkp.findStatic(Bits.class, "getDouble", MethodType.methodType(double.class, byte[].class, int.class)),
-                        char.class, lkp.findStatic(Bits.class, "getChar", MethodType.methodType(char.class, byte[].class, int.class)),
-                        boolean.class, lkp.findStatic(Bits.class, "getBoolean", MethodType.methodType(boolean.class, byte[].class, int.class))
-                );
-            } catch (NoSuchMethodException | IllegalAccessException e) {
-                throw new InternalError("Can't lookup Bits.getXXX", e);
-            }
+            return Array.get(Array.newInstance(pType, 1), 0);
         }
     }
 }

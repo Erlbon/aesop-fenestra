@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): the copy that can be interrupted is taken out, since its option is not part of Android's API; owner, permissions and times are set by path.
 
 package sun.nio.fs;
 
@@ -29,9 +30,7 @@ import java.nio.file.*;
 import java.io.IOException;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import com.sun.nio.file.ExtendedCopyOption;
 
 import static sun.nio.fs.UnixNativeDispatcher.*;
 import static sun.nio.fs.UnixConstants.*;
@@ -49,7 +48,6 @@ class UnixCopyFile {
         boolean replaceExisting;
         boolean atomicMove;
         boolean followLinks;
-        boolean interruptible;
 
         // the attributes to copy
         boolean copyBasicAttributes;
@@ -80,10 +78,6 @@ class UnixCopyFile {
                     flags.copyPosixAttributes = true;
                     flags.copyNonPosixAttributes = true;
                     flags.failIfUnableToCopyBasic = true;
-                    continue;
-                }
-                if (option == ExtendedCopyOption.INTERRUPTIBLE) {
-                    flags.interruptible = true;
                     continue;
                 }
                 if (option == null)
@@ -159,13 +153,8 @@ class UnixCopyFile {
             // copy owner/group/permissions
             if (flags.copyPosixAttributes){
                 try {
-                    if (dfd >= 0) {
-                        fchown(dfd, attrs.uid(), attrs.gid());
-                        fchmod(dfd, attrs.mode());
-                    } else {
-                        chown(target, attrs.uid(), attrs.gid());
-                        chmod(target, attrs.mode());
-                    }
+                    chown(target, attrs.uid(), attrs.gid());
+                    chmod(target, attrs.mode());
                 } catch (UnixException x) {
                     // unable to set owner/group
                     if (flags.failIfUnableToCopyPosix)
@@ -189,15 +178,9 @@ class UnixCopyFile {
             // copy time stamps last
             if (flags.copyBasicAttributes) {
                 try {
-                    if (dfd >= 0 && futimesSupported()) {
-                        futimes(dfd,
-                                attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
-                                attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
-                    } else {
-                        utimes(target,
-                               attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
-                               attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
-                    }
+                    utimes(target,
+                           attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
+                           attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
                 } catch (UnixException x) {
                     // unable to set times
                     if (flags.failIfUnableToCopyBasic)
@@ -219,8 +202,7 @@ class UnixCopyFile {
     private static void copyFile(UnixPath source,
                                  UnixFileAttributes attrs,
                                  UnixPath  target,
-                                 Flags flags,
-                                 long addressToPollForCancel)
+                                 Flags flags)
         throws IOException
     {
         int fi = -1;
@@ -248,15 +230,15 @@ class UnixCopyFile {
             try {
                 // transfer bytes to target file
                 try {
-                    transfer(fo, fi, addressToPollForCancel);
+                    transfer(fo, fi);
                 } catch (UnixException x) {
                     x.rethrowAsIOException(source, target);
                 }
                 // copy owner/permissions
                 if (flags.copyPosixAttributes) {
                     try {
-                        fchown(fo, attrs.uid(), attrs.gid());
-                        fchmod(fo, attrs.mode());
+                        chown(target, attrs.uid(), attrs.gid());
+                        chmod(target, attrs.mode());
                     } catch (UnixException x) {
                         if (flags.failIfUnableToCopyPosix)
                             x.rethrowAsIOException(target);
@@ -269,15 +251,9 @@ class UnixCopyFile {
                 // copy time attributes
                 if (flags.copyBasicAttributes) {
                     try {
-                        if (futimesSupported()) {
-                            futimes(fo,
-                                    attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
-                                    attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
-                        } else {
-                            utimes(target,
-                                   attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
-                                   attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
-                        }
+                        utimes(target,
+                               attrs.lastAccessTime().to(TimeUnit.MICROSECONDS),
+                               attrs.lastModifiedTime().to(TimeUnit.MICROSECONDS));
                     } catch (UnixException x) {
                         if (flags.failIfUnableToCopyBasic)
                             x.rethrowAsIOException(target);
@@ -468,7 +444,7 @@ class UnixCopyFile {
                 if (sourceAttrs.isDevice()) {
                     copySpecial(source, sourceAttrs, target, flags);
                 } else {
-                    copyFile(source, sourceAttrs, target, flags, 0L);
+                    copyFile(source, sourceAttrs, target, flags);
                 }
             }
         }
@@ -576,33 +552,12 @@ class UnixCopyFile {
             copyLink(source, sourceAttrs, target, flags);
             return;
         }
-        if (!flags.interruptible) {
-            // non-interruptible file copy
-            copyFile(source, sourceAttrs, target, flags, 0L);
-            return;
-        }
-
-        // interruptible file copy
-        final UnixFileAttributes attrsToCopy = sourceAttrs;
-        Cancellable copyTask = new Cancellable() {
-            @Override public void implRun() throws IOException {
-                copyFile(source, attrsToCopy, target, flags,
-                    addressToPollForCancel());
-            }
-        };
-        try {
-            Cancellable.runInterruptibly(copyTask);
-        } catch (ExecutionException e) {
-            Throwable t = e.getCause();
-            if (t instanceof IOException)
-                throw (IOException)t;
-            throw new IOException(t);
-        }
+        copyFile(source, sourceAttrs, target, flags);
     }
 
     // -- native methods --
 
-    static native void transfer(int dst, int src, long addressToPollForCancel)
+    static native void transfer(int dst, int src)
         throws UnixException;
 
     // Android-removed: Code to load native libraries, doesn't make sense on Android.

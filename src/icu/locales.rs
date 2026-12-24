@@ -2,7 +2,7 @@ use std::ffi::{c_char, CStr, CString};
 
 use super::{functions, text};
 
-fn owned(text: *const c_char) -> String {
+pub(super) fn owned(text: *const c_char) -> String {
     unsafe { CStr::from_ptr(text) }
         .to_string_lossy()
         .into_owned()

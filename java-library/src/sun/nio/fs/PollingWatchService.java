@@ -23,6 +23,8 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): looks at a folder every 2 seconds in place of every 10.
+
 package sun.nio.fs;
 
 import java.nio.file.*;
@@ -100,7 +102,7 @@ class PollingWatchService
             throw new IllegalArgumentException("No events to register");
 
         // A modifier may be used to specify the sensitivity level
-        SensitivityWatchEventModifier sensivity = SensitivityWatchEventModifier.MEDIUM;
+        SensitivityWatchEventModifier sensivity = SensitivityWatchEventModifier.HIGH;
         if (modifiers.length > 0) {
             for (WatchEvent.Modifier modifier: modifiers) {
                 if (modifier == null)

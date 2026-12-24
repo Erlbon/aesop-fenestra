@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): permissions and times are set by path.
 
 package sun.nio.fs;
 
@@ -94,11 +95,7 @@ class UnixFileAttributeViews {
 
                 boolean retry = false;
                 try {
-                    if (futimesSupported()) {
-                        futimes(fd, accessValue, modValue);
-                    } else {
-                        utimes(file, accessValue, modValue);
-                    }
+                    utimes(file, accessValue, modValue);
                 } catch (UnixException x) {
                     // if futimes/utimes fails with EINVAL and one/both of the times is
                     // negative then we adjust the value to the epoch and retry.
@@ -113,11 +110,7 @@ class UnixFileAttributeViews {
                     if (modValue < 0L) modValue = 0L;
                     if (accessValue < 0L) accessValue= 0L;
                     try {
-                        if (futimesSupported()) {
-                            futimes(fd, accessValue, modValue);
-                        } else {
-                            utimes(file, accessValue, modValue);
-                        }
+                        utimes(file, accessValue, modValue);
                     } catch (UnixException x) {
                         x.rethrowAsIOException(file);
                     }
@@ -224,16 +217,7 @@ class UnixFileAttributeViews {
         final void setMode(int mode) throws IOException {
             checkWriteExtended();
             try {
-                if (followLinks) {
-                    chmod(file, mode);
-                } else {
-                    int fd = file.openForAttributeAccess(false);
-                    try {
-                        fchmod(fd, mode);
-                    } finally {
-                        close(fd);
-                    }
-                }
+                chmod(file, mode);
             } catch (UnixException x) {
                 x.rethrowAsIOException(file);
             }

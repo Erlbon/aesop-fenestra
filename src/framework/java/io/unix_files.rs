@@ -4,8 +4,9 @@ use crate::capability_fs::MetadataKind;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::external_storage::ExternalStorageAccess;
-use crate::framework::java::io::io_bridge::numbered_key;
+use crate::framework::java::io::io_bridge::{numbered_key, O_CREAT};
 use crate::framework::java::io::streams::bytes_in_range;
+use crate::framework::java::lang::system_math::user_name;
 use crate::framework::javax::net::ssl::values::byte_array;
 use crate::framework::{
     methods, FrameworkCall, FrameworkClassSpec, HandlerResult, ACC_FINAL, ACC_PUBLIC,
@@ -13,11 +14,16 @@ use crate::framework::{
 use crate::guest_filesystem::{canonical_guest_path, ResolvedGuestPath};
 
 const ATTRIBUTES: &str = "Lsun/nio/fs/UnixFileAttributes;";
-const REGULAR_FILE: i32 = 0o100_600;
-const DIRECTORY: i32 = 0o040_700;
+const REGULAR_FILE: i32 = 0o100_000;
+const DIRECTORY: i32 = 0o040_000;
 const SYMBOLIC_LINK: i32 = 0o120_777;
+const NEW_FILE: i32 = 0o600;
+const NEW_DIRECTORY: i32 = 0o700;
+const PERMISSIONS: i32 = 0o777;
 const EXECUTE: i32 = 1;
 const WRITE: i32 = 2;
+const OWNER_EXECUTES: i32 = 0o100;
+const OWNER: i32 = 0o700;
 
 const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
@@ -31,7 +37,7 @@ const EINVAL: i32 = 22;
 const ENOSPC: i32 = 28;
 const ENOTEMPTY: i32 = 39;
 
-// cite: libcore UnixNativeDispatcher.java#getcwd, open, close, unlink, rename, mkdir, rmdir, realpath, stat, lstat, fstat, access, exists, opendir, readdir, closedir, utimes, strerror, openatSupported, futimesSupported, birthtimeSupported
+// cite: libcore UnixNativeDispatcher.java#getcwd, open, close, unlink, rename, mkdir, rmdir, realpath, stat, lstat, fstat, chmod, access, exists, opendir, readdir, closedir, utimes, strerror, getpwuid, getgrgid, getpwnam, getgrnam, chown, lchown, link, symlink, readlink, mknod, birthtimeSupported
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: "Lsun/nio/fs/UnixNativeDispatcher;",
     superclass: Some("Ljava/lang/Object;"),
@@ -61,8 +67,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         "closedir" "(J)V" => closedir,
         "utimes" "(Lsun/nio/fs/UnixPath;JJ)V" => utimes,
         "strerror" "(I)[B" => strerror,
-        "openatSupported" "()Z" => |_| Ok(Some(DexExecutionResult::Int(0))),
-        "futimesSupported" "()Z" => |_| Ok(Some(DexExecutionResult::Int(0))),
+        "chmod" "(Lsun/nio/fs/UnixPath;I)V" => chmod,
+        "chown" "(Lsun/nio/fs/UnixPath;II)V" => chown,
+        "lchown" "(Lsun/nio/fs/UnixPath;II)V" => chown,
+        "link" "(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixPath;)V" => |call| failure(call, EACCES),
+        "symlink" "([BLsun/nio/fs/UnixPath;)V" => |call| failure(call, EPERM),
+        "readlink" "(Lsun/nio/fs/UnixPath;)[B" => readlink,
+        "mknod" "(Lsun/nio/fs/UnixPath;IJ)V" => |call| failure(call, EPERM),
+        "getpwuid" "(I)[B" => user_of_number,
+        "getgrgid" "(I)[B" => user_of_number,
+        "getpwnam" "(Ljava/lang/String;)I" => number_of_user,
+        "getgrnam" "(Ljava/lang/String;)I" => number_of_user,
         "birthtimeSupported" "()Z" => |_| Ok(Some(DexExecutionResult::Int(0))),
     ],
 }];
@@ -144,7 +159,7 @@ fn status_of(call: &FrameworkCall<'_>, guest: &str) -> std::result::Result<Statu
     };
     if let Some(bytes) = call.vm().read_virtual_guest_file(guest) {
         return Ok(Status {
-            mode: REGULAR_FILE,
+            mode: REGULAR_FILE | NEW_FILE,
             size: bytes.len() as i64,
             modified_millis: 0,
             key: key_of(guest),
@@ -152,11 +167,16 @@ fn status_of(call: &FrameworkCall<'_>, guest: &str) -> std::result::Result<Statu
     }
     let path = resolved(call, guest, ExternalStorageAccess::Read)?;
     let metadata = path.metadata().map_err(|error| errno_of(error.kind()))?;
+    let permissions = || {
+        path.mode()
+            .map(|mode| mode as i32)
+            .map_err(|error| errno_of(error.kind()))
+    };
     Ok(Status {
         mode: match metadata.kind {
-            MetadataKind::Directory => DIRECTORY,
+            MetadataKind::Directory => DIRECTORY | permissions()?,
             MetadataKind::Symlink => SYMBOLIC_LINK,
-            MetadataKind::File | MetadataKind::Other => REGULAR_FILE,
+            MetadataKind::File | MetadataKind::Other => REGULAR_FILE | permissions()?,
         },
         size: metadata.len as i64,
         modified_millis: metadata.modified_millis,
@@ -176,8 +196,8 @@ fn fill_attributes(call: &FrameworkCall<'_>, attributes: &DexValue, status: &Sta
         long("st_dev", 1),
         long("st_rdev", 0),
         int("st_nlink", 1),
-        int("st_uid", 0),
-        int("st_gid", 0),
+        int("st_uid", call.vm().process_uid()),
+        int("st_gid", call.vm().process_uid()),
         long("st_size", status.size),
         long("st_atime_sec", seconds),
         long("st_atime_nsec", nanos),
@@ -196,11 +216,19 @@ fn fill_attributes(call: &FrameworkCall<'_>, attributes: &DexValue, status: &Sta
 }
 
 fn open(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let (Some(guest), Some(DexValue::Int(flags))) = (guest_path(call, 0), call.arg(1)) else {
+    let (Some(guest), Some([_, DexValue::Int(flags), DexValue::Int(mode)])) =
+        (guest_path(call, 0), call.args())
+    else {
         return Ok(None);
     };
+    let is_new = *flags & O_CREAT != 0 && status_of(call, &guest).is_err();
     match call.vm().try_open_guest_file(&guest, *flags) {
         Ok(file) => {
+            if is_new && *mode & OWNER != NEW_FILE {
+                if let Err(errno) = set_mode(call, &guest, *mode & OWNER) {
+                    return failure(call, errno);
+                }
+            }
             let mut resources = call.resources_mut();
             let number = resources.take_descriptor();
             resources.open_files.insert(numbered_key(number), file);
@@ -268,12 +296,29 @@ fn rename(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn mkdir(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let Some(guest) = guest_path(call, 0) else {
+    let (Some(guest), Some(DexValue::Int(mode))) = (guest_path(call, 0), call.arg(1)) else {
         return Ok(None);
     };
     let made = resolved(call, &guest, ExternalStorageAccess::Write)
-        .and_then(|path| path.mkdir().map_err(|error| errno_of(error.kind())));
+        .and_then(|path| path.mkdir().map_err(|error| errno_of(error.kind())))
+        .and_then(|()| match mode & OWNER {
+            NEW_DIRECTORY => Ok(()),
+            mode => set_mode(call, &guest, mode),
+        });
     done(made, call)
+}
+
+fn set_mode(call: &FrameworkCall<'_>, guest: &str, mode: i32) -> std::result::Result<(), i32> {
+    resolved(call, guest, ExternalStorageAccess::Write)?
+        .set_mode(mode as u32)
+        .map_err(|error| errno_of(error.kind()))
+}
+
+fn chmod(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(guest), Some(DexValue::Int(mode))) = (guest_path(call, 0), call.arg(1)) else {
+        return Ok(None);
+    };
+    done(set_mode(call, &guest, mode & PERMISSIONS), call)
 }
 
 fn realpath(call: &mut FrameworkCall<'_>) -> HandlerResult {
@@ -326,7 +371,7 @@ fn fstat(call: &mut FrameworkCall<'_>) -> HandlerResult {
     match length {
         Some(Ok(size)) => {
             let status = Status {
-                mode: REGULAR_FILE,
+                mode: REGULAR_FILE | NEW_FILE,
                 size: size as i64,
                 modified_millis: 0,
                 key: i64::from(*number),
@@ -343,7 +388,7 @@ fn access(call: &mut FrameworkCall<'_>) -> HandlerResult {
         return Ok(None);
     };
     let allowed = status_of(call, &guest).and_then(|status| {
-        if mode & EXECUTE != 0 && status.mode != DIRECTORY {
+        if mode & EXECUTE != 0 && status.mode & OWNER_EXECUTES == 0 {
             return Err(EACCES);
         }
         let access = if mode & WRITE != 0 {
@@ -429,6 +474,56 @@ fn utimes(call: &mut FrameworkCall<'_>) -> HandlerResult {
             .map_err(|error| errno_of(error.kind()))
     });
     done(set, call)
+}
+
+fn owned_by_app(call: &FrameworkCall<'_>, user: i32, group: i32) -> std::result::Result<(), i32> {
+    let app = call.vm().process_uid();
+    if [user, group].iter().all(|owner| [-1, app].contains(owner)) {
+        Ok(())
+    } else {
+        Err(EPERM)
+    }
+}
+
+fn chown(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(guest), Some([_, DexValue::Int(user), DexValue::Int(group)])) =
+        (guest_path(call, 0), call.args())
+    else {
+        return Ok(None);
+    };
+    let changed = status_of(call, &guest).and_then(|_| owned_by_app(call, *user, *group));
+    done(changed, call)
+}
+
+fn readlink(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(guest) = guest_path(call, 0) else {
+        return Ok(None);
+    };
+    failure(call, status_of(call, &guest).err().unwrap_or(EINVAL))
+}
+
+fn user_of_number(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(DexValue::Int(number)) = call.arg(0) else {
+        return Ok(None);
+    };
+    if *number != call.vm().process_uid() {
+        return failure(call, ENOENT);
+    }
+    let name = byte_array(call, user_name(call).as_bytes());
+    Ok(Some(DexExecutionResult::Value(name)))
+}
+
+fn number_of_user(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(DexValue::String(name)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(
+        if **name == *user_name(call) {
+            call.vm().process_uid()
+        } else {
+            -1
+        },
+    )))
 }
 
 fn strerror(call: &mut FrameworkCall<'_>) -> HandlerResult {

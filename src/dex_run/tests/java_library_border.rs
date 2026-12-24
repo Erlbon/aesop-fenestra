@@ -115,12 +115,8 @@ fn everything_the_library_uses_exists() {
             )
         });
     let missing: BTreeSet<String> = methods.chain(fields).collect();
-    let known: BTreeSet<String> = include_str!("java_library_gaps.txt")
-        .lines()
-        .map(str::to_owned)
-        .collect();
 
-    assert_eq!(missing, known);
+    assert_eq!(missing, BTreeSet::new());
 }
 
 #[test]

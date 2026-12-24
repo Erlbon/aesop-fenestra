@@ -1711,3 +1711,110 @@ fn nio_files_refuse_a_path_outside_the_app_folders() {
         "{error}"
     );
 }
+
+fn corner(name: &str) -> String {
+    let fixture = GuestIoFixture::new(&format!("corner_{name}"));
+    let dex_file = crate::dex::parse_dex_file(
+        "library_corners.dex",
+        include_bytes!("fixtures/library_corners.dex").to_vec(),
+    )
+    .expect("library corners DEX should parse");
+    let program = DexProgram::with_guest_filesystem(
+        vec![dex_file],
+        "com.example",
+        fixture.private.clone(),
+        fixture.shared.clone(),
+    )
+    .expect("guest filesystem program should initialize");
+    fs::create_dir_all(fixture.private.join("files")).expect("files directory should exist");
+    let folder = [string_value("/data/user/0/com.example/files")];
+    let needs_folder = !["objects", "record", "dictionary", "checksum", "patterns"].contains(&name);
+    let (parameters, arguments): (&[&str], &[DexValue]) = if needs_folder {
+        (&[STRING], &folder)
+    } else {
+        (&[], &[])
+    };
+    let answer = call_static(
+        &program,
+        "LLibraryCorners;",
+        name,
+        parameters,
+        STRING,
+        arguments,
+    );
+    text(&program, &answer)
+}
+
+// cite: libcore ObjectOutputStream.java#writeObject, defaultWriteObject
+// cite: libcore ObjectInputStream.java#readObject, defaultReadObject
+#[test]
+fn ordinary_objects_are_written_to_a_stream_and_read_back() {
+    assert_eq!(corner("objects"), "5 lamp read 3 true 2 true text 12 2");
+}
+
+// cite: libcore ObjectInputStream.java#readRecord
+#[test]
+fn a_record_is_written_to_a_stream_and_read_back() {
+    assert_eq!(corner("record"), "7 -8 true nine 0.5 values 8.5");
+}
+
+// cite: libcore Deflater.java#setDictionary
+// cite: libcore Inflater.java#setDictionary, needsDictionary
+#[test]
+fn a_preset_dictionary_works_both_ways_and_reads_zlibs_own_stream() {
+    assert_eq!(
+        corner("dictionary"),
+        "true true !hello world, hello again true !hello world, hello again true"
+    );
+}
+
+// cite: libcore CRC32.java#update
+#[test]
+fn a_checksum_reads_a_direct_buffer() {
+    assert_eq!(corner("checksum"), "cbf43926");
+}
+
+// cite: libcore Pattern.java#compile
+// cite: libcore String.java#matches
+#[test]
+fn a_bad_pattern_throws_and_matches_looks_ahead() {
+    assert_eq!(corner("patterns"), "true a[b 3");
+}
+
+// cite: libcore File.java#setReadOnly, setWritable, canWrite
+// cite: libcore Files.java#getPosixFilePermissions, getOwner
+#[test]
+fn a_read_only_file_refuses_writes_until_it_is_writable_again() {
+    assert_eq!(
+        corner("permissions"),
+        "true false true refused r-------- true true false"
+    );
+}
+
+// cite: libcore Files.java#createLink, createSymbolicLink
+// cite: libcore FileSystem.java#getFileStores
+#[test]
+fn links_are_refused_and_the_list_of_file_stores_ends() {
+    assert_eq!(
+        corner("links"),
+        "AccessDeniedException FileSystemException 0"
+    );
+}
+
+// cite: libcore StandardCopyOption.java#COPY_ATTRIBUTES
+#[test]
+fn a_copy_with_attributes_keeps_the_time() {
+    assert_eq!(corner("copy"), "[text] 1600000000000");
+}
+
+// cite: libcore SimpleAsynchronousFileChannelImpl.java#implRead, implWrite, implLock
+#[test]
+fn an_asynchronous_channel_writes_locks_and_reads() {
+    assert_eq!(corner("async"), "3 true 2 bc");
+}
+
+// cite: libcore PollingWatchService.java#register
+#[test]
+fn a_folder_watcher_sees_a_new_file() {
+    assert_eq!(corner("watch"), "new.txt");
+}

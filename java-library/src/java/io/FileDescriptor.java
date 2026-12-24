@@ -22,12 +22,10 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): cloneForFork is taken out; only Android's zygote process calls it.
 
 package java.io;
 
-import android.system.ErrnoException;
-import android.system.Os;
-import static android.system.OsConstants.F_DUPFD_CLOEXEC;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -168,26 +166,6 @@ public final class FileDescriptor {
     public final void setInt$(int fd) {
         this.descriptor = fd;
     }
-
-    // BEGIN Android-added: Method to clone standard file descriptors.
-    // Required as a consequence of RuntimeInit#redirectLogStreams. Cloning is used in
-    // ZygoteHooks.onEndPreload().
-    /**
-     * Clones the current native file descriptor and uses this for this FileDescriptor instance.
-     *
-     * This method does not close the current native file descriptor.
-     *
-     * @hide internal use only
-     */
-    public void cloneForFork() {
-        try {
-            int newDescriptor = Os.fcntlInt(this, F_DUPFD_CLOEXEC, 0);
-            this.descriptor = newDescriptor;
-        } catch (ErrnoException e) {
-            throw new RuntimeException(e);
-        }
-    }
-    // END Android-added: Method to clone standard file descriptors.
 
     // BEGIN Android-added: Methods to enable ownership enforcement of Unix file descriptors.
     /**

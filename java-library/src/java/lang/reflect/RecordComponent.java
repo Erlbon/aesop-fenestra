@@ -23,9 +23,10 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): the generic type is read from the accessor.
+
 package java.lang.reflect;
 
-import libcore.reflect.GenericSignatureParser;
 import libcore.reflect.RecordComponents;
 import libcore.util.EmptyArray;
 
@@ -151,15 +152,7 @@ public final class RecordComponent implements AnnotatedElement {
         else
             return getType();
         */
-        String signatureAttribute = getGenericSignature();
-        ClassLoader cl = clazz.getClassLoader();
-        GenericSignatureParser parser = new GenericSignatureParser(cl);
-        parser.parseForField(clazz, signatureAttribute);
-        Type genericType = parser.fieldType;
-        if (genericType == null) {
-            genericType = getType();
-        }
-        return genericType;
+        return accessor == null ? getType() : accessor.getGenericReturnType();
     }
 
     // BEGIN Android-removed: Unused code on ART.

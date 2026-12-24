@@ -1,13 +1,17 @@
+mod collators;
 mod currencies;
 mod locales;
 mod numbers;
+mod patterns;
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 
+pub(crate) use collators::*;
 pub(crate) use currencies::*;
 pub(crate) use locales::*;
 pub(crate) use numbers::*;
+pub(crate) use patterns::*;
 
 type Status = i32;
 type Handle = *mut c_void;
@@ -22,6 +26,15 @@ const ATTRIBUTE_FIRST_DAY_OF_WEEK: i32 = 1;
 const ATTRIBUTE_MINIMAL_DAYS_IN_FIRST_WEEK: i32 = 2;
 const TEXT_CAPACITY: usize = 512;
 const BUFFER_OVERFLOW: Status = 15;
+
+#[repr(C)]
+#[derive(Default)]
+struct ParseError {
+    line: i32,
+    offset: i32,
+    before: [u16; 16],
+    after: [u16; 16],
+}
 
 macro_rules! icu_functions {
     ($($name:ident: fn($($argument:ty),*) $(-> $result:ty)?;)*) => {
@@ -99,6 +112,22 @@ icu_functions! {
     ucurr_getName: fn(*const u16, *const c_char, i32, *mut i8, *mut i32, *mut Status) -> *const u16;
     ucurr_getDefaultFractionDigits: fn(*const u16, *mut Status) -> i32;
     ucurr_getNumericCode: fn(*const u16) -> i32;
+    uregex_open: fn(*const u16, i32, u32, *mut ParseError, *mut Status) -> Handle;
+    uregex_close: fn(Handle);
+    ucol_open: fn(*const c_char, *mut Status) -> Handle;
+    ucol_openRules: fn(*const u16, i32, i32, i32, *mut ParseError, *mut Status) -> Handle;
+    ucol_close: fn(Handle);
+    ucol_strcoll: fn(Handle, *const u16, i32, *const u16, i32) -> i32;
+    ucol_getSortKey: fn(Handle, *const u16, i32, *mut u8, i32) -> i32;
+    ucol_setAttribute: fn(Handle, i32, i32, *mut Status);
+    ucol_getAttribute: fn(Handle, i32, *mut Status) -> i32;
+    ucol_openElements: fn(Handle, *const u16, i32, *mut Status) -> Handle;
+    ucol_closeElements: fn(Handle);
+    ucol_next: fn(Handle, *mut Status) -> i32;
+    ucol_getOffset: fn(Handle) -> i32;
+    ucol_getMaxExpansion: fn(Handle, i32) -> i32;
+    ucol_countAvailable: fn() -> i32;
+    ucol_getAvailable: fn(i32) -> *const c_char;
     uloc_countAvailable: fn() -> i32;
     uloc_getAvailable: fn(i32) -> *const c_char;
     uloc_getISOLanguages: fn() -> *const *const c_char;

@@ -22,14 +22,13 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+// Changed by the Aesop Fenestra project, December 2026 (last change 24 December 2026): a direct buffer is read through its functions in place of its raw address, which the engine does not have.
 
 package java.util.zip;
 
-import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
-import sun.nio.ch.DirectBuffer;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
 
 /**
@@ -107,13 +106,7 @@ public class CRC32 implements Checksum {
         int rem = limit - pos;
         if (rem <= 0)
             return;
-        if (buffer.isDirect()) {
-            try {
-                crc = updateByteBuffer(crc, ((DirectBuffer)buffer).address(), pos, rem);
-            } finally {
-                Reference.reachabilityFence(buffer);
-            }
-        } else if (buffer.hasArray()) {
+        if (buffer.hasArray()) {
             crc = updateBytes(crc, buffer.array(), pos + buffer.arrayOffset(), rem);
         } else {
             byte[] b = new byte[Math.min(buffer.remaining(), 4096)];
@@ -167,24 +160,6 @@ public class CRC32 implements Checksum {
         int endIndex = off + len - 1;
         if (endIndex < 0 || endIndex >= b.length) {
             throw new ArrayIndexOutOfBoundsException(endIndex);
-        }
-    }
-
-    private static int updateByteBuffer(int alder, long addr,
-                                        int off, int len) {
-        updateByteBufferCheck(addr);
-        return updateByteBuffer0(alder, addr, off, len);
-    }
-
-    @IntrinsicCandidate
-    private static native int updateByteBuffer0(int alder, long addr,
-                                                int off, int len);
-
-    private static void updateByteBufferCheck(long addr) {
-        // Performs only a null check because bounds checks
-        // are not easy to do on raw addresses.
-        if (addr == 0L) {
-            throw new NullPointerException();
         }
     }
 }
