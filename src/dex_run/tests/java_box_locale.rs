@@ -1005,6 +1005,36 @@ fn a_locale_builder_makes_locales_with_extensions() {
         "th-TH-u-ca-buddhist"
     );
 }
+
+#[test]
+fn locales_answer_like_the_reference_library() {
+    let program = DexProgram::new(Vec::new());
+    let made = |language: &str, country: &str, variant: &str| {
+        let parts = [language, country, variant].map(string_value);
+        construct(&program, LOCALE, &[STRING; 3], &parts)
+    };
+    for (locale, text, tag, script) in [
+        (locale_value(&program, "en-US"), "en_US", "en-US", ""),
+        (
+            made("JA", "jp", "JP"),
+            "ja_JP_JP_#u-ca-japanese",
+            "ja-JP-u-ca-japanese-x-lvariant-JP",
+            "",
+        ),
+        (made("no", "NO", "NY"), "no_NO_NY", "nn-NO", ""),
+        (
+            locale_value(&program, "zh-Hant-TW"),
+            "zh_TW_#Hant",
+            "zh-Hant-TW",
+            "Hant",
+        ),
+        (made("", "", ""), "", "und", ""),
+    ] {
+        assert_eq!(answer(&program, &locale, "toString", &[]), text);
+        assert_eq!(answer(&program, &locale, "toLanguageTag", &[]), tag);
+        assert_eq!(answer(&program, &locale, "getScript", &[]), script);
+    }
+}
 fn number_format(program: &DexProgram, factory: &str, locale: &str) -> DexValue {
     call_static(
         program,
