@@ -1474,6 +1474,44 @@ fn stores_new_primitive_array_with_zero_values() {
     assert_eq!(program.fw().array_length(&float_array), Some(2));
 }
 
+// cite: art array.h#ByteArray
+// cite: art interpreter_switch_impl-inl.h#APUT_BYTE, HandleAPut
+#[test]
+fn byte_arrays_keep_the_low_eight_bits_of_a_written_value() {
+    let program = DexProgram::new(Vec::new());
+    let written = program
+        .allocate_array("[B".to_owned(), 3)
+        .expect("array should allocate");
+    program
+        .fw()
+        .write_array_value(&written, 0, DexValue::Int(200))
+        .expect("value should store");
+    assert!(program
+        .fw()
+        .array_fill_range(&written, 1, 3, DexValue::Int(-129)));
+    let filled = program.allocate_filled_array(
+        "[B".to_owned(),
+        vec![DexValue::Int(255), DexValue::Int(-128), DexValue::Int(256)],
+    );
+
+    assert_eq!(
+        program.fw().array_to_vec(&written),
+        Some(vec![
+            DexValue::Int(-56),
+            DexValue::Int(127),
+            DexValue::Int(127)
+        ])
+    );
+    assert_eq!(
+        program.fw().array_to_vec(&filled),
+        Some(vec![
+            DexValue::Int(-1),
+            DexValue::Int(-128),
+            DexValue::Int(0)
+        ])
+    );
+}
+
 #[test]
 fn stores_array_writes_by_allocated_array_identity() {
     let program = DexProgram::new(Vec::new());

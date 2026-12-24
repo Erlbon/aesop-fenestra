@@ -689,8 +689,8 @@ pub(super) extern "C" fn jit_rt_aget(
             let runtime = env.handler.program.runtime.heap.borrow();
             if let Some(entry) = runtime.array_entries.get_by_id(array_id) {
                 match entry {
-                    RuntimeArray::Int(values) => {
-                        if let Some(&val) = values.get(idx) {
+                    RuntimeArray::Byte(_) | RuntimeArray::Int(_) => {
+                        if let Some(val) = entry.get_int(idx) {
                             drop(runtime);
                             return match env.frame.set_int(dst as u16, val) {
                                 Ok(()) => 0,
@@ -1488,7 +1488,7 @@ pub(super) extern "C" fn jit_rt_instance_of(
                                 .heap
                                 .borrow()
                                 .instance_fields
-                                .object_layout(object_id)
+                                .header_layout(object_id)
                             {
                                 jit_update_field_cache(env, site, layout, matched as u16);
                             }
@@ -1524,7 +1524,7 @@ pub(super) extern "C" fn jit_rt_instance_of(
                             .heap
                             .borrow()
                             .instance_fields
-                            .object_layout(object_id)
+                            .header_layout(object_id)
                         {
                             jit_update_field_cache(env, site, layout, value as u16);
                         }
@@ -1827,7 +1827,7 @@ pub(super) extern "C" fn jit_rt_check_cast(
                                 .heap
                                 .borrow()
                                 .instance_fields
-                                .object_layout(object_id)
+                                .header_layout(object_id)
                             {
                                 jit_update_field_cache(env, site, layout, 0);
                             }
@@ -1856,7 +1856,7 @@ pub(super) extern "C" fn jit_rt_check_cast(
                             .heap
                             .borrow()
                             .instance_fields
-                            .object_layout(object_id)
+                            .header_layout(object_id)
                         {
                             jit_update_field_cache(env, site, layout, 0);
                         }
@@ -2592,7 +2592,7 @@ pub(super) extern "C" fn jit_rt_invoke(
                     .heap
                     .borrow()
                     .instance_fields
-                    .object_layout(obj_id)
+                    .header_layout(obj_id)
             });
             (desc, layout)
         } else {

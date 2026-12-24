@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use crate::trace;
 pub use crate::vm_abi::DIRECT_CALL_MAX_REGS;
 use crate::vm_abi::{
-    JitArrayHeader, JitFieldCacheSlot, JitHeapView, JitInvokeCacheSlot, JitInvokeCacheTarget,
-    JitObjectHeader, ResumePoint, ARRAY_KIND_INT, ARRAY_KIND_LONG, ARRAY_KIND_NONE,
-    ARRAY_KIND_OBJECT, OBJECT_SLOT_MASK,
+    JitFieldCacheSlot, JitHeapView, JitInvokeCacheSlot, JitInvokeCacheTarget, JitObjectHeader,
+    ResumePoint, ARRAY_KIND_BYTE, ARRAY_KIND_INT, ARRAY_KIND_LONG, ARRAY_KIND_OBJECT,
+    ARRAY_KIND_SHIFT, OBJECT_SLOT_MASK,
 };
 
 // cite: art dex_instruction_list.h#DEX_INSTRUCTION_LIST
@@ -3824,7 +3824,7 @@ impl Drop for BackgroundObjectCompiler {
 }
 
 const AOT_CACHE_MAGIC: &[u8; 4] = b"WJTA";
-const AOT_CACHE_VERSION: u32 = 11;
+const AOT_CACHE_VERSION: u32 = 12;
 
 fn aot_arch_tag() -> u32 {
     if cfg!(target_arch = "x86_64") {
@@ -5112,8 +5112,6 @@ fn build_object_function_ir(
         .collect();
     let mut bb_objects_view: Option<(cranelift_codegen::ir::Value, cranelift_codegen::ir::Value)> =
         None;
-    let mut bb_arrays_view: Option<(cranelift_codegen::ir::Value, cranelift_codegen::ir::Value)> =
-        None;
     let mut bb_obj_hdr: HashMap<u16, (cranelift_codegen::ir::Value, cranelift_codegen::ir::Value)> =
         HashMap::new();
     let load_objects_view =
@@ -5138,29 +5136,6 @@ fn build_object_function_ir(
             );
             *cache = Some((objects_ptr, objects_len));
             (objects_ptr, objects_len)
-        };
-    let load_arrays_view =
-        |fb: &mut FunctionBuilder,
-         heap_ptr: cranelift_codegen::ir::Value,
-         cache: &mut Option<(cranelift_codegen::ir::Value, cranelift_codegen::ir::Value)>|
-         -> (cranelift_codegen::ir::Value, cranelift_codegen::ir::Value) {
-            if let Some(pair) = *cache {
-                return pair;
-            }
-            let arrays_ptr = fb.ins().load(
-                ptr,
-                MemFlags::trusted(),
-                heap_ptr,
-                std::mem::offset_of!(JitHeapView, arrays_ptr) as i32,
-            );
-            let arrays_len = fb.ins().load(
-                ptr,
-                MemFlags::trusted(),
-                heap_ptr,
-                std::mem::offset_of!(JitHeapView, arrays_len) as i32,
-            );
-            *cache = Some((arrays_ptr, arrays_len));
-            (arrays_ptr, arrays_len)
         };
     let load_obj_hdr =
         |fb: &mut FunctionBuilder,
@@ -5197,6 +5172,17 @@ fn build_object_function_ir(
             hdr_cache.insert(obj_reg, (valid, hdr_ptr));
             (valid, hdr_ptr)
         };
+    let load_array_kind = |fb: &mut FunctionBuilder,
+                           hdr_ptr: cranelift_codegen::ir::Value|
+     -> cranelift_codegen::ir::Value {
+        let layout = fb.ins().load(
+            types::I32,
+            MemFlags::trusted(),
+            hdr_ptr,
+            std::mem::offset_of!(JitObjectHeader, layout) as i32,
+        );
+        fb.ins().ushr_imm(layout, i64::from(ARRAY_KIND_SHIFT))
+    };
     let lookup_field_ic = |fb: &mut FunctionBuilder,
                            field_caches_ptr: cranelift_codegen::ir::Value,
                            site: u32,
@@ -5253,7 +5239,6 @@ fn build_object_function_ir(
             fb.switch_to_block(*block);
             current_terminated = false;
             bb_objects_view = None;
-            bb_arrays_view = None;
             bb_obj_hdr.clear();
         }
         let pc = op_pc(op);
@@ -5261,6 +5246,7 @@ fn build_object_function_ir(
             ObjectOp::Const { dst, literal } => {
                 let v = fb.ins().iconst(types::I32, i64::from(*literal));
                 write_reg(&mut fb, *dst, v);
+                bb_obj_hdr.remove(dst);
             }
             ObjectOp::BinOp { dst, a, b, kind } => {
                 let lhs = read_reg(&mut fb, *a, pc);
@@ -6225,18 +6211,15 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -6245,21 +6228,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let in_bounds = fb.ins().icmp(IntCC::UnsignedLessThan, idx_u32, arr_len);
                     let b_kind = fb.create_block();
@@ -6271,8 +6245,10 @@ fn build_object_function_ir(
                         fb.ins()
                             .icmp_imm(IntCC::Equal, kind, i64::from(ARRAY_KIND_INT));
                     let b_fast_int = fb.create_block();
-                    let b_try_obj = fb.create_block();
-                    fb.ins().brif(is_int_arr, b_fast_int, &[], b_try_obj, &[]);
+                    let b_try_byte = fb.create_block();
+                    let b_write_int = fb.create_block();
+                    fb.append_block_param(b_write_int, types::I32);
+                    fb.ins().brif(is_int_arr, b_fast_int, &[], b_try_byte, &[]);
 
                     fb.switch_to_block(b_fast_int);
                     fb.seal_block(b_fast_int);
@@ -6280,12 +6256,41 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 2);
                     let elem_addr = fb.ins().iadd(data_ptr, elem_off);
                     let elem = fb.ins().load(types::I32, MemFlags::trusted(), elem_addr, 0);
+                    fb.ins().jump(b_write_int, &[elem.into()]);
+
+                    fb.switch_to_block(b_try_byte);
+                    fb.seal_block(b_try_byte);
+                    let is_byte_arr =
+                        fb.ins()
+                            .icmp_imm(IntCC::Equal, kind, i64::from(ARRAY_KIND_BYTE));
+                    let b_fast_byte = fb.create_block();
+                    let b_try_obj = fb.create_block();
+                    fb.ins().brif(is_byte_arr, b_fast_byte, &[], b_try_obj, &[]);
+
+                    fb.switch_to_block(b_fast_byte);
+                    fb.seal_block(b_fast_byte);
+                    let data_ptr = fb.ins().load(
+                        ptr,
+                        MemFlags::trusted(),
+                        hdr_ptr,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
+                    );
+                    let idx_ext = fb.ins().uextend(ptr, idx_u32);
+                    let elem_addr = fb.ins().iadd(data_ptr, idx_ext);
+                    let elem = fb
+                        .ins()
+                        .sload8(types::I32, MemFlags::trusted(), elem_addr, 0);
+                    fb.ins().jump(b_write_int, &[elem.into()]);
+
+                    fb.switch_to_block(b_write_int);
+                    fb.seal_block(b_write_int);
+                    let elem = fb.block_params(b_write_int)[0];
                     let int_tag = fb.ins().iconst(types::I8, REG_TAG_INT);
                     fb.ins()
                         .store(MemFlags::trusted(), int_tag, tags_ptr, i32::from(*dst));
@@ -6312,7 +6317,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, tags) as i32,
+                        std::mem::offset_of!(JitObjectHeader, tags) as i32,
                     );
                     let idx_ext_obj = fb.ins().uextend(ptr, idx_u32);
                     let etag_addr = fb.ins().iadd(arr_tags_ptr, idx_ext_obj);
@@ -6332,7 +6337,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let word_off = fb.ins().ishl_imm(idx_ext_obj, 3);
                     let word_addr = fb.ins().iadd(obj_data_ptr, word_off);
@@ -6376,18 +6381,15 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -6396,21 +6398,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let is_int_arr =
                         fb.ins()
@@ -6426,7 +6419,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 2);
@@ -6490,18 +6483,15 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -6510,21 +6500,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let is_obj_arr =
                         fb.ins()
@@ -6540,7 +6521,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, tags) as i32,
+                        std::mem::offset_of!(JitObjectHeader, tags) as i32,
                     );
                     let idx_ext_obj = fb.ins().uextend(ptr, idx_u32);
                     let etag_addr = fb.ins().iadd(arr_tags_ptr, idx_ext_obj);
@@ -6560,7 +6541,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let word_off = fb.ins().ishl_imm(idx_ext_obj, 3);
                     let word_addr = fb.ins().iadd(obj_data_ptr, word_off);
@@ -6604,18 +6585,15 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -6624,16 +6602,7 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let kind_ok = fb
                         .ins()
                         .icmp_imm(IntCC::Equal, kind, i64::from(ARRAY_KIND_LONG));
@@ -6641,7 +6610,7 @@ fn build_object_function_ir(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let in_bounds = fb.ins().icmp(IntCC::UnsignedLessThan, idx_u32, arr_len);
                     let fast_ok = fb.ins().band(kind_ok, in_bounds);
@@ -6654,7 +6623,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 3);
@@ -7037,18 +7006,15 @@ fn build_object_function_ir(
             ObjectOp::ArrayLength { dst, array, .. } => {
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -7057,19 +7023,13 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
+                    let from_first = fb.ins().iadd_imm(kind, -i64::from(ARRAY_KIND_BYTE));
+                    let has_arr = fb.ins().icmp_imm(
+                        IntCC::UnsignedLessThanOrEqual,
+                        from_first,
+                        i64::from(ARRAY_KIND_OBJECT - ARRAY_KIND_BYTE),
                     );
-                    let has_arr =
-                        fb.ins()
-                            .icmp_imm(IntCC::NotEqual, kind, i64::from(ARRAY_KIND_NONE));
                     let b_fast = fb.create_block();
                     fb.ins().brif(has_arr, b_fast, &[], slow_block, &[]);
 
@@ -7079,7 +7039,7 @@ fn build_object_function_ir(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     write_reg(&mut fb, *dst, arr_len);
                     fb.ins().jump(done_block, &[]);
@@ -7115,18 +7075,15 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -7135,15 +7092,11 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let in_bounds = fb.ins().icmp(IntCC::UnsignedLessThan, idx_u32, arr_len);
                     let b_kind = fb.create_block();
@@ -7151,12 +7104,7 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_kind);
                     fb.seal_block(b_kind);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let src_tag =
                         fb.ins()
                             .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*src));
@@ -7168,8 +7116,8 @@ fn build_object_function_ir(
                     let is_word32_val = fb.ins().bor(is_int_val, is_flt_val);
                     let do_int = fb.ins().band(is_int_arr, is_word32_val);
                     let b_store_int = fb.create_block();
-                    let b_try_long = fb.create_block();
-                    fb.ins().brif(do_int, b_store_int, &[], b_try_long, &[]);
+                    let b_try_byte = fb.create_block();
+                    fb.ins().brif(do_int, b_store_int, &[], b_try_byte, &[]);
 
                     fb.switch_to_block(b_store_int);
                     fb.seal_block(b_store_int);
@@ -7177,7 +7125,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 2);
@@ -7189,6 +7137,37 @@ fn build_object_function_ir(
                         i32::from(*src) * 8,
                     );
                     fb.ins().store(MemFlags::trusted(), val_i32, elem_addr, 0);
+                    let one = fb.ins().iconst(types::I8, 1);
+                    fb.ins().store(MemFlags::trusted(), one, env, 0);
+                    fb.ins().jump(done_block, &[]);
+
+                    fb.switch_to_block(b_try_byte);
+                    fb.seal_block(b_try_byte);
+                    let is_byte_arr =
+                        fb.ins()
+                            .icmp_imm(IntCC::Equal, kind, i64::from(ARRAY_KIND_BYTE));
+                    let do_byte = fb.ins().band(is_byte_arr, is_int_val);
+                    let b_store_byte = fb.create_block();
+                    let b_try_long = fb.create_block();
+                    fb.ins().brif(do_byte, b_store_byte, &[], b_try_long, &[]);
+
+                    fb.switch_to_block(b_store_byte);
+                    fb.seal_block(b_store_byte);
+                    let data_ptr = fb.ins().load(
+                        ptr,
+                        MemFlags::trusted(),
+                        hdr_ptr,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
+                    );
+                    let idx_ext = fb.ins().uextend(ptr, idx_u32);
+                    let elem_addr = fb.ins().iadd(data_ptr, idx_ext);
+                    let val_i32 = fb.ins().load(
+                        types::I32,
+                        MemFlags::trusted(),
+                        words_ptr,
+                        i32::from(*src) * 8,
+                    );
+                    fb.ins().istore8(MemFlags::trusted(), val_i32, elem_addr, 0);
                     let one = fb.ins().iconst(types::I8, 1);
                     fb.ins().store(MemFlags::trusted(), one, env, 0);
                     fb.ins().jump(done_block, &[]);
@@ -7210,7 +7189,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 3);
@@ -7246,7 +7225,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, tags) as i32,
+                        std::mem::offset_of!(JitObjectHeader, tags) as i32,
                     );
                     let idx_ext_obj = fb.ins().uextend(ptr, idx_u32);
                     let etag_addr = fb.ins().iadd(arr_tags_ptr, idx_ext_obj);
@@ -7264,7 +7243,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let word_off = fb.ins().ishl_imm(idx_ext_obj, 3);
                     let word_addr = fb.ins().iadd(obj_data_ptr, word_off);
@@ -7313,18 +7292,15 @@ fn build_object_function_ir(
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
                     let val_i32 = read_reg(&mut fb, *src, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -7333,21 +7309,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let is_int_arr =
                         fb.ins()
@@ -7363,7 +7330,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 2);
@@ -7408,18 +7375,15 @@ fn build_object_function_ir(
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
                     let val_i64 = read_wide(&mut fb, *src, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
-                    let pre_ok = fb.ins().band(arr_ok, in_arrs);
+                    let (pre_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -7428,21 +7392,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let is_long_arr =
                         fb.ins()
@@ -7458,7 +7413,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let idx_ext = fb.ins().uextend(ptr, idx_u32);
                     let elem_off = fb.ins().ishl_imm(idx_ext, 3);
@@ -7502,26 +7457,23 @@ fn build_object_function_ir(
                 if let (Some((tags_ptr, words_ptr)), Some((heap_ptr, _))) = (frame_ptrs, heap_ptrs)
                 {
                     let idx_u32 = read_reg(&mut fb, *index, pc);
-                    let (arrays_ptr, arrays_len) =
-                        load_arrays_view(&mut fb, heap_ptr, &mut bb_arrays_view);
-                    let arr_tag =
-                        fb.ins()
-                            .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*array));
-                    let arr_id =
-                        fb.ins()
-                            .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
-                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
+                    let (arr_ok, hdr_ptr) = load_obj_hdr(
+                        &mut fb,
+                        tags_ptr,
+                        words_ptr,
+                        heap_ptr,
+                        *array,
+                        &mut bb_objects_view,
+                        &mut bb_obj_hdr,
+                    );
                     let src_tag =
                         fb.ins()
                             .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*src));
-                    let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let shifted_src = fb.ins().iadd_imm(src_tag, -1);
                     let src_unboxed =
                         fb.ins()
                             .icmp_imm(IntCC::UnsignedLessThanOrEqual, shifted_src, 6);
-                    let pre0 = fb.ins().band(arr_ok, in_arrs);
-                    let pre_ok = fb.ins().band(pre0, src_unboxed);
+                    let pre_ok = fb.ins().band(arr_ok, src_unboxed);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
                     let done_block = fb.create_block();
@@ -7530,21 +7482,12 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_hdr);
                     fb.seal_block(b_hdr);
-                    let hdr_off = fb
-                        .ins()
-                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
-                    let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
-                    let kind = fb.ins().load(
-                        types::I8,
-                        MemFlags::trusted(),
-                        hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, kind) as i32,
-                    );
+                    let kind = load_array_kind(&mut fb, hdr_ptr);
                     let arr_len = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, len) as i32,
+                        std::mem::offset_of!(JitObjectHeader, len) as i32,
                     );
                     let is_obj_arr =
                         fb.ins()
@@ -7560,7 +7503,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, tags) as i32,
+                        std::mem::offset_of!(JitObjectHeader, tags) as i32,
                     );
                     let idx_ext_obj = fb.ins().uextend(ptr, idx_u32);
                     let etag_addr = fb.ins().iadd(arr_tags_ptr, idx_ext_obj);
@@ -7578,7 +7521,7 @@ fn build_object_function_ir(
                         ptr,
                         MemFlags::trusted(),
                         hdr_ptr,
-                        std::mem::offset_of!(JitArrayHeader, data) as i32,
+                        std::mem::offset_of!(JitObjectHeader, words) as i32,
                     );
                     let word_off = fb.ins().ishl_imm(idx_ext_obj, 3);
                     let word_addr = fb.ins().iadd(obj_data_ptr, word_off);
@@ -8048,7 +7991,6 @@ fn build_object_function_ir(
                     reload(&mut fb, *dst);
                 }
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             ObjectOp::SgetObject {
@@ -8128,7 +8070,6 @@ fn build_object_function_ir(
                     check_status(&mut fb, status, exit_block);
                 }
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             // cite: art nterp.cc#NterpGetStaticField
@@ -8200,7 +8141,6 @@ fn build_object_function_ir(
                     reload_wide(&mut fb, *dst);
                 }
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             // cite: art interpreter_switch_impl-inl.h#SPUT
@@ -8216,7 +8156,6 @@ fn build_object_function_ir(
                 let status = fb.inst_results(call)[0];
                 check_status(&mut fb, status, exit_block);
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             // cite: art interpreter_switch_impl-inl.h#FILLED_NEW_ARRAY, FILLED_NEW_ARRAY_RANGE
@@ -8239,7 +8178,6 @@ fn build_object_function_ir(
                 let status = fb.inst_results(call)[0];
                 check_status(&mut fb, status, exit_block);
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             // cite: art interpreter_switch_impl-inl.h#FILL_ARRAY_DATA
@@ -8251,7 +8189,6 @@ fn build_object_function_ir(
                 let status = fb.inst_results(call)[0];
                 check_status(&mut fb, status, exit_block);
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             ObjectOp::NewInstance {
@@ -8264,7 +8201,6 @@ fn build_object_function_ir(
                 let status = fb.inst_results(call)[0];
                 check_status(&mut fb, status, exit_block);
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             ObjectOp::NewArray {
@@ -8282,7 +8218,6 @@ fn build_object_function_ir(
                 let status = fb.inst_results(call)[0];
                 check_status(&mut fb, status, exit_block);
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             ObjectOp::ConstString {
@@ -8563,7 +8498,6 @@ fn build_object_function_ir(
                     }
                 }
                 bb_objects_view = None;
-                bb_arrays_view = None;
                 bb_obj_hdr.clear();
             }
             ObjectOp::MoveResult { dst, wide, .. } => {
@@ -9724,6 +9658,7 @@ impl JitCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vm_abi::array_layout;
 
     fn sample_bytecode() -> Vec<u16> {
         vec![0x5012, 0x0113, 0x0025, 0x0090, 0x0100, 0x000f]
@@ -11074,6 +11009,18 @@ mod tests {
                 index: 5,
                 pc: 3,
             },
+            ObjectOp::ArraySet {
+                array: 9,
+                index: 5,
+                src: 10,
+                pc: 3,
+            },
+            ObjectOp::ArrayGet {
+                dst: 11,
+                array: 9,
+                index: 5,
+                pc: 3,
+            },
             ObjectOp::Return { src: 2, pc: 4 },
         ];
         let (arr_fn, _, field_sites, _) = compiler
@@ -11083,26 +11030,31 @@ mod tests {
 
         let mut int_data = [10i32, 20, 30, 40];
         let mut long_data = [100i64, 200, 300];
-        let arrays = [
-            JitArrayHeader::default(),
-            JitArrayHeader {
-                data: int_data.as_mut_ptr() as *mut u8,
+        let mut byte_data = [0i8; 3];
+        let mut arrays = [
+            JitObjectHeader::default(),
+            JitObjectHeader {
                 tags: std::ptr::null_mut(),
+                words: int_data.as_mut_ptr().cast(),
+                layout: array_layout(ARRAY_KIND_INT, 5),
                 len: int_data.len() as u32,
-                kind: ARRAY_KIND_INT,
             },
-            JitArrayHeader {
-                data: long_data.as_mut_ptr() as *mut u8,
+            JitObjectHeader {
                 tags: std::ptr::null_mut(),
+                words: long_data.as_mut_ptr().cast(),
+                layout: array_layout(ARRAY_KIND_LONG, 5),
                 len: long_data.len() as u32,
-                kind: ARRAY_KIND_LONG,
+            },
+            JitObjectHeader {
+                tags: std::ptr::null_mut(),
+                words: byte_data.as_mut_ptr().cast(),
+                layout: array_layout(ARRAY_KIND_BYTE, 5),
+                len: byte_data.len() as u32,
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: std::ptr::null(),
-            objects_len: 0,
-            arrays_ptr: arrays.as_ptr(),
-            arrays_len: arrays.len(),
+            objects_ptr: arrays.as_mut_ptr(),
+            objects_len: arrays.len(),
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -11129,8 +11081,11 @@ mod tests {
             0,
             0,
             REG_TAG_OBJECT as u8,
+            REG_TAG_OBJECT as u8,
+            REG_TAG_INT as u8,
+            0,
         ];
-        let mut words = [0u64, 0, 0, 0, 1, 2, 0, 0, 2];
+        let mut words = [0u64, 0, 0, 0, 1, 2, 0, 0, 2, 3, 200, 0];
         let status = unsafe {
             arr_fn.call_direct(
                 &mut test_env as *mut TestEnv as *mut std::ffi::c_void,
@@ -11146,6 +11101,9 @@ mod tests {
         assert_eq!(int_data[2], 34);
         assert_eq!(tags[6], REG_TAG_LONG as u8);
         assert_eq!(words[6] as i64, 300);
+        assert_eq!(byte_data, [0, 0, -56]);
+        assert_eq!(tags[11], REG_TAG_INT as u8);
+        assert_eq!(words[11] as u32 as i32, -56);
         assert_eq!(test_env.invoked, 1);
 
         let field_ops = vec![
@@ -11183,7 +11141,7 @@ mod tests {
 
         let mut obj_tags = [REG_TAG_INT as u8, REG_TAG_LONG as u8];
         let mut obj_words = [100u64, 9_000_000_000u64];
-        let objects = [
+        let mut objects = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: obj_tags.as_mut_ptr(),
@@ -11198,10 +11156,8 @@ mod tests {
             JitFieldCacheSlot::mono(7, 1),
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -11326,7 +11282,9 @@ mod tests {
 
         let mut obj1_tags = [REG_TAG_OBJECT as u8, REG_TAG_NULL as u8];
         let mut obj1_words = [2u64, 0u64];
-        let objects = [
+        let mut arr_tags = [REG_TAG_NULL as u8; 4];
+        let mut arr_words = [0u64; 4];
+        let mut objects = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: obj1_tags.as_mut_ptr(),
@@ -11340,16 +11298,11 @@ mod tests {
                 layout: 9,
                 len: 0,
             },
-        ];
-        let mut arr_tags = [REG_TAG_NULL as u8; 4];
-        let mut arr_words = [0u64; 4];
-        let arrays = [
-            JitArrayHeader::default(),
-            JitArrayHeader {
-                data: arr_words.as_mut_ptr() as *mut u8,
+            JitObjectHeader {
                 tags: arr_tags.as_mut_ptr(),
+                words: arr_words.as_mut_ptr(),
+                layout: array_layout(ARRAY_KIND_OBJECT, 5),
                 len: 4,
-                kind: ARRAY_KIND_OBJECT,
             },
         ];
         let field_caches = [
@@ -11358,10 +11311,8 @@ mod tests {
             JitFieldCacheSlot::mono(7, 1),
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: arrays.as_ptr(),
-            arrays_len: arrays.len(),
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -11387,7 +11338,7 @@ mod tests {
             REG_TAG_OBJECT as u8,
             REG_TAG_INT as u8,
         ];
-        let mut words = [0u64, 0, 0, 0, 1, 1, 2];
+        let mut words = [0u64, 0, 0, 0, 1, 3, 2];
         let status = unsafe {
             func.call_direct(
                 &mut test_env as *mut TestEnv as *mut std::ffi::c_void,
@@ -11493,7 +11444,7 @@ mod tests {
 
         let mut obj_tags = [REG_TAG_INT as u8];
         let mut obj_words = [35u64];
-        let objects = [
+        let mut objects = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: obj_tags.as_mut_ptr(),
@@ -11503,10 +11454,8 @@ mod tests {
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -11609,7 +11558,7 @@ mod tests {
         assert_eq!(field_sites, 1);
         assert_eq!(direct_safe, 1);
 
-        let objects = [
+        let mut objects = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: std::ptr::null_mut(),
@@ -11619,10 +11568,8 @@ mod tests {
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -12018,7 +11965,7 @@ mod tests {
 
         let mut obj_tags = [REG_TAG_INT as u8];
         let mut obj_words = [0u64];
-        let objects = [
+        let mut objects = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: obj_tags.as_mut_ptr(),
@@ -12028,10 +11975,8 @@ mod tests {
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -12331,7 +12276,7 @@ mod tests {
         let mut obj0_words = [11u64, 22u64];
         let mut obj1_tags = [REG_TAG_INT as u8, REG_TAG_INT as u8];
         let mut obj1_words = [33u64, 44u64];
-        let objects = [
+        let mut objects = [
             JitObjectHeader {
                 tags: obj0_tags.as_mut_ptr(),
                 words: obj0_words.as_mut_ptr(),
@@ -12346,10 +12291,8 @@ mod tests {
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: objects.as_ptr(),
+            objects_ptr: objects.as_mut_ptr(),
             objects_len: objects.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -12466,17 +12409,15 @@ mod tests {
         ];
         let (func, _, _, _) = compiler.compile(&ops, 0, &[]).expect("compile");
         let mut arr_data = [0i32; 4];
-        let arrays = [JitArrayHeader {
-            data: arr_data.as_mut_ptr() as *mut u8,
+        let mut arrays = [JitObjectHeader {
             tags: std::ptr::null_mut(),
+            words: arr_data.as_mut_ptr().cast(),
+            layout: array_layout(ARRAY_KIND_INT, 5),
             len: 4,
-            kind: ARRAY_KIND_INT,
         }];
         let heap = JitHeapView {
-            objects_ptr: std::ptr::null(),
-            objects_len: 0,
-            arrays_ptr: arrays.as_ptr(),
-            arrays_len: arrays.len(),
+            objects_ptr: arrays.as_mut_ptr(),
+            objects_len: arrays.len(),
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };
@@ -12775,7 +12716,7 @@ mod tests {
         tags[44] = REG_TAG_OBJECT as u8;
         words[44] = 2;
 
-        let obj_hdrs = [
+        let mut obj_hdrs = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: std::ptr::null_mut(),
@@ -12792,10 +12733,8 @@ mod tests {
         ];
         let enum_ordinals = [-1i32, 3, 1];
         let heap = JitHeapView {
-            objects_ptr: obj_hdrs.as_ptr(),
+            objects_ptr: obj_hdrs.as_mut_ptr(),
             objects_len: obj_hdrs.len(),
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: enum_ordinals.as_ptr(),
             enum_ordinals_len: enum_ordinals.len(),
         };
@@ -13016,13 +12955,15 @@ mod tests {
         tags[2] = REG_TAG_OBJECT as u8;
         words[2] = 1;
         tags[4] = REG_TAG_OBJECT as u8;
-        words[4] = 1;
+        words[4] = 2;
         tags[5] = REG_TAG_INT as u8;
         words[5] = 0;
 
         let mut obj_field_tags = [6u8];
         let mut obj_field_words = [prev_handle];
-        let obj_hdrs = [
+        let mut arr_tags = [REG_TAG_STRING as u8];
+        let mut arr_words = [prev_handle];
+        let mut obj_hdrs = [
             JitObjectHeader::default(),
             JitObjectHeader {
                 tags: obj_field_tags.as_mut_ptr(),
@@ -13030,23 +12971,16 @@ mod tests {
                 layout: 11,
                 len: 1,
             },
-        ];
-        let mut arr_tags = [REG_TAG_STRING as u8];
-        let mut arr_words = [prev_handle];
-        let arr_hdrs = [
-            JitArrayHeader::default(),
-            JitArrayHeader {
-                data: arr_words.as_mut_ptr() as *mut u8,
+            JitObjectHeader {
                 tags: arr_tags.as_mut_ptr(),
+                words: arr_words.as_mut_ptr(),
+                layout: array_layout(ARRAY_KIND_OBJECT, 5),
                 len: 1,
-                kind: ARRAY_KIND_OBJECT,
             },
         ];
         let heap = JitHeapView {
-            objects_ptr: obj_hdrs.as_ptr(),
+            objects_ptr: obj_hdrs.as_mut_ptr(),
             objects_len: obj_hdrs.len(),
-            arrays_ptr: arr_hdrs.as_ptr(),
-            arrays_len: arr_hdrs.len(),
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         };

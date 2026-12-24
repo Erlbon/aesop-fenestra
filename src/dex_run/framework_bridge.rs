@@ -372,8 +372,11 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match (&mut *arr, &value) {
-            (super::vm_heap::RuntimeArray::Int(slice), DexValue::Int(v)) => {
-                slice[from..to].fill(*v);
+            (
+                super::vm_heap::RuntimeArray::Byte(_) | super::vm_heap::RuntimeArray::Int(_),
+                DexValue::Int(v),
+            ) => {
+                arr.fill_int_range(from..to, *v);
                 return true;
             }
             (super::vm_heap::RuntimeArray::Int(slice), DexValue::Float(v)) => {
@@ -452,12 +455,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 return false;
             }
             match arr {
-                super::vm_heap::RuntimeArray::Int(slice) => {
-                    slice.copy_within(src_pos..src_end, dst_pos);
-                    return true;
-                }
-                super::vm_heap::RuntimeArray::Long(slice) => {
-                    slice.copy_within(src_pos..src_end, dst_pos);
+                super::vm_heap::RuntimeArray::Byte(_)
+                | super::vm_heap::RuntimeArray::Int(_)
+                | super::vm_heap::RuntimeArray::Long(_) => {
+                    arr.copy_within(src_pos..src_end, dst_pos);
                     return true;
                 }
                 super::vm_heap::RuntimeArray::Object { .. } => {
@@ -486,6 +487,7 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             }
         }
         enum CopiedSlice {
+            Byte(Vec<i8>),
             Int(Vec<i32>),
             Long(Vec<i64>),
             Object(Vec<DexValue>),
@@ -498,6 +500,9 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 return false;
             }
             match src_arr {
+                super::vm_heap::RuntimeArray::Byte(v) => {
+                    CopiedSlice::Byte(v[src_pos..src_end].to_vec())
+                }
                 super::vm_heap::RuntimeArray::Int(v) => {
                     CopiedSlice::Int(v[src_pos..src_end].to_vec())
                 }
@@ -519,6 +524,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match (copied, dst_arr) {
+            (CopiedSlice::Byte(src), super::vm_heap::RuntimeArray::Byte(dst)) => {
+                dst[dst_pos..dst_end].copy_from_slice(&src);
+                true
+            }
             (CopiedSlice::Int(src), super::vm_heap::RuntimeArray::Int(dst)) => {
                 dst[dst_pos..dst_end].copy_from_slice(&src);
                 true
@@ -527,36 +536,17 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 dst[dst_pos..dst_end].copy_from_slice(&src);
                 true
             }
-            (CopiedSlice::Int(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
-                    let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
-                        dst_descriptor,
-                        DexValue::Int(val),
-                    ) else {
-                        return false;
-                    };
-                    if dst_arr.set_value(dst_pos + offset, val).is_none() {
-                        return false;
-                    }
-                }
-                true
-            }
-            (CopiedSlice::Long(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
-                    let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
-                        dst_descriptor,
-                        DexValue::Long(val),
-                    ) else {
-                        return false;
-                    };
-                    if dst_arr.set_value(dst_pos + offset, val).is_none() {
-                        return false;
-                    }
-                }
-                true
-            }
-            (CopiedSlice::Object(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
+            (copied, dst_arr) => {
+                let values: Vec<DexValue> = match copied {
+                    CopiedSlice::Byte(src) => src
+                        .into_iter()
+                        .map(|value| DexValue::Int(i32::from(value)))
+                        .collect(),
+                    CopiedSlice::Int(src) => src.into_iter().map(DexValue::Int).collect(),
+                    CopiedSlice::Long(src) => src.into_iter().map(DexValue::Long).collect(),
+                    CopiedSlice::Object(src) => src,
+                };
+                for (offset, val) in values.into_iter().enumerate() {
                     let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
                         dst_descriptor,
                         val,
@@ -581,15 +571,13 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match arr {
-            super::vm_heap::RuntimeArray::Int(slice) => {
-                slice[from..to].sort_unstable();
-                true
-            }
-            super::vm_heap::RuntimeArray::Object { .. } => arr.sort_int_range(from..to),
             super::vm_heap::RuntimeArray::Long(slice) => {
                 slice[from..to].sort_unstable();
                 true
             }
+            super::vm_heap::RuntimeArray::Byte(_)
+            | super::vm_heap::RuntimeArray::Int(_)
+            | super::vm_heap::RuntimeArray::Object { .. } => arr.sort_int_range(from..to),
         }
     }
 

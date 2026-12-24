@@ -10,11 +10,11 @@ use crate::framework::helpers::map_identity_key;
 use crate::framework::reachability::{numbers_in_text, Holds, Marks, Pass};
 
 pub(crate) use crate::vm_abi::{
-    object_generation, object_number, object_slot, JitArrayHeader, JitFieldCacheSlot, JitHeapView,
-    JitInvokeCacheSlot, JitInvokeCacheTarget, JitObjectHeader, ARRAY_KIND_INT, ARRAY_KIND_LONG,
-    ARRAY_KIND_OBJECT, DIRECT_INVOKE_MAX_ARGS, INVOKE_CACHE_DIRECT, INVOKE_CACHE_EMPTY,
-    INVOKE_CACHE_FAST_BUILTIN, INVOKE_CACHE_NOOP_VOID, INVOKE_CACHE_NULL_ASSERT,
-    VACANT_SLOT_GENERATION,
+    array_layout, object_generation, object_number, object_slot, JitFieldCacheSlot, JitHeapView,
+    JitInvokeCacheSlot, JitInvokeCacheTarget, JitObjectHeader, ARRAY_KIND_BYTE, ARRAY_KIND_INT,
+    ARRAY_KIND_LONG, ARRAY_KIND_OBJECT, CLASS_LAYOUT_MASK, DIRECT_INVOKE_MAX_ARGS,
+    INVOKE_CACHE_DIRECT, INVOKE_CACHE_EMPTY, INVOKE_CACHE_FAST_BUILTIN, INVOKE_CACHE_NOOP_VOID,
+    INVOKE_CACHE_NULL_ASSERT, VACANT_SLOT_GENERATION,
 };
 
 pub(in crate::dex_run) const FIELD_TAG_UNSET: u8 = 0;
@@ -33,8 +33,7 @@ pub(in crate::dex_run) const OBJECT_BYTES: usize = size_of::<Option<ObjectData>>
     + size_of::<u32>()
     + size_of::<JitObjectHeader>()
     + size_of::<Option<Rc<str>>>()
-    + size_of::<Option<RuntimeArray>>()
-    + size_of::<JitArrayHeader>();
+    + size_of::<Option<Box<RuntimeArray>>>();
 const FIELD_BYTES: usize = size_of::<u8>() + size_of::<u64>();
 
 fn held_in_slots(tags: &[u8], words: &[u64], boxed: &[Option<Rc<str>>], numbers: &mut Vec<u64>) {
@@ -57,7 +56,7 @@ fn held_in_slots(tags: &[u8], words: &[u64], boxed: &[Option<Rc<str>>], numbers:
 impl Holds for RuntimeArray {
     fn held(&self, numbers: &mut Vec<u64>) {
         match self {
-            Self::Int(_) | Self::Long(_) => {}
+            Self::Byte(_) | Self::Int(_) | Self::Long(_) => {}
             Self::Object {
                 tags,
                 words,
@@ -70,6 +69,7 @@ impl Holds for RuntimeArray {
 
 #[derive(Debug, Clone)]
 pub(crate) enum RuntimeArray {
+    Byte(Vec<i8>),
     Int(Vec<i32>),
     Long(Vec<i64>),
     Object {
@@ -254,7 +254,8 @@ impl RuntimeArray {
 
     pub(in crate::dex_run) fn from_descriptor_and_size(descriptor: &str, size: usize) -> Self {
         match descriptor {
-            "[Z" | "[B" | "[C" | "[S" | "[I" | "[F" => Self::Int(vec![0; size]),
+            "[B" => Self::Byte(vec![0; size]),
+            "[Z" | "[C" | "[S" | "[I" | "[F" => Self::Int(vec![0; size]),
             "[J" | "[D" => Self::Long(vec![0; size]),
             _ => match super::bootstrap_fields::default_array_value(descriptor) {
                 DexValue::Null => Self::Object {
@@ -291,7 +292,21 @@ impl RuntimeArray {
         values: Vec<DexValue>,
     ) -> Self {
         match descriptor {
-            "[Z" | "[B" | "[C" | "[S" | "[I" | "[F" => {
+            "[B" => {
+                if values.iter().all(|v| matches!(v, DexValue::Int(_))) {
+                    let bytes = values
+                        .into_iter()
+                        .map(|v| match v {
+                            DexValue::Int(i) => i as i8,
+                            _ => unreachable!(),
+                        })
+                        .collect();
+                    Self::Byte(bytes)
+                } else {
+                    Self::object_from_values(values, std::ptr::null())
+                }
+            }
+            "[Z" | "[C" | "[S" | "[I" | "[F" => {
                 if values
                     .iter()
                     .all(|v| matches!(v, DexValue::Int(_) | DexValue::Float(_)))
@@ -360,6 +375,7 @@ impl RuntimeArray {
     #[inline]
     pub(in crate::dex_run) fn len(&self) -> usize {
         match self {
+            Self::Byte(v) => v.len(),
             Self::Int(v) => v.len(),
             Self::Long(v) => v.len(),
             Self::Object { tags, .. } => tags.len(),
@@ -368,6 +384,7 @@ impl RuntimeArray {
 
     fn byte_len(&self) -> usize {
         match self {
+            Self::Byte(v) => v.len(),
             Self::Int(v) => v.len() * size_of::<i32>(),
             Self::Long(v) => v.len() * size_of::<i64>(),
             Self::Object { tags, .. } => tags.len() * (size_of::<u8>() + size_of::<u64>()),
@@ -377,6 +394,7 @@ impl RuntimeArray {
     #[inline]
     pub(in crate::dex_run) fn get_value(&self, index: usize) -> Option<DexValue> {
         match self {
+            Self::Byte(v) => v.get(index).map(|byte| DexValue::Int(i32::from(*byte))),
             Self::Int(v) => v.get(index).copied().map(DexValue::Int),
             Self::Long(v) => v.get(index).copied().map(DexValue::Long),
             Self::Object {
@@ -399,6 +417,7 @@ impl RuntimeArray {
     #[inline]
     pub(in crate::dex_run) fn get_int(&self, index: usize) -> Option<i32> {
         match self {
+            Self::Byte(v) => v.get(index).copied().map(i32::from),
             Self::Int(v) => v.get(index).copied(),
             Self::Object { tags, words, .. } => {
                 if *tags.get(index)? == FIELD_TAG_INT {
@@ -422,13 +441,22 @@ impl RuntimeArray {
                     None
                 }
             }
-            Self::Int(_) => None,
+            Self::Byte(_) | Self::Int(_) => None,
         }
     }
 
+    // cite: art interpreter_switch_impl-inl.h#APUT_BYTE, HandleAPut
+    // cite: art array.h#ByteArray
     #[inline]
     pub(in crate::dex_run) fn set_int(&mut self, index: usize, value: i32) -> bool {
         match self {
+            Self::Byte(v) => match v.get_mut(index) {
+                Some(slot) => {
+                    *slot = value as i8;
+                    true
+                }
+                None => false,
+            },
             Self::Int(v) => match v.get_mut(index) {
                 Some(slot) => {
                     *slot = value;
@@ -476,7 +504,7 @@ impl RuntimeArray {
                 }
                 true
             }
-            Self::Int(_) => false,
+            Self::Byte(_) | Self::Int(_) => false,
         }
     }
 
@@ -550,8 +578,8 @@ impl RuntimeArray {
             return None;
         }
         match (self, value) {
-            (Self::Int(v), DexValue::Int(i)) => {
-                v[index] = i;
+            (array @ (Self::Byte(_) | Self::Int(_)), DexValue::Int(i)) => {
+                array.set_int(index, i);
                 Some(false)
             }
             (Self::Long(v), DexValue::Long(l)) => {
@@ -585,6 +613,7 @@ impl RuntimeArray {
             return;
         }
         match self {
+            Self::Byte(v) => v.copy_within(src, dst),
             Self::Int(v) => v.copy_within(src, dst),
             Self::Long(v) => v.copy_within(src, dst),
             Self::Object {
@@ -621,6 +650,7 @@ impl RuntimeArray {
 
     pub(in crate::dex_run) fn fill_int_range(&mut self, range: std::ops::Range<usize>, value: i32) {
         match self {
+            Self::Byte(v) => v[range].fill(value as i8),
             Self::Int(v) => v[range].fill(value),
             Self::Object {
                 tags, words, boxed, ..
@@ -661,7 +691,7 @@ impl RuntimeArray {
                     }
                 }
             }
-            Self::Int(_) => {}
+            Self::Byte(_) | Self::Int(_) => {}
         }
     }
 
@@ -702,12 +732,16 @@ impl RuntimeArray {
                 }
                 true
             }
-            Self::Int(_) | Self::Long(_) => false,
+            Self::Byte(_) | Self::Int(_) | Self::Long(_) => false,
         }
     }
 
     pub(in crate::dex_run) fn sort_int_range(&mut self, range: std::ops::Range<usize>) -> bool {
         match self {
+            Self::Byte(v) => {
+                v[range].sort_unstable();
+                true
+            }
             Self::Int(v) => {
                 v[range].sort_unstable();
                 true
@@ -732,6 +766,10 @@ impl RuntimeArray {
 
     pub(in crate::dex_run) fn to_dex_values(&self) -> Vec<DexValue> {
         match self {
+            Self::Byte(v) => v
+                .iter()
+                .map(|byte| DexValue::Int(i32::from(*byte)))
+                .collect(),
             Self::Int(v) => v.iter().copied().map(DexValue::Int).collect(),
             Self::Long(v) => v.iter().copied().map(DexValue::Long).collect(),
             Self::Object {
@@ -756,6 +794,10 @@ impl RuntimeArray {
             return None;
         }
         Some(match self {
+            Self::Byte(v) => v[range]
+                .iter()
+                .map(|byte| DexValue::Int(i32::from(*byte)))
+                .collect(),
             Self::Int(v) => v[range].iter().copied().map(DexValue::Int).collect(),
             Self::Long(v) => v[range].iter().copied().map(DexValue::Long).collect(),
             Self::Object {
@@ -777,40 +819,53 @@ impl RuntimeArray {
             return false;
         }
         match (self, other) {
+            (Self::Byte(a), Self::Byte(b)) => a == b,
             (Self::Int(a), Self::Int(b)) => a == b,
             (Self::Long(a), Self::Long(b)) => a == b,
             _ => (0..self.len()).all(|i| self.get_value(i) == other.get_value(i)),
         }
     }
 
-    pub(in crate::dex_run) fn header(&mut self) -> JitArrayHeader {
-        match self {
-            Self::Int(v) => JitArrayHeader {
-                data: v.as_mut_ptr() as *mut u8,
-                tags: std::ptr::null_mut(),
-                len: u32::try_from(v.len()).unwrap_or(u32::MAX),
-                kind: ARRAY_KIND_INT,
-            },
-            Self::Long(v) => JitArrayHeader {
-                data: v.as_mut_ptr() as *mut u8,
-                tags: std::ptr::null_mut(),
-                len: u32::try_from(v.len()).unwrap_or(u32::MAX),
-                kind: ARRAY_KIND_LONG,
-            },
-            Self::Object { tags, words, .. } => JitArrayHeader {
-                data: words.as_mut_ptr() as *mut u8,
-                tags: tags.as_mut_ptr(),
-                len: u32::try_from(tags.len()).unwrap_or(u32::MAX),
-                kind: ARRAY_KIND_OBJECT,
-            },
+    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+    fn header(&mut self, class_layout: u32) -> JitObjectHeader {
+        let len = u32::try_from(self.len()).unwrap_or(u32::MAX);
+        let (kind, tags, words) = match self {
+            Self::Byte(v) => (ARRAY_KIND_BYTE, std::ptr::null_mut(), v.as_mut_ptr().cast()),
+            Self::Int(v) => (ARRAY_KIND_INT, std::ptr::null_mut(), v.as_mut_ptr().cast()),
+            Self::Long(v) => (ARRAY_KIND_LONG, std::ptr::null_mut(), v.as_mut_ptr().cast()),
+            Self::Object { tags, words, .. } => {
+                (ARRAY_KIND_OBJECT, tags.as_mut_ptr(), words.as_mut_ptr())
+            }
+        };
+        JitObjectHeader {
+            tags,
+            words,
+            layout: array_layout(kind, class_layout),
+            len,
+        }
+    }
+}
+
+// cite: art object.h#ClassOffset
+// cite: art array.h#LengthOffset, DataOffset
+#[cfg(all(feature = "jit", not(target_family = "wasm")))]
+fn write_array_header(view: *mut JitHeapView, slot: usize, array: &mut RuntimeArray) {
+    if view.is_null() {
+        return;
+    }
+    unsafe {
+        if slot < (*view).objects_len {
+            let header = &mut *(*view).objects_ptr.add(slot);
+            if header.layout != u32::MAX {
+                *header = array.header(header.layout);
+            }
         }
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct ArrayStore {
-    objects: Vec<Option<RuntimeArray>>,
-    headers: Vec<JitArrayHeader>,
+    objects: Vec<Option<Box<RuntimeArray>>>,
     references: crate::fxhash::FxHashMap<String, RuntimeArray>,
     allocated_bytes: usize,
     object_class_view: *const ObjectClassView,
@@ -822,7 +877,6 @@ impl Default for ArrayStore {
     fn default() -> Self {
         Self {
             objects: Vec::new(),
-            headers: Vec::new(),
             references: crate::fxhash::FxHashMap::default(),
             allocated_bytes: 0,
             object_class_view: std::ptr::null(),
@@ -840,18 +894,6 @@ impl ArrayStore {
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     pub(in crate::dex_run) fn attach_jit_heap_view(&mut self, view: *mut JitHeapView) {
         self.jit_heap_view = view;
-        self.sync_jit_heap_view();
-    }
-
-    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
-    #[inline]
-    fn sync_jit_heap_view(&self) {
-        if !self.jit_heap_view.is_null() {
-            unsafe {
-                (*self.jit_heap_view).arrays_ptr = self.headers.as_ptr();
-                (*self.jit_heap_view).arrays_len = self.headers.len();
-            }
-        }
     }
 
     pub(in crate::dex_run) fn allocated_bytes(&self) -> usize {
@@ -871,30 +913,21 @@ impl ArrayStore {
     pub(in crate::dex_run) fn release_slot(&mut self, slot: usize) {
         if let Some(array) = self.objects.get_mut(slot).and_then(Option::take) {
             self.allocated_bytes -= array.byte_len();
-            self.headers[slot] = JitArrayHeader::default();
         }
     }
 
     pub(in crate::dex_run) fn insert_object(&mut self, id: u64, mut array: RuntimeArray) {
         let index = object_slot(id);
         array.attach_object_classes(self.object_class_view);
-        let mut grew = false;
         if index >= self.objects.len() {
             self.objects.resize_with(index + 1, || None);
-            self.headers.resize(index + 1, JitArrayHeader::default());
-            grew = true;
-        }
-        self.headers[index] = array.header();
-        self.allocated_bytes += array.byte_len();
-        if let Some(replaced) = self.objects[index].replace(array) {
-            self.allocated_bytes -= replaced.byte_len();
         }
         #[cfg(all(feature = "jit", not(target_family = "wasm")))]
-        if grew {
-            self.sync_jit_heap_view();
+        write_array_header(self.jit_heap_view, index, &mut array);
+        self.allocated_bytes += array.byte_len();
+        if let Some(replaced) = self.objects[index].replace(Box::new(array)) {
+            self.allocated_bytes -= replaced.byte_len();
         }
-        #[cfg(not(all(feature = "jit", not(target_family = "wasm"))))]
-        let _ = grew;
     }
 
     pub(in crate::dex_run) fn insert_for_value(
@@ -921,7 +954,7 @@ impl ArrayStore {
 
     #[inline]
     pub(in crate::dex_run) fn get_by_id(&self, id: u64) -> Option<&RuntimeArray> {
-        let array = self.objects.get(object_slot(id)).and_then(Option::as_ref);
+        let array = self.objects.get(object_slot(id)).and_then(Option::as_deref);
         if array.is_none() {
             assert_not_collected(id);
         }
@@ -931,7 +964,7 @@ impl ArrayStore {
     #[inline]
     pub(in crate::dex_run) fn get_by_id_mut(&mut self, id: u64) -> Option<&mut RuntimeArray> {
         let index = object_slot(id);
-        self.objects.get_mut(index)?.as_mut()
+        self.objects.get_mut(index)?.as_deref_mut()
     }
 
     #[inline]
@@ -1024,7 +1057,8 @@ impl ArrayStore {
         };
         if promoted {
             array.attach_object_classes(self.object_class_view);
-            self.headers[slot_idx] = array.header();
+            #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+            write_array_header(self.jit_heap_view, slot_idx, array);
         }
         true
     }
@@ -1684,6 +1718,12 @@ impl InstanceFieldStore {
         }
     }
 
+    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+    pub(in crate::dex_run) fn header_layout(&self, id: u64) -> Option<u32> {
+        let layout = self.headers[self.occupied_slot(id)?].layout;
+        (layout != u32::MAX).then_some(layout)
+    }
+
     pub(in crate::dex_run) fn class_layout_defined(&self, class_descriptor: &str) -> bool {
         self.defined_class_layouts.contains(class_descriptor)
     }
@@ -1734,10 +1774,10 @@ impl InstanceFieldStore {
 
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     #[inline]
-    fn sync_jit_heap_view(&self) {
+    fn sync_jit_heap_view(&mut self) {
         if !self.jit_heap_view.is_null() {
             unsafe {
-                (*self.jit_heap_view).objects_ptr = self.headers.as_ptr();
+                (*self.jit_heap_view).objects_ptr = self.headers.as_mut_ptr();
                 (*self.jit_heap_view).objects_len = self.headers.len();
             }
         }

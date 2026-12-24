@@ -22,10 +22,17 @@ pub(crate) const fn object_number(generation: u32, slot: u32) -> u64 {
     ((generation as u64) << OBJECT_SLOT_BITS) | slot as u64
 }
 
-pub(crate) const ARRAY_KIND_NONE: u8 = 0;
-pub(crate) const ARRAY_KIND_INT: u8 = 1;
-pub(crate) const ARRAY_KIND_LONG: u8 = 2;
-pub(crate) const ARRAY_KIND_OBJECT: u8 = 3;
+pub(crate) const ARRAY_KIND_SHIFT: u32 = 28;
+pub(crate) const CLASS_LAYOUT_MASK: u32 = (1 << ARRAY_KIND_SHIFT) - 1;
+pub(crate) const ARRAY_KIND_BYTE: u32 = 1;
+pub(crate) const ARRAY_KIND_INT: u32 = 2;
+pub(crate) const ARRAY_KIND_LONG: u32 = 3;
+pub(crate) const ARRAY_KIND_OBJECT: u32 = 4;
+
+#[inline]
+pub(crate) const fn array_layout(kind: u32, class_layout: u32) -> u32 {
+    (kind << ARRAY_KIND_SHIFT) | (class_layout & CLASS_LAYOUT_MASK)
+}
 
 pub(crate) const INVOKE_CACHE_EMPTY: u32 = u32::MAX - 1;
 pub(crate) const INVOKE_CACHE_DIRECT: u32 = u32::MAX;
@@ -43,26 +50,6 @@ pub struct ResumePoint {
     pub dex_pc: usize,
     pub reg_base: u16,
     pub reg_count: u16,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct JitArrayHeader {
-    pub(crate) data: *mut u8,
-    pub(crate) tags: *mut u8,
-    pub(crate) len: u32,
-    pub(crate) kind: u8,
-}
-
-impl Default for JitArrayHeader {
-    fn default() -> Self {
-        Self {
-            data: std::ptr::null_mut(),
-            tags: std::ptr::null_mut(),
-            len: 0,
-            kind: ARRAY_KIND_NONE,
-        }
-    }
 }
 
 #[repr(C)]
@@ -88,10 +75,8 @@ impl Default for JitObjectHeader {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct JitHeapView {
-    pub(crate) objects_ptr: *const JitObjectHeader,
+    pub(crate) objects_ptr: *mut JitObjectHeader,
     pub(crate) objects_len: usize,
-    pub(crate) arrays_ptr: *const JitArrayHeader,
-    pub(crate) arrays_len: usize,
     pub(crate) enum_ordinals_ptr: *const i32,
     pub(crate) enum_ordinals_len: usize,
 }
@@ -99,10 +84,8 @@ pub(crate) struct JitHeapView {
 impl Default for JitHeapView {
     fn default() -> Self {
         Self {
-            objects_ptr: std::ptr::null(),
+            objects_ptr: std::ptr::null_mut(),
             objects_len: 0,
-            arrays_ptr: std::ptr::null(),
-            arrays_len: 0,
             enum_ordinals_ptr: std::ptr::null(),
             enum_ordinals_len: 0,
         }
