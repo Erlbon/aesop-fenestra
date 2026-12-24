@@ -6,16 +6,14 @@ use std::time::{Duration, Instant};
 
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
-#[cfg(windows)]
-use winit::dpi::PhysicalSize;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{
     ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
-use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Window, WindowAttributes, WindowId};
 
 use crate::error::{FenestraError, Result};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
@@ -31,7 +29,7 @@ use crate::host_window::session::{
     RenderedClickTarget, SessionLoopHost, SessionSurfaceHost, FALLBACK_FRAMES_PER_SECOND,
     MAX_EVENT_WAKE_SECONDS, NANOS_PER_SECOND_F64,
 };
-use crate::host_window::{ActivityClickHandler, ActivityWindowRequest};
+use crate::host_window::{ActivityClickHandler, ActivityWindowRequest, DockedPlace};
 use crate::input::{HostCursorKind, HostInputEvent, InputKey, PointerToolType};
 use crate::input_dispatcher::BUTTON_PRIMARY;
 use crate::skia_renderer;
@@ -131,6 +129,18 @@ fn keep_on_screen(window: &Window, logical_width: u32, logical_height: u32) {
     ));
 }
 
+fn docked_attributes(attributes: WindowAttributes, place: DockedPlace) -> WindowAttributes {
+    let attributes = attributes
+        .with_decorations(false)
+        .with_active(false)
+        .with_position(PhysicalPosition::new(place.x, place.y))
+        .with_inner_size(PhysicalSize::new(place.width, place.height));
+    #[cfg(windows)]
+    let attributes =
+        winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(attributes, true);
+    attributes
+}
+
 struct ScreenshotFlash {
     started_at: Instant,
     snapshot_png: Vec<u8>,
@@ -151,6 +161,7 @@ struct DesktopApp {
     window_icon: Option<crate::host_window::WindowIcon>,
     logical_size: (u32, u32),
     fullscreen: bool,
+    docked: Option<DockedPlace>,
     fitted_content: Vec<u32>,
     #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
     fitted_surface: Vec<u32>,
@@ -187,6 +198,7 @@ impl DesktopApp {
             window_icon: request.window_icon.clone(),
             logical_size: (request.width, request.height),
             fullscreen: request.fullscreen,
+            docked: request.docked,
             fitted_content: Vec::new(),
             #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
             fitted_surface: Vec::new(),
@@ -970,6 +982,10 @@ impl ApplicationHandler for DesktopApp {
             .with_inner_size(LogicalSize::new(win_width, win_height))
             .with_resizable(false)
             .with_fullscreen(self.fullscreen.then_some(Fullscreen::Borderless(None)));
+        let attributes = match self.docked {
+            Some(place) => docked_attributes(attributes, place),
+            None => attributes,
+        };
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
@@ -987,7 +1003,7 @@ impl ApplicationHandler for DesktopApp {
             }
         };
         #[cfg(windows)]
-        if !self.fullscreen {
+        if !self.fullscreen && self.docked.is_none() {
             keep_on_screen(&window, win_width, win_height);
         }
         window.set_ime_allowed(self.interactive_input);
@@ -1794,6 +1810,29 @@ fn desktop_input_key_parts(key: &Key, text: Option<&str>) -> Option<(String, Inp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_docked_window_has_no_title_bar_is_not_activated_and_sits_at_its_place() {
+        let place = DockedPlace {
+            x: -1920,
+            y: 32,
+            width: 367,
+            height: 754,
+        };
+
+        let attributes = docked_attributes(Window::default_attributes(), place);
+
+        assert!(!attributes.decorations);
+        assert!(!attributes.active);
+        assert_eq!(
+            attributes.position,
+            Some(PhysicalPosition::new(-1920, 32).into())
+        );
+        assert_eq!(
+            attributes.inner_size,
+            Some(PhysicalSize::new(367, 754).into())
+        );
+    }
 
     #[test]
     fn winit_millihertz_refresh_rate_maps_to_nanosecond_interval() {
