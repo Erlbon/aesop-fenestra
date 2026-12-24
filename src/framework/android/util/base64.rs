@@ -206,7 +206,7 @@ fn allocate_byte_array(call: &FrameworkCall<'_>, bytes: &[u8]) -> DexValue {
 }
 
 // cite: frameworks-base Base64.java#Encoder
-fn base64_encode(input: &[u8], flags: i32) -> Vec<u8> {
+pub(crate) fn base64_encode(input: &[u8], flags: i32) -> Vec<u8> {
     let alphabet = if (flags & FLAG_URL_SAFE) != 0 {
         URL_ALPHABET
     } else {

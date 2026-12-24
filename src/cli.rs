@@ -6,6 +6,7 @@ use crate::app_icon;
 use crate::config::DisplaySize;
 use crate::dex_run;
 use crate::error::{FenestraError, Result};
+use crate::fdroid;
 use crate::framework::android::app::service::ServiceBindOutcome;
 use crate::inspect;
 use crate::install;
@@ -27,6 +28,7 @@ const FEATURES: &[&str] = &[
     "clear-cache",
     "fullscreen",
     "error-file",
+    "fdroid",
 ];
 
 #[derive(Debug, Default)]
@@ -100,6 +102,10 @@ pub fn run() -> Result<()> {
 
     if command == OsStr::new("clear-cache") {
         return run_clear_cache(&program, args.collect());
+    }
+
+    if command == OsStr::new("fdroid") {
+        return fdroid::run(args.collect());
     }
 
     run_launch(&program, command, args.collect())
@@ -225,14 +231,14 @@ fn trace_argument_value(value: &OsStr) -> Result<String> {
     Ok(value.to_owned())
 }
 
-fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
+pub(crate) fn take_flag(args: &mut Vec<OsString>, flag: &str) -> bool {
     let before = args.len();
     args.retain(|arg| arg != OsStr::new(flag));
 
     args.len() != before
 }
 
-fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
+pub(crate) fn take_option(args: &mut Vec<OsString>, name: &str) -> Result<Option<String>> {
     let Some(position) = args.iter().position(|arg| arg == OsStr::new(name)) else {
         return Ok(None);
     };
@@ -573,6 +579,7 @@ fn usage(program: &OsStr) -> String {
         "icon <package> <out.png> [--size pixels]",
         "clear-data <package>",
         "clear-cache <package>",
+        fdroid::USAGE,
         "version [--json]",
         "<apk>",
     ];

@@ -14,6 +14,11 @@ const SIGNING_BLOCK_MAGIC: &[u8; 16] = b"APK Sig Block 42";
 const V2_BLOCK_ID: u32 = 0x7109_871a;
 const V3_BLOCK_ID: u32 = 0xf053_68c0;
 const V31_BLOCK_ID: u32 = 0x1b93_ad61;
+const BLOCK_SCHEMES: [(u32, &str); 3] = [
+    (V31_BLOCK_ID, "v3.1"),
+    (V3_BLOCK_ID, "v3"),
+    (V2_BLOCK_ID, "v2"),
+];
 pub(crate) const DER_SEQUENCE: u8 = 0x30;
 pub(crate) const DER_SET: u8 = 0x31;
 pub(crate) const DER_INTEGER: u8 = 0x02;
@@ -28,23 +33,40 @@ pub struct ApkSigner {
 
 pub fn read_signer(path: &Path) -> Result<Option<ApkSigner>> {
     if let Some(block) = read_signing_block(path)? {
-        for (block_id, scheme) in [
-            (V31_BLOCK_ID, "v3.1"),
-            (V3_BLOCK_ID, "v3"),
-            (V2_BLOCK_ID, "v2"),
-        ] {
-            if let Some(value) = block_value(&block, block_id)? {
-                let certificate = first_signer_certificate(value)?;
-                return Ok(Some(ApkSigner {
-                    scheme,
-                    certificate_sha256: sha256_hex(certificate),
-                    certificate: certificate.to_vec(),
-                }));
+        for (block_id, scheme) in BLOCK_SCHEMES {
+            if let Some(signer) = block_signer(&block, block_id, scheme)? {
+                return Ok(Some(signer));
             }
         }
     }
 
     read_v1_signer(path)
+}
+
+pub(crate) fn read_signers_of_all_schemes(path: &Path) -> Result<Vec<ApkSigner>> {
+    let mut signers = Vec::new();
+    if let Some(block) = read_signing_block(path)? {
+        for (block_id, scheme) in BLOCK_SCHEMES {
+            signers.extend(block_signer(&block, block_id, scheme)?);
+        }
+    }
+    if signers.is_empty() {
+        signers.extend(read_v1_signer(path)?);
+    }
+
+    Ok(signers)
+}
+
+fn block_signer(block: &[u8], block_id: u32, scheme: &'static str) -> Result<Option<ApkSigner>> {
+    let Some(value) = block_value(block, block_id)? else {
+        return Ok(None);
+    };
+    let certificate = first_signer_certificate(value)?;
+    Ok(Some(ApkSigner {
+        scheme,
+        certificate_sha256: sha256_hex(certificate),
+        certificate: certificate.to_vec(),
+    }))
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -383,6 +405,12 @@ mod tests {
 
         assert_eq!(signer.scheme, "v3");
         assert_eq!(signer.certificate_sha256, sha256_hex(b"new"));
+        let certificates: Vec<Vec<u8>> = read_signers_of_all_schemes(&path)
+            .unwrap()
+            .into_iter()
+            .map(|signer| signer.certificate)
+            .collect();
+        assert_eq!(certificates, [b"new", b"old"]);
         std::fs::remove_file(path).unwrap();
     }
 
