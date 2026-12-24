@@ -48,14 +48,6 @@ pub(crate) fn map_identity_key(value: &DexValue) -> String {
     }
 }
 
-pub(crate) fn primitive_int_argument(value: &DexValue) -> Option<i32> {
-    let DexValue::Int(value) = value else {
-        return None;
-    };
-
-    Some(*value)
-}
-
 pub(crate) fn identity_key_is_in_active_object_scope(
     value: &str,
     min_object_id: u64,
@@ -362,19 +354,5 @@ pub(crate) fn activity_receiver_argument(
         | DexValue::String(_) => Err(crate::error::FenestraError::new(format!(
             "Activity onCreate receiver is not object-backed\nreceiver: {receiver}"
         ))),
-    }
-}
-
-pub(crate) fn read_long_argument(value: &DexValue) -> Option<i64> {
-    match value {
-        DexValue::Long(value) => Some(*value),
-        _ => None,
-    }
-}
-
-pub(crate) fn read_int_argument(value: &DexValue) -> Option<i32> {
-    match value {
-        DexValue::Int(value) => Some(*value),
-        _ => None,
     }
 }

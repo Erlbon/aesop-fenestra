@@ -58,6 +58,7 @@ mod vm_heap;
 
 #[cfg(test)]
 use crate::framework::android::content::res::impls::*;
+#[cfg(test)]
 use crate::framework::android::os::impls::*;
 #[cfg(test)]
 use crate::framework::android::view::impls::helpers::*;
@@ -70,7 +71,6 @@ use crate::framework::java::lang::primitives_impl::*;
 use crate::framework::java::lang::reflect_impl::*;
 #[cfg(test)]
 use crate::framework::java::text::impls::*;
-use crate::framework::java::util::impls::*;
 use crate::framework::vm::{FrameworkVm, MainLoopDispatchResult};
 use bootstrap_fields::*;
 use heap::*;
@@ -3716,18 +3716,11 @@ impl DexProgram {
 
     // cite: libcore Thread.java#exit, isAlive
     fn record_thread_end(&self, thread: &DexValue) {
-        let is_pool_worker = || {
-            let app = self.runtime.framework.app.borrow();
-            app.executor_workers
-                .values()
-                .flatten()
-                .any(|worker| worker == thread)
-        };
         let waits_inside_a_call = || {
             let vm = self.runtime.vm.borrow();
             vm.threads_waiting_inside_a_call.contains(thread)
         };
-        if !self.runtime.thread_is_waiting(thread) && !waits_inside_a_call() && !is_pool_worker() {
+        if !self.runtime.thread_is_waiting(thread) && !waits_inside_a_call() {
             self.fw().mark_thread_terminated(thread);
         }
     }
@@ -3778,15 +3771,6 @@ impl DexProgram {
                     &target_run_method,
                 )?
                 else {
-                    // cite: libcore Thread.java#run
-                    // cite: libcore FutureTask.java#run
-                    if self.descriptor_matches_type(
-                        &target_descriptor,
-                        "Ljava/util/concurrent/FutureTask;",
-                    ) {
-                        let result = self.future_task_run_as_current(&target, depth + 1)?;
-                        return self.finish_started_thread(thread, result, &target_descriptor);
-                    }
                     return Err(FenestraError::new(format!(
                         "Thread.start target Runnable.run() was not found\nrunnable class: {target_descriptor}"
                     )));
@@ -3806,15 +3790,7 @@ impl DexProgram {
         class_descriptor: &str,
     ) -> Result<()> {
         match result {
-            DexExecutionResult::Void => {
-                self.runtime
-                    .framework
-                    .app
-                    .borrow_mut()
-                    .busy_executor_workers
-                    .remove(&map_identity_key(thread));
-                Ok(())
-            }
+            DexExecutionResult::Void => Ok(()),
             DexExecutionResult::Parked(execution) => {
                 let cleanup_execution = execution.clone();
                 if self
@@ -3824,49 +3800,22 @@ impl DexProgram {
                 {
                     return Ok(());
                 }
-                self.runtime
-                    .framework
-                    .app
-                    .borrow_mut()
-                    .busy_executor_workers
-                    .remove(&map_identity_key(thread));
                 self.discard_parked_execution(&cleanup_execution);
                 Err(FenestraError::new(format!(
                     "Thread.start could not store parked thread\nthread: {thread}"
                 )))
             }
-            DexExecutionResult::Throw(exception) => {
-                self.runtime
-                    .framework
-                    .app
-                    .borrow_mut()
-                    .busy_executor_workers
-                    .remove(&map_identity_key(thread));
-                Err(FenestraError::new(format!(
-                    "Thread run() threw uncaught {}\nclass: {class_descriptor}",
-                    self.describe_uncaught_throw(&exception)
-                )))
-            }
-            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {
-                self.runtime
-                    .framework
-                    .app
-                    .borrow_mut()
-                    .busy_executor_workers
-                    .remove(&map_identity_key(thread));
-                Err(FenestraError::new(format!(
-                    "Thread run() did not complete normally\nclass: {class_descriptor}"
-                )))
-            }
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                "Thread run() threw uncaught {}\nclass: {class_descriptor}",
+                self.describe_uncaught_throw(&exception)
+            ))),
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => Err(FenestraError::new(
+                format!("Thread run() did not complete normally\nclass: {class_descriptor}"),
+            )),
         }
     }
 
     fn dispatch_runnable(&self, runnable: &DexValue, context: &str, depth: usize) -> Result<()> {
-        // cite: libcore FutureTask.java#run
-        if value_class_descriptor(runnable) == Some("Ljava/util/concurrent/FutureTask;") {
-            return self.future_task_run(runnable, depth);
-        }
-
         self.dispatch_object_void_method(
             runnable,
             "run",
@@ -3879,287 +3828,6 @@ impl DexProgram {
             context,
             depth,
         )
-    }
-
-    pub(in crate::dex_run) fn future_task_run_invocation(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let Some(receiver) = invocation.arguments.first() else {
-            return Err(FenestraError::new("FutureTask.run requires a receiver"));
-        };
-        self.future_task_run_as_current(receiver, depth)
-    }
-
-    // cite: libcore FutureTask.java#run
-    fn future_task_run(&self, receiver: &DexValue, depth: usize) -> Result<()> {
-        let result = self.with_current_guest_thread(background_pool_thread_reference(), || {
-            self.future_task_run_as_current(receiver, depth)
-        })?;
-        match result {
-            DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
-                "FutureTask.run() threw uncaught {}",
-                self.describe_uncaught_throw(&exception)
-            ))),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "FutureTask.run() did not complete normally",
-                ))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn future_task_run_as_current(
-        &self,
-        receiver: &DexValue,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        if self.read_stored_instance_field(receiver, &future_task_done_field())
-            == Some(DexValue::Int(1))
-        {
-            return Ok(DexExecutionResult::Void);
-        }
-
-        if let Some(callable) =
-            self.read_stored_instance_field(receiver, &future_task_callable_field())
-        {
-            if callable != DexValue::Null {
-                return self.future_task_run_callable(receiver, &callable, depth);
-            }
-        }
-        if let Some(runnable) =
-            self.read_stored_instance_field(receiver, &future_task_runnable_field())
-        {
-            if runnable != DexValue::Null {
-                return self.future_task_run_runnable(receiver, &runnable, depth);
-            }
-        }
-
-        Err(FenestraError::new(
-            "FutureTask.run has neither a callable nor a runnable",
-        ))
-    }
-
-    // cite: libcore FutureTask.java#run
-    fn future_task_run_callable(
-        &self,
-        receiver: &DexValue,
-        callable: &DexValue,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let Some(class_descriptor) = value_class_descriptor(callable).map(str::to_owned) else {
-            return Err(FenestraError::new(
-                "FutureTask.run requires an object-backed Callable",
-            ));
-        };
-        let call_method = DexMethodId {
-            class_descriptor: class_descriptor.clone(),
-            name: "call".to_owned(),
-            proto: dex::DexProto {
-                shorty: "L".to_owned(),
-                return_type: "Ljava/lang/Object;".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &call_method)?
-        else {
-            return Err(FenestraError::new(format!(
-                "FutureTask.run Callable.call() was not found\ncallable class: {class_descriptor}"
-            )));
-        };
-
-        let result = self.execute_method(None, &resolved, Some(&[callable.clone()]), depth + 1)?;
-        self.future_task_store_result(receiver, None, result, depth)
-    }
-
-    // cite: libcore Executors.java#callable, RunnableAdapter
-    // cite: libcore FutureTask.java#run, setException, finishCompletion
-    fn future_task_run_runnable(
-        &self,
-        receiver: &DexValue,
-        runnable: &DexValue,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let Some(class_descriptor) = value_class_descriptor(runnable).map(str::to_owned) else {
-            return Err(FenestraError::new(
-                "FutureTask.run requires an object-backed Runnable",
-            ));
-        };
-        let run_method = DexMethodId {
-            class_descriptor: class_descriptor.clone(),
-            name: "run".to_owned(),
-            proto: dex::DexProto {
-                shorty: "V".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        let exec_result = if let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &run_method)?
-        {
-            self.execute_method(None, &resolved, Some(&[runnable.clone()]), depth + 1)?
-        } else if self
-            .descriptor_matches_type(&class_descriptor, "Ljava/util/concurrent/FutureTask;")
-        {
-            self.future_task_run_as_current(runnable, depth + 1)?
-        } else {
-            return Err(FenestraError::new(format!(
-                "FutureTask.run Runnable.run() was not found\nrunnable class: {class_descriptor}"
-            )));
-        };
-
-        let fixed_result = self
-            .read_stored_instance_field(receiver, &future_task_runnable_result_field())
-            .unwrap_or(DexValue::Null);
-        self.future_task_store_result(receiver, Some(&fixed_result), exec_result, depth)
-    }
-
-    // cite: libcore FutureTask.java#set, setException, finishCompletion
-    fn future_task_store_result(
-        &self,
-        receiver: &DexValue,
-        fixed_result: Option<&DexValue>,
-        result: DexExecutionResult,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let outcome = match result {
-            DexExecutionResult::Throw(exception) => {
-                self.write_stored_instance_field(
-                    receiver,
-                    &future_task_exception_field(),
-                    exception,
-                );
-                None
-            }
-            DexExecutionResult::Parked(mut execution) => {
-                self.append_parked_runtime_action(
-                    &mut execution,
-                    ParkedRuntimeAction::CompleteFutureTask {
-                        receiver: receiver.clone(),
-                        fixed_result: fixed_result.cloned(),
-                    },
-                );
-                return Ok(DexExecutionResult::Parked(execution));
-            }
-            DexExecutionResult::Value(value) => Some(value),
-            DexExecutionResult::Int(value) => Some(DexValue::Int(value)),
-            DexExecutionResult::Void => Some(DexValue::Null),
-        };
-        if let Some(outcome) = outcome {
-            self.write_stored_instance_field(
-                receiver,
-                &future_task_outcome_field(),
-                fixed_result.cloned().unwrap_or(outcome),
-            );
-        }
-        self.write_stored_instance_field(receiver, &future_task_done_field(), DexValue::Int(1));
-        self.future_task_finish_completion(receiver, depth)
-    }
-
-    // cite: libcore FutureTask.java#finishCompletion, done
-    fn future_task_finish_completion(
-        &self,
-        receiver: &DexValue,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let Some(class_descriptor) = value_class_descriptor(receiver).map(str::to_owned) else {
-            return Ok(DexExecutionResult::Void);
-        };
-        let done_method = DexMethodId {
-            class_descriptor: class_descriptor.clone(),
-            name: "done".to_owned(),
-            proto: dex::DexProto {
-                shorty: "V".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        if let Some(done_resolved) =
-            self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &done_method)?
-        {
-            return match self.execute_method(
-                None,
-                &done_resolved,
-                Some(&[receiver.clone()]),
-                depth + 1,
-            )? {
-                DexExecutionResult::Void => Ok(DexExecutionResult::Void),
-                DexExecutionResult::Throw(ex) => Ok(DexExecutionResult::Throw(ex)),
-                DexExecutionResult::Parked(execution) => {
-                    self.discard_parked_execution(&execution);
-                    Ok(DexExecutionResult::Void)
-                }
-                _ => Ok(DexExecutionResult::Void),
-            };
-        }
-        Ok(DexExecutionResult::Void)
-    }
-
-    // cite: libcore FutureTask.java#get, report
-    pub(in crate::dex_run) fn future_task_get(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let Some(receiver) = invocation.arguments.first().cloned() else {
-            return Err(FenestraError::new("FutureTask.get requires a receiver"));
-        };
-
-        let already_done = self.read_stored_instance_field(&receiver, &future_task_done_field())
-            == Some(DexValue::Int(1));
-        if !already_done {
-            let result = self
-                .with_current_guest_thread(background_pool_thread_reference(), || {
-                    self.future_task_run_as_current(&receiver, depth)
-                })?;
-            match result {
-                DexExecutionResult::Parked(mut execution) => {
-                    self.append_parked_runtime_action(
-                        &mut execution,
-                        ParkedRuntimeAction::ReportFutureTask { receiver },
-                    );
-                    return Ok(DexExecutionResult::Parked(execution));
-                }
-                DexExecutionResult::Throw(exception) => {
-                    return Ok(DexExecutionResult::Throw(exception))
-                }
-                _ => {}
-            }
-        }
-
-        Ok(self.future_task_report(&receiver))
-    }
-
-    // cite: libcore FutureTask.java#report
-    fn future_task_report(&self, receiver: &DexValue) -> DexExecutionResult {
-        let cancelled = self.read_stored_instance_field(receiver, &future_task_cancelled_field())
-            == Some(DexValue::Int(1));
-        if cancelled {
-            let exception =
-                self.allocate_object("Ljava/util/concurrent/CancellationException;".to_owned());
-            return DexExecutionResult::Throw(exception);
-        }
-
-        if let Some(cause) =
-            self.read_stored_instance_field(receiver, &future_task_exception_field())
-        {
-            if cause != DexValue::Null {
-                let exception =
-                    self.allocate_object("Ljava/util/concurrent/ExecutionException;".to_owned());
-                self.write_stored_instance_field(&exception, &future_task_get_cause_field(), cause);
-                return DexExecutionResult::Throw(exception);
-            }
-        }
-
-        let outcome = self
-            .read_stored_instance_field(receiver, &future_task_outcome_field())
-            .unwrap_or(DexValue::Null);
-        DexExecutionResult::Value(outcome)
     }
 
     fn dispatch_frame_callback(
@@ -4937,12 +4605,6 @@ impl DexProgram {
             };
         }
 
-        self.runtime
-            .framework
-            .app
-            .borrow_mut()
-            .busy_executor_workers
-            .remove(&map_identity_key(&thread));
         match invocation_result {
             DexInvocationResult::Throw(exception) => {
                 let detail_field = DexFieldId {
@@ -4971,28 +4633,6 @@ impl DexProgram {
         invocation_result: DexInvocationResult,
         depth: usize,
     ) -> Result<DexExecutionResult> {
-        if let ParkedRuntimeAction::CompleteFutureTask {
-            receiver,
-            fixed_result,
-        } = action
-        {
-            let result = match invocation_result {
-                DexInvocationResult::Void => DexExecutionResult::Void,
-                DexInvocationResult::Value(value) => DexExecutionResult::Value(value),
-                DexInvocationResult::RawValue(pending) => {
-                    DexExecutionResult::Value(pending.into_value()?)
-                }
-                DexInvocationResult::Throw(exception) => DexExecutionResult::Throw(exception),
-                DexInvocationResult::Parked(execution) => DexExecutionResult::Parked(execution),
-            };
-            return self.future_task_store_result(receiver, fixed_result.as_ref(), result, depth);
-        }
-        if let ParkedRuntimeAction::ReportFutureTask { receiver } = action {
-            return match invocation_result {
-                DexInvocationResult::Throw(exception) => Ok(DexExecutionResult::Throw(exception)),
-                _ => Ok(self.future_task_report(receiver)),
-            };
-        }
         if let DexInvocationResult::Throw(exception) = invocation_result {
             match action {
                 ParkedRuntimeAction::ContinueClassInitialization(continuation) => {
@@ -5003,9 +4643,7 @@ impl DexProgram {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::CompleteFutureTask { .. }
-                | ParkedRuntimeAction::ReportFutureTask { .. } => {}
+                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.runtime.discard_guest_stream(stream_key);
                 }
@@ -5082,9 +4720,7 @@ impl DexProgram {
                         ))
                     }),
                 ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::ResumeGuestStreamRead { .. }
-                | ParkedRuntimeAction::CompleteFutureTask { .. }
-                | ParkedRuntimeAction::ReportFutureTask { .. } => Err(FenestraError::new(
+                | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(FenestraError::new(
                     "parked stream read needs the read result",
                 )),
             }
@@ -5105,9 +4741,7 @@ impl DexProgram {
             }
             ParkedRuntimeAction::InvokeExactVoid { .. }
             | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-            | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-            | ParkedRuntimeAction::CompleteFutureTask { .. }
-            | ParkedRuntimeAction::ReportFutureTask { .. } => {}
+            | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
             ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                 self.runtime.discard_guest_stream(stream_key);
             }
@@ -5207,14 +4841,6 @@ impl DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         else {
-            if method_name == "run"
-                && method.proto.parameters.is_empty()
-                && self
-                    .descriptor_matches_type(class_descriptor, "Ljava/util/concurrent/FutureTask;")
-            {
-                self.future_task_run(receiver, depth + 1)?;
-                return Ok(());
-            }
             // cite: art interpreter_common.h#FindMethodToCall
             let mut builtin_arguments = Vec::with_capacity(arguments.len() + 1);
             builtin_arguments.push(receiver.clone());
@@ -5923,24 +5549,6 @@ impl DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &run_method)?
         else {
-            // cite: libcore FutureTask.java#run
-            if self.descriptor_matches_type(class_descriptor, "Ljava/util/concurrent/FutureTask;") {
-                let result = self.future_task_run_as_current(&runnable, depth + 1)?;
-                return match result {
-                    DexExecutionResult::Void => Ok(()),
-                    DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
-                        "{context} Runnable.run() threw uncaught {}",
-                        self.describe_uncaught_throw(&exception)
-                    ))),
-                    DexExecutionResult::Parked(execution) => {
-                        self.discard_parked_execution(&execution);
-                        Err(FenestraError::new(format!(
-                            "{context} Runnable.run() did not complete normally"
-                        )))
-                    }
-                    _ => Ok(()),
-                };
-            }
             return Err(FenestraError::new(format!(
                 "{context} Runnable.run() was not found\nrunnable class: {class_descriptor}"
             )));
@@ -6032,19 +5640,6 @@ fn invoke_uncached_code_from_frame(
             if allow_guest_virtual_override {
                 if is_bootstrap_class_descriptor(receiver_descriptor) {
                     return Ok(None);
-                }
-                if method.class_descriptor == "Ljava/lang/Object;" && method.name == "equals" {
-                    if let Some(&arg0) = invocation.argument_registers().first() {
-                        if let Some(obj_id) = invocation.frame().read_object_id(arg0) {
-                            let collections =
-                                handler.program.runtime.framework.collections.borrow();
-                            if collections.map_entries.contains_id(obj_id)
-                                || collections.list_entries.contains_id(obj_id)
-                            {
-                                return Ok(None);
-                            }
-                        }
-                    }
                 }
             }
             let resolved = handler
@@ -6187,18 +5782,15 @@ fn platform_class_declares(method: &DexMethodId) -> bool {
 
 fn frame_virtual_call_may_dispatch_guest_dex(method: &DexMethodId) -> bool {
     java_lang_object_virtual_method(method)
-        || java_collection_interface_method(method)
         || matches!(
             method.class_descriptor.as_str(),
             "Ljava/lang/CharSequence;"
                 | "Ljava/lang/Comparable;"
-                | "Ljava/util/Comparator;"
                 | "Ljava/lang/Runnable;"
                 | "Ljava/io/InputStream;"
                 | "Ljava/io/OutputStream;"
                 | "Ljava/io/Reader;"
                 | "Ljava/io/Writer;"
-                | "Ljava/util/concurrent/locks/Lock;"
                 | "Landroid/app/Activity;"
         )
 }
@@ -6312,6 +5904,17 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
                 .program
                 .field_id(self.current_dex_file_index, access.field_index)?,
         };
+
+        if let Some(class_descriptor) = bootstrap_instance_library_class(&field) {
+            let value =
+                self.program
+                    .fw()
+                    .new_java_object(class_descriptor, &[], &[], self.depth + 1)?;
+            self.program
+                .write_stored_instance_field(&access.object, &field, value.clone());
+            trace_instance_field_read(self.depth, &access, &field, &value, "bootstrap");
+            return Ok(value);
+        }
 
         if let Some(value) = self
             .program
@@ -6483,6 +6086,17 @@ impl DexInvocationHandler for DexRunInvocationHandler<'_> {
         };
         if let Some(value) = stored_value {
             trace_static_field_read(self.depth, &access, &field, &value, "stored");
+            return Ok(DexStaticFieldReadResult::Value(value));
+        }
+
+        if let Some(class_descriptor) = bootstrap_static_library_class(&field) {
+            let value =
+                self.program
+                    .fw()
+                    .new_java_object(class_descriptor, &[], &[], self.depth + 1)?;
+            self.program
+                .write_stored_static_field(&field, value.clone());
+            trace_static_field_read(self.depth, &access, &field, &value, "bootstrap");
             return Ok(DexStaticFieldReadResult::Value(value));
         }
 
@@ -7513,22 +7127,8 @@ fn main_guest_thread_reference() -> DexValue {
     DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main"))
 }
 
-// cite: libcore ThreadPoolExecutor.java#runWorker
-fn background_pool_thread_reference() -> DexValue {
-    DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:pool"))
-}
-
 // cite: frameworks-base Activity.java#runOnUiThread
 const MAIN_THREAD_HANDLER_KEY: &str = "Landroid/app/Activity;.runOnUiThread";
-
-fn future_task_get_cause_field() -> DexFieldId {
-    // cite: libcore Throwable.java#Throwable
-    DexFieldId {
-        class_descriptor: "Ljava/lang/Throwable;".to_owned(),
-        type_descriptor: "Ljava/lang/Throwable;".to_owned(),
-        name: "cause".to_owned(),
-    }
-}
 
 fn argument_registers_display(registers: &[u16]) -> String {
     if registers.is_empty() {

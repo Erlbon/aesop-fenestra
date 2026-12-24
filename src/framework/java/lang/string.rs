@@ -9,7 +9,7 @@ use crate::framework::java::text::impls as java_text;
 use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
-    StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
+    StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
 const STRING_METHODS: &[MethodSpec] = &[
@@ -662,17 +662,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         }],
         instance_fields: &[],
         methods: STRING_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/util/Comparator;",
-        superclass: None,
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/String$CaseInsensitiveComparator;",

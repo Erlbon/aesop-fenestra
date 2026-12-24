@@ -1659,10 +1659,10 @@ fn art_class_linker_linkfields_resolves_instance_field_layout_metadata() {
     assert_eq!(array.type_descriptor, "[Ljava/lang/Object;");
     assert_eq!(array.access_flags, JAVA_ACC_PUBLIC);
     assert!(!array.is_volatile);
-    assert_eq!(array.slot, 0);
+    assert_eq!(array.slot, 1);
     assert_eq!(array.default_value, Some(DexValue::Null));
     assert_eq!(size.type_descriptor, "I");
-    assert_eq!(size.slot, 1);
+    assert_eq!(size.slot, 2);
     assert_eq!(size.default_value, Some(DexValue::Int(0)));
 }
 

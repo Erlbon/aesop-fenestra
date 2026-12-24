@@ -986,6 +986,7 @@ impl DexRawValue {
         Self { tag, word, boxed }
     }
 
+    #[cfg(test)]
     fn into_value(self) -> Result<DexValue> {
         match self.tag {
             RegTag::Uninitialized => Err(FenestraError::new("DEX raw value is uninitialized")),
@@ -1090,17 +1091,6 @@ impl DexPendingResult {
     }
 
     #[inline]
-    pub(crate) fn from_null() -> Self {
-        Self {
-            value: DexRawValue {
-                tag: RegTag::Null,
-                word: 0,
-                boxed: None,
-            },
-        }
-    }
-
-    #[inline]
     pub(crate) fn from_object_id(id: u64) -> Self {
         Self {
             value: DexRawValue {
@@ -1133,6 +1123,7 @@ impl DexPendingResult {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn into_value(self) -> Result<DexValue> {
         self.value.into_value()
     }
@@ -2849,6 +2840,24 @@ fn continue_code(
                     len
                 } else {
                     let array = frame.read_value(array_register)?;
+                    // cite: art interpreter_switch_impl-inl.h#ARRAY_LENGTH
+                    if matches!(array, DexValue::Null | DexValue::Int(0)) {
+                        if let Some(finished) = dispatch_generated_exception(
+                            code,
+                            pc,
+                            DexGeneratedException {
+                                class_descriptor: "Ljava/lang/NullPointerException;".to_owned(),
+                                detail_message: None,
+                            },
+                            &mut pending_result,
+                            &mut pending_exception,
+                            &mut pc,
+                            invocation_handler,
+                        )? {
+                            return Ok(finished);
+                        }
+                        continue;
+                    }
                     invocation_handler.array_length(DexArrayLength {
                         destination_register,
                         array_register,

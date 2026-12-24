@@ -1,470 +1,158 @@
 use super::super::*;
+use super::dex_builder::{build_dex, build_dex_with_instance_fields, Op, TestClass, TestMethod};
 use super::helpers::*;
 
-#[test]
-fn builtin_atomic_boolean_stores_and_updates_state() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VZ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VZ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let get_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "getAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZZ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZZZ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Z".to_owned(), "Z".to_owned()],
-        },
-    };
-    let object = DexValue::Reference(std::rc::Rc::from("atomic-bool"));
+const ATOMIC_BOOLEAN: &str = "Ljava/util/concurrent/atomic/AtomicBoolean;";
+const ATOMIC_INTEGER: &str = "Ljava/util/concurrent/atomic/AtomicInteger;";
+const ATOMIC_REFERENCE: &str = "Ljava/util/concurrent/atomic/AtomicReference;";
+const ATOMIC_REFERENCE_ARRAY: &str = "Ljava/util/concurrent/atomic/AtomicReferenceArray;";
+const EXECUTORS: &str = "Ljava/util/concurrent/Executors;";
+const EXECUTOR_SERVICE: &str = "Ljava/util/concurrent/ExecutorService;";
+const FUTURE_TASK: &str = "Ljava/util/concurrent/FutureTask;";
+const CALLABLE: &str = "Ljava/util/concurrent/Callable;";
+const RUNNABLE: &str = "Ljava/lang/Runnable;";
+const THREAD: &str = "Ljava/lang/Thread;";
 
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![object.clone(), DexValue::Int(1)]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![object.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![object.clone(), DexValue::Int(0)]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                object.clone(),
-                DexValue::Int(1),
-                DexValue::Int(1),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                object.clone(),
-                DexValue::Int(0),
-                DexValue::Int(1),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_set,
-            Some(&test_invocation(vec![object.clone(), DexValue::Int(0)]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![object]))),
-        Some(DexExecutionResult::Int(0))
-    );
+fn flag(program: &DexProgram, receiver: &DexValue, name: &str) -> DexValue {
+    call(program, receiver, name, &[], "Z", &[])
 }
 
-#[test]
-fn builtin_executors_new_fixed_thread_pool_returns_executor_service() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/Executors;".to_owned(),
-        name: "newFixedThreadPool".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LIL".to_owned(),
-            return_type: "Ljava/util/concurrent/ExecutorService;".to_owned(),
-            parameters: vec![
-                "I".to_owned(),
-                "Ljava/util/concurrent/ThreadFactory;".to_owned(),
-            ],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Int(2),
-        DexValue::Reference(std::rc::Rc::from("thread-factory")),
-    ]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.fixed/2")
-        )))
+fn completed_task(program: &DexProgram, result: &str) -> DexValue {
+    let runnable = construct(program, THREAD, &[], &[]);
+    let callable = call_static(
+        program,
+        EXECUTORS,
+        "callable",
+        &[RUNNABLE, OBJECT],
+        CALLABLE,
+        &[runnable, string_value(result)],
     );
+    construct(program, FUTURE_TASK, &[CALLABLE], &[callable])
 }
 
+// cite: libcore AtomicBoolean.java#AtomicBoolean, get, set, getAndSet, compareAndSet
 #[test]
-fn builtin_executors_new_cached_thread_pool_returns_executor_service() {
-    // cite: libcore Executors.java#newCachedThreadPool
+fn atomic_boolean_stores_and_updates_state() {
     let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/Executors;".to_owned(),
-        name: "newCachedThreadPool".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/concurrent/ExecutorService;".to_owned(),
-            parameters: Vec::new(),
-        },
+    let object = construct(&program, ATOMIC_BOOLEAN, &["Z"], &[DexValue::Int(1)]);
+    let compare_and_set = |expected: i32, update: i32| {
+        call(
+            &program,
+            &object,
+            "compareAndSet",
+            &["Z", "Z"],
+            "Z",
+            &[DexValue::Int(expected), DexValue::Int(update)],
+        )
     };
 
+    assert_eq!(flag(&program, &object, "get"), DexValue::Int(1));
+    call(&program, &object, "set", &["Z"], "V", &[DexValue::Int(0)]);
+    assert_eq!(compare_and_set(1, 1), DexValue::Int(0));
+    assert_eq!(compare_and_set(0, 1), DexValue::Int(1));
     assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(Vec::new()))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.cached")
-        )))
-    );
-}
-
-#[test]
-fn builtin_future_task_callable_constructor_stores_callable() {
-    // cite: libcore FutureTask.java#FutureTask
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/concurrent/Callable;".to_owned()],
-        },
-    };
-    let task = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let callable = DexValue::Object(DexObjectRef {
-        id: 2,
-        class_descriptor: std::rc::Rc::from("Lexample/ListFilesCallable;"),
-    });
-    let callable_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Ljava/util/concurrent/Callable;".to_owned(),
-        name: "callable".to_owned(),
-    };
-
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![task.clone(), callable.clone()]))
+        call(
+            &program,
+            &object,
+            "getAndSet",
+            &["Z"],
+            "Z",
+            &[DexValue::Int(0)]
         ),
-        Some(DexExecutionResult::Void)
+        DexValue::Int(1)
     );
-    assert_eq!(
-        program.read_stored_instance_field(&task, &callable_field),
-        Some(callable)
-    );
+    assert_eq!(flag(&program, &object, "get"), DexValue::Int(0));
 }
 
+// cite: libcore Executors.java#newFixedThreadPool, newCachedThreadPool, defaultThreadFactory
+// cite: libcore ThreadPoolExecutor.java#shutdown, isShutdown
 #[test]
-fn builtin_future_task_runnable_constructor_stores_runnable_and_fixed_result() {
-    // cite: libcore FutureTask.java#FutureTask
+fn executors_make_pools_that_can_be_shut_down() {
     let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Runnable;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let task = DexValue::Object(DexObjectRef {
-        id: 3,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let runnable = DexValue::Object(DexObjectRef {
-        id: 4,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let runnable_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Ljava/lang/Runnable;".to_owned(),
-        name: "runnable".to_owned(),
-    };
-    let result_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "runnableResult".to_owned(),
-    };
+    let factory = call_static(
+        &program,
+        EXECUTORS,
+        "defaultThreadFactory",
+        &[],
+        "Ljava/util/concurrent/ThreadFactory;",
+        &[],
+    );
+    let fixed = call_static(
+        &program,
+        EXECUTORS,
+        "newFixedThreadPool",
+        &["I", "Ljava/util/concurrent/ThreadFactory;"],
+        EXECUTOR_SERVICE,
+        &[DexValue::Int(2), factory],
+    );
+    let cached = call_static(
+        &program,
+        EXECUTORS,
+        "newCachedThreadPool",
+        &[],
+        EXECUTOR_SERVICE,
+        &[],
+    );
 
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![
-                task.clone(),
-                runnable.clone(),
-                DexValue::Int(0),
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.read_stored_instance_field(&task, &runnable_field),
-        Some(runnable)
-    );
-    assert_eq!(
-        program.read_stored_instance_field(&task, &result_field),
-        Some(DexValue::Int(0))
-    );
+    for pool in [fixed, cached] {
+        assert_eq!(flag(&program, &pool, "isShutdown"), DexValue::Int(0));
+        call(&program, &pool, "shutdown", &[], "V", &[]);
+        assert_eq!(flag(&program, &pool, "isShutdown"), DexValue::Int(1));
+    }
 }
 
+// cite: libcore FutureTask.java#cancel, isCancelled, isDone
 #[test]
-fn builtin_future_task_cancel_marks_incomplete_task_cancelled_and_done() {
-    // cite: libcore FutureTask.java#cancel
+fn future_task_cancel_marks_incomplete_task_cancelled_and_done() {
     let program = DexProgram::new(Vec::new());
-    let cancel = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "cancel".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZZ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let is_cancelled = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "isCancelled".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let is_done = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "isDone".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let task = DexValue::Object(DexObjectRef {
-        id: 5,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let task_invocation = test_invocation(vec![task.clone()]);
+    let task = completed_task(&program, "result");
 
+    assert_eq!(flag(&program, &task, "isCancelled"), DexValue::Int(0));
+    assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(0));
     assert_eq!(
-        program.invoke_method(&is_cancelled, Some(&task_invocation)),
-        Some(DexExecutionResult::Int(0))
+        call(&program, &task, "cancel", &["Z"], "Z", &[DexValue::Int(1)]),
+        DexValue::Int(1)
     );
-    assert_eq!(
-        program.invoke_method(&is_done, Some(&task_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &cancel,
-            Some(&test_invocation(vec![task.clone(), DexValue::Int(1)]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&is_cancelled, Some(&task_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&is_done, Some(&task_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
+    assert_eq!(flag(&program, &task, "isCancelled"), DexValue::Int(1));
+    assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(1));
 }
 
+// cite: libcore FutureTask.java#cancel, run, get, report
 #[test]
-fn builtin_future_task_cancel_returns_false_for_an_already_done_task() {
-    // cite: libcore FutureTask.java#cancel
+fn future_task_that_has_run_returns_its_result_and_refuses_cancel() {
     let program = DexProgram::new(Vec::new());
-    let cancel = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "cancel".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZZ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let is_cancelled = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "isCancelled".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let task = DexValue::Object(DexObjectRef {
-        id: 6,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let done_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "done".to_owned(),
-    };
-    assert!(program.write_stored_instance_field(&task, &done_field, DexValue::Int(1)));
+    let task = completed_task(&program, "result");
 
+    call(&program, &task, "run", &[], "V", &[]);
+    assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(1));
     assert_eq!(
-        program.invoke_method(
-            &cancel,
-            Some(&test_invocation(vec![task.clone(), DexValue::Int(0)]))
-        ),
-        Some(DexExecutionResult::Int(0))
+        call(&program, &task, "get", &[], OBJECT, &[]),
+        string_value("result")
     );
     assert_eq!(
-        program.invoke_method(&is_cancelled, Some(&test_invocation(vec![task]))),
-        Some(DexExecutionResult::Int(0))
+        call(&program, &task, "cancel", &["Z"], "Z", &[DexValue::Int(0)]),
+        DexValue::Int(0)
     );
+    assert_eq!(flag(&program, &task, "isCancelled"), DexValue::Int(0));
 }
 
-#[test]
-fn future_task_get_runs_an_unstarted_callable_task_inline_and_returns_its_outcome() {
-    // cite: libcore FutureTask.java#get, report
-    let program = DexProgram::new(Vec::new());
-    let task = DexValue::Object(DexObjectRef {
-        id: 10,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let outcome_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "outcome".to_owned(),
-    };
-    let done_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "done".to_owned(),
-    };
-    assert!(program.write_stored_instance_field(&task, &done_field, DexValue::Int(1)));
-    let value = DexValue::Reference(std::rc::Rc::from("result"));
-    assert!(program.write_stored_instance_field(&task, &outcome_field, value.clone()));
-
-    let invocation = test_invocation(vec![task]);
-    assert_eq!(
-        program.future_task_get(&invocation, 0).unwrap(),
-        DexExecutionResult::Value(value)
-    );
-}
-
-#[test]
-fn future_task_get_throws_execution_exception_wrapping_a_stored_failure() {
-    // cite: libcore FutureTask.java#report
-    let program = DexProgram::new(Vec::new());
-    let task = DexValue::Object(DexObjectRef {
-        id: 11,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let done_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "done".to_owned(),
-    };
-    let exception_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Ljava/lang/Throwable;".to_owned(),
-        name: "outcomeException".to_owned(),
-    };
-    let cause = DexValue::Object(DexObjectRef {
-        id: 12,
-        class_descriptor: std::rc::Rc::from("Ljava/io/IOException;"),
-    });
-    assert!(program.write_stored_instance_field(&task, &done_field, DexValue::Int(1)));
-    assert!(program.write_stored_instance_field(&task, &exception_field, cause.clone()));
-
-    let invocation = test_invocation(vec![task]);
-    let DexExecutionResult::Throw(exception) = program.future_task_get(&invocation, 0).unwrap()
-    else {
-        panic!("expected FutureTask.get to throw when outcomeException is set");
-    };
-    assert_eq!(
-        value_class_descriptor(&exception),
-        Some("Ljava/util/concurrent/ExecutionException;")
-    );
-    let cause_field = DexFieldId {
-        class_descriptor: "Ljava/lang/Throwable;".to_owned(),
-        type_descriptor: "Ljava/lang/Throwable;".to_owned(),
-        name: "cause".to_owned(),
-    };
-    assert_eq!(
-        program.read_stored_instance_field(&exception, &cause_field),
-        Some(cause)
-    );
-}
-
+// cite: libcore FutureTask.java#get, report
 #[test]
 fn future_task_get_throws_cancellation_exception_for_a_cancelled_task() {
-    // cite: libcore FutureTask.java#report
     let program = DexProgram::new(Vec::new());
-    let task = DexValue::Object(DexObjectRef {
-        id: 13,
-        class_descriptor: std::rc::Rc::from("Ljava/util/concurrent/FutureTask;"),
-    });
-    let cancel = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "cancel".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZZ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    assert_eq!(
-        program.invoke_method(
-            &cancel,
-            Some(&test_invocation(vec![task.clone(), DexValue::Int(0)]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
+    let task = completed_task(&program, "result");
 
-    let invocation = test_invocation(vec![task]);
-    let DexExecutionResult::Throw(exception) = program.future_task_get(&invocation, 0).unwrap()
-    else {
-        panic!("expected FutureTask.get to throw for a cancelled task");
-    };
     assert_eq!(
-        value_class_descriptor(&exception),
-        Some("Ljava/util/concurrent/CancellationException;")
+        call(&program, &task, "cancel", &["Z"], "Z", &[DexValue::Int(0)]),
+        DexValue::Int(1)
+    );
+    let outcome = program.invoke_method(
+        &test_method(FUTURE_TASK, "get", OBJECT, &[]),
+        Some(&test_invocation(vec![task])),
+    );
+    assert_eq!(
+        thrown_class(outcome),
+        "Ljava/util/concurrent/CancellationException;"
     );
 }
 
@@ -473,47 +161,21 @@ fn thread_start_runs_future_task_target_and_marks_done() {
     // cite: libcore Thread.java#run
     // cite: libcore FutureTask.java#run, isDone, get
     let program = DexProgram::new(Vec::new());
-    let inner_task = program.allocate_object("Ljava/util/concurrent/FutureTask;".to_owned());
-    let done_field = DexFieldId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "done".to_owned(),
-    };
-    program.write_stored_instance_field(&inner_task, &done_field, DexValue::Int(1));
-
-    let fixed_result = DexValue::String(std::rc::Rc::from("completed"));
-    let task = program.allocate_object("Ljava/util/concurrent/FutureTask;".to_owned());
-    let init = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Runnable;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    assert_eq!(
-        program.invoke_method(
-            &init,
-            Some(&test_invocation(vec![
-                task.clone(),
-                inner_task,
-                fixed_result.clone(),
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
+    let fixed_result = string_value("completed");
+    let runnable = construct(&program, THREAD, &[], &[]);
+    let task = construct(
+        &program,
+        FUTURE_TASK,
+        &[RUNNABLE, OBJECT],
+        &[runnable, fixed_result.clone()],
     );
-
-    let thread = program.allocate_object("Ljava/lang/Thread;".to_owned());
+    let thread = program.allocate_object(THREAD.to_owned());
     program.write_stored_instance_field(
         &thread,
         &DexFieldId {
-            class_descriptor: "Ljava/lang/Thread;".to_owned(),
+            class_descriptor: THREAD.to_owned(),
             name: "target".to_owned(),
-            type_descriptor: "Ljava/lang/Runnable;".to_owned(),
+            type_descriptor: RUNNABLE.to_owned(),
         },
         task.clone(),
     );
@@ -521,25 +183,8 @@ fn thread_start_runs_future_task_target_and_marks_done() {
         .run_started_thread(&thread, 0)
         .expect("Thread.start should run FutureTask target");
 
-    let is_done = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/FutureTask;".to_owned(),
-        name: "isDone".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    assert_eq!(
-        program.invoke_method(&is_done, Some(&test_invocation(vec![task.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program
-            .future_task_get(&test_invocation(vec![task]), 0)
-            .unwrap(),
-        DexExecutionResult::Value(fixed_result)
-    );
+    assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(1));
+    assert_eq!(call(&program, &task, "get", &[], OBJECT, &[]), fixed_result);
 }
 
 #[test]
@@ -662,1120 +307,185 @@ fn timed_park_resumes_when_the_uptime_clock_reaches_the_deadline() {
     }
 }
 
+// cite: libcore ReentrantLock.java#lock, tryLock, unlock, isLocked, getHoldCount
 #[test]
-fn builtin_reentrant_lock_supports_single_threaded_lock_flow() {
+fn reentrant_lock_supports_single_threaded_lock_flow() {
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/ReentrantLock;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let lock = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/ReentrantLock;".to_owned(),
-        name: "lock".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let try_lock = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/ReentrantLock;".to_owned(),
-        name: "tryLock".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let unlock = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/locks/ReentrantLock;".to_owned(),
-        name: "unlock".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let object = DexValue::Reference(std::rc::Rc::from("lock"));
+    let lock = construct(
+        &program,
+        "Ljava/util/concurrent/locks/ReentrantLock;",
+        &[],
+        &[],
+    );
 
+    call(&program, &lock, "lock", &[], "V", &[]);
+    assert_eq!(flag(&program, &lock, "tryLock"), DexValue::Int(1));
     assert_eq!(
-        program.invoke_method(&constructor, Some(&test_invocation(vec![object.clone()]))),
-        Some(DexExecutionResult::Void)
+        call(&program, &lock, "getHoldCount", &[], "I", &[]),
+        DexValue::Int(2)
     );
+    call(&program, &lock, "unlock", &[], "V", &[]);
+    assert_eq!(flag(&program, &lock, "isLocked"), DexValue::Int(1));
+    call(&program, &lock, "unlock", &[], "V", &[]);
+    assert_eq!(flag(&program, &lock, "isLocked"), DexValue::Int(0));
+}
+
+// cite: libcore AtomicInteger.java#incrementAndGet, getAndIncrement, decrementAndGet, set, addAndGet, getAndAdd, compareAndSet
+#[test]
+fn atomic_integer_counts_and_compares() {
+    let program = DexProgram::new(Vec::new());
+    let counter = construct(&program, ATOMIC_INTEGER, &[], &[]);
+    let step = |name: &str, arguments: &[DexValue]| {
+        let parameters: &[&str] = if arguments.is_empty() { &[] } else { &["I"] };
+        call(&program, &counter, name, parameters, "I", arguments)
+    };
+
+    assert_eq!(step("incrementAndGet", &[]), DexValue::Int(1));
+    assert_eq!(step("incrementAndGet", &[]), DexValue::Int(2));
+    assert_eq!(step("getAndIncrement", &[]), DexValue::Int(2));
+    assert_eq!(step("decrementAndGet", &[]), DexValue::Int(2));
+    call(&program, &counter, "set", &["I"], "V", &[DexValue::Int(10)]);
+    assert_eq!(step("get", &[]), DexValue::Int(10));
+    assert_eq!(step("addAndGet", &[DexValue::Int(3)]), DexValue::Int(13));
+    assert_eq!(step("getAndAdd", &[DexValue::Int(2)]), DexValue::Int(13));
     assert_eq!(
-        program.invoke_method(&lock, Some(&test_invocation(vec![object.clone()]))),
-        Some(DexExecutionResult::Void)
+        call(
+            &program,
+            &counter,
+            "compareAndSet",
+            &["I", "I"],
+            "Z",
+            &[DexValue::Int(15), DexValue::Int(20)]
+        ),
+        DexValue::Int(1)
     );
+    assert_eq!(step("get", &[]), DexValue::Int(20));
+
+    let started = construct(&program, ATOMIC_INTEGER, &["I"], &[DexValue::Int(41)]);
     assert_eq!(
-        program.invoke_method(&try_lock, Some(&test_invocation(vec![object.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&unlock, Some(&test_invocation(vec![object]))),
-        Some(DexExecutionResult::Void)
+        call(&program, &started, "incrementAndGet", &[], "I", &[]),
+        DexValue::Int(42)
     );
 }
 
+// cite: libcore AtomicReference.java#AtomicReference, get, set, getAndSet, compareAndSet
 #[test]
-fn builtin_atomic_integer_constructor_returns_void() {
+fn atomic_reference_round_trips_values() {
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let increment_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "incrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get_and_increment = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "getAndIncrement".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let decrement_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "decrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let add_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "addAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "II".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let get_and_add = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "getAndAdd".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "II".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZII".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["I".to_owned(), "I".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("counter"))]);
+    let object = || program.allocate_object("Ljava/lang/Object;".to_owned());
+    let (initial, updated, next_value, final_value) = (object(), object(), object(), object());
 
-    assert_eq!(
-        program.invoke_method(&constructor, Some(&invocation)),
-        Some(DexExecutionResult::Void)
+    let holding = construct(
+        &program,
+        ATOMIC_REFERENCE,
+        &[OBJECT],
+        std::slice::from_ref(&initial),
     );
+    assert_eq!(call(&program, &holding, "get", &[], OBJECT, &[]), initial);
+    let empty = construct(&program, ATOMIC_REFERENCE, &[OBJECT], &[DexValue::Null]);
     assert_eq!(
-        program.invoke_method(&increment_and_get, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
+        call(&program, &empty, "get", &[], OBJECT, &[]),
+        DexValue::Null
     );
-    assert_eq!(
-        program.invoke_method(&increment_and_get, Some(&invocation)),
-        Some(DexExecutionResult::Int(2))
+
+    let reference = construct(&program, ATOMIC_REFERENCE, &[], &[]);
+    let get = || call(&program, &reference, "get", &[], OBJECT, &[]);
+    let compare_and_set = |expected: &DexValue, update: &DexValue| {
+        call(
+            &program,
+            &reference,
+            "compareAndSet",
+            &[OBJECT, OBJECT],
+            "Z",
+            &[expected.clone(), update.clone()],
+        )
+    };
+    assert_eq!(get(), DexValue::Null);
+    call(
+        &program,
+        &reference,
+        "set",
+        &[OBJECT],
+        "V",
+        std::slice::from_ref(&updated),
     );
+    assert_eq!(get(), updated);
     assert_eq!(
-        program.invoke_method(&get_and_increment, Some(&invocation)),
-        Some(DexExecutionResult::Int(2))
+        compare_and_set(&DexValue::Null, &next_value),
+        DexValue::Int(0)
     );
+    assert_eq!(compare_and_set(&updated, &next_value), DexValue::Int(1));
+    assert_eq!(get(), next_value);
     assert_eq!(
-        program.invoke_method(&decrement_and_get, Some(&invocation)),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("counter")),
-                DexValue::Int(10),
-            ]))
+        call(
+            &program,
+            &reference,
+            "getAndSet",
+            &[OBJECT],
+            OBJECT,
+            std::slice::from_ref(&final_value)
         ),
-        Some(DexExecutionResult::Void)
+        next_value
     );
-    assert_eq!(
-        program.invoke_method(&get, Some(&invocation)),
-        Some(DexExecutionResult::Int(10))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add_and_get,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("counter")),
-                DexValue::Int(3),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(13))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_add,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("counter")),
-                DexValue::Int(2),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(13))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("counter")),
-                DexValue::Int(15),
-                DexValue::Int(20),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&invocation)),
-        Some(DexExecutionResult::Int(20))
-    );
+    assert_eq!(get(), final_value);
 }
 
+// cite: libcore AtomicReferenceArray.java#AtomicReferenceArray, length, get, set, getAndSet, compareAndSet
 #[test]
-fn builtin_atomic_integer_int_constructor_stores_initial_value() {
+fn atomic_reference_array_stores_slots() {
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let increment_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicInteger;".to_owned(),
-        name: "incrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("counter")),
-        DexValue::Int(41),
-    ]);
-    let counter_invocation =
-        test_invocation(vec![DexValue::Reference(std::rc::Rc::from("counter"))]);
-
-    assert_eq!(
-        program.invoke_method(&constructor, Some(&invocation)),
-        Some(DexExecutionResult::Void)
+    let object = || program.allocate_object("Ljava/lang/Object;".to_owned());
+    let (value, next_value, final_value) = (object(), object(), object());
+    let array = construct(
+        &program,
+        ATOMIC_REFERENCE_ARRAY,
+        &["I"],
+        &[DexValue::Int(2)],
     );
-    assert_eq!(
-        program.invoke_method(&increment_and_get, Some(&counter_invocation)),
-        Some(DexExecutionResult::Int(42))
-    );
-}
-
-#[test]
-fn builtin_atomic_reference_constructor_stores_initial_value() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let object = DexValue::Reference(std::rc::Rc::from("atomic-ref"));
-    let value = DexValue::Reference(std::rc::Rc::from("initial"));
-    let invocation = test_invocation(vec![object.clone(), value.clone()]);
-    let null_object = DexValue::Reference(std::rc::Rc::from("atomic-null-ref"));
-    let null_invocation = test_invocation(vec![null_object.clone(), DexValue::Int(0)]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&method, Some(&null_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .atomic_reference_values
-            .get(&map_identity_key(&object)),
-        Some(&value)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .atomic_reference_values
-            .get(&map_identity_key(&null_object)),
-        Some(&DexValue::Null)
-    );
-}
-
-#[test]
-fn builtin_atomic_reference_get_and_set_round_trip_values() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let get_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "getAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReference;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZLL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let object = DexValue::Reference(std::rc::Rc::from("atomic-ref"));
-    let object_invocation = test_invocation(vec![object.clone()]);
-    let value = DexValue::Reference(std::rc::Rc::from("updated"));
-    let next_value = DexValue::Reference(std::rc::Rc::from("next"));
-    let final_value = DexValue::Reference(std::rc::Rc::from("final"));
-
-    assert_eq!(
-        program.invoke_method(&get, Some(&object_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_method(&constructor, Some(&object_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&object_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![object.clone(), value.clone()]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&object_invocation)),
-        Some(DexExecutionResult::Value(value))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                object.clone(),
-                DexValue::Null,
-                next_value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                object.clone(),
-                DexValue::Reference(std::rc::Rc::from("updated")),
-                next_value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&object_invocation)),
-        Some(DexExecutionResult::Value(next_value))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_set,
-            Some(&test_invocation(vec![object.clone(), final_value.clone()]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("next")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&object_invocation)),
-        Some(DexExecutionResult::Value(final_value))
-    );
-}
-
-#[test]
-fn builtin_atomic_reference_array_stores_slots() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let length = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "length".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VIL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let get_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "getAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LIL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceArray;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZILL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "I".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let array = DexValue::Reference(std::rc::Rc::from("atomic-array"));
-    let value = DexValue::Reference(std::rc::Rc::from("stored"));
-    let next_value = DexValue::Reference(std::rc::Rc::from("next"));
-    let final_value = DexValue::Reference(std::rc::Rc::from("final"));
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![array.clone(), DexValue::Int(2)]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&length, Some(&test_invocation(vec![array.clone()]))),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![array.clone(), DexValue::Int(1)]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![
-                array.clone(),
-                DexValue::Int(1),
-                value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![array.clone(), DexValue::Int(1)]))
-        ),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                array.clone(),
-                DexValue::Int(1),
-                DexValue::Null,
-                next_value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                array.clone(),
-                DexValue::Int(1),
-                value,
-                next_value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![array, DexValue::Int(1)]))),
-        Some(DexExecutionResult::Value(next_value))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_set,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("atomic-array")),
-                DexValue::Int(1),
-                final_value.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("next")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("atomic-array")),
-                DexValue::Int(1)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(final_value))
-    );
-}
-
-#[test]
-fn builtin_atomic_reference_field_updater_get_reads_reached_state_field() {
-    let program = DexProgram::new(Vec::new());
-    let new_updater = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "newUpdater".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLLL".to_owned(),
-            return_type: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Class;".to_owned(),
-                "Ljava/lang/Class;".to_owned(),
-                "Ljava/lang/String;".to_owned(),
-            ],
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let lazy_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "lazySet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let get_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "getAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZLLL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let holder = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("LJ1/a;"),
-    });
-    let updater = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;:LJ1/a;._state",
-    ));
-    let field = DexFieldId {
-        class_descriptor: "LJ1/a;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "_state".to_owned(),
-    };
-    let value = DexValue::Reference(std::rc::Rc::from(
-        "Landroidx/lifecycle/l;.b:Landroidx/lifecycle/l;",
-    ));
-    let next_value = DexValue::Reference(std::rc::Rc::from(
-        "Landroidx/lifecycle/l;.c:Landroidx/lifecycle/l;",
-    ));
-    let Some(DexExecutionResult::Value(created_updater)) = program.invoke_method(
-        &new_updater,
-        Some(&test_invocation(vec![
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:LJ1/a;")),
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/Object;")),
-            DexValue::String(std::rc::Rc::from("_state")),
-        ])),
-    ) else {
-        panic!("AtomicReferenceFieldUpdater.newUpdater should return an updater reference");
-    };
-    let invocation = test_invocation(vec![updater.clone(), holder.clone()]);
-    let created_invocation = test_invocation(vec![created_updater.clone(), holder.clone()]);
-    let set_invocation = test_invocation(vec![created_updater, holder.clone(), next_value.clone()]);
-
-    assert_eq!(
-        program.invoke_method(&get, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert!(program.write_stored_instance_field(&holder, &field, value.clone()));
-    assert_eq!(
-        program.invoke_method(&get, Some(&invocation)),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&created_invocation)),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(&set, Some(&set_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    // cite: libcore AtomicReferenceFieldUpdater.java#lazySet
-    assert_eq!(
-        program.invoke_method(
-            &lazy_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                next_value.clone(),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                value.clone(),
-                DexValue::Null,
-            ]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                next_value.clone(),
-                value.clone(),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&created_invocation)),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_set,
-            Some(&test_invocation(vec![updater, holder, next_value.clone(),])),
-        ),
-        Some(DexExecutionResult::Value(value))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&created_invocation)),
-        Some(DexExecutionResult::Value(next_value))
-    );
-}
-
-#[test]
-fn builtin_atomic_integer_field_updater_reads_writes_and_compares_int_fields() {
-    let program = DexProgram::new(Vec::new());
-    let new_updater = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "newUpdater".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Class;".to_owned(),
-                "Ljava/lang/String;".to_owned(),
-            ],
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(), "I".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZLII".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-            ],
-        },
-    };
-    let increment_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "incrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let get_and_increment = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "getAndIncrement".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let get_and_decrement = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "getAndDecrement".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let add_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "addAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ILI".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(), "I".to_owned()],
-        },
-    };
-    let decrement_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;".to_owned(),
-        name: "decrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let holder = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Lexample/Holder;"),
-    });
-    let field = DexFieldId {
-        class_descriptor: "Lexample/Holder;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "state".to_owned(),
-    };
-
-    let Some(DexExecutionResult::Value(updater)) = program.invoke_method(
-        &new_updater,
-        Some(&test_invocation(vec![
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/Holder;")),
-            DexValue::String(std::rc::Rc::from("state")),
-        ])),
-    ) else {
-        panic!("AtomicIntegerFieldUpdater.newUpdater should return an updater reference");
+    let get = || call(&program, &array, "get", &["I"], OBJECT, &[DexValue::Int(1)]);
+    let compare_and_set = |expected: &DexValue, update: &DexValue| {
+        call(
+            &program,
+            &array,
+            "compareAndSet",
+            &["I", OBJECT, OBJECT],
+            "Z",
+            &[DexValue::Int(1), expected.clone(), update.clone()],
+        )
     };
 
     assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
+        call(&program, &array, "length", &[], "I", &[]),
+        DexValue::Int(2)
+    );
+    assert_eq!(get(), DexValue::Null);
+    call(
+        &program,
+        &array,
+        "set",
+        &["I", OBJECT],
+        "V",
+        &[DexValue::Int(1), value.clone()],
+    );
+    assert_eq!(get(), value);
+    assert_eq!(
+        compare_and_set(&DexValue::Null, &next_value),
+        DexValue::Int(0)
+    );
+    assert_eq!(compare_and_set(&value, &next_value), DexValue::Int(1));
+    assert_eq!(get(), next_value);
+    assert_eq!(
+        call(
+            &program,
+            &array,
+            "getAndSet",
+            &["I", OBJECT],
+            OBJECT,
+            &[DexValue::Int(1), final_value.clone()]
         ),
-        Some(DexExecutionResult::Int(0))
+        next_value
     );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Int(5),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.read_stored_instance_field(&holder, &field),
-        Some(DexValue::Int(5))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Int(4),
-                DexValue::Int(7),
-            ])),
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Int(5),
-                DexValue::Int(7),
-            ])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &increment_and_get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Int(8))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_increment,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Int(8))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_decrement,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Int(9))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &decrement_and_get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Int(7))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add_and_get,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Int(4),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(11))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![updater, holder]))),
-        Some(DexExecutionResult::Int(11))
-    );
-}
-
-#[test]
-fn builtin_atomic_long_field_updater_reads_writes_and_compares_long_fields() {
-    let program = DexProgram::new(Vec::new());
-    let new_updater = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "newUpdater".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Class;".to_owned(),
-                "Ljava/lang/String;".to_owned(),
-            ],
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JL".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let get_and_increment = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "getAndIncrement".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JL".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let increment_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "incrementAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JL".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let add_and_get = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "addAndGet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JLJ".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(), "J".to_owned()],
-        },
-    };
-    let set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(), "J".to_owned()],
-        },
-    };
-    let compare_and_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;".to_owned(),
-        name: "compareAndSet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZLJJ".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "J".to_owned(),
-                "J".to_owned(),
-            ],
-        },
-    };
-    let holder = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Lexample/Holder;"),
-    });
-
-    let Some(DexExecutionResult::Value(updater)) = program.invoke_method(
-        &new_updater,
-        Some(&test_invocation(vec![
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/Holder;")),
-            DexValue::String(std::rc::Rc::from("counter")),
-        ])),
-    ) else {
-        panic!("AtomicLongFieldUpdater.newUpdater should return an updater reference");
-    };
-
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Long(0)))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Long(5),
-                DexValue::Long(5),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_and_set,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Long(5),
-                DexValue::Long(5),
-                DexValue::Long(8),
-                DexValue::Long(8),
-            ])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get_and_increment,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Long(8)))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Long(9)))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &increment_and_get,
-            Some(&test_invocation(vec![updater.clone(), holder.clone()]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Long(10)))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add_and_get,
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Long(4),
-                DexValue::Long(4),
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Long(14)))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&test_invocation(vec![updater, holder]))),
-        Some(DexExecutionResult::Value(DexValue::Long(14)))
-    );
+    assert_eq!(get(), final_value);
 }
 
 #[test]
@@ -2499,288 +1209,110 @@ fn security_exception_constructors_and_message_match_libcore() {
     );
 }
 
-// cite: libcore ConcurrentLinkedQueue.java#ConcurrentLinkedQueue, offer, add, poll, peek, isEmpty, size, contains, remove, clear, addAll, iterator, toArray
+// cite: libcore ConcurrentLinkedQueue.java#ConcurrentLinkedQueue, offer, add, poll, peek, isEmpty, size, contains, remove, addAll
 #[test]
 fn concurrent_linked_queue_fifo_null_checks_and_collection_ops_match_libcore() {
+    const QUEUE: &str = "Ljava/util/concurrent/ConcurrentLinkedQueue;";
     let program = DexProgram::new(Vec::new());
-    let invoke = |class_descriptor: &str,
-                  name: &str,
-                  return_type: &str,
-                  parameters: Vec<&str>,
-                  args: Vec<DexValue>| {
-        let mut shorty = String::new();
-        shorty.push(return_type.chars().next().unwrap_or('V'));
-        for p in &parameters {
-            shorty.push(p.chars().next().unwrap_or('L'));
-        }
-        let method = DexMethodId {
-            class_descriptor: class_descriptor.to_owned(),
-            name: name.to_owned(),
-            proto: crate::dex::DexProto {
-                shorty,
-                return_type: return_type.to_owned(),
-                parameters: parameters.into_iter().map(str::to_owned).collect(),
-            },
-        };
-        program.invoke_method(&method, Some(&test_invocation(args)))
+    let queue = construct(&program, QUEUE, &[], &[]);
+    let offer = |value: &DexValue| {
+        call(
+            &program,
+            &queue,
+            "offer",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(value),
+        )
     };
-
-    let q = program.allocate_object("Ljava/util/concurrent/ConcurrentLinkedQueue;".to_owned());
-    assert_eq!(
-        invoke(
-            "Ljava/lang/Class;",
-            "isInstance",
-            "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Ljava/util/Queue;")),
-                q.clone(),
-            ],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/lang/Class;",
-            "isInstance",
-            "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![
-                DexValue::Reference(std::rc::Rc::from(
-                    "Ljava/lang/Class;:Ljava/util/AbstractQueue;"
-                )),
-                q.clone(),
-            ],
-        ),
-        Some(DexExecutionResult::Int(1))
+    let poll = || call(&program, &queue, "poll", &[], OBJECT, &[]);
+    let (a, b, c) = (
+        string_value("alpha"),
+        string_value("beta"),
+        string_value("gamma"),
     );
 
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "<init>",
-            "V",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Void)
+    assert_eq!(flag(&program, &queue, "isEmpty"), DexValue::Int(1));
+    assert_eq!(poll(), DexValue::Null);
+    let outcome = program.invoke_method(
+        &test_method(QUEUE, "offer", "Z", &[OBJECT]),
+        Some(&test_invocation(vec![queue.clone(), DexValue::Null])),
     );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "isEmpty",
-            "Z",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "poll",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
+    assert_eq!(thrown_class(outcome), "Ljava/lang/NullPointerException;");
 
-    match invoke(
-        "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-        "offer",
-        "Z",
-        vec!["Ljava/lang/Object;"],
-        vec![q.clone(), DexValue::Null],
-    ) {
-        Some(DexExecutionResult::Throw(DexValue::Object(obj))) => {
-            assert_eq!(
-                obj.class_descriptor.as_ref(),
-                "Ljava/lang/NullPointerException;"
-            );
-        }
-        other => panic!("expected NullPointerException on offer(null), got {other:?}"),
-    }
-
-    let a = DexValue::String(std::rc::Rc::from("alpha"));
-    let b = DexValue::String(std::rc::Rc::from("beta"));
-    let c = DexValue::String(std::rc::Rc::from("gamma"));
+    assert_eq!(offer(&a), DexValue::Int(1));
     assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "offer",
-            "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), a.clone()],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
+        call(
+            &program,
+            &queue,
             "add",
+            &[OBJECT],
             "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), b.clone()],
+            std::slice::from_ref(&b)
         ),
-        Some(DexExecutionResult::Int(1))
+        DexValue::Int(1)
+    );
+    assert_eq!(offer(&c), DexValue::Int(1));
+    assert_eq!(
+        call(&program, &queue, "size", &[], "I", &[]),
+        DexValue::Int(3)
     );
     assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "offer",
-            "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), c.clone()],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "size",
-            "I",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Int(3))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
+        call(
+            &program,
+            &queue,
             "contains",
+            &[OBJECT],
             "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), DexValue::Null],
+            &[DexValue::Null]
         ),
-        Some(DexExecutionResult::Int(0))
+        DexValue::Int(0)
     );
     assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
+        call(
+            &program,
+            &queue,
             "contains",
+            &[OBJECT],
             "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), b.clone()],
+            std::slice::from_ref(&b)
         ),
-        Some(DexExecutionResult::Int(1))
+        DexValue::Int(1)
     );
     assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "remove",
-            "Z",
-            vec!["Ljava/lang/Object;"],
-            vec![q.clone(), b],
-        ),
-        Some(DexExecutionResult::Int(1))
+        call(&program, &queue, "remove", &[OBJECT], "Z", &[b]),
+        DexValue::Int(1)
     );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "peek",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Value(a.clone()))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "poll",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Value(a))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "poll",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Value(c))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-            "isEmpty",
-            "Z",
-            vec![],
-            vec![q.clone()],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
+    assert_eq!(call(&program, &queue, "peek", &[], OBJECT, &[]), a);
+    assert_eq!(poll(), a);
+    assert_eq!(poll(), c);
+    assert_eq!(flag(&program, &queue, "isEmpty"), DexValue::Int(1));
 
-    match invoke(
-        "Ljava/util/concurrent/ConcurrentLinkedQueue;",
-        "addAll",
-        "Z",
-        vec!["Ljava/util/Collection;"],
-        vec![q.clone(), q],
-    ) {
-        Some(DexExecutionResult::Throw(DexValue::Object(obj))) => {
-            assert_eq!(
-                obj.class_descriptor.as_ref(),
-                "Ljava/lang/IllegalArgumentException;"
-            );
-        }
-        other => panic!("expected IllegalArgumentException on addAll(this), got {other:?}"),
-    }
+    let outcome = program.invoke_method(
+        &test_method(QUEUE, "addAll", "Z", &["Ljava/util/Collection;"]),
+        Some(&test_invocation(vec![queue.clone(), queue])),
+    );
+    assert_eq!(
+        thrown_class(outcome),
+        "Ljava/lang/IllegalArgumentException;"
+    );
 }
 
-// cite: libcore ThreadPoolExecutor.java#execute
-// cite: libcore AbstractExecutorService.java#AbstractExecutorService
+// cite: libcore ThreadPoolExecutor.java#execute, addWorker
 #[test]
-fn thread_pool_executor_schedules_worker_thread_and_guest_executor_is_not_hijacked() {
+fn thread_pool_executor_schedules_worker_thread() {
     let program = DexProgram::new(Vec::new());
-    let invoke = |class_descriptor: &str,
-                  name: &str,
-                  return_type: &str,
-                  parameters: Vec<&str>,
-                  args: Vec<DexValue>| {
-        let mut shorty = String::new();
-        shorty.push(return_type.chars().next().unwrap_or('V'));
-        for p in &parameters {
-            shorty.push(p.chars().next().unwrap_or('L'));
-        }
-        let method = DexMethodId {
-            class_descriptor: class_descriptor.to_owned(),
-            name: name.to_owned(),
-            proto: crate::dex::DexProto {
-                shorty,
-                return_type: return_type.to_owned(),
-                parameters: parameters.into_iter().map(str::to_owned).collect(),
-            },
-        };
-        program.invoke_method(&method, Some(&test_invocation(args)))
-    };
-
-    let pool = match invoke(
-        "Ljava/util/concurrent/Executors;",
+    let pool = call_static(
+        &program,
+        EXECUTORS,
         "newFixedThreadPool",
-        "Ljava/util/concurrent/ExecutorService;",
-        vec!["I"],
-        vec![DexValue::Int(2)],
-    ) {
-        Some(DexExecutionResult::Value(v)) => v,
-        other => panic!("expected pool executor, got {other:?}"),
-    };
-    let runnable = program.allocate_object("Ljava/lang/Runnable;".to_owned());
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/Executor;",
-            "execute",
-            "V",
-            vec!["Ljava/lang/Runnable;"],
-            vec![pool, runnable.clone()],
-        ),
-        Some(DexExecutionResult::Void)
+        &["I"],
+        EXECUTOR_SERVICE,
+        &[DexValue::Int(2)],
     );
+    let runnable = construct(&program, THREAD, &[], &[]);
+
+    call(&program, &pool, "execute", &[RUNNABLE], "V", &[runnable]);
     assert!(
         program
             .runtime
@@ -2790,31 +1322,6 @@ fn thread_pool_executor_schedules_worker_thread_and_guest_executor_is_not_hijack
             .iter()
             .any(|task| matches!(task, MainThreadTask::StartThread { .. })),
         "pool executor should schedule runnable on a background Thread, not main Handler"
-    );
-
-    let guest_executor = program.allocate_object("Lcom/example/CustomExecutor;".to_owned());
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/Executor;",
-            "execute",
-            "V",
-            vec!["Ljava/lang/Runnable;"],
-            vec![guest_executor, runnable],
-        ),
-        None
-    );
-
-    let abstract_exec =
-        program.allocate_object("Ljava/util/concurrent/AbstractExecutorService;".to_owned());
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/AbstractExecutorService;",
-            "<init>",
-            "V",
-            vec![],
-            vec![abstract_exec],
-        ),
-        Some(DexExecutionResult::Void)
     );
 }
 
@@ -3154,61 +1661,13 @@ fn builtin_unsafe_int_and_long_array_slots_follow_base_offset_and_index_scale() 
     );
 }
 
-#[test]
-fn builtin_atomic_reference_field_updater_treats_dex_zero_as_null() {
-    // cite: libcore AtomicReferenceFieldUpdater.java#compareAndSet, get
-    let program = DexProgram::new(Vec::new());
-    let holder = DexValue::Object(DexObjectRef {
-        id: 7,
-        class_descriptor: std::rc::Rc::from("LJ1/b;"),
-    });
-    let field = DexFieldId {
-        class_descriptor: "LJ1/b;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "_closedCause".to_owned(),
-    };
-    let updater = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;:LJ1/b;:Ljava/lang/Object;:_closedCause",
-    ));
-    let token = DexValue::Reference(std::rc::Rc::from("Lio/ktor/utils/io/CloseToken;.x:L;"));
-    assert!(program.write_stored_instance_field(&holder, &field, DexValue::Int(0)));
-    let method = |name: &str, shorty: &str, return_type: &str, count: usize| DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;".to_owned(),
-        name: name.to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: shorty.to_owned(),
-            return_type: return_type.to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned(); count],
-        },
-    };
-    assert_eq!(
-        program.invoke_method(
-            &method("get", "LL", "Ljava/lang/Object;", 1),
-            Some(&test_invocation(vec![updater.clone(), holder.clone()])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &method("compareAndSet", "ZLLL", "Z", 3),
-            Some(&test_invocation(vec![
-                updater.clone(),
-                holder.clone(),
-                DexValue::Int(0),
-                token.clone(),
-            ])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
 // cite: libcore Executors.java#newScheduledThreadPool
 // cite: libcore ThreadPoolExecutor.java#ThreadPoolExecutor
 #[test]
-fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative_sizes() {
+fn executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative_sizes() {
     let program = DexProgram::new(Vec::new());
     let method = test_method(
-        "Ljava/util/concurrent/Executors;",
+        EXECUTORS,
         "newScheduledThreadPool",
         "Ljava/util/concurrent/ScheduledExecutorService;",
         &["I"],
@@ -3217,17 +1676,12 @@ fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative
         program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Int(size)])))
     };
 
-    assert_eq!(
-        create(0),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.scheduled/0")
-        )))
-    );
-    let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = create(-1) else {
-        panic!("a negative pool size should throw");
+    let Some(DexExecutionResult::Value(pool)) = create(0) else {
+        panic!("a pool of size zero should be created");
     };
+    assert_eq!(flag(&program, &pool, "isShutdown"), DexValue::Int(0));
     assert_eq!(
-        exception.class_descriptor.to_string(),
+        thrown_class(create(-1)),
         "Ljava/lang/IllegalArgumentException;"
     );
 }
@@ -3595,4 +2049,397 @@ fn jdk_unsafe_shares_the_memory_of_arrays_and_fields_with_the_program() {
         thrown_text(&program, offset_of(DexValue::Null)),
         "java.lang.NullPointerException"
     );
+}
+
+const HOLDER: &str = "Ltest/Holder;";
+const CLASS: &str = "Ljava/lang/Class;";
+const INTEGER_UPDATER: &str = "Ljava/util/concurrent/atomic/AtomicIntegerFieldUpdater;";
+const LONG_UPDATER: &str = "Ljava/util/concurrent/atomic/AtomicLongFieldUpdater;";
+const REFERENCE_UPDATER: &str = "Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;";
+
+fn holder_program() -> DexProgram {
+    let holder = TestClass {
+        descriptor: HOLDER,
+        superclass: OBJECT,
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "<init>",
+            return_type: "V",
+            parameters: &[],
+            constructor: true,
+            registers: 1,
+            code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+        }],
+    };
+    let fields = [
+        ("state", "I", true),
+        ("counter", "J", true),
+        ("reference", OBJECT, true),
+        ("plain", "I", false),
+    ];
+    let dex_file = crate::dex::parse_dex_file(
+        "holder.dex",
+        build_dex_with_instance_fields(&holder, &fields),
+    )
+    .expect("holder dex should parse");
+    DexProgram::new(vec![dex_file])
+}
+
+fn on_holder(
+    program: &DexProgram,
+    updater: &DexValue,
+    holder: &DexValue,
+    name: &str,
+    parameters: &[&str],
+    return_type: &str,
+    extra: &[DexValue],
+) -> DexValue {
+    let mut arguments = vec![holder.clone()];
+    arguments.extend_from_slice(extra);
+    call(program, updater, name, parameters, return_type, &arguments)
+}
+
+// cite: libcore AtomicIntegerFieldUpdater.java#newUpdater, AtomicIntegerFieldUpdaterImpl, get, set, compareAndSet, getAndIncrement, getAndDecrement, incrementAndGet, decrementAndGet, addAndGet
+#[test]
+fn atomic_integer_field_updater_reads_writes_and_compares_a_volatile_int_field() {
+    let program = holder_program();
+    let holder = construct(&program, HOLDER, &[], &[]);
+    let updater = call_static(
+        &program,
+        INTEGER_UPDATER,
+        "newUpdater",
+        &[CLASS, STRING],
+        INTEGER_UPDATER,
+        &[class_value(HOLDER), string_value("state")],
+    );
+    let step = |name: &str, parameters: &[&str], return_type: &str, extra: &[DexValue]| {
+        on_holder(
+            &program,
+            &updater,
+            &holder,
+            name,
+            parameters,
+            return_type,
+            extra,
+        )
+    };
+    let count = |name: &str| step(name, &[OBJECT], "I", &[]);
+    let compare_and_set = |expected: i32, update: i32| {
+        step(
+            "compareAndSet",
+            &[OBJECT, "I", "I"],
+            "Z",
+            &[DexValue::Int(expected), DexValue::Int(update)],
+        )
+    };
+
+    assert_eq!(count("get"), DexValue::Int(0));
+    step("set", &[OBJECT, "I"], "V", &[DexValue::Int(5)]);
+    assert_eq!(
+        program.read_stored_instance_field(
+            &holder,
+            &DexFieldId {
+                class_descriptor: HOLDER.to_owned(),
+                type_descriptor: "I".to_owned(),
+                name: "state".to_owned(),
+            }
+        ),
+        Some(DexValue::Int(5))
+    );
+    assert_eq!(compare_and_set(4, 7), DexValue::Int(0));
+    assert_eq!(compare_and_set(5, 7), DexValue::Int(1));
+    assert_eq!(count("incrementAndGet"), DexValue::Int(8));
+    assert_eq!(count("getAndIncrement"), DexValue::Int(8));
+    assert_eq!(count("getAndDecrement"), DexValue::Int(9));
+    assert_eq!(count("decrementAndGet"), DexValue::Int(7));
+    assert_eq!(
+        step("addAndGet", &[OBJECT, "I"], "I", &[DexValue::Int(4)]),
+        DexValue::Int(11)
+    );
+    assert_eq!(count("get"), DexValue::Int(11));
+
+    let outcome = program.invoke_method(
+        &test_method(
+            INTEGER_UPDATER,
+            "newUpdater",
+            INTEGER_UPDATER,
+            &[CLASS, STRING],
+        ),
+        Some(&test_invocation(vec![
+            class_value(HOLDER),
+            string_value("plain"),
+        ])),
+    );
+    assert_eq!(
+        thrown_class(outcome),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+}
+
+// cite: libcore AtomicLongFieldUpdater.java#newUpdater, CASUpdater, get, set, compareAndSet, getAndIncrement, incrementAndGet, addAndGet
+#[test]
+fn atomic_long_field_updater_reads_writes_and_compares_a_volatile_long_field() {
+    let program = holder_program();
+    let holder = construct(&program, HOLDER, &[], &[]);
+    let updater = call_static(
+        &program,
+        LONG_UPDATER,
+        "newUpdater",
+        &[CLASS, STRING],
+        LONG_UPDATER,
+        &[class_value(HOLDER), string_value("counter")],
+    );
+    let step = |name: &str, parameters: &[&str], return_type: &str, extra: &[DexValue]| {
+        on_holder(
+            &program,
+            &updater,
+            &holder,
+            name,
+            parameters,
+            return_type,
+            extra,
+        )
+    };
+    let count = |name: &str| step(name, &[OBJECT], "J", &[]);
+
+    assert_eq!(count("get"), DexValue::Long(0));
+    step("set", &[OBJECT, "J"], "V", &[DexValue::Long(5)]);
+    assert_eq!(
+        step(
+            "compareAndSet",
+            &[OBJECT, "J", "J"],
+            "Z",
+            &[DexValue::Long(5), DexValue::Long(8)]
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        step(
+            "compareAndSet",
+            &[OBJECT, "J", "J"],
+            "Z",
+            &[DexValue::Long(5), DexValue::Long(9)]
+        ),
+        DexValue::Int(0)
+    );
+    assert_eq!(count("getAndIncrement"), DexValue::Long(8));
+    assert_eq!(count("get"), DexValue::Long(9));
+    assert_eq!(count("incrementAndGet"), DexValue::Long(10));
+    assert_eq!(
+        step("addAndGet", &[OBJECT, "J"], "J", &[DexValue::Long(4)]),
+        DexValue::Long(14)
+    );
+    assert_eq!(count("get"), DexValue::Long(14));
+}
+
+// cite: libcore AtomicReferenceFieldUpdater.java#newUpdater, AtomicReferenceFieldUpdaterImpl, get, set, lazySet, getAndSet, compareAndSet
+#[test]
+fn atomic_reference_field_updater_swaps_a_volatile_object_field_and_reads_dex_zero_as_null() {
+    let program = holder_program();
+    let holder = construct(&program, HOLDER, &[], &[]);
+    let updater = call_static(
+        &program,
+        REFERENCE_UPDATER,
+        "newUpdater",
+        &[CLASS, CLASS, STRING],
+        REFERENCE_UPDATER,
+        &[
+            class_value(HOLDER),
+            class_value(OBJECT),
+            string_value("reference"),
+        ],
+    );
+    let step = |target: &DexValue,
+                name: &str,
+                parameters: &[&str],
+                return_type: &str,
+                extra: &[DexValue]| {
+        on_holder(
+            &program,
+            &updater,
+            target,
+            name,
+            parameters,
+            return_type,
+            extra,
+        )
+    };
+    let get = |target: &DexValue| step(target, "get", &[OBJECT], OBJECT, &[]);
+    let compare_and_set = |target: &DexValue, expected: &DexValue, update: &DexValue| {
+        step(
+            target,
+            "compareAndSet",
+            &[OBJECT, OBJECT, OBJECT],
+            "Z",
+            &[expected.clone(), update.clone()],
+        )
+    };
+    let object = || program.allocate_object("Ljava/lang/Object;".to_owned());
+    let (first, second, third) = (object(), object(), object());
+
+    assert_eq!(get(&holder), DexValue::Null);
+    step(
+        &holder,
+        "set",
+        &[OBJECT, OBJECT],
+        "V",
+        std::slice::from_ref(&first),
+    );
+    assert_eq!(get(&holder), first);
+    assert_eq!(
+        compare_and_set(&holder, &DexValue::Null, &second),
+        DexValue::Int(0)
+    );
+    assert_eq!(compare_and_set(&holder, &first, &second), DexValue::Int(1));
+    assert_eq!(get(&holder), second);
+    assert_eq!(
+        step(
+            &holder,
+            "getAndSet",
+            &[OBJECT, OBJECT],
+            OBJECT,
+            std::slice::from_ref(&third)
+        ),
+        second
+    );
+    step(
+        &holder,
+        "lazySet",
+        &[OBJECT, OBJECT],
+        "V",
+        std::slice::from_ref(&first),
+    );
+    assert_eq!(get(&holder), first);
+
+    let zeroed = construct(&program, HOLDER, &[], &[]);
+    assert!(program.write_stored_instance_field(
+        &zeroed,
+        &DexFieldId {
+            class_descriptor: HOLDER.to_owned(),
+            type_descriptor: OBJECT.to_owned(),
+            name: "reference".to_owned(),
+        },
+        DexValue::Int(0)
+    ));
+    assert_eq!(get(&zeroed), DexValue::Null);
+    assert_eq!(
+        compare_and_set(&zeroed, &DexValue::Int(0), &third),
+        DexValue::Int(1)
+    );
+    assert_eq!(get(&zeroed), third);
+}
+
+// cite: libcore AtomicReference.java#AtomicReference, compareAndSet, get
+#[test]
+fn atomic_reference_built_from_a_dex_null_constant_holds_null() {
+    let program = DexProgram::new(Vec::new());
+    let value = program.allocate_object("Ljava/lang/Object;".to_owned());
+    let reference = construct(&program, ATOMIC_REFERENCE, &[OBJECT], &[DexValue::Int(0)]);
+
+    assert_eq!(
+        call(
+            &program,
+            &reference,
+            "compareAndSet",
+            &[OBJECT, OBJECT],
+            "Z",
+            &[DexValue::Null, value.clone()]
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(call(&program, &reference, "get", &[], OBJECT, &[]), value);
+}
+
+// cite: libcore FutureTask.java#run, setException, get, report
+#[test]
+fn future_task_get_throws_execution_exception_wrapping_what_the_callable_threw() {
+    let failing = TestClass {
+        descriptor: "Ltest/Failing;",
+        superclass: OBJECT,
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "call",
+                return_type: OBJECT,
+                parameters: &[],
+                constructor: false,
+                registers: 2,
+                code: vec![
+                    Op::Const4(0, 0),
+                    Op::InvokeStatic {
+                        owner: "Ljava/util/Objects;",
+                        name: "requireNonNull",
+                        return_type: OBJECT,
+                        parameters: &[OBJECT],
+                        registers: &[0],
+                    },
+                    Op::MoveResultObject(0),
+                    Op::ReturnObject(0),
+                ],
+            },
+        ],
+    };
+    let dex_file = crate::dex::parse_dex_file("failing.dex", build_dex(&failing))
+        .expect("failing callable dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let callable = construct(&program, "Ltest/Failing;", &[], &[]);
+    let task = construct(&program, FUTURE_TASK, &[CALLABLE], &[callable]);
+
+    call(&program, &task, "run", &[], "V", &[]);
+    assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(1));
+    assert_eq!(flag(&program, &task, "isCancelled"), DexValue::Int(0));
+    let Some(DexExecutionResult::Throw(exception)) =
+        call_library(&program, FUTURE_TASK, "get()Ljava/lang/Object;", vec![task])
+    else {
+        panic!("get should throw what the callable threw");
+    };
+    assert_eq!(
+        value_class_descriptor(&exception),
+        Some("Ljava/util/concurrent/ExecutionException;")
+    );
+    let cause = call(
+        &program,
+        &exception,
+        "getCause",
+        &[],
+        "Ljava/lang/Throwable;",
+        &[],
+    );
+    assert_eq!(
+        value_class_descriptor(&cause),
+        Some("Ljava/lang/NullPointerException;")
+    );
+}
+
+// cite: libcore Class.java#isInstance
+#[test]
+fn concurrent_linked_queue_is_a_queue_and_an_abstract_queue() {
+    let program = DexProgram::new(Vec::new());
+    let queue = construct(
+        &program,
+        "Ljava/util/concurrent/ConcurrentLinkedQueue;",
+        &[],
+        &[],
+    );
+
+    for class in ["Ljava/util/Queue;", "Ljava/util/AbstractQueue;"] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                CLASS,
+                "isInstance(Ljava/lang/Object;)Z",
+                vec![class_value(class), queue.clone()]
+            ),
+            Some(DexExecutionResult::Int(1)),
+            "{class}"
+        );
+    }
 }

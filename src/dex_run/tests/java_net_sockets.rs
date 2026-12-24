@@ -635,14 +635,7 @@ fn default_proxy_selector_without_proxy_properties_selects_direct() {
         &["Ljava/net/URI;"],
         vec![selector, uri],
     ));
-    let entries = program
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&proxies)
-        .cloned()
-        .expect("proxy list");
+    let entries = contents(&program, &proxies);
     assert_eq!(entries.len(), 1);
     let proxy_type = value_of(invoke(
         &program,
@@ -705,14 +698,13 @@ fn math_floor_div_and_mod_take_wide_long_arguments_like_libcore() {
 fn linked_blocking_queue_poll_with_zero_timeout_and_drain_to() {
     // cite: libcore LinkedBlockingQueue.java#poll, drainTo
     let program = DexProgram::new(Vec::new());
-    let queue = program.allocate_object("Ljava/util/concurrent/LinkedBlockingQueue;".to_owned());
-    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    for (class, receiver) in [
-        ("Ljava/util/concurrent/LinkedBlockingQueue;", &queue),
-        ("Ljava/util/ArrayList;", &target),
-    ] {
-        invoke(&program, class, "<init>", "V", &[], vec![receiver.clone()]);
-    }
+    let queue = construct(
+        &program,
+        "Ljava/util/concurrent/LinkedBlockingQueue;",
+        &[],
+        &[],
+    );
+    let target = construct(&program, "Ljava/util/ArrayList;", &[], &[]);
     for item in ["a", "b", "c"] {
         invoke(
             &program,
@@ -732,23 +724,24 @@ fn linked_blocking_queue_poll_with_zero_timeout_and_drain_to() {
         vec![queue.clone(), target, DexValue::Int(2)],
     );
     assert_eq!(drained, Some(DexExecutionResult::Int(2)));
-    let unit = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
-    ));
+    let unit = program
+        .fw()
+        .java_static_field(
+            "Ljava/util/concurrent/TimeUnit;",
+            "MILLISECONDS",
+            "Ljava/util/concurrent/TimeUnit;",
+            0,
+        )
+        .unwrap();
     let polled = |queue: &DexValue| {
-        value_of(invoke(
+        call(
             &program,
-            "Ljava/util/concurrent/LinkedBlockingQueue;",
+            queue,
             "poll",
-            "Ljava/lang/Object;",
             &["J", "Ljava/util/concurrent/TimeUnit;"],
-            vec![
-                queue.clone(),
-                DexValue::Long(0),
-                DexValue::Long(0),
-                unit.clone(),
-            ],
-        ))
+            "Ljava/lang/Object;",
+            &[DexValue::Long(0), unit.clone()],
+        )
     };
     assert_eq!(polled(&queue), string("c"));
     assert_eq!(polled(&queue), DexValue::Null);

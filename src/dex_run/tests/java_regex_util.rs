@@ -287,7 +287,7 @@ fn builtin_calendar_computes_gregorian_fields_from_millis() {
 }
 
 #[test]
-fn builtin_kotlin_platform_random_returns_bootstrap_random() {
+fn builtin_kotlin_platform_random_returns_usable_random() {
     let program = DexProgram::new(Vec::new());
     for class_descriptor in ["Lo8/a;", "LB1/a;"] {
         let method = DexMethodId {
@@ -300,90 +300,59 @@ fn builtin_kotlin_platform_random_returns_bootstrap_random() {
             },
         };
 
-        assert_eq!(
-            program.invoke_method(&method, None),
-            Some(DexExecutionResult::Value(DexValue::Reference(
-                std::rc::Rc::from("Ljava/util/Random;.bootstrap")
-            )))
+        let Some(DexExecutionResult::Value(random)) = program.invoke_method(&method, None) else {
+            panic!("{class_descriptor}.a should return a Random");
+        };
+        let drawn = call(
+            &program,
+            &random,
+            "nextInt",
+            &["I"],
+            "I",
+            &[DexValue::Int(10)],
         );
+        assert!(matches!(drawn, DexValue::Int(0..=9)), "{drawn:?}");
     }
 }
 
 // cite: libcore Random.java#Random, nextInt, next
 #[test]
 fn libcore_random_next_int_bound_uses_next_31_seed_sequence() {
+    const RANDOM: &str = "Ljava/util/Random;";
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/Random;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
+    let random = construct(&program, RANDOM, &["J"], &[DexValue::Long(0)]);
+    let next = |bound: i32| {
+        call(
+            &program,
+            &random,
+            "nextInt",
+            &["I"],
+            "I",
+            &[DexValue::Int(bound)],
+        )
     };
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Random;".to_owned(),
-        name: "nextInt".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "II".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let random = DexValue::Reference(std::rc::Rc::from("Ljava/util/Random;:seed-zero"));
-    let constructor_invocation = test_invocation(vec![random.clone(), DexValue::Long(0)]);
-    let invocation = test_invocation(vec![random.clone(), DexValue::Int(65536)]);
-    let invalid_bound = test_invocation(vec![random, DexValue::Int(0)]);
 
-    assert_eq!(
-        program.invoke_method(&constructor, Some(&constructor_invocation)),
-        Some(DexExecutionResult::Void)
+    assert_eq!(next(65536), DexValue::Int(47904));
+    assert_eq!(next(65536), DexValue::Int(54489));
+    let outcome = program.invoke_method(
+        &test_method(RANDOM, "nextInt", "I", &["I"]),
+        Some(&test_invocation(vec![random.clone(), DexValue::Int(0)])),
     );
     assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Int(47904))
+        thrown_class(outcome),
+        "Ljava/lang/IllegalArgumentException;"
     );
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Int(54489))
-    );
-    assert_eq!(program.invoke_method(&method, Some(&invalid_bound)), None);
 }
 
 // cite: libcore Random.java#Random, nextInt, next
 #[test]
 fn libcore_random_next_int_no_arg_uses_next_32_seed_sequence() {
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/Random;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let next_int = DexMethodId {
-        class_descriptor: "Ljava/util/Random;".to_owned(),
-        name: "nextInt".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let random = DexValue::Reference(std::rc::Rc::from("Ljava/util/Random;:seed-zero"));
-    let constructor_invocation = test_invocation(vec![random.clone(), DexValue::Long(0)]);
-    let invocation = test_invocation(vec![random]);
+    let random = construct(&program, "Ljava/util/Random;", &["J"], &[DexValue::Long(0)]);
 
     assert_eq!(
-        program.invoke_method(&constructor, Some(&constructor_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&next_int, Some(&invocation)),
-        Some(DexExecutionResult::Int(-1155484576))
+        call(&program, &random, "nextInt", &[], "I", &[]),
+        DexValue::Int(-1155484576)
     );
 }
 

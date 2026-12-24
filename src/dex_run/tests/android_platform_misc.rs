@@ -1492,15 +1492,13 @@ fn accessibility_manager_enabled_service_list_is_empty_without_service() {
         "Landroid/view/accessibility/AccessibilityManager;:accessibility",
     ));
 
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![manager, DexValue::Int(-1)]))
-        ),
-        Some(DexExecutionResult::Value(
-            program.fw().collections_empty_list()
-        ))
-    );
+    let Some(DexExecutionResult::Value(services)) = program.invoke_method(
+        &method,
+        Some(&test_invocation(vec![manager, DexValue::Int(-1)])),
+    ) else {
+        panic!("expected a list");
+    };
+    assert!(contents(&program, &services).is_empty());
 }
 
 // cite: frameworks-base MimeTypeMap.java#getSingleton, getMimeTypeFromExtension

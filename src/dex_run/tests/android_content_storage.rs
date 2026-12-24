@@ -2698,9 +2698,15 @@ fn unconfigurable_executor_service_returns_the_executor_and_rejects_null() {
         &[service],
     );
 
+    let Some(DexExecutionResult::Value(wrapped)) =
+        program.invoke_method(&wrap, Some(&test_invocation(vec![executor.clone()])))
+    else {
+        panic!("unconfigurableExecutorService should return a wrapper");
+    };
+    assert_ne!(wrapped, executor);
     assert_eq!(
-        program.invoke_method(&wrap, Some(&test_invocation(vec![executor.clone()]))),
-        Some(DexExecutionResult::Value(executor))
+        call(&program, &wrapped, "isShutdown", &[], "Z", &[]),
+        DexValue::Int(0)
     );
     assert!(matches!(
         program.invoke_method(&wrap, Some(&test_invocation(vec![DexValue::Null]))),

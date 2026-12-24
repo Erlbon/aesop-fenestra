@@ -353,14 +353,16 @@ mod tests {
         for spec in registry.all_classes() {
             if let Some(superclass) = spec.superclass {
                 assert!(
-                    registry.is_framework_class(superclass),
+                    registry.is_framework_class(superclass)
+                        || crate::java_library::has_class(superclass),
                     "superclass {superclass} of {} is not registered",
                     spec.descriptor
                 );
             }
             for interface in spec.interfaces {
                 assert!(
-                    registry.is_framework_class(interface),
+                    registry.is_framework_class(interface)
+                        || crate::java_library::has_class(interface),
                     "interface {interface} of {} is not registered",
                     spec.descriptor
                 );

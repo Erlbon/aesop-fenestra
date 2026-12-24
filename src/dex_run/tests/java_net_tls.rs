@@ -459,14 +459,7 @@ fn tls_client_with_guest_trust_manager_handshakes_and_streams_over_test_only_cer
         &[],
         vec![certificate],
     ));
-    let names = program
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&alternative_names)
-        .cloned()
-        .expect("alternative names list");
+    let names = contents(&program, &alternative_names);
     assert_eq!(names.len(), 2);
     let output = stream_of(&program, &secure, true);
     let input = stream_of(&program, &secure, false);
@@ -691,14 +684,7 @@ fn tls_default_trust_manager_fetches_https_page_from_real_server_by_hand() {
         &[],
         vec![certificate],
     ));
-    let names = program
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&alternative_names)
-        .cloned()
-        .expect("alternative names list");
+    let names = contents(&program, &alternative_names);
     println!("subject alternative names: {}", names.len());
     let output = stream_of(&program, &secure, true);
     let input = stream_of(&program, &secure, false);

@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::abstract_method;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
@@ -72,7 +73,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[MethodSpec {
             name: "iterator",
             proto: "()Ljava/util/Iterator;",
-            handler: iterable_iterator,
+            handler: abstract_method,
         }],
     },
 ];
@@ -142,18 +143,4 @@ fn thread_local_remove(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
-}
-
-fn iterable_iterator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    // cite: libcore AbstractList.java#iterator, Itr
-    let Some(invocation) = call.invocation() else {
-        return Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Iterator;.empty"),
-        ))));
-    };
-    Ok(call
-        .vm()
-        .collection_iterator(&invocation.arguments[0])
-        .or_else(|| call.vm().abstract_list_snapshot_iterator(invocation))
-        .map(DexExecutionResult::Value))
 }

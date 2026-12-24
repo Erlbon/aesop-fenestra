@@ -827,10 +827,27 @@ fn get_color_state_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .map(DexExecutionResult::Value))
 }
 
-fn get_main_executor(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Ljava/util/concurrent/Executor;.main"),
-    ))))
+// cite: frameworks-base ActivityThread.java#mExecutor, getExecutor
+fn get_main_executor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let vm = call.vm();
+    let field = crate::dex::DexFieldId {
+        class_descriptor: "Landroid/app/ActivityThread;".to_owned(),
+        name: "mExecutor".to_owned(),
+        type_descriptor: "Ljava/util/concurrent/Executor;".to_owned(),
+    };
+    if let Some(executor) = vm.read_stored_static_field(&field) {
+        return Ok(Some(DexExecutionResult::Value(executor)));
+    }
+    let looper = DexValue::Reference(Rc::from("Landroid/os/Looper;:main"));
+    let handler = vm.create_handler_for_looper(looper);
+    let executor = vm.new_java_object(
+        "Landroid/os/HandlerExecutor;",
+        &["Landroid/os/Handler;"],
+        &[handler],
+        call.depth(),
+    )?;
+    vm.write_static_field(&field, executor.clone());
+    Ok(Some(DexExecutionResult::Value(executor)))
 }
 
 fn get_resources(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

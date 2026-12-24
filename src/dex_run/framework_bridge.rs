@@ -39,6 +39,15 @@ impl DexProgram {
             let Some(invocation) = invocation else {
                 return Ok(None);
             };
+            // cite: art common_throws.cc#ThrowNullPointerExceptionForMethodAccess
+            if matches!(
+                invocation.arguments.first(),
+                Some(DexValue::Null | DexValue::Int(0))
+            ) {
+                return Ok(Some(DexExecutionResult::Throw(
+                    self.allocate_object("Ljava/lang/NullPointerException;".to_owned()),
+                )));
+            }
             return Ok(
                 crate::framework::java::lang::reflect_impl::object_get_class(invocation)
                     .map(DexExecutionResult::Value),
@@ -1221,26 +1230,6 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
         DexProgram::clone_array_object(self, invocation)
-    }
-
-    fn future_task_get(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        DexProgram::future_task_get(self, invocation, depth)
-    }
-
-    fn future_task_run(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        DexProgram::future_task_run_invocation(self, invocation, depth)
-    }
-
-    fn value_uses_direct_map_key_only(&self, value: &DexValue) -> bool {
-        DexProgram::value_uses_direct_map_key_only(self, value)
     }
 
     fn display_size(&self) -> DisplaySize {

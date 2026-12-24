@@ -415,7 +415,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
-            // cite: libcore Modifier.java#isVolatile, isAbstract, isStatic, isTransient, isFinal, isPrivate, isProtected, isPublic
+            // cite: libcore Modifier.java#isInterface, isVolatile, isAbstract, isStatic, isTransient, isFinal, isPrivate, isProtected, isPublic
+            MethodSpec {
+                name: "isInterface",
+                proto: "(I)Z",
+                handler: modifier_is_interface,
+            },
             MethodSpec {
                 name: "isVolatile",
                 proto: "(I)Z",
@@ -900,6 +905,10 @@ fn modifier_flag(call: &FrameworkCall<'_>, flag: u32) -> Option<DexExecutionResu
 
 fn modifier_is_volatile(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(modifier_flag(call, JAVA_ACC_VOLATILE))
+}
+
+fn modifier_is_interface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(modifier_flag(call, ACC_INTERFACE))
 }
 
 fn modifier_is_abstract(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

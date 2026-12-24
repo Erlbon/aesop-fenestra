@@ -1009,9 +1009,7 @@ impl VmState {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::CompleteFutureTask { .. }
-                | ParkedRuntimeAction::ReportFutureTask { .. } => {}
+                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.guest_stream_drains.remove(&stream_key);
                 }
@@ -1181,13 +1179,6 @@ pub(crate) enum ParkedRuntimeAction {
         invocation: DexInvocation,
         stream_key: String,
         buffer: DexValue,
-    },
-    CompleteFutureTask {
-        receiver: DexValue,
-        fixed_result: Option<DexValue>,
-    },
-    ReportFutureTask {
-        receiver: DexValue,
     },
 }
 

@@ -177,10 +177,7 @@ fn rule_value(vm: &dyn FrameworkVm, rule: &YearlyRule, depth: usize) -> Result<D
         "ofSecondOfDay",
         &["J"],
         "Ljava/time/LocalTime;",
-        &[
-            DexValue::Long(rule.second_of_day),
-            DexValue::Long(rule.second_of_day),
-        ],
+        &[DexValue::Long(rule.second_of_day)],
         depth,
     )?;
     vm.call_java_static(

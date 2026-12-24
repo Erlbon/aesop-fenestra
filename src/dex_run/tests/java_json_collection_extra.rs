@@ -117,17 +117,18 @@ fn builtin_thread_local_stores_value_per_instance() {
 #[test]
 fn builtin_json_array_serializes_collection_with_boxed_numbers() {
     let program = DexProgram::new(Vec::new());
-    let list = DexValue::Reference(std::rc::Rc::from("Ljava/util/ArrayList;:codes"));
+    let boxed = call_static(
+        &program,
+        "Ljava/lang/Integer;",
+        "valueOf",
+        &["I"],
+        "Ljava/lang/Integer;",
+        &[DexValue::Int(42)],
+    );
+    let mut values = strings(&["EUR", "GBP"]);
+    values.push(boxed);
+    let list = list_of(&program, values);
     let array = DexValue::Reference(std::rc::Rc::from("Lorg/json/JSONArray;:1"));
-    let list_add = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
     let init = DexMethodId {
         class_descriptor: "Lorg/json/JSONArray;".to_owned(),
         name: "<init>".to_owned(),
@@ -146,23 +147,6 @@ fn builtin_json_array_serializes_collection_with_boxed_numbers() {
             parameters: Vec::new(),
         },
     };
-
-    for value in ["EUR", "GBP"] {
-        program.invoke_method(
-            &list_add,
-            Some(&test_invocation(vec![
-                list.clone(),
-                DexValue::String(std::rc::Rc::from(value.to_owned())),
-            ])),
-        );
-    }
-    program.invoke_method(
-        &list_add,
-        Some(&test_invocation(vec![
-            list.clone(),
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:42")),
-        ])),
-    );
 
     assert_eq!(
         program.invoke_method(&init, Some(&test_invocation(vec![array.clone(), list]))),
@@ -778,8 +762,8 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
     assert!(serialized.contains("\"flag\":true"));
     assert!(serialized.contains("\"boxed\":42"));
 
-    let array_deque = program.allocate_object("Ljava/util/ArrayDeque;".to_owned());
-    let linked_list = program.allocate_object("Ljava/util/LinkedList;".to_owned());
+    let array_deque = construct(&program, "Ljava/util/ArrayDeque;", &[], &[]);
+    let linked_list = construct(&program, "Ljava/util/LinkedList;", &[], &[]);
     let deque_add_first = DexMethodId {
         class_descriptor: "Ljava/util/Deque;".to_owned(),
         name: "addFirst".to_owned(),

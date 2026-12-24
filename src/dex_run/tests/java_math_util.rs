@@ -634,92 +634,76 @@ fn libcore_stream_lazy_late_binding_close_and_priority_queue_remove() {
 #[test]
 fn libcore_thread_pool_executor_shutdown_honors_abort_and_discard_policy() {
     // cite: libcore ThreadPoolExecutor.java#ThreadPoolExecutor, shutdown, reject, DiscardPolicy, AbortPolicy
+    const TPE: &str = "Ljava/util/concurrent/ThreadPoolExecutor;";
+    const TIME_UNIT: &str = "Ljava/util/concurrent/TimeUnit;";
+    const QUEUE: &str = "Ljava/util/concurrent/BlockingQueue;";
     let program = DexProgram::new(Vec::new());
-    let invoke = |class: &str, name: &str, ret: &str, params: Vec<&str>, args: Vec<DexValue>| {
-        let shorty = std::iter::once(ret.chars().next().unwrap())
-            .chain(params.iter().map(|p| p.chars().next().unwrap()))
-            .collect();
-        let method = DexMethodId {
-            class_descriptor: class.to_owned(),
-            name: name.to_owned(),
-            proto: crate::dex::DexProto {
-                shorty,
-                return_type: ret.to_owned(),
-                parameters: params.into_iter().map(str::to_owned).collect(),
-            },
-        };
-        program.invoke_method(&method, Some(&test_invocation(args)))
+    let unit = program
+        .fw()
+        .java_static_field(TIME_UNIT, "MILLISECONDS", TIME_UNIT, 0)
+        .unwrap();
+    let new_queue = || {
+        construct(
+            &program,
+            "Ljava/util/concurrent/LinkedBlockingQueue;",
+            &[],
+            &[],
+        )
+    };
+    let task = construct(&program, "Ljava/lang/Thread;", &[], &[]);
+    let execute = |pool: &DexValue| {
+        program.invoke_method(
+            &test_method(TPE, "execute", "V", &["Ljava/lang/Runnable;"]),
+            Some(&test_invocation(vec![pool.clone(), task.clone()])),
+        )
     };
 
-    let tpe_abort = program.allocate_object("Ljava/util/concurrent/ThreadPoolExecutor;".to_owned());
-    let queue = program.allocate_object("Ljava/util/concurrent/LinkedBlockingQueue;".to_owned());
-    let task = program.allocate_object("Ljava/lang/Object;".to_owned());
-    let _ = invoke(
-        "Ljava/util/concurrent/ThreadPoolExecutor;",
-        "shutdown",
-        "V",
-        vec![],
-        vec![tpe_abort.clone()],
+    let aborting = construct(
+        &program,
+        TPE,
+        &["I", "I", "J", TIME_UNIT, QUEUE],
+        &[
+            DexValue::Int(1),
+            DexValue::Int(1),
+            DexValue::Long(0),
+            unit.clone(),
+            new_queue(),
+        ],
     );
-    assert!(matches!(
-        invoke(
-            "Ljava/util/concurrent/ThreadPoolExecutor;",
-            "execute",
-            "V",
-            vec!["Ljava/lang/Runnable;"],
-            vec![tpe_abort, task.clone()]
-        ),
-        Some(DexExecutionResult::Throw(_))
-    ));
+    call(&program, &aborting, "shutdown", &[], "V", &[]);
+    assert_eq!(
+        thrown_class(execute(&aborting)),
+        "Ljava/util/concurrent/RejectedExecutionException;"
+    );
 
-    let tpe_discard =
-        program.allocate_object("Ljava/util/concurrent/ThreadPoolExecutor;".to_owned());
-    let discard = program
-        .allocate_object("Ljava/util/concurrent/ThreadPoolExecutor$DiscardPolicy;".to_owned());
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ThreadPoolExecutor;",
-            "<init>",
-            "V",
-            vec![
-                "I",
-                "I",
-                "J",
-                "Ljava/util/concurrent/TimeUnit;",
-                "Ljava/util/concurrent/BlockingQueue;",
-                "Ljava/util/concurrent/RejectedExecutionHandler;",
-            ],
-            vec![
-                tpe_discard.clone(),
-                DexValue::Int(1),
-                DexValue::Int(1),
-                DexValue::Long(0),
-                DexValue::Reference(std::rc::Rc::from(
-                    "Ljava/util/concurrent/TimeUnit;.MILLISECONDS"
-                )),
-                queue,
-                discard,
-            ]
-        ),
-        Some(DexExecutionResult::Void)
+    let discard = construct(
+        &program,
+        "Ljava/util/concurrent/ThreadPoolExecutor$DiscardPolicy;",
+        &[],
+        &[],
     );
-    let _ = invoke(
-        "Ljava/util/concurrent/ThreadPoolExecutor;",
-        "shutdown",
-        "V",
-        vec![],
-        vec![tpe_discard.clone()],
+    let discarding = construct(
+        &program,
+        TPE,
+        &[
+            "I",
+            "I",
+            "J",
+            TIME_UNIT,
+            QUEUE,
+            "Ljava/util/concurrent/RejectedExecutionHandler;",
+        ],
+        &[
+            DexValue::Int(1),
+            DexValue::Int(1),
+            DexValue::Long(0),
+            unit,
+            new_queue(),
+            discard,
+        ],
     );
-    assert_eq!(
-        invoke(
-            "Ljava/util/concurrent/ThreadPoolExecutor;",
-            "execute",
-            "V",
-            vec!["Ljava/lang/Runnable;"],
-            vec![tpe_discard, task]
-        ),
-        Some(DexExecutionResult::Void)
-    );
+    call(&program, &discarding, "shutdown", &[], "V", &[]);
+    assert_eq!(execute(&discarding), Some(DexExecutionResult::Void));
 }
 
 // cite: libcore ZonedDateTime.java#ofInstant, ofLocal
@@ -742,8 +726,7 @@ fn libcore_zoned_times_follow_oslo_summer_time_before_and_after_the_transition_t
         (2_540_000_000, "2050-06-28T05:33:20+02:00[Europe/Oslo]"),
         (-1_600_000_000, "1919-04-20T12:33:20+01:00[Europe/Oslo]"),
     ] {
-        let second = DexValue::Long(second);
-        let arguments = [second.clone(), second];
+        let arguments = [DexValue::Long(second)];
         let instant = vm
             .call_java_static(INSTANT, "ofEpochSecond", &["J"], INSTANT, &arguments, 0)
             .unwrap();

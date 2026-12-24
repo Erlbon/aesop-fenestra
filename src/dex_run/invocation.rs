@@ -194,12 +194,6 @@ impl DexRunInvocationHandler<'_> {
             }
         }
 
-        if java_collection_interface_method(method) {
-            if let Some(result) = self.invoke_receiver_dispatched_method(method, invocation)? {
-                return Ok(result);
-            }
-        }
-
         if view_group_should_delay_child_pressed_state_method(method)
             && matches!(
                 invocation.kind,
@@ -385,14 +379,6 @@ impl DexRunInvocationHandler<'_> {
             self.depth,
             self.current_class_descriptor.as_deref(),
         )? {
-            return Ok(invocation_result_from_execution(result));
-        }
-
-        if let Some(result) = self
-            .program
-            .fw()
-            .dispatch_fallback_framework_method(method, invocation, self.depth)?
-        {
             return Ok(invocation_result_from_execution(result));
         }
 

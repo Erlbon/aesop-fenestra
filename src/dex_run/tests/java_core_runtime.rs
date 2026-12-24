@@ -3879,27 +3879,25 @@ fn tree_map_with_case_insensitive_order_matches_keys_through_the_comparator() {
     // cite: libcore String.java#CASE_INSENSITIVE_ORDER
     let program = DexProgram::new(Vec::new());
     let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
-    let map = DexValue::Object(DexObjectRef {
-        id: 40,
-        class_descriptor: std::rc::Rc::from("Ljava/util/TreeMap;"),
-    });
-    let comparator = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/lang/String$CaseInsensitiveComparator;:CASE_INSENSITIVE_ORDER",
-    ));
+    let comparator = program
+        .fw()
+        .bootstrap_static_field(&DexFieldId {
+            class_descriptor: "Ljava/lang/String;".to_owned(),
+            type_descriptor: "Ljava/util/Comparator;".to_owned(),
+            name: "CASE_INSENSITIVE_ORDER".to_owned(),
+        })
+        .unwrap();
+    let map = construct(
+        &program,
+        "Ljava/util/TreeMap;",
+        &["Ljava/util/Comparator;"],
+        &[comparator],
+    );
     let call = |name: &str, proto_return: &str, parameters: &[&str], arguments: Vec<DexValue>| {
         let method = test_method("Ljava/util/TreeMap;", name, proto_return, parameters);
         program.invoke_method(&method, Some(&test_invocation(arguments)))
     };
 
-    assert_eq!(
-        call(
-            "<init>",
-            "V",
-            &["Ljava/util/Comparator;"],
-            vec![map.clone(), comparator]
-        ),
-        Some(DexExecutionResult::Void)
-    );
     call(
         "put",
         "Ljava/lang/Object;",

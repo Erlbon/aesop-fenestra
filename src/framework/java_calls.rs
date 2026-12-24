@@ -51,6 +51,24 @@ fn proto(parameters: &[&str], return_type: &str) -> DexProto {
     }
 }
 
+fn register_values(parameters: &[&str], arguments: &[DexValue]) -> Vec<DexValue> {
+    let mut values = Vec::with_capacity(arguments.len());
+    for (parameter, argument) in parameters.iter().zip(arguments) {
+        values.push(argument.clone());
+        if matches!(*parameter, "J" | "D") {
+            values.push(argument.clone());
+        }
+    }
+    values
+}
+
+fn reference_value(value: DexValue) -> DexValue {
+    match value {
+        DexValue::Int(0) => DexValue::Null,
+        value => value,
+    }
+}
+
 impl dyn FrameworkVm + '_ {
     pub(crate) fn new_java_object(
         &self,
@@ -74,7 +92,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         let mut values = vec![object.clone()];
-        values.extend_from_slice(arguments);
+        values.extend(register_values(parameters, arguments));
         let method = method_id(class_descriptor, "<init>", parameters, "V");
         self.call_java_exact(&method, values, depth).map(|_| ())
     }
@@ -90,7 +108,7 @@ impl dyn FrameworkVm + '_ {
     ) -> Result<DexValue> {
         self.initialize_java_class(class_descriptor, depth)?;
         let method = method_id(class_descriptor, name, parameters, return_type);
-        self.call_java_exact(&method, arguments.to_vec(), depth)
+        self.call_java_exact(&method, register_values(parameters, arguments), depth)
     }
 
     pub(crate) fn call_java_method(
@@ -102,14 +120,15 @@ impl dyn FrameworkVm + '_ {
         arguments: &[DexValue],
         depth: usize,
     ) -> Result<DexValue> {
-        self.dispatch_object_value_method(
+        let result = self.dispatch_object_method(
             receiver,
             name,
             proto(parameters, return_type),
-            arguments.to_vec(),
+            register_values(parameters, arguments),
             CONTEXT,
             depth,
-        )
+        )?;
+        self.java_result_value(result, name, return_type)
     }
 
     pub(crate) fn java_static_field(
@@ -176,7 +195,7 @@ impl dyn FrameworkVm + '_ {
                 "{CONTEXT}: next missing primitive: method {name}"
             )));
         };
-        self.java_result_value(result, &name)
+        self.java_result_value(result, &name, &method.proto.return_type)
     }
 
     // cite: libcore ArrayList.java#ArrayList, add
@@ -227,11 +246,12 @@ impl dyn FrameworkVm + '_ {
             &[],
             depth
         ));
-        self.array_to_vec(&array).map(Ok).ok_or_else(|| {
+        let values = self.array_to_vec(&array).ok_or_else(|| {
             FenestraError::new(format!(
                 "{CONTEXT}: toArray returned {array:?}, not an array"
             ))
-        })
+        })?;
+        Ok(Ok(values.into_iter().map(reference_value).collect()))
     }
 
     // cite: libcore Map.java#entrySet, Entry, getKey, getValue
@@ -265,18 +285,26 @@ impl dyn FrameworkVm + '_ {
             receiver,
             name,
             proto(parameters, return_type),
-            arguments.to_vec(),
+            register_values(parameters, arguments),
             CONTEXT,
             depth,
         )?;
         match result {
             DexExecutionResult::Throw(_) => Ok(Err(result)),
-            result => self.java_result_value(result, name).map(Ok),
+            result => self.java_result_value(result, name, return_type).map(Ok),
         }
     }
 
-    fn java_result_value(&self, result: DexExecutionResult, name: &str) -> Result<DexValue> {
+    fn java_result_value(
+        &self,
+        result: DexExecutionResult,
+        name: &str,
+        return_type: &str,
+    ) -> Result<DexValue> {
         match result {
+            DexExecutionResult::Value(value) if return_type.starts_with(['L', '[']) => {
+                Ok(reference_value(value))
+            }
             DexExecutionResult::Value(value) => Ok(value),
             DexExecutionResult::Int(value) => Ok(DexValue::Int(value)),
             DexExecutionResult::Void => Ok(DexValue::Null),

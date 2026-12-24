@@ -3,6 +3,7 @@ use super::helpers::{write_test_u32, write_test_uleb128};
 const DEX_HEADER_SIZE: usize = 0x70;
 const ACC_PUBLIC: u32 = 0x1;
 const ACC_STATIC: u32 = 0x8;
+const ACC_VOLATILE: u32 = 0x40;
 const ACC_ENUM: u32 = 0x4000;
 const ACC_CONSTRUCTOR: u32 = 0x10000;
 const ENUM: &str = "Ljava/lang/Enum;";
@@ -218,6 +219,13 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
 }
 
 pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
+    build_dex_with_instance_fields(class, &[])
+}
+
+pub(super) fn build_dex_with_instance_fields(
+    class: &TestClass,
+    instance_fields: &[(&str, &str, bool)],
+) -> Vec<u8> {
     let mut tables = Tables::default();
     let class_type = tables.type_id(class.descriptor);
     let super_type = tables.type_id(class.superclass);
@@ -226,6 +234,10 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         .static_fields
         .iter()
         .map(|(name, type_descriptor)| (*name, tables.field(class_type, type_descriptor, name)))
+        .collect();
+    let instance_field_ids: Vec<u16> = instance_fields
+        .iter()
+        .map(|(name, type_descriptor, _)| tables.field(class_type, type_descriptor, name))
         .collect();
     let mut method_ids = Vec::new();
     for method in &class.methods {
@@ -326,13 +338,20 @@ pub(super) fn build_dex(class: &TestClass) -> Vec<u8> {
         .collect();
     let class_data_off = data.len() as u32;
     write_test_uleb128(&mut data, class.static_fields.len() as u32);
-    write_test_uleb128(&mut data, 0);
+    write_test_uleb128(&mut data, instance_fields.len() as u32);
     write_test_uleb128(&mut data, direct.len() as u32);
     write_test_uleb128(&mut data, virtual_methods.len() as u32);
     let mut previous = 0u32;
     for (_, index) in &static_field_ids {
         write_test_uleb128(&mut data, u32::from(*index) - previous);
         write_test_uleb128(&mut data, ACC_PUBLIC | ACC_STATIC);
+        previous = u32::from(*index);
+    }
+    let mut previous = 0u32;
+    for (index, (_, _, volatile)) in instance_field_ids.iter().zip(instance_fields) {
+        write_test_uleb128(&mut data, u32::from(*index) - previous);
+        let volatile_flag = if *volatile { ACC_VOLATILE } else { 0 };
+        write_test_uleb128(&mut data, ACC_PUBLIC | volatile_flag);
         previous = u32::from(*index);
     }
     for list in [&direct, &virtual_methods] {

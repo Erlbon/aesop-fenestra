@@ -1,7 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::primitives_impl as java_primitives;
-use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::java::net::errors;
 use crate::framework::javax::net::ssl::values::field;
 use crate::framework::{
@@ -9,59 +8,11 @@ use crate::framework::{
     StaticFieldValue, ACC_ABSTRACT, ACC_ENUM, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
 };
 
-// cite: libcore Objects.java#Objects
 // cite: libcore Locale.java#Locale, ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN
-// cite: libcore BitSet.java#BitSet
 // cite: libcore Currency.java#Currency
-// cite: libcore NoSuchElementException.java#NoSuchElementException
-// cite: libcore ConcurrentModificationException.java#ConcurrentModificationException
 // cite: libcore Level.java#Level, OFF, SEVERE, WARNING, INFO, CONFIG, FINE, FINER, FINEST, ALL
 // cite: libcore Logger.java#Logger, getLogger, isLoggable, log, info, warning, severe, fine, finer, finest
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    FrameworkClassSpec {
-        descriptor: "Ljava/util/Objects;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore Objects.java#equals
-            MethodSpec {
-                name: "equals",
-                proto: "(Ljava/lang/Object;Ljava/lang/Object;)Z",
-                handler: objects_equals,
-            },
-            MethodSpec {
-                name: "toString",
-                proto: "(Ljava/lang/Object;)Ljava/lang/String;",
-                handler: objects_to_string,
-            },
-            // cite: libcore Objects.java#nonNull, isNull
-            MethodSpec {
-                name: "nonNull",
-                proto: "(Ljava/lang/Object;)Z",
-                handler: objects_non_null,
-            },
-            MethodSpec {
-                name: "isNull",
-                proto: "(Ljava/lang/Object;)Z",
-                handler: objects_is_null,
-            },
-            MethodSpec {
-                name: "requireNonNull",
-                proto: "(Ljava/lang/Object;)Ljava/lang/Object;",
-                handler: objects_require_non_null,
-            },
-            MethodSpec {
-                name: "requireNonNull",
-                proto: "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;",
-                handler: objects_require_non_null,
-            },
-        ],
-    },
     FrameworkClassSpec {
         descriptor: "Ljava/util/Locale;",
         superclass: Some("Ljava/lang/Object;"),
@@ -216,17 +167,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
     FrameworkClassSpec {
-        descriptor: "Ljava/util/BitSet;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/lang/Cloneable;", "Ljava/io/Serializable;"],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[],
-    },
-    FrameworkClassSpec {
         descriptor: "Ljava/util/Currency;",
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &["Ljava/io/Serializable;"],
@@ -236,28 +176,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/util/NoSuchElementException;",
-        superclass: Some("Ljava/lang/RuntimeException;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: THROWABLE_INIT_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/util/ConcurrentModificationException;",
-        superclass: Some("Ljava/lang/RuntimeException;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: THROWABLE_INIT_METHODS,
     },
     FrameworkClassSpec {
         descriptor: "Ljava/util/logging/Level;",
@@ -475,109 +393,6 @@ fn locale_german(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     )))
 }
 
-// cite: libcore Objects.java#equals
-fn objects_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    if invocation.arguments.len() != 2 {
-        return Ok(None);
-    }
-    let left = &invocation.arguments[0];
-    let right = &invocation.arguments[1];
-    if left == right {
-        return Ok(Some(DexExecutionResult::Int(1)));
-    }
-    if matches!(left, DexValue::Null) || matches!(right, DexValue::Null) {
-        return Ok(Some(DexExecutionResult::Int(0)));
-    }
-    if let Some(class_descriptor) = call.value_class_descriptor(left).map(str::to_owned) {
-        let equals_method = crate::dex::DexMethodId {
-            class_descriptor: class_descriptor.clone(),
-            name: "equals".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "ZL".to_owned(),
-                return_type: "Z".to_owned(),
-                parameters: vec!["Ljava/lang/Object;".to_owned()],
-            },
-        };
-        if let Some(resolved) = call
-            .vm()
-            .resolve_exact_method_in_class_hierarchy(&class_descriptor, &equals_method)?
-        {
-            let result = call.vm().execute_method(
-                None,
-                &resolved,
-                Some(&[left.clone(), right.clone()]),
-                call.depth() + 1,
-            )?;
-            return match result {
-                DexExecutionResult::Int(v) => Ok(Some(DexExecutionResult::Int(i32::from(v != 0)))),
-                DexExecutionResult::Throw(ex) => Ok(Some(DexExecutionResult::Throw(ex))),
-                DexExecutionResult::Parked(execution) => {
-                    call.vm().discard_parked_execution(&execution);
-                    Ok(None)
-                }
-                _ => Ok(None),
-            };
-        }
-        if class_descriptor != "Ljava/lang/Object;" {
-            let eq_inv = crate::dex_interpreter::DexInvocation {
-                kind: crate::dex_interpreter::DexInvokeKind::Virtual,
-                range: false,
-                method_index: 0,
-                argument_registers: Default::default(),
-                arguments: smallvec::smallvec![left.clone(), right.clone()],
-            };
-            if let Some(result) = call
-                .vm()
-                .invoke_builtin_method(&equals_method, Some(&eq_inv))
-            {
-                return Ok(Some(result));
-            }
-        }
-    }
-    let equal = call
-        .vm()
-        .runtime_values_equal(left, right, call.depth() + 1, false)?;
-    Ok(Some(DexExecutionResult::Int(i32::from(equal))))
-}
-
-// cite: libcore Objects.java#toString
-fn objects_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    if invocation.arguments.len() != 1 {
-        return Ok(None);
-    }
-    let value = call
-        .vm()
-        .string_value_of_object(&invocation.arguments[0], call.depth() + 1)?;
-    Ok(Some(DexExecutionResult::Value(DexValue::String(
-        std::rc::Rc::from(value),
-    ))))
-}
-
-fn objects_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(call
-        .arg(0)
-        .map(|value| DexExecutionResult::Int(i32::from(!matches!(value, DexValue::Null)))))
-}
-
-fn objects_is_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(call
-        .arg(0)
-        .map(|value| DexExecutionResult::Int(i32::from(matches!(value, DexValue::Null)))))
-}
-
-fn objects_require_non_null(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::objects_require_non_null(invocation).map(DexExecutionResult::Value))
-}
-
 fn locale_get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         std::rc::Rc::from("Ljava/util/Locale;:default"),
@@ -725,20 +540,19 @@ fn logger_add_handler(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     let handlers = match call.read_field(receiver, &handlers_field) {
         Some(list) if !matches!(list, DexValue::Null) => list,
         _ => {
-            let list = call.alloc_object("Ljava/util/ArrayList;");
-            call.collections_mut()
-                .list_entries
-                .insert_value(&list, Vec::new());
+            let list = call.vm().new_array_list(Vec::new(), call.depth())?;
             call.write_field(receiver, &handlers_field, list.clone());
             list
         }
     };
-    let key = call.value_identity_key(&handlers);
-    call.collections_mut()
-        .list_entries
-        .entry(key)
-        .or_default()
-        .push(handler.clone());
+    call.vm().call_java_method(
+        &handlers,
+        "add",
+        &["Ljava/lang/Object;"],
+        "Z",
+        &[handler.clone()],
+        call.depth(),
+    )?;
     Ok(Some(DexExecutionResult::Void))
 }
 

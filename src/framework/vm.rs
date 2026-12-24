@@ -312,17 +312,6 @@ pub(crate) trait FrameworkVm {
     fn enum_ordinal(&self, invocation: &DexInvocation) -> Option<i32>;
     fn enum_name(&self, invocation: &DexInvocation) -> Option<String>;
     fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue>;
-    fn future_task_get(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult>;
-    fn future_task_run(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult>;
-    fn value_uses_direct_map_key_only(&self, value: &DexValue) -> bool;
 
     fn display_size(&self) -> DisplaySize;
     fn config(&self) -> &FenestraConfig;

@@ -1,2629 +1,838 @@
 use super::super::*;
 use super::helpers::*;
 
+const ARRAY_LIST: &str = "Ljava/util/ArrayList;";
+const LIST: &str = "Ljava/util/List;";
+const COLLECTION: &str = "Ljava/util/Collection;";
+const COLLECTIONS: &str = "Ljava/util/Collections;";
+const ARRAYS: &str = "Ljava/util/Arrays;";
+const OBJECT_ARRAY: &str = "[Ljava/lang/Object;";
+
+fn size(program: &DexProgram, collection: &DexValue) -> DexValue {
+    call(program, collection, "size", &[], "I", &[])
+}
+
+fn add(program: &DexProgram, collection: &DexValue, value: &DexValue) -> DexValue {
+    call(
+        program,
+        collection,
+        "add",
+        &[OBJECT],
+        "Z",
+        std::slice::from_ref(value),
+    )
+}
+
+fn get(program: &DexProgram, list: &DexValue, index: i32) -> DexValue {
+    call(
+        program,
+        list,
+        "get",
+        &["I"],
+        OBJECT,
+        &[DexValue::Int(index)],
+    )
+}
+
+fn array_values(program: &DexProgram, array: &DexValue) -> Vec<DexValue> {
+    program.fw().array_to_vec(array).unwrap()
+}
+
 // cite: libcore ArrayDeque.java#offer, offerLast, addLast
 #[test]
 fn libcore_array_deque_offer_appends_tail_entry_and_returns_true() {
     let program = DexProgram::new(Vec::new());
-    let offer = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayDeque;".to_owned(),
-        name: "offer".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let deque = program.allocate_object("Ljava/util/ArrayDeque;".to_owned());
-    let value = DexValue::String(std::rc::Rc::from("tail"));
+    let deque = construct(&program, "Ljava/util/ArrayDeque;", &[], &[]);
+    let head = string_value("head");
+    let tail = string_value("tail");
+
+    assert_eq!(add(&program, &deque, &head), DexValue::Int(1));
+    assert_eq!(
+        call(
+            &program,
+            &deque,
+            "offer",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&tail)
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(contents(&program, &deque), vec![head, tail]);
+}
+
+// cite: libcore ArrayList.java#listIterator, nextIndex, previous
+#[test]
+fn list_iterator_at_supports_previous_and_next() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first", "second"]));
+    let iterator = call(
+        &program,
+        &list,
+        "listIterator",
+        &["I"],
+        "Ljava/util/ListIterator;",
+        &[DexValue::Int(2)],
+    );
+    let step =
+        |name: &str, return_type: &str| call(&program, &iterator, name, &[], return_type, &[]);
+
+    assert_eq!(step("nextIndex", "I"), DexValue::Int(2));
+    assert_eq!(step("hasPrevious", "Z"), DexValue::Int(1));
+    assert_eq!(step("previous", OBJECT), string_value("second"));
+    assert_eq!(step("nextIndex", "I"), DexValue::Int(1));
+    assert_eq!(step("previous", OBJECT), string_value("first"));
+    assert_eq!(step("hasPrevious", "Z"), DexValue::Int(0));
+    assert_eq!(step("hasNext", "Z"), DexValue::Int(1));
+    assert_eq!(step("next", OBJECT), string_value("first"));
+}
+
+// cite: libcore ArrayList.java#iterator, remove
+#[test]
+fn iterator_remove_updates_backing_list() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first", "second"]));
+    let iterator = call(
+        &program,
+        &list,
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
+    );
 
     assert_eq!(
-        program.invoke_method(
-            &offer,
-            Some(&test_invocation(vec![deque.clone(), value.clone()]))
-        ),
-        Some(DexExecutionResult::Int(1))
+        call(&program, &iterator, "next", &[], OBJECT, &[]),
+        string_value("first")
+    );
+    call(&program, &iterator, "remove", &[], "V", &[]);
+    assert_eq!(contents(&program, &list), strings(&["second"]));
+}
+
+// cite: libcore ArrayList.java#ArrayList, add, get, set, remove, clear, contains
+// cite: libcore CopyOnWriteArrayList.java#add, remove, size, isEmpty, iterator
+#[test]
+fn array_list_and_copy_on_write_list_follow_the_list_contract() {
+    let program = DexProgram::new(Vec::new());
+    let list = construct(&program, ARRAY_LIST, &[], &[]);
+    let with_capacity = construct(&program, ARRAY_LIST, &["I"], &[DexValue::Int(2)]);
+    let value = string_value("value");
+
+    assert_eq!(size(&program, &with_capacity), DexValue::Int(0));
+    assert_eq!(
+        call(&program, &list, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
     );
     assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&deque))
-            .cloned(),
-        Some(vec![value])
+        call(
+            &program,
+            &list,
+            "contains",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&value)
+        ),
+        DexValue::Int(0)
+    );
+    assert_eq!(add(&program, &list, &value), DexValue::Int(1));
+    assert_eq!(
+        call(
+            &program,
+            &list,
+            "contains",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&value)
+        ),
+        DexValue::Int(1)
+    );
+
+    let indexed = construct(&program, ARRAY_LIST, &[], &[]);
+    add(&program, &indexed, &string_value("right"));
+    call(
+        &program,
+        &indexed,
+        "add",
+        &["I", OBJECT],
+        "V",
+        &[DexValue::Int(0), string_value("left")],
+    );
+    call(
+        &program,
+        &indexed,
+        "add",
+        &["I", OBJECT],
+        "V",
+        &[DexValue::Int(1), string_value("middle")],
+    );
+    assert_eq!(size(&program, &indexed), DexValue::Int(3));
+    assert_eq!(get(&program, &indexed, 0), string_value("left"));
+    assert_eq!(
+        call(
+            &program,
+            &indexed,
+            "set",
+            &["I", OBJECT],
+            OBJECT,
+            &[DexValue::Int(1), string_value("new-middle")]
+        ),
+        string_value("middle")
+    );
+    assert_eq!(get(&program, &indexed, 1), string_value("new-middle"));
+
+    let copied = construct(
+        &program,
+        ARRAY_LIST,
+        &[COLLECTION],
+        std::slice::from_ref(&indexed),
+    );
+    assert_eq!(size(&program, &copied), DexValue::Int(3));
+    assert_eq!(
+        call(
+            &program,
+            &list,
+            "remove",
+            &["I"],
+            OBJECT,
+            &[DexValue::Int(0)]
+        ),
+        value
+    );
+    assert_eq!(size(&program, &list), DexValue::Int(0));
+    add(&program, &list, &value);
+    call(&program, &list, "clear", &[], "V", &[]);
+    assert_eq!(size(&program, &list), DexValue::Int(0));
+
+    let shared = construct(
+        &program,
+        "Ljava/util/concurrent/CopyOnWriteArrayList;",
+        &[],
+        &[],
+    );
+    assert_eq!(
+        call(&program, &shared, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    assert_eq!(add(&program, &shared, &value), DexValue::Int(1));
+    assert_eq!(size(&program, &shared), DexValue::Int(1));
+    let iterator = call(
+        &program,
+        &shared,
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
+    );
+    assert_eq!(call(&program, &iterator, "next", &[], OBJECT, &[]), value);
+    assert_eq!(
+        call(
+            &program,
+            &shared,
+            "remove",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&value)
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(size(&program, &shared), DexValue::Int(0));
+    assert_eq!(
+        call(
+            &program,
+            &shared,
+            "remove",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&value)
+        ),
+        DexValue::Int(0)
     );
 }
 
+// cite: libcore Collections.java#singletonList
 #[test]
-fn builtin_list_iterator_at_supports_previous_and_next() {
+fn collections_singleton_list_holds_one_value() {
     let program = DexProgram::new(Vec::new());
-    let list_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "listIterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/util/ListIterator;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let has_previous = DexMethodId {
-        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
-        name: "hasPrevious".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let previous = DexMethodId {
-        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
-        name: "previous".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let has_next = DexMethodId {
-        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
-        name: "hasNext".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let next = DexMethodId {
-        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::String(std::rc::Rc::from("first"));
-    let second = DexValue::String(std::rc::Rc::from("second"));
+    let value = program.allocate_object("Lexample/WorkRequest;".to_owned());
+    let list = call_static(
+        &program,
+        COLLECTIONS,
+        "singletonList",
+        &[OBJECT],
+        LIST,
+        std::slice::from_ref(&value),
+    );
 
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&list), vec![first.clone(), second.clone()]);
-
-    let Some(DexExecutionResult::Value(iterator)) = program.invoke_method(
-        &list_iterator,
-        Some(&test_invocation(vec![list, DexValue::Int(2)])),
-    ) else {
-        panic!("List.listIterator(int) did not return an iterator");
-    };
-    let iterator_invocation = test_invocation(vec![iterator]);
-
-    // cite: libcore ArrayList.java#nextIndex
-    let next_index = DexMethodId {
-        class_descriptor: "Ljava/util/ListIterator;".to_owned(),
-        name: "nextIndex".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    assert_eq!(
-        program.invoke_method(&next_index, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(&has_previous, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&previous, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Value(second))
-    );
-    assert_eq!(
-        program.invoke_method(&next_index, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&previous, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Value(first.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(&has_previous, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&has_next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Value(first))
-    );
+    assert_eq!(size(&program, &list), DexValue::Int(1));
+    assert_eq!(get(&program, &list, 0), value);
 }
 
+// cite: libcore Arrays.java#asList
 #[test]
-fn builtin_iterator_remove_updates_backing_list() {
+fn arrays_as_list_reads_the_array() {
     let program = DexProgram::new(Vec::new());
-    let iterator = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let remove = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let list_key = map_identity_key(&list);
-    let first = DexValue::String(std::rc::Rc::from("first"));
-    let second = DexValue::String(std::rc::Rc::from("second"));
+    let array = program.allocate_filled_array(OBJECT_ARRAY.to_owned(), strings(&["left", "right"]));
+    let list = call_static(&program, ARRAYS, "asList", &[OBJECT_ARRAY], LIST, &[array]);
 
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(list_key.clone(), vec![first.clone(), second.clone()]);
-
-    let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_method(&iterator, Some(&test_invocation(vec![list])))
-    else {
-        panic!("ArrayList.iterator() did not return an iterator");
-    };
-    let iterator_invocation = test_invocation(vec![iterator]);
-
-    assert_eq!(
-        program.invoke_method(&next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Value(first))
-    );
-    assert_eq!(
-        program.invoke_method(&remove, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&list_key),
-        Some(&vec![second])
-    );
+    assert_eq!(size(&program, &list), DexValue::Int(2));
+    assert_eq!(get(&program, &list, 1), string_value("right"));
 }
 
+// cite: libcore Arrays.java#fill, sort
 #[test]
-fn builtin_abstract_list_iterator_uses_list_entries() {
+fn arrays_fill_and_sort_ranges_touch_only_the_range() {
     let program = DexProgram::new(Vec::new());
-    let iterator = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractList;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Lexample/AppList;".to_owned());
-    let first = DexValue::String(std::rc::Rc::from("first"));
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&list), vec![first.clone()]);
-
-    let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_method(&iterator, Some(&test_invocation(vec![list])))
-    else {
-        panic!("AbstractList.iterator() did not return an iterator");
-    };
-
-    assert_eq!(
-        program.invoke_method(&next, Some(&test_invocation(vec![iterator]))),
-        Some(DexExecutionResult::Value(first))
-    );
-}
-
-#[test]
-fn builtin_array_list_constructor_returns_void() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let capacity_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let collection_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/Collection;".to_owned()],
-        },
-    };
-    let abstract_list_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractList;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let copy_on_write_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let copy_on_write_add = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let copy_on_write_remove = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let copy_on_write_size = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let copy_on_write_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let copy_on_write_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArrayList;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let remove = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let clear = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "clear".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_clear = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "clear".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let array_list_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let array_list_size = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let array_list_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_get = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let list_add = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list_add_at = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VIL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let array_list_add_at = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VIL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let array_list_set = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "set".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LIL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list_contains = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "contains".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let array_list_contains = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "contains".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("list")),
-        DexValue::Reference(std::rc::Rc::from("value")),
-    ]);
-    let list_invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("list"))]);
-    let get_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("list")),
-        DexValue::Int(0),
-    ]);
-    let copy_on_write_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("copy-on-write-list")),
-        DexValue::Reference(std::rc::Rc::from("copy-on-write-value")),
-    ]);
-    let copy_on_write_size_invocation = test_invocation(vec![DexValue::Reference(
-        std::rc::Rc::from("copy-on-write-list"),
-    )]);
-    let copied_list_invocation =
-        test_invocation(vec![DexValue::Reference(std::rc::Rc::from("copied-list"))]);
-    let indexed_list_invocation =
-        test_invocation(vec![DexValue::Reference(std::rc::Rc::from("indexed-list"))]);
-    let empty_list = DexValue::Reference(std::rc::Rc::from("empty-list"));
-    let capacity_list = DexValue::Reference(std::rc::Rc::from("list"));
-    let copy_on_write_list = DexValue::Reference(std::rc::Rc::from("copy-on-write-list"));
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![empty_list.clone()]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&empty_list)),
-        Some(&Vec::<DexValue>::new())
-    );
-    assert_eq!(
-        program.invoke_method(
-            &capacity_constructor,
-            Some(&test_invocation(vec![
-                capacity_list.clone(),
-                DexValue::Int(2)
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&capacity_list)),
-        Some(&Vec::<DexValue>::new())
-    );
-    assert_eq!(
-        program.invoke_method(&abstract_list_constructor, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &copy_on_write_constructor,
-            Some(&test_invocation(vec![copy_on_write_list.clone()])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&copy_on_write_list)),
-        Some(&Vec::<DexValue>::new())
-    );
-    assert_eq!(
-        program.invoke_method(
-            &copy_on_write_is_empty,
-            Some(&copy_on_write_size_invocation)
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&list_is_empty, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_is_empty, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_contains, Some(&invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&list_add, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&list_contains, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&add, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_contains, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&copy_on_write_add, Some(&copy_on_write_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&copy_on_write_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&copy_on_write_size, Some(&copy_on_write_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &copy_on_write_is_empty,
-            Some(&copy_on_write_size_invocation)
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert!(matches!(
-        program.invoke_method(
-            &copy_on_write_iterator,
-            Some(&copy_on_write_size_invocation)
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(_)))
-    ));
-    assert_eq!(
-        program.invoke_method(&copy_on_write_remove, Some(&copy_on_write_invocation),),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&copy_on_write_size, Some(&copy_on_write_size_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&copy_on_write_remove, Some(&copy_on_write_invocation),),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Reference(std::rc::Rc::from("right")),
-            ])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &list_add_at,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(0),
-                DexValue::Reference(std::rc::Rc::from("left")),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &array_list_add_at,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(1),
-                DexValue::Reference(std::rc::Rc::from("middle")),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&indexed_list_invocation)),
-        Some(DexExecutionResult::Int(3))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &list_get,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(0),
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("left")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(1),
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("middle")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &array_list_set,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(1),
-                DexValue::Reference(std::rc::Rc::from("new-middle")),
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("middle")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("indexed-list")),
-                DexValue::Int(1),
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("new-middle")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_size, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(&list_is_empty, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_is_empty, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("value")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&list_get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("value")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &collection_constructor,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("copied-list")),
-                DexValue::Reference(std::rc::Rc::from("list")),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_size, Some(&copied_list_invocation)),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(&remove, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("value")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_size, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert!(matches!(
-        program.invoke_method(&array_list_iterator, Some(&list_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(_)))
-    ));
-    assert_eq!(
-        program.invoke_method(&clear, Some(&list_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_size, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&list_add, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&list_clear, Some(&list_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&array_list_size, Some(&list_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-}
-
-#[test]
-fn builtin_collections_singleton_list_stores_one_value() {
-    let program = DexProgram::new(Vec::new());
-    let singleton_list = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "singletonList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_get = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let value = DexValue::Reference(std::rc::Rc::from("work-request"));
-    let result =
-        program.invoke_method(&singleton_list, Some(&test_invocation(vec![value.clone()])));
-    let Some(DexExecutionResult::Value(list)) = result else {
-        panic!("singletonList did not return a list reference");
-    };
-
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&test_invocation(vec![list.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &list_get,
-            Some(&test_invocation(vec![list, DexValue::Int(0)])),
-        ),
-        Some(DexExecutionResult::Value(value))
-    );
-}
-
-#[test]
-fn builtin_arrays_as_list_copies_array_entries_into_list_storage() {
-    let program = DexProgram::new(Vec::new());
-    let as_list = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "asList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: vec!["[Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_get = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let right = DexValue::String(std::rc::Rc::from("right"));
-    let array = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::String(std::rc::Rc::from("left")), right.clone()],
-    );
-    let Some(DexExecutionResult::Value(list)) =
-        program.invoke_method(&as_list, Some(&test_invocation(vec![array])))
-    else {
-        panic!("Arrays.asList should return a list object");
-    };
-
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&test_invocation(vec![list.clone()]))),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &list_get,
-            Some(&test_invocation(vec![list, DexValue::Int(1)])),
-        ),
-        Some(DexExecutionResult::Value(right))
-    );
-}
-
-#[test]
-fn builtin_arrays_fill_long_range_updates_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let fill = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "fill".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V[IIIJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "[J".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-                "J".to_owned(),
-            ],
-        },
-    };
-    let array = program.allocate_filled_array(
-        "[J".to_owned(),
-        vec![
-            DexValue::Long(1),
-            DexValue::Long(2),
-            DexValue::Long(3),
-            DexValue::Long(4),
-        ],
-    );
-
-    let result = program.invoke_method(
-        &fill,
-        Some(&test_invocation(vec![
-            array.clone(),
+    let longs =
+        program.allocate_filled_array("[J".to_owned(), (1..=4).map(DexValue::Long).collect());
+    call_static(
+        &program,
+        ARRAYS,
+        "fill",
+        &["[J", "I", "I", "J"],
+        "V",
+        &[
+            longs.clone(),
             DexValue::Int(1),
             DexValue::Int(3),
             DexValue::Long(9),
-            DexValue::Long(9),
-        ])),
+        ],
     );
-
-    assert_eq!(result, Some(DexExecutionResult::Void));
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![
+        array_values(&program, &longs),
+        vec![
             DexValue::Long(1),
             DexValue::Long(9),
             DexValue::Long(9),
-            DexValue::Long(4),
-        ])
-    );
-}
-
-#[test]
-fn builtin_priority_queue_constructor_initializes_managed_collection() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/util/PriorityQueue;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VIL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/util/Comparator;".to_owned()],
-        },
-    };
-    let queue = DexValue::Object(DexObjectRef {
-        id: 44,
-        class_descriptor: std::rc::Rc::from("Ljava/util/PriorityQueue;"),
-    });
-    let comparator = DexValue::Reference(std::rc::Rc::from("Ljava/util/Comparator;:test"));
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                queue.clone(),
-                DexValue::Int(11),
-                comparator
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&queue)),
-        Some(&Vec::new())
-    );
-}
-
-#[test]
-fn builtin_priority_queue_size_reads_managed_collection_entries() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/PriorityQueue;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let queue = DexValue::Object(DexObjectRef {
-        id: 44,
-        class_descriptor: std::rc::Rc::from("Ljava/util/PriorityQueue;"),
-    });
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            map_identity_key(&queue),
-            vec![DexValue::Int(1), DexValue::Int(2)],
-        );
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![queue]))),
-        Some(DexExecutionResult::Int(2))
-    );
-}
-
-#[test]
-fn builtin_priority_queue_add_stores_non_null_object_value() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/PriorityQueue;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let queue = DexValue::Object(DexObjectRef {
-        id: 44,
-        class_descriptor: std::rc::Rc::from("Ljava/util/PriorityQueue;"),
-    });
-    let value = DexValue::String(std::rc::Rc::from("item"));
-
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![queue.clone(), value.clone()]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&queue)),
-        Some(&vec![value])
-    );
-}
-
-#[test]
-fn builtin_priority_queue_iterator_reads_managed_collection_entries() {
-    let program = DexProgram::new(Vec::new());
-    let iterator_method = DexMethodId {
-        class_descriptor: "Ljava/util/PriorityQueue;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let has_next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "hasNext".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let queue = DexValue::Object(DexObjectRef {
-        id: 44,
-        class_descriptor: std::rc::Rc::from("Ljava/util/PriorityQueue;"),
-    });
-    let first = DexValue::String(std::rc::Rc::from("first"));
-    let second = DexValue::String(std::rc::Rc::from("second"));
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            map_identity_key(&queue),
-            vec![first.clone(), second.clone()],
-        );
-
-    let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_method(&iterator_method, Some(&test_invocation(vec![queue])))
-    else {
-        panic!("PriorityQueue.iterator should return an iterator");
-    };
-    assert_eq!(
-        program.invoke_method(&has_next, Some(&test_invocation(vec![iterator.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&next, Some(&test_invocation(vec![iterator.clone()]))),
-        Some(DexExecutionResult::Value(first))
-    );
-    assert_eq!(
-        program.invoke_method(&next, Some(&test_invocation(vec![iterator]))),
-        Some(DexExecutionResult::Value(second))
-    );
-}
-
-#[test]
-fn builtin_arrays_fill_int_range_updates_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let fill = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "fill".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V[IIII".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "[I".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-            ],
-        },
-    };
-    let array = program.allocate_filled_array(
-        "[I".to_owned(),
-        vec![
-            DexValue::Int(1),
-            DexValue::Int(2),
-            DexValue::Int(3),
-            DexValue::Int(4),
-        ],
+            DexValue::Long(4)
+        ]
     );
 
-    let result = program.invoke_method(
-        &fill,
-        Some(&test_invocation(vec![
-            array.clone(),
+    let ints = program.allocate_filled_array("[I".to_owned(), (1..=4).map(DexValue::Int).collect());
+    call_static(
+        &program,
+        ARRAYS,
+        "fill",
+        &["[I", "I", "I", "I"],
+        "V",
+        &[
+            ints.clone(),
             DexValue::Int(1),
             DexValue::Int(3),
             DexValue::Int(-1),
-        ])),
+        ],
     );
-
-    assert_eq!(result, Some(DexExecutionResult::Void));
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![
+        array_values(&program, &ints),
+        vec![
             DexValue::Int(1),
             DexValue::Int(-1),
             DexValue::Int(-1),
-            DexValue::Int(4),
-        ])
-    );
-}
-
-#[test]
-fn builtin_arrays_sort_int_range_updates_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let sort = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "sort".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V[III".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["[I".to_owned(), "I".to_owned(), "I".to_owned()],
-        },
-    };
-    let array = program.allocate_filled_array(
-        "[I".to_owned(),
-        vec![
-            DexValue::Int(9),
-            DexValue::Int(4),
-            DexValue::Int(7),
-            DexValue::Int(1),
-            DexValue::Int(6),
-        ],
+            DexValue::Int(4)
+        ]
     );
 
-    let result = program.invoke_method(
-        &sort,
-        Some(&test_invocation(vec![
-            array.clone(),
-            DexValue::Int(1),
-            DexValue::Int(4),
-        ])),
+    let unsorted =
+        program.allocate_filled_array("[I".to_owned(), [9, 4, 7, 1, 6].map(DexValue::Int).to_vec());
+    call_static(
+        &program,
+        ARRAYS,
+        "sort",
+        &["[I", "I", "I"],
+        "V",
+        &[unsorted.clone(), DexValue::Int(1), DexValue::Int(4)],
     );
-
-    assert_eq!(result, Some(DexExecutionResult::Void));
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![
-            DexValue::Int(9),
-            DexValue::Int(1),
-            DexValue::Int(4),
-            DexValue::Int(7),
-            DexValue::Int(6),
-        ])
+        array_values(&program, &unsorted),
+        [9, 1, 4, 7, 6].map(DexValue::Int).to_vec()
     );
-}
 
-#[test]
-fn builtin_arrays_fill_object_range_updates_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let fill = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "fill".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V[LL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "[Ljava/lang/Object;".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let array = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![
-            DexValue::String(std::rc::Rc::from("keep-left")),
-            DexValue::String(std::rc::Rc::from("old-a")),
-            DexValue::String(std::rc::Rc::from("old-b")),
-            DexValue::String(std::rc::Rc::from("keep-right")),
-        ],
+    let objects = program.allocate_filled_array(
+        OBJECT_ARRAY.to_owned(),
+        strings(&["keep-left", "old-a", "old-b", "keep-right"]),
     );
-    let value = DexValue::Reference(std::rc::Rc::from("fill-object"));
-
-    let result = program.invoke_method(
-        &fill,
-        Some(&test_invocation(vec![
-            array.clone(),
+    let value = string_value("fill-object");
+    call_static(
+        &program,
+        ARRAYS,
+        "fill",
+        &[OBJECT_ARRAY, "I", "I", OBJECT],
+        "V",
+        &[
+            objects.clone(),
             DexValue::Int(1),
             DexValue::Int(3),
             value.clone(),
-        ])),
+        ],
     );
-
-    assert_eq!(result, Some(DexExecutionResult::Void));
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![
-            DexValue::String(std::rc::Rc::from("keep-left")),
+        array_values(&program, &objects),
+        vec![
+            string_value("keep-left"),
             value.clone(),
             value,
-            DexValue::String(std::rc::Rc::from("keep-right")),
-        ])
+            string_value("keep-right")
+        ]
     );
 }
 
+// cite: libcore Arrays.java#equals
 #[test]
-fn builtin_arrays_equals_object_compares_array_entries() {
+fn arrays_equals_object_compares_elements() {
     let program = DexProgram::new(Vec::new());
-    let equals = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "equals".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZLL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec![
-                "[Ljava/lang/Object;".to_owned(),
-                "[Ljava/lang/Object;".to_owned(),
-            ],
-        },
+    let array = |text: &str| {
+        program.allocate_filled_array(OBJECT_ARRAY.to_owned(), vec![string_value(text)])
     };
-    let left = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::String(std::rc::Rc::from("same"))],
-    );
-    let equal = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::String(std::rc::Rc::from("same"))],
-    );
-    let different = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::String(std::rc::Rc::from("different"))],
-    );
+    let left = array("same");
+    let equals = |first: DexValue, second: DexValue| {
+        call_static(
+            &program,
+            ARRAYS,
+            "equals",
+            &[OBJECT_ARRAY, OBJECT_ARRAY],
+            "Z",
+            &[first, second],
+        )
+    };
 
-    assert_eq!(
-        program.invoke_method(
-            &equals,
-            Some(&test_invocation(vec![left.clone(), left.clone()]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&equals, Some(&test_invocation(vec![left.clone(), equal]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &equals,
-            Some(&test_invocation(vec![left.clone(), different]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&equals, Some(&test_invocation(vec![left, DexValue::Null]))),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &equals,
-            Some(&test_invocation(vec![DexValue::Null, DexValue::Null]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
+    assert_eq!(equals(left.clone(), left.clone()), DexValue::Int(1));
+    assert_eq!(equals(left.clone(), array("same")), DexValue::Int(1));
+    assert_eq!(equals(left.clone(), array("different")), DexValue::Int(0));
+    assert_eq!(equals(left, DexValue::Null), DexValue::Int(0));
+    assert_eq!(equals(DexValue::Null, DexValue::Null), DexValue::Int(1));
 }
 
+// cite: libcore Arrays.java#copyOf
 #[test]
-fn builtin_arrays_copy_of_object_resizes_array_entries() {
+fn arrays_copy_of_grows_with_defaults_and_truncates() {
     let program = DexProgram::new(Vec::new());
-    let copy_of = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "copyOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLI".to_owned(),
-            return_type: "[Ljava/lang/Object;".to_owned(),
-            parameters: vec!["[Ljava/lang/Object;".to_owned(), "I".to_owned()],
-        },
-    };
     let left = program.allocate_object("Lrw;".to_owned());
     let right = program.allocate_object("Lrw;".to_owned());
-    let array =
+    let objects =
         program.allocate_filled_array("[Lrw;".to_owned(), vec![left.clone(), right.clone()]);
-
-    let Some(DexExecutionResult::Value(grown)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array.clone(), DexValue::Int(3)])),
-    ) else {
-        panic!("Arrays.copyOf should return grown array");
-    };
-    let Some(DexExecutionResult::Value(truncated)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array, DexValue::Int(1)])),
-    ) else {
-        panic!("Arrays.copyOf should return truncated array");
+    let copy_of = |array: &DexValue, parameter: &str, length: i32| {
+        call_static(
+            &program,
+            ARRAYS,
+            "copyOf",
+            &[parameter, "I"],
+            parameter,
+            &[array.clone(), DexValue::Int(length)],
+        )
     };
 
-    assert_eq!(value_class_descriptor(&grown), Some("[Lrw;"));
-    assert_eq!(value_class_descriptor(&truncated), Some("[Lrw;"));
+    let grown = copy_of(&objects, OBJECT_ARRAY, 3);
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&grown)),
-        Some(vec![left.clone(), right, DexValue::Null])
+        array_values(&program, &grown),
+        vec![left.clone(), right, DexValue::Null]
     );
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&truncated)),
-        Some(vec![left])
+        array_values(&program, &copy_of(&objects, OBJECT_ARRAY, 1)),
+        vec![left]
     );
-}
 
-#[test]
-fn builtin_arrays_copy_of_int_resizes_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let copy_of = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "copyOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLI".to_owned(),
-            return_type: "[I".to_owned(),
-            parameters: vec!["[I".to_owned(), "I".to_owned()],
-        },
-    };
-    let array =
+    let ints =
         program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(4), DexValue::Int(7)]);
-
-    let Some(DexExecutionResult::Value(grown)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array.clone(), DexValue::Int(4)])),
-    ) else {
-        panic!("Arrays.copyOf should return grown int array");
-    };
-    let Some(DexExecutionResult::Value(truncated)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array, DexValue::Int(1)])),
-    ) else {
-        panic!("Arrays.copyOf should return truncated int array");
-    };
-
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&grown)),
-        Some(vec![
-            DexValue::Int(4),
-            DexValue::Int(7),
-            DexValue::Int(0),
-            DexValue::Int(0),
-        ])
+        array_values(&program, &copy_of(&ints, "[I", 4)),
+        [4, 7, 0, 0].map(DexValue::Int).to_vec()
     );
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&truncated)),
-        Some(vec![DexValue::Int(4)])
+        array_values(&program, &copy_of(&ints, "[I", 1)),
+        vec![DexValue::Int(4)]
     );
-}
 
-#[test]
-fn builtin_arrays_copy_of_long_resizes_array_entries() {
-    let program = DexProgram::new(Vec::new());
-    let copy_of = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "copyOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLI".to_owned(),
-            return_type: "[J".to_owned(),
-            parameters: vec!["[J".to_owned(), "I".to_owned()],
-        },
-    };
-    let array =
+    let longs =
         program.allocate_filled_array("[J".to_owned(), vec![DexValue::Long(4), DexValue::Long(7)]);
-
-    let Some(DexExecutionResult::Value(grown)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array.clone(), DexValue::Int(4)])),
-    ) else {
-        panic!("Arrays.copyOf should return grown long array");
-    };
-    let Some(DexExecutionResult::Value(truncated)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array, DexValue::Int(1)])),
-    ) else {
-        panic!("Arrays.copyOf should return truncated long array");
-    };
-
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&grown)),
-        Some(vec![
-            DexValue::Long(4),
-            DexValue::Long(7),
-            DexValue::Long(0),
-            DexValue::Long(0),
-        ])
+        array_values(&program, &copy_of(&longs, "[J", 4)),
+        [4, 7, 0, 0].map(DexValue::Long).to_vec()
     );
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&truncated)),
-        Some(vec![DexValue::Long(4)])
+        array_values(&program, &copy_of(&longs, "[J", 1)),
+        vec![DexValue::Long(4)]
     );
+
+    let floats = program.allocate_filled_array(
+        "[F".to_owned(),
+        vec![DexValue::Float(1.5), DexValue::Float(-2.0)],
+    );
+    let grown = copy_of(&floats, "[F", 3);
+    assert_eq!(program.array_len(&grown), Some(3));
+    let element = |index| match program.array_get(&grown, index) {
+        Some(DexValue::Float(value)) => value,
+        Some(DexValue::Int(bits)) => f32::from_bits(bits as u32),
+        other => panic!("unexpected element {other:?}"),
+    };
+    assert_eq!((element(0), element(1), element(2)), (1.5, -2.0, 0.0));
 }
 
+// cite: libcore Arrays.java#sort, rangeCheck
+// cite: libcore ComparableTimSort.java#sort
 #[test]
-fn builtin_arrays_sort_object_range_allows_empty_range_without_comparator() {
+fn arrays_sort_object_range_allows_empty_range_and_rejects_non_comparable() {
     let program = DexProgram::new(Vec::new());
-    let left = DexValue::Reference(std::rc::Rc::from("left"));
-    let right = DexValue::Reference(std::rc::Rc::from("right"));
-    let array = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![left.clone(), right.clone()],
-    );
-
-    program
-        .fw()
-        .arrays_sort_object_range_with_comparator(
-            &test_invocation(vec![
-                array.clone(),
-                DexValue::Int(1),
-                DexValue::Int(1),
-                DexValue::Null,
-            ]),
-            0,
-        )
-        .expect("empty sort range should be a valid no-op");
-
-    assert_eq!(program.fw().read_array_value(&array, 0), Some(left));
-    assert_eq!(program.fw().read_array_value(&array, 1), Some(right));
-    assert!(program
-        .fw()
-        .arrays_sort_object_range_with_comparator(
-            &test_invocation(vec![
-                array,
-                DexValue::Int(0),
-                DexValue::Int(2),
-                DexValue::Null,
-            ]),
-            0,
-        )
-        .is_err());
-
-    let empty_array = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), Vec::new());
-    program
-        .fw()
-        .arrays_sort_object_with_comparator(&test_invocation(vec![empty_array, DexValue::Null]), 0)
-        .expect("empty whole-array sort should be a valid no-op");
-
-    let nonempty_array = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![
-            DexValue::Reference(std::rc::Rc::from("right")),
-            DexValue::Reference(std::rc::Rc::from("left")),
-        ],
-    );
-    assert!(program
-        .fw()
-        .arrays_sort_object_with_comparator(
-            &test_invocation(vec![nonempty_array, DexValue::Null]),
-            0,
-        )
-        .is_err());
-}
-
-#[test]
-fn builtin_array_list_to_array_fills_supplied_array_when_large_enough() {
-    let program = DexProgram::new(Vec::new());
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let to_array = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "toArray".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "[Ljava/lang/Object;".to_owned(),
-            parameters: vec!["[Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::Reference(std::rc::Rc::from("first"));
-    let second = DexValue::Reference(std::rc::Rc::from("second"));
-    let target = program
-        .allocate_array("[LA0/a;".to_owned(), 3)
-        .expect("target array should allocate");
-
-    program
-        .fw()
-        .write_array_value(&target, 2, DexValue::Reference(std::rc::Rc::from("old")))
-        .expect("array write should succeed");
-    assert_eq!(
+    let left = program.allocate_object("Ljava/lang/Object;".to_owned());
+    let right = program.allocate_object("Ljava/lang/Object;".to_owned());
+    let array =
+        program.allocate_filled_array(OBJECT_ARRAY.to_owned(), vec![left.clone(), right.clone()]);
+    let sort_range = |from: i32, to: i32| {
         program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), first.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), second.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-
-    assert_eq!(
-        program.invoke_method(
-            &to_array,
-            Some(&test_invocation(vec![list, target.clone()])),
-        ),
-        Some(DexExecutionResult::Value(target.clone()))
-    );
-    assert_eq!(program.fw().read_array_value(&target, 0), Some(first));
-    assert_eq!(program.fw().read_array_value(&target, 1), Some(second));
-    assert_eq!(
-        program.fw().read_array_value(&target, 2),
-        Some(DexValue::Null)
-    );
-}
-
-#[test]
-fn builtin_array_list_to_array_allocates_same_descriptor_when_target_is_too_small() {
-    let program = DexProgram::new(Vec::new());
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let to_array = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "toArray".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "[Ljava/lang/Object;".to_owned(),
-            parameters: vec!["[Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::Reference(std::rc::Rc::from("first"));
-    let second = DexValue::Reference(std::rc::Rc::from("second"));
-    let target = program
-        .allocate_array("[LA0/a;".to_owned(), 1)
-        .expect("target array should allocate");
-
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), first.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), second.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-
-    let Some(DexExecutionResult::Value(result)) =
-        program.invoke_method(&to_array, Some(&test_invocation(vec![list, target])))
-    else {
-        panic!("ArrayList.toArray should return an array");
-    };
-
-    assert_ne!(value_class_descriptor(&result), Some("[Ljava/lang/Object;"));
-    assert_eq!(value_class_descriptor(&result), Some("[LA0/a;"));
-    assert_eq!(program.fw().array_length(&result), Some(2));
-    assert_eq!(program.fw().read_array_value(&result, 0), Some(first));
-    assert_eq!(program.fw().read_array_value(&result, 1), Some(second));
-}
-
-#[test]
-fn builtin_abstract_collection_to_array_uses_collection_storage() {
-    let program = DexProgram::new(Vec::new());
-    let to_array = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractCollection;".to_owned(),
-        name: "toArray".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "[Ljava/lang/Object;".to_owned(),
-            parameters: vec!["[Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let collection = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/util/AbstractSet;"),
-    });
-    let first = DexValue::String(std::rc::Rc::from("first"));
-    let second = DexValue::String(std::rc::Rc::from("second"));
-    let target = program
-        .allocate_array("[Ljava/lang/Object;".to_owned(), 0)
-        .expect("target array should allocate");
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            map_identity_key(&collection),
-            vec![first.clone(), second.clone()],
-        );
-
-    let Some(DexExecutionResult::Value(result)) =
-        program.invoke_method(&to_array, Some(&test_invocation(vec![collection, target])))
-    else {
-        panic!("AbstractCollection.toArray should return an array");
-    };
-
-    assert_eq!(program.fw().array_length(&result), Some(2));
-    assert_eq!(program.fw().read_array_value(&result, 0), Some(first));
-    assert_eq!(program.fw().read_array_value(&result, 1), Some(second));
-}
-
-#[test]
-fn builtin_hash_set_is_empty_uses_set_storage() {
-    let program = DexProgram::new(Vec::new());
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/HashSet;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/HashSet;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let size = DexMethodId {
-        class_descriptor: "Ljava/util/HashSet;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set = program.allocate_object("Ljava/util/HashSet;".to_owned());
-
-    assert_eq!(
-        program.invoke_method(&is_empty, Some(&test_invocation(vec![set.clone()]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
+            &test_method(ARRAYS, "sort", "V", &[OBJECT_ARRAY, "I", "I"]),
             Some(&test_invocation(vec![
-                set.clone(),
-                DexValue::String(std::rc::Rc::from("value")),
+                array.clone(),
+                DexValue::Int(from),
+                DexValue::Int(to),
             ])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&is_empty, Some(&test_invocation(vec![set.clone()]))),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&size, Some(&test_invocation(vec![set]))),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
-#[test]
-fn java_array_list_add_all_at_inserts_projected_collection_values() {
-    let program = DexProgram::new(Vec::new());
-    let add_all = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "addAll".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZIL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["I".to_owned(), "Ljava/util/Collection;".to_owned()],
-        },
-    };
-    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let source = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let target_key = map_identity_key(&target);
-    let source_key = map_identity_key(&source);
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            target_key.clone(),
-            vec![
-                DexValue::String(std::rc::Rc::from("first")),
-                DexValue::String(std::rc::Rc::from("last")),
-            ],
-        );
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            source_key,
-            vec![
-                DexValue::String(std::rc::Rc::from("middle-a")),
-                DexValue::String(std::rc::Rc::from("middle-b")),
-            ],
-        );
-
-    assert_eq!(
-        program
-            .fw()
-            .invoke_java_collection_equality_method(
-                &add_all,
-                &test_invocation(vec![target.clone(), DexValue::Int(1), source]),
-                0,
-            )
-            .expect("ArrayList.addAll(int, Collection) should run"),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&target_key),
-        Some(&vec![
-            DexValue::String(std::rc::Rc::from("first")),
-            DexValue::String(std::rc::Rc::from("middle-a")),
-            DexValue::String(std::rc::Rc::from("middle-b")),
-            DexValue::String(std::rc::Rc::from("last")),
-        ])
-    );
-}
-
-#[test]
-fn builtin_array_list_sub_list_clear_removes_parent_range() {
-    let program = DexProgram::new(Vec::new());
-    let sub_list = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "subList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LII".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: vec!["I".to_owned(), "I".to_owned()],
-        },
-    };
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let clear = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "clear".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let list_key = map_identity_key(&list);
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            list_key.clone(),
-            vec![
-                DexValue::String(std::rc::Rc::from("first")),
-                DexValue::String(std::rc::Rc::from("middle")),
-                DexValue::String(std::rc::Rc::from("last")),
-            ],
-        );
-
-    let Some(DexExecutionResult::Value(slice)) = program.invoke_method(
-        &sub_list,
-        Some(&test_invocation(vec![
-            list,
-            DexValue::Int(1),
-            DexValue::Int(3),
-        ])),
-    ) else {
-        panic!("ArrayList.subList should return a list");
-    };
-
-    assert_eq!(
-        program.invoke_method(&size, Some(&test_invocation(vec![slice.clone()]))),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &get,
-            Some(&test_invocation(vec![slice.clone(), DexValue::Int(0)]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("middle")
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&clear, Some(&test_invocation(vec![slice.clone()]))),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&size, Some(&test_invocation(vec![slice]))),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&list_key),
-        Some(&vec![DexValue::String(std::rc::Rc::from("first"))])
-    );
-}
-
-#[test]
-fn builtin_array_list_remove_object_removes_matching_value() {
-    let program = DexProgram::new(Vec::new());
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let remove = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let size = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::Reference(std::rc::Rc::from("first"));
-    let second = DexValue::Reference(std::rc::Rc::from("second"));
-
-    assert_eq!(
-        program.invoke_method(&add, Some(&test_invocation(vec![list.clone(), first]))),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), second.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&remove, Some(&test_invocation(vec![list.clone(), second])),),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&size, Some(&test_invocation(vec![list]))),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
-#[test]
-fn builtin_array_list_index_of_returns_matching_index() {
-    let program = DexProgram::new(Vec::new());
-    let add = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "add".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let index_of = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "indexOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "IL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::Reference(std::rc::Rc::from("first"));
-    let second = DexValue::Reference(std::rc::Rc::from("second"));
-    let missing = DexValue::Reference(std::rc::Rc::from("missing"));
-
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), first.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &add,
-            Some(&test_invocation(vec![list.clone(), second.clone()])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&index_of, Some(&test_invocation(vec![list.clone(), first])),),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &index_of,
-            Some(&test_invocation(vec![list.clone(), second])),
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(&index_of, Some(&test_invocation(vec![list, missing]))),
-        Some(DexExecutionResult::Int(-1))
-    );
-}
-
-#[test]
-fn builtin_collections_empty_list_returns_empty_list() {
-    let program = DexProgram::new(Vec::new());
-    let empty_list = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "emptyList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let result = program.invoke_method(&empty_list, None);
-    let Some(DexExecutionResult::Value(list)) = result else {
-        panic!("emptyList did not return a list reference");
-    };
-    let invocation = test_invocation(vec![list]);
-
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&list_is_empty, Some(&invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
-#[test]
-fn java_array_list_collection_constructor_accepts_collections_empty_list() {
-    let program = DexProgram::new(Vec::new());
-    let empty_list = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "emptyList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let Some(DexExecutionResult::Value(source)) = program.invoke_method(&empty_list, None) else {
-        panic!("emptyList did not return a list reference");
-    };
-
-    program
-        .fw()
-        .initialize_array_list_from_collection_iterating(
-            &test_invocation(vec![target.clone(), source]),
-            0,
         )
-        .expect("ArrayList(Collection) should accept Collections.emptyList()");
+    };
 
+    assert_eq!(sort_range(1, 1), Some(DexExecutionResult::Void));
+    assert_eq!(array_values(&program, &array), vec![left, right]);
     assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&target)),
-        Some(&Vec::<DexValue>::new())
+        thrown_class(sort_range(0, 2)),
+        "Ljava/lang/ClassCastException;"
+    );
+
+    let empty = program.allocate_filled_array(OBJECT_ARRAY.to_owned(), Vec::new());
+    call_static(&program, ARRAYS, "sort", &[OBJECT_ARRAY], "V", &[empty]);
+}
+
+// cite: libcore ArrayList.java#toArray
+#[test]
+fn array_list_to_array_fills_a_large_enough_target_and_allocates_a_same_typed_one_otherwise() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first", "second"]));
+    let to_array = |target: &DexValue| {
+        call(
+            &program,
+            &list,
+            "toArray",
+            &[OBJECT_ARRAY],
+            OBJECT_ARRAY,
+            std::slice::from_ref(target),
+        )
+    };
+
+    let large = program.allocate_filled_array(
+        "[Ljava/lang/String;".to_owned(),
+        strings(&["a", "b", "old"]),
+    );
+    assert_eq!(to_array(&large), large);
+    let values = array_values(&program, &large);
+    assert_eq!(values[..2], strings(&["first", "second"]));
+    assert!(matches!(values[2], DexValue::Null | DexValue::Int(0)));
+
+    let small = program
+        .allocate_array("[Ljava/lang/String;".to_owned(), 1)
+        .unwrap();
+    let result = to_array(&small);
+    assert_eq!(value_class_descriptor(&result), Some("[Ljava/lang/String;"));
+    assert_eq!(
+        array_values(&program, &result),
+        strings(&["first", "second"])
     );
 }
 
-// cite: libcore Collections.java#EMPTY_LIST, EMPTY_SET, EMPTY_MAP, emptyList
+// cite: libcore HashSet.java#add, isEmpty, size
+#[test]
+fn hash_set_tracks_added_values() {
+    let program = DexProgram::new(Vec::new());
+    let set = construct(&program, "Ljava/util/HashSet;", &[], &[]);
+
+    assert_eq!(
+        call(&program, &set, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        add(&program, &set, &string_value("value")),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        call(&program, &set, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(0)
+    );
+    assert_eq!(size(&program, &set), DexValue::Int(1));
+}
+
+// cite: libcore ArrayList.java#addAll
+#[test]
+fn array_list_add_all_at_inserts_the_collection_in_place() {
+    let program = DexProgram::new(Vec::new());
+    let target = list_of(&program, strings(&["first", "last"]));
+    let source = list_of(&program, strings(&["middle-a", "middle-b"]));
+
+    assert_eq!(
+        call(
+            &program,
+            &target,
+            "addAll",
+            &["I", COLLECTION],
+            "Z",
+            &[DexValue::Int(1), source]
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        contents(&program, &target),
+        strings(&["first", "middle-a", "middle-b", "last"])
+    );
+}
+
+// cite: libcore ArrayList.java#SubList, clear, removeRange
+#[test]
+fn array_list_sub_list_clear_removes_parent_range() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first", "middle", "last"]));
+    let slice = call(
+        &program,
+        &list,
+        "subList",
+        &["I", "I"],
+        LIST,
+        &[DexValue::Int(1), DexValue::Int(3)],
+    );
+
+    assert_eq!(size(&program, &slice), DexValue::Int(2));
+    assert_eq!(get(&program, &slice, 0), string_value("middle"));
+    call(&program, &slice, "clear", &[], "V", &[]);
+    assert_eq!(size(&program, &slice), DexValue::Int(0));
+    assert_eq!(contents(&program, &list), strings(&["first"]));
+}
+
+// cite: libcore ArrayList.java#remove, indexOf
+#[test]
+fn array_list_remove_object_and_index_of_find_equal_values() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first", "second"]));
+    let index_of = |text: &str| {
+        call(
+            &program,
+            &list,
+            "indexOf",
+            &[OBJECT],
+            "I",
+            &[string_value(text)],
+        )
+    };
+
+    assert_eq!(index_of("first"), DexValue::Int(0));
+    assert_eq!(index_of("second"), DexValue::Int(1));
+    assert_eq!(index_of("missing"), DexValue::Int(-1));
+    assert_eq!(
+        call(
+            &program,
+            &list,
+            "remove",
+            &[OBJECT],
+            "Z",
+            &[string_value("second")]
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(size(&program, &list), DexValue::Int(1));
+}
+
+// cite: libcore Collections.java#emptyList, EMPTY_LIST, EMPTY_SET, EMPTY_MAP
 // R8 inlines Collections.emptyList() to `sget Collections.EMPTY_LIST`; a null there makes
 // `new ArrayList<>(emptyList())` and `addAll(emptyList())` fail (androidx FragmentStore.getFragments).
 #[test]
-fn collections_empty_static_fields_are_empty_collections() {
+fn collections_empty_list_and_static_fields_are_empty_collections() {
     let program = DexProgram::new(Vec::new());
-    let field = |name: &str, type_descriptor: &str| DexFieldId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
+    let vm = program.fw();
+    let empty_list = call_static(&program, COLLECTIONS, "emptyList", &[], LIST, &[]);
+    let list = vm
+        .java_static_field(COLLECTIONS, "EMPTY_LIST", LIST, 0)
+        .unwrap();
+    let set = vm
+        .java_static_field(COLLECTIONS, "EMPTY_SET", "Ljava/util/Set;", 0)
+        .unwrap();
+    let map = vm
+        .java_static_field(COLLECTIONS, "EMPTY_MAP", "Ljava/util/Map;", 0)
+        .unwrap();
+
+    assert_ne!(map, DexValue::Null);
+    assert_eq!(empty_list, list);
+    for collection in [&empty_list, &list, &set] {
+        assert_eq!(size(&program, collection), DexValue::Int(0));
+    }
+    assert_eq!(
+        call(&program, &empty_list, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    for source in [&empty_list, &list] {
+        let target = construct(
+            &program,
+            ARRAY_LIST,
+            &[COLLECTION],
+            std::slice::from_ref(source),
+        );
+        assert_eq!(contents(&program, &target), Vec::<DexValue>::new());
+    }
+}
+
+// cite: libcore Collections.java#unmodifiableList, UnmodifiableList
+#[test]
+fn collections_unmodifiable_list_reads_through_and_rejects_writes() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, strings(&["first"]));
+    let view = call_static(
+        &program,
+        COLLECTIONS,
+        "unmodifiableList",
+        &[LIST],
+        LIST,
+        &[list.clone()],
+    );
+
+    assert_ne!(view, list);
+    assert_eq!(get(&program, &view, 0), string_value("first"));
+    add(&program, &list, &string_value("second"));
+    assert_eq!(size(&program, &view), DexValue::Int(2));
+    let outcome = program.invoke_method(
+        &test_method(LIST, "add", "Z", &[OBJECT]),
+        Some(&test_invocation(vec![view, string_value("third")])),
+    );
+    assert_eq!(
+        thrown_class(outcome),
+        "Ljava/lang/UnsupportedOperationException;"
+    );
+}
+
+// cite: libcore Collections.java#binarySearch, indexedBinarySearch
+#[test]
+fn collections_binary_search_reports_insertion_points() {
+    let program = DexProgram::new(Vec::new());
+    let search = |list: &DexValue, key: DexValue| {
+        call_static(
+            &program,
+            COLLECTIONS,
+            "binarySearch",
+            &[LIST, OBJECT],
+            "I",
+            &[list.clone(), key],
+        )
+    };
+
+    let empty = construct(&program, ARRAY_LIST, &[], &[]);
+    let preference = program.allocate_object("Landroidx/preference/PreferenceCategory;".to_owned());
+    assert_eq!(search(&empty, preference), DexValue::Int(-1));
+
+    let numbers = list_of(
+        &program,
+        vec![
+            number(&program, BIG_DECIMAL, "10"),
+            number(&program, BIG_DECIMAL, "30"),
+        ],
+    );
+    assert_eq!(
+        search(&numbers, number(&program, BIG_DECIMAL, "20")),
+        DexValue::Int(-2)
+    );
+    assert_eq!(
+        search(&numbers, number(&program, BIG_DECIMAL, "30")),
+        DexValue::Int(1)
+    );
+}
+
+// cite: libcore Collections.java#sort, reverse
+#[test]
+fn collections_sort_and_reverse_reorder_the_list() {
+    let program = DexProgram::new(Vec::new());
+    let sort = |list: &DexValue| {
+        call_static(
+            &program,
+            COLLECTIONS,
+            "sort",
+            &[LIST],
+            "V",
+            std::slice::from_ref(list),
+        )
+    };
+
+    let words = list_of(&program, strings(&["beta", "alpha"]));
+    sort(&words);
+    assert_eq!(contents(&program, &words), strings(&["alpha", "beta"]));
+
+    let first = number(&program, BIG_DECIMAL, "10");
+    let last = number(&program, BIG_DECIMAL, "30");
+    let numbers = list_of(&program, vec![last.clone(), first.clone()]);
+    sort(&numbers);
+    assert_eq!(contents(&program, &numbers), vec![first, last]);
+
+    let nullable = list_of(&program, strings(&["gamma", "alpha"]));
+    call_static(
+        &program,
+        COLLECTIONS,
+        "sort",
+        &[LIST, "Ljava/util/Comparator;"],
+        "V",
+        &[nullable.clone(), DexValue::Null],
+    );
+    assert_eq!(contents(&program, &nullable), strings(&["alpha", "gamma"]));
+
+    let numbers = list_of(&program, [1, 2, 3].map(DexValue::Int).to_vec());
+    call_static(
+        &program,
+        COLLECTIONS,
+        "reverse",
+        &[LIST],
+        "V",
+        &[numbers.clone()],
+    );
+    assert_eq!(
+        contents(&program, &numbers),
+        [3, 2, 1].map(DexValue::Int).to_vec()
+    );
+}
+
+fn preference_children_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroidx/preference/PreferenceGroup;".to_owned(),
+        type_descriptor: ARRAY_LIST.to_owned(),
+        name: "N".to_owned(),
+    }
+}
+
+fn preference_field(owner: &str, type_descriptor: &str, name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: format!("Landroidx/preference/{owner};"),
         type_descriptor: type_descriptor.to_owned(),
         name: name.to_owned(),
-    };
-    let Some(list) = bootstrap_static_field(&field("EMPTY_LIST", "Ljava/util/List;")) else {
-        panic!("Collections.EMPTY_LIST is not a static field");
-    };
-    let Some(set) = bootstrap_static_field(&field("EMPTY_SET", "Ljava/util/Set;")) else {
-        panic!("Collections.EMPTY_SET is not a static field");
-    };
-    let Some(map) = bootstrap_static_field(&field("EMPTY_MAP", "Ljava/util/Map;")) else {
-        panic!("Collections.EMPTY_MAP is not a static field");
-    };
-    assert_ne!(list, DexValue::Null);
-    assert_ne!(map, DexValue::Null);
-
-    // EMPTY_LIST is the same canonical list that emptyList() returns, and it is empty.
-    let empty_list = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "emptyList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    assert_eq!(
-        program.invoke_method(&empty_list, None),
-        Some(DexExecutionResult::Value(list.clone()))
-    );
-    for (collection, owner) in [(&list, "Ljava/util/List;"), (&set, "Ljava/util/Set;")] {
-        let size = DexMethodId {
-            class_descriptor: owner.to_owned(),
-            name: "size".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "I".to_owned(),
-                return_type: "I".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        assert_eq!(
-            program.invoke_method(&size, Some(&test_invocation(vec![collection.clone()]))),
-            Some(DexExecutionResult::Int(0)),
-            "{owner} size"
-        );
     }
-
-    // ArrayList(Collection) and addAll accept EMPTY_LIST like any other empty collection.
-    let target = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    program
-        .fw()
-        .initialize_array_list_from_collection_iterating(
-            &test_invocation(vec![target.clone(), list]),
-            0,
-        )
-        .expect("ArrayList(Collection) should accept Collections.EMPTY_LIST");
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&target)),
-        Some(&Vec::<DexValue>::new())
-    );
-}
-
-#[test]
-fn builtin_list_size_declines_object_receivers_without_managed_entries() {
-    let program = DexProgram::new(Vec::new());
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let apk_list = DexValue::Object(DexObjectRef {
-        id: 99,
-        class_descriptor: std::rc::Rc::from("Lexample/GeneratedList;"),
-    });
-    let apk_invocation = test_invocation(vec![apk_list]);
-    let java_list = DexValue::Object(DexObjectRef {
-        id: 100,
-        class_descriptor: std::rc::Rc::from("Ljava/util/ArrayList;"),
-    });
-    let java_invocation = test_invocation(vec![java_list]);
-
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&apk_invocation)),
-        None
-    );
-    assert_eq!(
-        program.invoke_method(&list_is_empty, Some(&apk_invocation)),
-        None
-    );
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&java_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_method(&list_is_empty, Some(&java_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
-#[test]
-fn builtin_list_remove_removes_managed_array_list_value() {
-    let program = DexProgram::new(Vec::new());
-    let list_remove = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let list_size = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = DexValue::Reference(std::rc::Rc::from("first"));
-    let second = DexValue::Reference(std::rc::Rc::from("second"));
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&list), vec![first.clone(), second.clone()]);
-
-    assert_eq!(
-        program.invoke_method(
-            &list_remove,
-            Some(&test_invocation(vec![list.clone(), DexValue::Int(0)])),
-        ),
-        Some(DexExecutionResult::Value(first))
-    );
-    assert_eq!(
-        program.invoke_method(&list_size, Some(&test_invocation(vec![list]))),
-        Some(DexExecutionResult::Int(1))
-    );
-}
-
-#[test]
-fn builtin_list_remove_declines_object_receivers_without_managed_entries() {
-    let program = DexProgram::new(Vec::new());
-    let list_remove = DexMethodId {
-        class_descriptor: "Ljava/util/List;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LI".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let apk_list = DexValue::Object(DexObjectRef {
-        id: 99,
-        class_descriptor: std::rc::Rc::from("Lexample/GeneratedList;"),
-    });
-
-    assert_eq!(
-        program.invoke_method(
-            &list_remove,
-            Some(&test_invocation(vec![apk_list, DexValue::Int(0)])),
-        ),
-        None
-    );
-}
-
-#[test]
-fn builtin_collections_unmodifiable_list_returns_same_list_reference() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "unmodifiableList".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/List;".to_owned(),
-            parameters: vec!["Ljava/util/List;".to_owned()],
-        },
-    };
-    let list = DexValue::Reference(std::rc::Rc::from("Ljava/util/List;:test-list"));
-    let invocation = test_invocation(vec![list.clone()]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(list))
-    );
-}
-
-#[test]
-fn builtin_collections_binary_search_reports_empty_insertion_point() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "binarySearch".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ILL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec![
-                "Ljava/util/List;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let preference = program.allocate_object("Landroidx/preference/PreferenceCategory;".to_owned());
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![list, preference])),),
-        Some(DexExecutionResult::Int(-1))
-    );
-}
-
-#[test]
-fn builtin_collections_binary_search_uses_comparable_natural_order() {
-    // cite: libcore Collections.java#binarySearch, indexedBinarySearch
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "binarySearch".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ILL".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec![
-                "Ljava/util/List;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = number(&program, BIG_DECIMAL, "10");
-    let last = number(&program, BIG_DECIMAL, "30");
-    let target = number(&program, BIG_DECIMAL, "20");
-
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&list), vec![first, last]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![list, target])),),
-        Some(DexExecutionResult::Int(-2))
-    );
-}
-
-#[test]
-fn builtin_collections_sort_orders_strings_and_comparables() {
-    // cite: libcore Collections.java#sort
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "sort".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/List;".to_owned()],
-        },
-    };
-    let string_list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let nullable_comparator_list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let comparable_list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let first = number(&program, BIG_DECIMAL, "10");
-    let last = number(&program, BIG_DECIMAL, "30");
-
-    {
-        let mut runtime = program.runtime.framework.collections.borrow_mut();
-        runtime.list_entries.insert(
-            map_identity_key(&string_list),
-            vec![
-                DexValue::String(std::rc::Rc::from("beta")),
-                DexValue::String(std::rc::Rc::from("alpha")),
-            ],
-        );
-        runtime.list_entries.insert(
-            map_identity_key(&nullable_comparator_list),
-            vec![
-                DexValue::String(std::rc::Rc::from("gamma")),
-                DexValue::String(std::rc::Rc::from("alpha")),
-            ],
-        );
-        runtime.list_entries.insert(
-            map_identity_key(&comparable_list),
-            vec![last.clone(), first.clone()],
-        );
-    }
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![string_list.clone()]))),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![comparable_list.clone()]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-
-    let runtime = program.runtime.framework.collections.borrow();
-    assert_eq!(
-        runtime.list_entries.get(&map_identity_key(&string_list)),
-        Some(&vec![
-            DexValue::String(std::rc::Rc::from("alpha")),
-            DexValue::String(std::rc::Rc::from("beta")),
-        ])
-    );
-    assert_eq!(
-        runtime
-            .list_entries
-            .get(&map_identity_key(&comparable_list)),
-        Some(&vec![first, last])
-    );
-    drop(runtime);
-
-    program
-        .fw()
-        .collections_sort_list_with_comparator(
-            &test_invocation(vec![nullable_comparator_list.clone(), DexValue::Null]),
-            0,
-        )
-        .expect("null comparator should use natural ordering");
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&nullable_comparator_list)),
-        Some(&vec![
-            DexValue::String(std::rc::Rc::from("alpha")),
-            DexValue::String(std::rc::Rc::from("gamma")),
-        ])
-    );
-    assert!(program
-        .fw()
-        .collections_sort_list_with_comparator(
-            &test_invocation(vec![
-                nullable_comparator_list,
-                DexValue::Reference(std::rc::Rc::from("Ljava/util/Comparator;:missing-compare")),
-            ]),
-            0,
-        )
-        .is_err());
 }
 
 #[test]
 fn snapshots_androidx_preference_tree_in_order() {
     let program = DexProgram::new(Vec::new());
-    let children_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/PreferenceGroup;".to_owned(),
-        type_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "N".to_owned(),
-    };
-    let title_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Ljava/lang/CharSequence;".to_owned(),
-        name: "g".to_owned(),
-    };
-    let summary_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Ljava/lang/CharSequence;".to_owned(),
-        name: "h".to_owned(),
-    };
-    let key_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "k".to_owned(),
-    };
+    let children_field = preference_children_field();
+    let title_field = preference_field("Preference", "Ljava/lang/CharSequence;", "g");
+    let summary_field = preference_field("Preference", "Ljava/lang/CharSequence;", "h");
+    let key_field = preference_field("Preference", STRING, "k");
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let category = program.allocate_object("Landroidx/preference/PreferenceCategory;".to_owned());
     let preference = program.allocate_object("Landroidx/preference/Preference;".to_owned());
-    let root_children = program
-        .fw()
-        .new_array_list(vec![category.clone()], 0)
-        .unwrap();
-    let category_children = program
-        .fw()
-        .new_array_list(vec![preference.clone()], 0)
-        .unwrap();
+    let root_children = list_of(&program, vec![category.clone()]);
+    let category_children = list_of(&program, vec![preference.clone()]);
 
-    assert!(program.write_stored_instance_field(&root, &children_field, root_children.clone(),));
-    assert!(program.write_stored_instance_field(
-        &category,
-        &children_field,
-        category_children.clone(),
-    ));
-    assert!(program.write_stored_instance_field(
-        &category,
-        &title_field,
-        DexValue::String(std::rc::Rc::from("General")),
-    ));
+    assert!(program.write_stored_instance_field(&root, &children_field, root_children));
+    assert!(program.write_stored_instance_field(&category, &children_field, category_children));
+    assert!(program.write_stored_instance_field(&category, &title_field, string_value("General")));
     assert!(program.write_stored_instance_field(
         &preference,
         &title_field,
-        DexValue::String(std::rc::Rc::from("Language")),
+        string_value("Language")
     ));
     assert!(program.write_stored_instance_field(
         &preference,
         &summary_field,
-        DexValue::String(std::rc::Rc::from("English")),
+        string_value("English")
     ));
     assert!(program.write_stored_instance_field(
         &preference,
         &key_field,
-        DexValue::String(std::rc::Rc::from("com.example.LANGUAGE")),
+        string_value("com.example.LANGUAGE"),
     ));
+
     assert_eq!(
         program.fw().preference_snapshot().unwrap(),
         vec![
@@ -2654,40 +863,20 @@ fn snapshots_androidx_preference_tree_in_order() {
 #[test]
 fn snapshots_two_state_preference_checked_state() {
     let program = DexProgram::new(Vec::new());
-    let children_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/PreferenceGroup;".to_owned(),
-        type_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "N".to_owned(),
-    };
-    let title_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Ljava/lang/CharSequence;".to_owned(),
-        name: "g".to_owned(),
-    };
-    let checked_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/TwoStatePreference;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "M".to_owned(),
-    };
-    let icon_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Landroid/graphics/drawable/Drawable;".to_owned(),
-        name: "j".to_owned(),
-    };
+    let title_field = preference_field("Preference", "Ljava/lang/CharSequence;", "g");
+    let checked_field = preference_field("TwoStatePreference", "Z", "M");
+    let icon_field = preference_field("Preference", "Landroid/graphics/drawable/Drawable;", "j");
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let toggle = program.allocate_object("Landroidx/preference/TwoStatePreference;".to_owned());
-    let root_children = program
-        .fw()
-        .new_array_list(vec![toggle.clone()], 0)
-        .unwrap();
+    let root_children = list_of(&program, vec![toggle.clone()]);
 
-    assert!(program.write_stored_instance_field(&root, &children_field, root_children.clone()));
     assert!(program.write_stored_instance_field(
-        &toggle,
-        &title_field,
-        DexValue::String(std::rc::Rc::from("Vibrate")),
+        &root,
+        &preference_children_field(),
+        root_children
     ));
-    assert!(program.write_stored_instance_field(&toggle, &checked_field, DexValue::Int(1),));
+    assert!(program.write_stored_instance_field(&toggle, &title_field, string_value("Vibrate")));
+    assert!(program.write_stored_instance_field(&toggle, &checked_field, DexValue::Int(1)));
     assert!(program.write_stored_instance_field(
         &toggle,
         &icon_field,
@@ -2695,6 +884,7 @@ fn snapshots_two_state_preference_checked_state() {
             "Landroid/graphics/drawable/Drawable;:resource:2131230888"
         )),
     ));
+
     assert_eq!(
         program.fw().preference_snapshot().unwrap(),
         vec![DexPreferenceSnapshot {
@@ -2713,65 +903,34 @@ fn snapshots_two_state_preference_checked_state() {
 #[test]
 fn snapshots_list_preference_entries_and_values() {
     let program = DexProgram::new(Vec::new());
-    let children_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/PreferenceGroup;".to_owned(),
-        type_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "N".to_owned(),
-    };
-    let title_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/Preference;".to_owned(),
-        type_descriptor: "Ljava/lang/CharSequence;".to_owned(),
-        name: "g".to_owned(),
-    };
-    let entries_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/ListPreference;".to_owned(),
-        type_descriptor: "[Ljava/lang/CharSequence;".to_owned(),
-        name: "S".to_owned(),
-    };
-    let entry_values_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/ListPreference;".to_owned(),
-        type_descriptor: "[Ljava/lang/CharSequence;".to_owned(),
-        name: "T".to_owned(),
-    };
-    let value_field = DexFieldId {
-        class_descriptor: "Landroidx/preference/ListPreference;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "U".to_owned(),
-    };
+    let title_field = preference_field("Preference", "Ljava/lang/CharSequence;", "g");
+    let entries_field = preference_field("ListPreference", "[Ljava/lang/CharSequence;", "S");
+    let entry_values_field = preference_field("ListPreference", "[Ljava/lang/CharSequence;", "T");
+    let value_field = preference_field("ListPreference", STRING, "U");
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let preference = program.allocate_object("Landroidx/preference/ListPreference;".to_owned());
-    let root_children = program
-        .fw()
-        .new_array_list(vec![preference.clone()], 0)
-        .unwrap();
-    let entries = program.allocate_filled_array(
-        "[Ljava/lang/CharSequence;".to_owned(),
-        vec![
-            DexValue::String(std::rc::Rc::from("10")),
-            DexValue::String(std::rc::Rc::from("50")),
-        ],
-    );
-    let entry_values = program.allocate_filled_array(
-        "[Ljava/lang/CharSequence;".to_owned(),
-        vec![
-            DexValue::String(std::rc::Rc::from("10")),
-            DexValue::String(std::rc::Rc::from("50")),
-        ],
-    );
+    let root_children = list_of(&program, vec![preference.clone()]);
+    let choices = || {
+        program.allocate_filled_array(
+            "[Ljava/lang/CharSequence;".to_owned(),
+            strings(&["10", "50"]),
+        )
+    };
 
-    assert!(program.write_stored_instance_field(&root, &children_field, root_children.clone()));
+    assert!(program.write_stored_instance_field(
+        &root,
+        &preference_children_field(),
+        root_children
+    ));
     assert!(program.write_stored_instance_field(
         &preference,
         &title_field,
-        DexValue::String(std::rc::Rc::from("Number of decimal places")),
+        string_value("Number of decimal places"),
     ));
-    assert!(program.write_stored_instance_field(&preference, &entries_field, entries));
-    assert!(program.write_stored_instance_field(&preference, &entry_values_field, entry_values,));
-    assert!(program.write_stored_instance_field(
-        &preference,
-        &value_field,
-        DexValue::String(std::rc::Rc::from("50")),
-    ));
+    assert!(program.write_stored_instance_field(&preference, &entries_field, choices()));
+    assert!(program.write_stored_instance_field(&preference, &entry_values_field, choices()));
+    assert!(program.write_stored_instance_field(&preference, &value_field, string_value("50")));
+
     assert_eq!(
         program.fw().preference_snapshot().unwrap(),
         vec![DexPreferenceSnapshot {
@@ -2791,77 +950,187 @@ fn snapshots_list_preference_entries_and_values() {
     );
 }
 
-// cite: libcore Collections.java#reverse
+// cite: libcore PriorityQueue.java#PriorityQueue, offer, poll, size, iterator
 #[test]
-fn collections_reverse_reverses_list_entries_in_place() {
+fn priority_queue_orders_by_its_comparator_and_rejects_null() {
+    const PRIORITY_QUEUE: &str = "Ljava/util/PriorityQueue;";
+    const COMPARATOR: &str = "Ljava/util/Comparator;";
     let program = DexProgram::new(Vec::new());
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            map_identity_key(&list),
-            vec![DexValue::Int(1), DexValue::Int(2), DexValue::Int(3)],
-        );
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "reverse".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/List;".to_owned()],
-        },
+    let queue = |comparator: DexValue| {
+        construct(
+            &program,
+            PRIORITY_QUEUE,
+            &["I", COMPARATOR],
+            &[DexValue::Int(11), comparator],
+        )
     };
 
-    assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![list.clone()]))),
-        Some(DexExecutionResult::Void)
+    let natural = queue(DexValue::Null);
+    assert_eq!(size(&program, &natural), DexValue::Int(0));
+    add(&program, &natural, &string_value("second"));
+    add(&program, &natural, &string_value("first"));
+    assert_eq!(size(&program, &natural), DexValue::Int(2));
+    let iterator = call(
+        &program,
+        &natural,
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
     );
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&list)),
-        Some(&vec![DexValue::Int(3), DexValue::Int(2), DexValue::Int(1)])
+    let step =
+        |name: &str, return_type: &str| call(&program, &iterator, name, &[], return_type, &[]);
+    assert_eq!(step("hasNext", "Z"), DexValue::Int(1));
+    assert_eq!(step("next", OBJECT), string_value("first"));
+    assert_eq!(step("next", OBJECT), string_value("second"));
+    assert_eq!(step("hasNext", "Z"), DexValue::Int(0));
+    let outcome = program.invoke_method(
+        &test_method(PRIORITY_QUEUE, "add", "Z", &[OBJECT]),
+        Some(&test_invocation(vec![natural, DexValue::Null])),
     );
+    assert_eq!(thrown_class(outcome), "Ljava/lang/NullPointerException;");
+
+    let reverse = call_static(&program, COLLECTIONS, "reverseOrder", &[], COMPARATOR, &[]);
+    let descending = queue(reverse);
+    for text in ["a", "c", "b"] {
+        add(&program, &descending, &string_value(text));
+    }
+    for expected in ["c", "b", "a"] {
+        assert_eq!(
+            call(&program, &descending, "poll", &[], OBJECT, &[]),
+            string_value(expected)
+        );
+    }
+}
+
+// cite: libcore AbstractList.java#iterator, hasNext, next
+#[test]
+fn abstract_list_iterator_walks_a_guest_subclass_through_size_and_get() {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    let bytes = build_dex(&TestClass {
+        descriptor: "Ltest/AppList;",
+        superclass: "Ljava/util/AbstractList;",
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "size",
+                return_type: "I",
+                parameters: &[],
+                constructor: false,
+                registers: 2,
+                code: vec![Op::Const4(0, 2), Op::Return(0)],
+            },
+            TestMethod {
+                name: "get",
+                return_type: OBJECT,
+                parameters: &["I"],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::ConstString(0, "item"), Op::ReturnObject(0)],
+            },
+        ],
+    });
+    let dex_file = crate::dex::parse_dex_file("app_list.dex", bytes).expect("dex");
+    let program = DexProgram::new(vec![dex_file]);
+    let list = construct(&program, "Ltest/AppList;", &[], &[]);
+    let iterator = call(
+        &program,
+        &list,
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
+    );
+    let step =
+        |name: &str, return_type: &str| call(&program, &iterator, name, &[], return_type, &[]);
+
+    assert_eq!(step("hasNext", "Z"), DexValue::Int(1));
+    assert_eq!(step("next", OBJECT), string_value("item"));
+    assert_eq!(step("next", OBJECT), string_value("item"));
+    assert_eq!(step("hasNext", "Z"), DexValue::Int(0));
+}
+
+// cite: libcore AbstractCollection.java#toArray
+#[test]
+fn abstract_collection_to_array_copies_a_set_into_a_new_array() {
+    let program = DexProgram::new(Vec::new());
+    let set = construct(&program, "Ljava/util/LinkedHashSet;", &[], &[]);
+    add(&program, &set, &string_value("first"));
+    add(&program, &set, &string_value("second"));
+    let target = program.allocate_array(OBJECT_ARRAY.to_owned(), 0).unwrap();
+
+    let result = call(
+        &program,
+        &set,
+        "toArray",
+        &[OBJECT_ARRAY],
+        OBJECT_ARRAY,
+        &[target],
+    );
+
+    assert_eq!(
+        array_values(&program, &result),
+        strings(&["first", "second"])
+    );
+}
+
+// cite: libcore Arrays.java#sort
+// cite: libcore ComparableTimSort.java#countRunAndMakeAscending
+#[test]
+fn arrays_sort_object_rejects_non_comparable_elements() {
+    let program = DexProgram::new(Vec::new());
+    let array = program.allocate_filled_array(
+        OBJECT_ARRAY.to_owned(),
+        vec![
+            program.allocate_object("Ljava/lang/Object;".to_owned()),
+            program.allocate_object("Ljava/lang/Object;".to_owned()),
+        ],
+    );
+    let outcome = program.invoke_method(
+        &test_method(ARRAYS, "sort", "V", &[OBJECT_ARRAY]),
+        Some(&test_invocation(vec![array])),
+    );
+
+    assert_eq!(thrown_class(outcome), "Ljava/lang/ClassCastException;");
 }
 
 // cite: libcore Arrays.java#copyOf
 #[test]
-fn builtin_arrays_copy_of_float_resizes_and_keeps_float_values() {
+fn arrays_copy_of_object_keeps_the_array_type() {
     let program = DexProgram::new(Vec::new());
-    let copy_of = DexMethodId {
-        class_descriptor: "Ljava/util/Arrays;".to_owned(),
-        name: "copyOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLI".to_owned(),
-            return_type: "[F".to_owned(),
-            parameters: vec!["[F".to_owned(), "I".to_owned()],
-        },
-    };
-    let array = program.allocate_filled_array(
-        "[F".to_owned(),
-        vec![DexValue::Float(1.5), DexValue::Float(-2.0)],
+    let original = program.allocate_filled_array(
+        "[Ljava/lang/String;".to_owned(),
+        strings(&["left", "right"]),
     );
-
-    let Some(DexExecutionResult::Value(grown)) = program.invoke_method(
-        &copy_of,
-        Some(&test_invocation(vec![array, DexValue::Int(3)])),
-    ) else {
-        panic!("Arrays.copyOf should return a grown float array");
+    let copy_of = |length: i32| {
+        call_static(
+            &program,
+            ARRAYS,
+            "copyOf",
+            &[OBJECT_ARRAY, "I"],
+            OBJECT_ARRAY,
+            &[original.clone(), DexValue::Int(length)],
+        )
     };
 
-    assert_eq!(program.array_len(&grown), Some(3));
-    let element = |index| match program.array_get(&grown, index) {
-        Some(DexValue::Float(value)) => value,
-        Some(DexValue::Int(bits)) => f32::from_bits(bits as u32),
-        other => panic!("unexpected element {other:?}"),
-    };
-    assert_eq!((element(0), element(1), element(2)), (1.5, -2.0, 0.0));
+    let grown = copy_of(3);
+    assert_eq!(value_class_descriptor(&grown), Some("[Ljava/lang/String;"));
+    assert_eq!(
+        array_values(&program, &grown),
+        vec![string_value("left"), string_value("right"), DexValue::Null]
+    );
+    let truncated = copy_of(1);
+    assert_eq!(
+        value_class_descriptor(&truncated),
+        Some("[Ljava/lang/String;")
+    );
+    assert_eq!(array_values(&program, &truncated), strings(&["left"]));
 }

@@ -463,20 +463,6 @@ fn float_value_compare_field() -> DexFieldId {
     }
 }
 
-pub(crate) fn objects_require_non_null(invocation: &DexInvocation) -> Option<DexValue> {
-    if !matches!(invocation.arguments.len(), 1 | 2) {
-        return None;
-    }
-
-    let value = invocation.arguments.first()?;
-
-    match value {
-        DexValue::Null => None,
-        DexValue::Object(_) | DexValue::Reference(_) | DexValue::String(_) => Some(value.clone()),
-        DexValue::Uninitialized | DexValue::Int(_) | DexValue::Long(_) | DexValue::Float(_) => None,
-    }
-}
-
 pub(crate) fn locale_for_language_tag(invocation: &DexInvocation) -> Option<DexValue> {
     if invocation.arguments.len() != 1 {
         return None;

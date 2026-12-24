@@ -1,7 +1,6 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::helpers::dex_proto;
 use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
     primitives_impl as java_primitives, reflect_impl as reflection,
@@ -491,9 +490,6 @@ fn system_get_properties(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         return Ok(Some(DexExecutionResult::Value(properties)));
     }
     let vm = call.vm();
-    if vm.load_class(PROPERTIES).is_none() {
-        return Ok(None);
-    }
     let mut values = Vec::new();
     for key in BOOTSTRAP_PROPERTIES {
         values.push(((*key).to_owned(), system_property(call, key)?));
@@ -501,16 +497,7 @@ fn system_get_properties(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     for (key, value) in &call.app().system_properties {
         values.push((key.clone(), Some(value.clone())));
     }
-    let depth = call.depth() + 1;
-    let properties = call.alloc_object(PROPERTIES);
-    vm.dispatch_object_value_method(
-        &properties,
-        "<init>",
-        dex_proto("V", &[]),
-        Vec::new(),
-        "System.getProperties",
-        depth,
-    )?;
+    let properties = vm.new_java_object(PROPERTIES, &[], &[], call.depth())?;
     for (key, value) in values {
         if let Some(value) = value {
             set_property(call, &properties, &key, &value)?;
@@ -527,16 +514,13 @@ fn set_property(
     key: &str,
     value: &str,
 ) -> Result<DexValue> {
-    call.vm().dispatch_object_value_method(
+    call.vm().call_java_method(
         properties,
         "setProperty",
-        dex_proto(
-            "Ljava/lang/Object;",
-            &["Ljava/lang/String;", "Ljava/lang/String;"],
-        ),
-        vec![DexValue::String(key.into()), DexValue::String(value.into())],
-        "System.setProperty",
-        call.depth() + 1,
+        &["Ljava/lang/String;", "Ljava/lang/String;"],
+        "Ljava/lang/Object;",
+        &[DexValue::String(key.into()), DexValue::String(value.into())],
+        call.depth(),
     )
 }
 
@@ -569,13 +553,13 @@ fn system_log(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 // cite: frameworks-base ActivityThread.java#handleBindApplication
 pub(crate) fn system_property(call: &FrameworkCall<'_>, key: &str) -> Result<Option<String>> {
     if let Some(properties) = call.vm().read_stored_static_field(&properties_field()) {
-        let value = call.vm().dispatch_object_value_method(
+        let value = call.vm().call_java_method(
             &properties,
             "getProperty",
-            dex_proto("Ljava/lang/String;", &["Ljava/lang/String;"]),
-            vec![DexValue::String(key.into())],
-            "System.getProperty",
-            call.depth() + 1,
+            &["Ljava/lang/String;"],
+            "Ljava/lang/String;",
+            &[DexValue::String(key.into())],
+            call.depth(),
         )?;
         return Ok(call.vm().string_text(&value));
     }

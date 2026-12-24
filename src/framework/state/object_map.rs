@@ -72,16 +72,6 @@ impl<V> ObjectMap<V> {
     }
 
     #[inline]
-    pub(crate) fn get_id_mut(&mut self, id: u64) -> Option<&mut V> {
-        self.by_id.get_mut(&id)
-    }
-
-    #[inline]
-    pub(crate) fn contains_id(&self, id: u64) -> bool {
-        self.by_id.contains_key(&id)
-    }
-
-    #[inline]
     pub(crate) fn insert_id(&mut self, id: u64, val: V) -> Option<V> {
         self.by_id.insert(id, val)
     }
@@ -92,11 +82,6 @@ impl<V> ObjectMap<V> {
         V: Default,
     {
         self.by_id.entry(id).or_default()
-    }
-
-    #[inline]
-    pub(crate) fn entry_id_or_insert(&mut self, id: u64, default: V) -> &mut V {
-        self.by_id.entry(id).or_insert(default)
     }
 
     #[inline]

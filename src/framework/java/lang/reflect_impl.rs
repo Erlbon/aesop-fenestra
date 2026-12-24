@@ -2914,8 +2914,8 @@ impl dyn FrameworkVm + '_ {
         if !slot.holds_reference() {
             return None;
         }
-        let expected = atomic_reference_value(&invocation.arguments[4])?;
-        let next = atomic_reference_value(&invocation.arguments[5])?;
+        let expected = unsafe_reference_value(&invocation.arguments[4])?;
+        let next = unsafe_reference_value(&invocation.arguments[5])?;
         let current = self.unsafe_slot_read(&slot)?;
         if current != expected {
             return Some(0);
@@ -2929,7 +2929,7 @@ impl dyn FrameworkVm + '_ {
         if !slot.holds_reference() {
             return None;
         }
-        let value = atomic_reference_value(&invocation.arguments[4])?;
+        let value = unsafe_reference_value(&invocation.arguments[4])?;
         self.unsafe_slot_write(&slot, value).then_some(())
     }
 
@@ -2951,7 +2951,7 @@ impl dyn FrameworkVm + '_ {
         if !slot.holds_reference() {
             return None;
         }
-        let next = atomic_reference_value(&invocation.arguments[4])?;
+        let next = unsafe_reference_value(&invocation.arguments[4])?;
         let current = self.unsafe_slot_read(&slot)?;
         self.unsafe_slot_write(&slot, next).then_some(current)
     }
@@ -3016,7 +3016,7 @@ impl dyn FrameworkVm + '_ {
             UnsafeSlot::Array { target, index, .. } => self.read_array_value(target, *index),
         }?;
         if slot.holds_reference() {
-            Some(atomic_reference_value(&value).unwrap_or(value))
+            Some(unsafe_reference_value(&value).unwrap_or(value))
         } else {
             Some(value)
         }
@@ -3273,6 +3273,14 @@ impl dyn FrameworkVm + '_ {
         };
         self.unsafe_slot_write(&slot, DexValue::Long(current.wrapping_add(delta)))
             .then_some(current)
+    }
+}
+
+fn unsafe_reference_value(value: &DexValue) -> Option<DexValue> {
+    match value {
+        DexValue::Null | DexValue::Int(0) => Some(DexValue::Null),
+        DexValue::String(_) | DexValue::Object(_) | DexValue::Reference(_) => Some(value.clone()),
+        DexValue::Uninitialized | DexValue::Int(_) | DexValue::Long(_) | DexValue::Float(_) => None,
     }
 }
 
@@ -3616,10 +3624,6 @@ pub(crate) fn class_reference_descriptor_from_value(value: &DexValue) -> Option<
 pub(crate) fn object_get_class(invocation: &DexInvocation) -> Option<DexValue> {
     if invocation.arguments.len() != 1 {
         return None;
-    }
-
-    if invocation.arguments[0] == DexValue::Null {
-        return Some(DexValue::Null);
     }
 
     let descriptor = value_class_descriptor(&invocation.arguments[0])?;

@@ -509,9 +509,9 @@ fn attributes_key_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         }
         names.push(name);
     }
-    let set = call.alloc_object("Ljava/util/LinkedHashSet;");
-    let key = call.value_identity_key(&set);
-    call.collections_mut().list_entries.insert(key, names);
+    let set = call
+        .vm()
+        .new_java_collection("Ljava/util/LinkedHashSet;", names, call.depth())?;
     Ok(Some(DexExecutionResult::Value(set)))
 }
 

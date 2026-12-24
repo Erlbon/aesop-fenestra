@@ -600,7 +600,7 @@ fn builtin_object_get_class_supports_virtual_dispatch_descriptors() {
 }
 
 #[test]
-fn builtin_object_get_class_returns_null_for_null_receiver_until_exceptions_exist() {
+fn object_get_class_on_null_throws_null_pointer_exception() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
         class_descriptor: "Ljava/lang/Object;".to_owned(),
@@ -613,8 +613,8 @@ fn builtin_object_get_class_returns_null_for_null_receiver_until_exceptions_exis
     };
 
     assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
-        Some(DexExecutionResult::Value(DexValue::Null))
+        thrown_class(program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null])))),
+        "Ljava/lang/NullPointerException;"
     );
 }
 
@@ -1400,6 +1400,7 @@ fn builtin_modifier_predicates_check_standard_bits() {
     let program = DexProgram::new(Vec::new());
 
     for (name, flag) in [
+        ("isInterface", JAVA_ACC_INTERFACE),
         ("isAbstract", JAVA_ACC_ABSTRACT),
         ("isStatic", DEX_ACC_STATIC),
         ("isTransient", JAVA_ACC_TRANSIENT),
@@ -1506,7 +1507,7 @@ fn builtin_class_is_synthetic_and_annotation_read_dex_flags_and_leave_unknown_cl
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_method(&method, Some(&class_invocation("Ljava/util/List;"))),
+            program.invoke_method(&method, Some(&class_invocation("Lcom/example/Missing;"))),
             None
         );
     }
@@ -2281,78 +2282,61 @@ fn builtin_accessible_object_accessibility_methods_are_bootstrapped() {
 
 #[test]
 fn builtin_time_unit_to_millis_converts_reached_units() {
+    const TIME_UNIT: &str = "Ljava/util/concurrent/TimeUnit;";
     let program = DexProgram::new(Vec::new());
-    let to_millis = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "toMillis".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJ".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let to_nanos = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "toNanos".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJ".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-        DexValue::Long(3),
-        DexValue::Long(3),
-    ]);
+    let seconds = program
+        .fw()
+        .java_static_field(TIME_UNIT, "SECONDS", TIME_UNIT, 0)
+        .unwrap();
 
     assert_eq!(
-        program.invoke_method(&to_millis, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Long(3_000)))
+        call(
+            &program,
+            &seconds,
+            "toMillis",
+            &["J"],
+            "J",
+            &[DexValue::Long(3)]
+        ),
+        DexValue::Long(3_000)
     );
     assert_eq!(
-        program.invoke_method(&to_nanos, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Long(3_000_000_000)))
+        call(
+            &program,
+            &seconds,
+            "toNanos",
+            &["J"],
+            "J",
+            &[DexValue::Long(3)]
+        ),
+        DexValue::Long(3_000_000_000)
     );
 }
 
 #[test]
 fn builtin_time_unit_convert_converts_between_units() {
+    const TIME_UNIT: &str = "Ljava/util/concurrent/TimeUnit;";
     let program = DexProgram::new(Vec::new());
-    let convert = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "convert".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJL".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned(), "Ljava/util/concurrent/TimeUnit;".to_owned()],
-        },
+    let unit = |name: &str| {
+        program
+            .fw()
+            .java_static_field(TIME_UNIT, name, TIME_UNIT, 0)
+            .unwrap()
     };
-    let millis_from_seconds = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
-        )),
-        DexValue::Long(2),
-        DexValue::Long(2),
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-    ]);
-    let seconds_from_millis = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-        DexValue::Long(1_500),
-        DexValue::Long(1_500),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
-        )),
-    ]);
+    let (millis, seconds) = (unit("MILLISECONDS"), unit("SECONDS"));
+    let convert = |target: &DexValue, amount: i64, source: &DexValue| {
+        call(
+            &program,
+            target,
+            "convert",
+            &["J", TIME_UNIT],
+            "J",
+            &[DexValue::Long(amount), source.clone()],
+        )
+    };
 
-    assert_eq!(
-        program.invoke_method(&convert, Some(&millis_from_seconds)),
-        Some(DexExecutionResult::Value(DexValue::Long(2_000)))
-    );
-    assert_eq!(
-        program.invoke_method(&convert, Some(&seconds_from_millis)),
-        Some(DexExecutionResult::Value(DexValue::Long(1)))
-    );
+    assert_eq!(convert(&millis, 2, &seconds), DexValue::Long(2_000));
+    assert_eq!(convert(&seconds, 1_500, &millis), DexValue::Long(1));
 }
 
 // cite: libcore Class.java#getAnnotation

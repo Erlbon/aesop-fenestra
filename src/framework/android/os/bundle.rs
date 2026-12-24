@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
 use crate::framework::{
@@ -456,12 +454,13 @@ fn get_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 }
 
 fn key_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let keys = match call.invocation() {
-        Some(invocation) => call.vm().bundle_key_set(invocation, call.depth())?,
-        None => None,
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
     };
-    let value = keys.unwrap_or_else(|| DexValue::Reference(Rc::from("Ljava/util/Set;.empty")));
-    Ok(Some(DexExecutionResult::Value(value)))
+    Ok(call
+        .vm()
+        .bundle_key_set(invocation, call.depth())?
+        .map(DexExecutionResult::Value))
 }
 
 fn init_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

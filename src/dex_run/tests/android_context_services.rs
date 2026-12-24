@@ -1269,38 +1269,18 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         DexProgram::with_guest_filesystem(Vec::new(), "com.example", data_dir.clone(), shared_dir)
             .expect("program should load guest filesystem");
 
-    let uuid_init = DexMethodId {
-        class_descriptor: "Ljava/util/UUID;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned(), "J".to_owned()],
-        },
-    };
-    let uuid_obj = program.allocate_object("Ljava/util/UUID;".to_owned());
-    program.invoke_method(
-        &uuid_init,
-        Some(&test_invocation(vec![
-            uuid_obj.clone(),
+    let uuid = construct(
+        &program,
+        "Ljava/util/UUID;",
+        &["J", "J"],
+        &[
             DexValue::Long(0x0123_4567_89ab_cdef_u64 as i64),
             DexValue::Long(0xfedc_ba98_7654_3210_u64 as i64),
-        ])),
+        ],
     );
-    let string_value_of = DexMethodId {
-        class_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "valueOf".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
     assert_eq!(
-        program.invoke_method(&string_value_of, Some(&test_invocation(vec![uuid_obj]))),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("01234567-89ab-cdef-fedc-ba9876543210")
-        )))
+        text(&program, &uuid),
+        "01234567-89ab-cdef-fedc-ba9876543210"
     );
 
     let create_format = DexMethodId {

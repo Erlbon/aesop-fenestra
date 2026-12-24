@@ -530,56 +530,44 @@ fn android_opengl_matrix_operations_match_aosp_column_major_contract() {
 
 #[test]
 fn reentrant_lock_condition_parks_background_thread_and_unparks_on_signal_all() {
-    // cite: libcore ReentrantLock.java#newCondition
+    // cite: libcore ReentrantLock.java#newCondition, lock, unlock
     // cite: libcore AbstractQueuedSynchronizer.java#await, signalAll
     let program = DexProgram::new(Vec::new());
-    let lock = program.allocate_object("Ljava/util/concurrent/locks/ReentrantLock;".to_owned());
-    program.invoke_method(
-        &contract_method(
-            "Ljava/util/concurrent/locks/ReentrantLock;",
-            "<init>",
-            "V",
-            &[],
-        ),
-        Some(&test_invocation(vec![lock.clone()])),
+    let lock = construct(
+        &program,
+        "Ljava/util/concurrent/locks/ReentrantLock;",
+        &[],
+        &[],
     );
-    let Some(DexExecutionResult::Value(cond)) = program.invoke_method(
-        &contract_method(
-            "Ljava/util/concurrent/locks/ReentrantLock;",
-            "newCondition",
-            "Ljava/util/concurrent/locks/Condition;",
-            &[],
-        ),
-        Some(&test_invocation(vec![lock])),
-    ) else {
-        panic!("newCondition failed");
-    };
+    let condition = call(
+        &program,
+        &lock,
+        "newCondition",
+        &[],
+        "Ljava/util/concurrent/locks/Condition;",
+        &[],
+    );
 
     let bg_thread = program.allocate_object("Ljava/lang/Thread;".to_owned());
     let result = program.with_current_guest_thread(bg_thread.clone(), || {
+        call(&program, &lock, "lock", &[], "V", &[]);
         program.invoke_method(
             &contract_method("Ljava/util/concurrent/locks/Condition;", "await", "V", &[]),
-            Some(&test_invocation(vec![cond.clone()])),
+            Some(&test_invocation(vec![condition.clone()])),
         )
     });
-    assert!(matches!(result, Some(DexExecutionResult::Parked(_))));
-    if let Some(DexExecutionResult::Parked(execution)) = result {
-        assert!(program
-            .runtime
-            .store_parked_thread(&bg_thread, execution)
-            .is_some());
-    }
+    let Some(DexExecutionResult::Parked(execution)) = result else {
+        panic!("await should park, got {result:?}");
+    };
+    assert!(program
+        .runtime
+        .store_parked_thread(&bg_thread, execution)
+        .is_some());
     assert!(program.runtime.is_thread_parked(&bg_thread));
 
-    program.invoke_method(
-        &contract_method(
-            "Ljava/util/concurrent/locks/Condition;",
-            "signalAll",
-            "V",
-            &[],
-        ),
-        Some(&test_invocation(vec![cond])),
-    );
+    call(&program, &lock, "lock", &[], "V", &[]);
+    call(&program, &condition, "signalAll", &[], "V", &[]);
+    call(&program, &lock, "unlock", &[], "V", &[]);
     assert!(!program.runtime.is_thread_parked(&bg_thread));
 }
 
@@ -604,7 +592,7 @@ fn hash_map_matches_constructed_byte_array_string_with_string_literal() {
         ])),
     );
 
-    let map = program.allocate_object("Ljava/util/HashMap;".to_owned());
+    let map = construct(&program, "Ljava/util/HashMap;", &[], &[]);
     program.invoke_method(
         &contract_method(
             "Ljava/util/HashMap;",
@@ -1039,8 +1027,12 @@ fn synchronizers_and_rwlock_honor_counts_parking_and_identity() {
         Some(DexExecutionResult::Int(1))
     );
 
-    let rwl =
-        program.allocate_object("Ljava/util/concurrent/locks/ReentrantReadWriteLock;".to_owned());
+    let rwl = construct(
+        &program,
+        "Ljava/util/concurrent/locks/ReentrantReadWriteLock;",
+        &[],
+        &[],
+    );
     let r1 = program.invoke_method(
         &contract_method(
             "Ljava/util/concurrent/locks/ReentrantReadWriteLock;",

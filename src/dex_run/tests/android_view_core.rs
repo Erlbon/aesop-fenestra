@@ -12406,7 +12406,7 @@ fn aosp_intent_long_and_serializable_extras_and_activity_intent_roundtrip() {
 fn libcore_queue_remove_pops_head_and_throws_when_empty() {
     // cite: libcore Queue.java#remove
     let program = DexProgram::new(Vec::new());
-    let queue = program.allocate_object("Ljava/util/ArrayDeque;".to_owned());
+    let queue = construct(&program, "Ljava/util/ArrayDeque;", &[], &[]);
     let invoke = |class: &str, name: &str, ret: &str, params: Vec<&str>, args: Vec<DexValue>| {
         let shorty = std::iter::once(ret.chars().next().unwrap())
             .chain(params.iter().map(|p| p.chars().next().unwrap()))

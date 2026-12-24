@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::text::date_format::read_date_millis;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 // cite: frameworks-base DateFormat.java#DateFormat, is24HourFormat, getBestDateTimePattern, format
@@ -104,16 +105,10 @@ fn format_date(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     let Some(pattern) = call.char_sequence_text(format_arg) else {
         return Ok(None);
     };
-    let millis = call
-        .read_field(
-            date_arg,
-            &crate::framework::java::text::date_format::date_millis_field(),
-        )
-        .and_then(|v| match v {
-            DexValue::Long(ms) => Some(ms),
-            _ => None,
-        })
-        .unwrap_or(0);
+    let millis = match read_date_millis(call, date_arg)? {
+        Ok(millis) => millis,
+        Err(thrown) => return Ok(Some(thrown)),
+    };
     let formatted = format_epoch_millis(&pattern, millis);
     Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
         formatted,

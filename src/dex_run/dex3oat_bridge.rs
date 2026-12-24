@@ -193,20 +193,8 @@ impl<'a> Dex3oatBridge<'a> {
             let params: &[String] = &id.proto.parameters;
             let ret = id.proto.return_type.as_str();
             let found = match (id.class_descriptor.as_str(), id.name.as_str(), ret) {
-                (
-                    "Ljava/lang/Object;"
-                    | "Ljava/util/HashMap;"
-                    | "Ljava/util/AbstractMap;"
-                    | "Ljava/util/AbstractCollection;"
-                    | "Ljava/util/AbstractList;"
-                    | "Ljava/util/AbstractSet;",
-                    "<init>",
-                    "V",
-                ) if params.is_empty() && *dex_kind == crate::dex3oat::wir::InvokeKind::Direct => {
-                    Some(NativeIntrinsic::NoopVoid)
-                }
-                ("Ljava/util/concurrent/locks/ReentrantLock;", "<init>", "V")
-                    if (params.is_empty() || (params.len() == 1 && params[0] == "Z"))
+                ("Ljava/lang/Object;", "<init>", "V")
+                    if params.is_empty()
                         && *dex_kind == crate::dex3oat::wir::InvokeKind::Direct =>
                 {
                     Some(NativeIntrinsic::NoopVoid)
@@ -216,15 +204,6 @@ impl<'a> Dex3oatBridge<'a> {
                         && *dex_kind == crate::dex3oat::wir::InvokeKind::Static =>
                 {
                     Some(NativeIntrinsic::ConstZero)
-                }
-                ("Ljava/util/Objects;", "requireNonNull", "Ljava/lang/Object;")
-                    if *dex_kind == crate::dex3oat::wir::InvokeKind::Static
-                        && ((params.len() == 1 && params[0] == "Ljava/lang/Object;")
-                            || (params.len() == 2
-                                && params[0] == "Ljava/lang/Object;"
-                                && params[1] == "Ljava/lang/String;")) =>
-                {
-                    Some(NativeIntrinsic::RequireNonNull)
                 }
                 ("Ljava/lang/Float;", "floatToRawIntBits", "I")
                     if params.len() == 1 && params[0] == "F" =>
@@ -536,8 +515,6 @@ impl<'a> Dex3oatBridge<'a> {
                     | "Ljava/lang/Class;"
                     | "Ljava/lang/Math;"
                     | "Ljava/lang/System;"
-                    | "Ljava/util/Arrays;"
-                    | "Ljava/util/Collections;"
             ),
         }
     }

@@ -1211,7 +1211,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
                 DexValue::String(std::rc::Rc::from("System default")),
             ]))
         ),
-        Some(DexExecutionResult::Int(2))
+        Some(DexExecutionResult::Value(DexValue::Int(2)))
     );
 
     let list_view = program.allocate_object("Landroid/widget/ListView;".to_owned());
