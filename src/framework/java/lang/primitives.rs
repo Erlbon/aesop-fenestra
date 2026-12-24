@@ -53,6 +53,17 @@ const BOOLEAN_METHODS: &[MethodSpec] = &[
         proto: "()Z",
         handler: boolean_boolean_value,
     },
+    // cite: libcore Boolean.java#compareTo, compare
+    MethodSpec {
+        name: "compareTo",
+        proto: "(Ljava/lang/Boolean;)I",
+        handler: boolean_compare_to,
+    },
+    MethodSpec {
+        name: "compareTo",
+        proto: "(Ljava/lang/Object;)I",
+        handler: boolean_compare_to,
+    },
     // cite: libcore Boolean.java#toString
     MethodSpec {
         name: "toString",
@@ -636,6 +647,30 @@ fn boolean_boolean_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     };
     Ok(match call.read_field(receiver, &boolean_value_field()) {
         Some(DexValue::Int(value)) => Some(DexExecutionResult::Int(value)),
+        _ => None,
+    })
+}
+
+fn boolean_compare_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [left, right] = invocation.arguments.as_slice() else {
+        return Ok(None);
+    };
+    let value_of = |value: &DexValue| {
+        let mut unbox = invocation.clone();
+        unbox.arguments.truncate(1);
+        unbox.arguments[0] = value.clone();
+        java_primitives::boolean_boolean_value(&unbox).or_else(|| {
+            match call.read_field(value, &boolean_value_field()) {
+                Some(DexValue::Int(value)) => Some(value),
+                _ => None,
+            }
+        })
+    };
+    Ok(match (value_of(left), value_of(right)) {
+        (Some(left), Some(right)) => Some(DexExecutionResult::Int((left - right).signum())),
         _ => None,
     })
 }

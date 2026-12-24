@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::media::noop_void;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -294,6 +295,30 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getResources",
                 proto: "()Landroid/content/res/Resources;",
                 handler: get_resources,
+            },
+            // cite: frameworks-base Context.java#isRestricted
+            MethodSpec {
+                name: "isRestricted",
+                proto: "()Z",
+                handler: return_zero,
+            },
+            // cite: frameworks-base Context.java#getDeviceId, DEVICE_ID_DEFAULT
+            MethodSpec {
+                name: "getDeviceId",
+                proto: "()I",
+                handler: return_zero,
+            },
+            // cite: frameworks-base Context.java#registerDeviceIdChangeListener
+            MethodSpec {
+                name: "registerDeviceIdChangeListener",
+                proto: "(Ljava/util/concurrent/Executor;Ljava/util/function/IntConsumer;)V",
+                handler: noop_void,
+            },
+            // cite: frameworks-base Context.java#unregisterDeviceIdChangeListener
+            MethodSpec {
+                name: "unregisterDeviceIdChangeListener",
+                proto: "(Ljava/util/function/IntConsumer;)V",
+                handler: noop_void,
             },
             // cite: frameworks-base Context.java#getAssets
             MethodSpec {
@@ -873,6 +898,10 @@ fn get_system_service_by_class(call: &mut FrameworkCall<'_>) -> Result<Option<De
         .vm()
         .context_system_service_for_class(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(0)))
 }
 
 // cite: frameworks-base Context.java#getSystemServiceName

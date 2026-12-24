@@ -108,6 +108,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Z)V",
                 handler: noop_void,
             },
+            // cite: frameworks-base SurfaceView.java#getSurfaceFrame, mSurfaceFrame
+            MethodSpec {
+                name: "getSurfaceFrame",
+                proto: "()Landroid/graphics/Rect;",
+                handler: get_surface_frame,
+            },
             MethodSpec {
                 name: "getSurface",
                 proto: "()Landroid/view/Surface;",
@@ -155,6 +161,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "release",
                 proto: "()V",
+                handler: noop_void,
+            },
+            // cite: frameworks-base Surface.java#setFrameRate
+            MethodSpec {
+                name: "setFrameRate",
+                proto: "(FI)V",
                 handler: noop_void,
             },
         ],
@@ -257,4 +269,37 @@ fn get_surface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from(format!("Landroid/view/Surface;:{key}")),
     ))))
+}
+
+fn get_surface_frame(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(key) = holder_key(call.arg(0)) else {
+        return Ok(None);
+    };
+    let Some(view) = call
+        .vm()
+        .framework()
+        .gles
+        .borrow()
+        .surface_holders
+        .get(key)
+        .map(|holder| holder.view.clone())
+    else {
+        return Ok(None);
+    };
+    let bound = |name| call.vm().read_view_bound(&view, name);
+    let rect = call.alloc_object("Landroid/graphics/Rect;");
+    for (name, value) in [
+        ("left", 0),
+        ("top", 0),
+        ("right", bound("right") - bound("left")),
+        ("bottom", bound("bottom") - bound("top")),
+    ] {
+        let field = crate::dex::DexFieldId {
+            class_descriptor: "Landroid/graphics/Rect;".to_owned(),
+            name: name.to_owned(),
+            type_descriptor: "I".to_owned(),
+        };
+        call.write_field(&rect, &field, DexValue::Int(value));
+    }
+    Ok(Some(DexExecutionResult::Value(rect)))
 }

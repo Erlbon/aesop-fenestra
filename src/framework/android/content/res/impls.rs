@@ -3311,6 +3311,10 @@ pub(crate) fn context_system_service(invocation: &DexInvocation) -> Option<DexVa
     let DexValue::String(service_name) = &invocation.arguments[1] else {
         return None;
     };
+    // cite: frameworks-base SystemServiceRegistry.java#MediaMetricsManager, getServiceOrThrow
+    if service_name.as_ref() == "media_metrics" {
+        return Some(DexValue::Null);
+    }
     let class_descriptor = system_service_runtime_descriptor(service_name)
         .unwrap_or("Landroid/content/SystemService;");
 
@@ -3335,7 +3339,7 @@ pub(crate) fn context_system_service_by_class(invocation: &DexInvocation) -> Opt
     ))))
 }
 
-// cite: frameworks-base SystemServiceRegistry.java#ACCESSIBILITY_SERVICE, AccessibilityManager, ACTIVITY_SERVICE, ActivityManager, APP_OPS_SERVICE, AppOpsManager, AUDIO_SERVICE, AudioManager, AUTOFILL_MANAGER_SERVICE, AutofillManager, CLIPBOARD_SERVICE, ClipboardManager, INPUT_METHOD_SERVICE, InputMethodManager, LAYOUT_INFLATER_SERVICE, LayoutInflater, LOCATION_SERVICE, LocationManager, NOTIFICATION_SERVICE, NotificationManager, SENSOR_SERVICE, SensorManager, UI_MODE_SERVICE, UiModeManager, VIBRATOR_MANAGER_SERVICE, VibratorManager, SystemVibratorManager, WINDOW_SERVICE, WindowManager, WindowManagerImpl
+// cite: frameworks-base SystemServiceRegistry.java#ACCESSIBILITY_SERVICE, AccessibilityManager, ACTIVITY_SERVICE, ActivityManager, APP_OPS_SERVICE, AppOpsManager, AUDIO_SERVICE, AudioManager, AUTOFILL_MANAGER_SERVICE, AutofillManager, CAPTIONING_SERVICE, CaptioningManager, CLIPBOARD_SERVICE, ClipboardManager, INPUT_METHOD_SERVICE, InputMethodManager, LAYOUT_INFLATER_SERVICE, LayoutInflater, LOCATION_SERVICE, LocationManager, NOTIFICATION_SERVICE, NotificationManager, SENSOR_SERVICE, SensorManager, UI_MODE_SERVICE, UiModeManager, VIBRATOR_MANAGER_SERVICE, VibratorManager, SystemVibratorManager, WINDOW_SERVICE, WindowManager, WindowManagerImpl
 // cite: frameworks-base Context.java#getSystemService, ACTIVITY_SERVICE, AUDIO_SERVICE, CONNECTIVITY_SERVICE, LOCATION_SERVICE, NOTIFICATION_SERVICE, SENSOR_SERVICE, TELEPHONY_SERVICE
 fn system_service_runtime_descriptor(service_name: &str) -> Option<&'static str> {
     match service_name {
@@ -3343,6 +3347,7 @@ fn system_service_runtime_descriptor(service_name: &str) -> Option<&'static str>
         "activity" => Some("Landroid/app/ActivityManager;"),
         "appops" => Some("Landroid/app/AppOpsManager;"),
         "audio" => Some("Landroid/media/AudioManager;"),
+        "captioning" => Some("Landroid/view/accessibility/CaptioningManager;"),
         "autofill" => Some("Landroid/view/autofill/AutofillManager;"),
         "clipboard" => Some("Landroid/content/ClipboardManager;"),
         "connectivity" => Some("Landroid/net/ConnectivityManager;"),
@@ -3371,6 +3376,7 @@ pub(crate) fn system_service_name_for_class(class_descriptor: &str) -> Option<&'
         "Landroid/app/ActivityManager;" => Some("activity"),
         "Landroid/app/AppOpsManager;" => Some("appops"),
         "Landroid/media/AudioManager;" => Some("audio"),
+        "Landroid/view/accessibility/CaptioningManager;" => Some("captioning"),
         "Landroid/content/ClipboardManager;" | "Landroid/text/ClipboardManager;" => {
             Some("clipboard")
         }
@@ -4226,6 +4232,12 @@ fn xml_string_int(value: &str) -> Option<i32> {
 
 fn android_framework_attr_name(resource_id: u32) -> Option<&'static str> {
     match resource_id {
+        // cite: frameworks-base public-final.xml#font, fontWeight, fontStyle, ttcIndex, fontVariationSettings
+        0x01010532 => Some("font"),
+        0x01010533 => Some("fontWeight"),
+        0x0101053f => Some("fontStyle"),
+        0x0101056f => Some("ttcIndex"),
+        0x01010570 => Some("fontVariationSettings"),
         // cite: frameworks-base public-final.xml#gravity
         16842927 => Some("gravity"),
         16843093 => Some("height"),

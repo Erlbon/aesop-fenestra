@@ -25,6 +25,7 @@ use crate::dex_interpreter::{
 use crate::error::{FenestraError, Result};
 use crate::external_storage::ExternalStoragePolicy;
 use crate::framework::android::app::service::ServiceBindOutcome;
+use crate::framework::android::os::handler::{handler_callback_field, looper_thread_field};
 use crate::input::InputKey;
 use crate::manifest;
 use crate::resource_table::{self, ResourceFile, ResourceTable, ResourceValue};
@@ -3503,7 +3504,7 @@ impl DexProgram {
                 );
                 {
                     let _span = trace::span("runtime", "dispatch Handler.post callback");
-                    self.dispatch_runnable(&post.runnable, "Handler.post", depth + 1)?;
+                    self.dispatch_handler_post(&post, depth + 1)?;
                 }
                 dispatched += 1;
             }
@@ -3758,6 +3759,7 @@ impl DexProgram {
             }
         }
 
+        self.fw().thread_terminated(thread);
         Ok(())
     }
 
@@ -3767,6 +3769,9 @@ impl DexProgram {
         result: DexExecutionResult,
         class_descriptor: &str,
     ) -> Result<()> {
+        if !matches!(result, DexExecutionResult::Parked(_)) {
+            self.fw().thread_terminated(thread);
+        }
         match result {
             DexExecutionResult::Void => {
                 self.runtime
@@ -3829,6 +3834,10 @@ impl DexProgram {
             return self.future_task_run(runnable, depth);
         }
 
+        if value_class_descriptor(runnable) == Some("Landroid/os/Message;") {
+            return self.dispatch_handler_message(runnable, depth);
+        }
+
         self.dispatch_object_void_method(
             runnable,
             "run",
@@ -3841,6 +3850,126 @@ impl DexProgram {
             context,
             depth,
         )
+    }
+
+    fn handler_thread_of(&self, handler_key: &str) -> Option<DexValue> {
+        let looper = self
+            .runtime
+            .vm
+            .borrow()
+            .handler_loopers
+            .get(handler_key)
+            .cloned()?;
+        self.read_stored_instance_field(&looper, &looper_thread_field())
+    }
+
+    fn dispatch_handler_post(&self, post: &HandlerPost, depth: usize) -> Result<()> {
+        let dispatch = || self.dispatch_runnable(&post.runnable, "Handler.post", depth);
+        match self.handler_thread_of(&post.handler_key) {
+            Some(thread) => self.with_current_guest_thread(thread, dispatch),
+            None => dispatch(),
+        }
+    }
+
+    // cite: libcore Object.java#wait
+    // cite: frameworks-base Looper.java#loop
+    pub(super) fn run_while_looper_waits(&self, millis: Option<i64>, depth: usize) -> Result<()> {
+        self.pump_pending_started_threads(depth)?;
+        let current = self.runtime.vm.borrow().current_guest_thread.clone();
+        let now = self.runtime.vm.borrow().main_thread_uptime_millis;
+        let queued: Vec<HandlerPost> = self.runtime.vm.borrow().handler_posts.clone();
+        let mut others: Vec<HandlerPost> = queued
+            .into_iter()
+            .filter(|post| {
+                self.handler_thread_of(&post.handler_key)
+                    .is_some_and(|thread| thread != current)
+            })
+            .collect();
+        others.sort_by_key(|post| (post.due_time_millis, post.sequence));
+        let next_due = others.first().map(|post| post.due_time_millis);
+        others.retain(|post| post.due_time_millis <= now);
+        for post in &others {
+            let removed = {
+                let mut vm = self.runtime.vm.borrow_mut();
+                let before = vm.handler_posts.len();
+                vm.handler_posts
+                    .retain(|queued| queued.sequence != post.sequence);
+                vm.handler_posts.len() != before
+            };
+            if removed {
+                self.dispatch_handler_post(post, depth + 1)?;
+            }
+        }
+        if others.is_empty() {
+            let timeout = millis.filter(|&millis| millis > 0);
+            let until_due = next_due.map(|due| due.saturating_sub(now));
+            if let Some(step) = timeout.into_iter().chain(until_due).min() {
+                let step = step.max(1);
+                std::thread::sleep(std::time::Duration::from_millis(step as u64));
+                let mut vm = self.runtime.vm.borrow_mut();
+                vm.main_thread_uptime_millis = vm.main_thread_uptime_millis.max(now + step);
+            }
+        }
+        Ok(())
+    }
+
+    // cite: frameworks-base Handler.java#dispatchMessage, handleCallback, handleMessage
+    fn dispatch_handler_message(&self, message: &DexValue, depth: usize) -> Result<()> {
+        if let Some(callback) =
+            self.read_stored_instance_field(message, &message_object_field("callback"))
+        {
+            if !matches!(callback, DexValue::Null | DexValue::Int(0)) {
+                return self.dispatch_runnable(&callback, "Message callback", depth + 1);
+            }
+        }
+        let Some(target) =
+            self.read_stored_instance_field(message, &message_handler_field("target"))
+        else {
+            return Ok(());
+        };
+        if let Some(callback) = self.read_stored_instance_field(&target, &handler_callback_field())
+        {
+            if self.handle_message(&callback, "Z", message, depth)? == Some(DexValue::Int(1)) {
+                return Ok(());
+            }
+        }
+        self.handle_message(&target, "V", message, depth)?;
+        Ok(())
+    }
+
+    fn handle_message(
+        &self,
+        receiver: &DexValue,
+        return_type: &str,
+        message: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        let Some(class_descriptor) = value_class_descriptor(receiver) else {
+            return Ok(None);
+        };
+        let method = DexMethodId {
+            class_descriptor: class_descriptor.to_owned(),
+            name: "handleMessage".to_owned(),
+            proto: dex::DexProto {
+                shorty: format!("{return_type}L"),
+                return_type: return_type.to_owned(),
+                parameters: vec!["Landroid/os/Message;".to_owned()],
+            },
+        };
+        let Some(resolved) =
+            self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+        else {
+            return Ok(None);
+        };
+        let arguments = [receiver.clone(), message.clone()];
+        match self.execute_method(None, &resolved, Some(&arguments), depth + 1)? {
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                "Handler.handleMessage threw uncaught {}",
+                self.describe_uncaught_throw(&exception)
+            ))),
+            DexExecutionResult::Int(value) => Ok(Some(DexValue::Int(value))),
+            _ => Ok(None),
+        }
     }
 
     pub(in crate::dex_run) fn future_task_run_invocation(

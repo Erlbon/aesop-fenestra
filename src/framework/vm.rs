@@ -180,6 +180,8 @@ pub(crate) trait FrameworkVm {
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>);
     fn set_handler_looper(&self, handler_key: String, looper: DexValue);
     fn vm_handler_looper(&self, handler_key: &str) -> Option<DexValue>;
+    fn queued_handler_runnables(&self, handler_key: &str) -> Vec<DexValue>;
+    fn wait_on_looper_thread(&self, millis: Option<i64>, depth: usize) -> Result<()>;
     fn post_main_thread_activity_launch(
         &self,
         class_descriptor: String,

@@ -276,3 +276,37 @@ fn main_loop_drives_a_view_property_animator() {
         DexExecutionResult::Value(DexValue::Float(0.0))
     );
 }
+
+// cite: frameworks-base AnimatorSet.java#start, play, updateAnimatorsDuration
+#[test]
+fn animator_set_runs_its_animators_together_for_its_own_duration() {
+    let program = DexProgram::new(Vec::new());
+    let set = object(95, "Landroid/animation/AnimatorSet;");
+    let animator = float_animator(&program);
+    let class = "Landroid/animation/AnimatorSet;";
+    call(&program, class, "<init>", "V", &[], vec![set.clone()]);
+    call(
+        &program,
+        class,
+        "play",
+        "Landroid/animation/AnimatorSet$Builder;",
+        &[ANIMATOR],
+        vec![set.clone(), animator.clone()],
+    );
+    call(
+        &program,
+        class,
+        "setDuration",
+        class,
+        &["J"],
+        vec![set.clone(), DexValue::Long(100), DexValue::Long(100)],
+    );
+    call(&program, ANIMATOR, "start", "V", &[], vec![set.clone()]);
+    assert_eq!(is_running(&program, &animator), DexExecutionResult::Int(1));
+
+    frame(&program, ANIMATOR, &animator, 1000);
+    frame(&program, ANIMATOR, &animator, 1100);
+    assert_eq!(animated_value(&program, &animator), boxed_float(10.0));
+    frame(&program, ANIMATOR, &set, 1100);
+    assert_eq!(is_running(&program, &set), DexExecutionResult::Int(0));
+}

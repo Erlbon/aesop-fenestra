@@ -803,6 +803,19 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         }
     }
 
+    fn queued_handler_runnables(&self, handler_key: &str) -> Vec<DexValue> {
+        let vm = self.runtime.vm.borrow();
+        vm.handler_posts
+            .iter()
+            .filter(|post| post.handler_key == handler_key)
+            .map(|post| post.runnable.clone())
+            .collect()
+    }
+
+    fn wait_on_looper_thread(&self, millis: Option<i64>, depth: usize) -> Result<()> {
+        self.run_while_looper_waits(millis, depth)
+    }
+
     fn set_handler_looper(&self, handler_key: String, looper: DexValue) {
         self.runtime
             .vm

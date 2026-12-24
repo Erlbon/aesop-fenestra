@@ -5822,7 +5822,7 @@ impl dyn FrameworkVm + '_ {
         &self,
         invocation: &A,
     ) -> Result<Option<()>> {
-        if !matches!(invocation.argument_count(), 1 | 2) {
+        if !matches!(invocation.argument_count(), 1..=3) {
             return Ok(None);
         }
 
@@ -5833,7 +5833,7 @@ impl dyn FrameworkVm + '_ {
             return Ok(None);
         }
 
-        let seed = if invocation.argument_count() == 2 {
+        let seed = if invocation.argument_count() > 1 {
             let Some(value) = invocation.argument_value(1)? else {
                 return Ok(None);
             };

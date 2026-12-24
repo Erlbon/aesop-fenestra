@@ -5,6 +5,9 @@ use crate::dex_interpreter::DexValue;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AnimatorKind {
     Value,
+    Set {
+        children: Vec<DexValue>,
+    },
     Object {
         target: DexValue,
         property: String,

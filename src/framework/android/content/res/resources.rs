@@ -46,6 +46,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: get_assets,
             },
             // cite: frameworks-base Resources.java#openRawResource
+            // cite: frameworks-base Resources.java#obtainAttributes
+            MethodSpec {
+                name: "obtainAttributes",
+                proto: "(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;",
+                handler: obtain_attributes,
+            },
             MethodSpec {
                 name: "openRawResource",
                 proto: "(I)Ljava/io/InputStream;",
@@ -324,6 +330,19 @@ fn get_system(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
 fn get_assets(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Landroid/content/res/AssetManager;.bootstrap"),
+    ))))
+}
+
+fn obtain_attributes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_resources, attrs, styleable]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from(format!(
+            "Landroid/content/res/TypedArray;:{}:{}",
+            call.value_identity_key(attrs),
+            call.value_identity_key(styleable),
+        )),
     ))))
 }
 

@@ -1380,6 +1380,21 @@ impl dyn FrameworkVm + '_ {
             return Some(self.create_handler_for_looper(looper));
         }
 
+        // cite: frameworks-base ValueAnimator.java#setDurationScale
+        if class_descriptor == "Landroid/animation/ValueAnimator;"
+            && method_name == "setDurationScale"
+        {
+            let arguments = self.reflect_method_argument_values(&invocation.arguments[2])?;
+            let [scale] = arguments.as_slice() else {
+                return None;
+            };
+            let unbox = DexInvocation {
+                arguments: smallvec::smallvec![scale.clone()],
+                ..invocation.clone()
+            };
+            return (self.float_float_value(&unbox)? == 1.0).then_some(DexValue::Null);
+        }
+
         if class_descriptor == "Ljava/lang/Class;" && method_name == "isRecord" {
             let _target_class = class_reference_descriptor_from_value(&invocation.arguments[1])?;
             let arguments = self.reflect_method_argument_values(&invocation.arguments[2])?;

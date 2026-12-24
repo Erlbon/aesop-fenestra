@@ -1,4 +1,4 @@
-use crate::dex_interpreter::DexExecutionResult;
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_INTERFACE, ACC_PUBLIC};
 
@@ -32,6 +32,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Ljava/lang/String;",
             handler: get_name,
         },
+        // cite: libcore XmlPullParser.java#require
+        MethodSpec {
+            name: "require",
+            proto: "(ILjava/lang/String;Ljava/lang/String;)V",
+            handler: require,
+        },
         MethodSpec {
             name: "getDepth",
             proto: "()I",
@@ -44,6 +50,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
     ],
 }];
+
+// a namespace to check is left unsupported: the parser keeps none
+fn require(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [_, DexValue::Int(expected), DexValue::Null | DexValue::Int(0), name] =
+        invocation.arguments.as_slice()
+    else {
+        return Ok(None);
+    };
+    let mut receiver = invocation.clone();
+    receiver.arguments.truncate(1);
+    let Some(event) = call.vm().xml_pull_parser_event_type(&receiver) else {
+        return Ok(None);
+    };
+    let name_matches = match name {
+        DexValue::String(name) => {
+            call.vm()
+                .xml_pull_parser_name(&receiver)
+                .and_then(|actual| call.vm().string_text(&actual))
+                .as_deref()
+                == Some(name)
+        }
+        _ => true,
+    };
+    if event == *expected && name_matches {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    Ok(Some(DexExecutionResult::Throw(
+        call.alloc_object("Lorg/xmlpull/v1/XmlPullParserException;"),
+    )))
+}
 
 fn set_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {

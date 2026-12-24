@@ -383,6 +383,64 @@ fn dex_string_builder_and_buffer_append_object_use_the_text_of_the_object() {
 }
 
 #[test]
+fn formatter_appends_to_the_builder_it_was_given_libcore_formatter_java() {
+    let program = DexProgram::new(Vec::new());
+    let builder = program.allocate_object("Ljava/lang/StringBuilder;".to_owned());
+    let formatter = program.allocate_object("Ljava/util/Formatter;".to_owned());
+    let method = |name: &str, shorty: &str, return_type: &str, parameters: &[&str]| DexMethodId {
+        class_descriptor: "Ljava/util/Formatter;".to_owned(),
+        name: name.to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: shorty.to_owned(),
+            return_type: return_type.to_owned(),
+            parameters: parameters.iter().map(|&value| value.to_owned()).collect(),
+        },
+    };
+    let call = |method: &DexMethodId, arguments: Vec<DexValue>| {
+        program.invoke_builtin_method(method, Some(&test_invocation(arguments)))
+    };
+
+    call(
+        &method(
+            "<init>",
+            "VLL",
+            "V",
+            &["Ljava/lang/Appendable;", "Ljava/util/Locale;"],
+        ),
+        vec![formatter.clone(), builder, DexValue::Null],
+    )
+    .expect("formatter is built");
+    let time = program.allocate_filled_array(
+        "[Ljava/lang/Object;".to_owned(),
+        vec![DexValue::Int(3), DexValue::Int(7)],
+    );
+    call(
+        &method(
+            "format",
+            "LLL",
+            "Ljava/util/Formatter;",
+            &["Ljava/lang/String;", "[Ljava/lang/Object;"],
+        ),
+        vec![
+            formatter.clone(),
+            DexValue::String(std::rc::Rc::from("%02d:%02d")),
+            time,
+        ],
+    )
+    .expect("format runs");
+
+    assert_eq!(
+        call(
+            &method("toString", "L", "Ljava/lang/String;", &[]),
+            vec![formatter]
+        ),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("03:07")
+        )))
+    );
+}
+
+#[test]
 fn builtin_string_format_formats_object_array_arguments() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {

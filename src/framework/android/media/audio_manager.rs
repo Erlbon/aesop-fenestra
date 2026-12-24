@@ -130,6 +130,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: get_mode,
             },
+            // cite: frameworks-base AudioManager.java#generateAudioSessionId
+            MethodSpec {
+                name: "generateAudioSessionId",
+                proto: "()I",
+                handler: generate_audio_session_id,
+            },
             // cite: frameworks-base AudioManager.java#isMusicActive
             MethodSpec {
                 name: "isMusicActive",
@@ -243,4 +249,10 @@ fn request_audio_focus(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 // cite: frameworks-base AudioManager.java#abandonAudioFocus
 fn abandon_audio_focus(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(AUDIOFOCUS_REQUEST_GRANTED)))
+}
+
+fn generate_audio_session_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(i32::try_from(call.vm().alloc_object_id())
+        .ok()
+        .map(DexExecutionResult::Int))
 }

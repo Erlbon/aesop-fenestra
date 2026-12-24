@@ -7,6 +7,7 @@ use super::ObjectMap;
 pub(crate) struct TextState {
     pub(crate) string_values: ObjectMap<String>,
     pub(crate) string_builder_values: ObjectMap<String>,
+    pub(crate) formatter_outputs: ObjectMap<DexValue>,
     pub(crate) string_writer_values: HashMap<String, String>,
     pub(crate) string_reader_values: HashMap<String, StringReaderState>,
     pub(crate) spannable_spans: HashMap<String, Vec<SpannableSpanState>>,
@@ -33,6 +34,7 @@ impl TextState {
         Self {
             string_values: ObjectMap::default(),
             string_builder_values: ObjectMap::default(),
+            formatter_outputs: ObjectMap::default(),
             string_writer_values: HashMap::new(),
             string_reader_values: HashMap::new(),
             spannable_spans: HashMap::new(),

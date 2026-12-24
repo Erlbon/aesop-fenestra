@@ -66,6 +66,25 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: frameworks-base CaptioningManager.java#CaptioningManager
+    FrameworkClassSpec {
+        descriptor: "Landroid/view/accessibility/CaptioningManager;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base CaptioningManager.java#isEnabled, DEFAULT_ENABLED
+            MethodSpec {
+                name: "isEnabled",
+                proto: "()Z",
+                handler: return_zero,
+            },
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Landroid/view/accessibility/AccessibilityNodeProvider;",
         superclass: Some("Ljava/lang/Object;"),

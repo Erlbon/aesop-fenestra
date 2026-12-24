@@ -7,6 +7,7 @@ pub(crate) mod json_reader;
 pub(crate) mod log;
 pub(crate) mod lru_cache;
 pub(crate) mod pair;
+pub(crate) mod range;
 pub(crate) mod size;
 pub(crate) mod sparse_array;
 pub(crate) mod state_set;

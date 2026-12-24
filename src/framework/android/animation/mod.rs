@@ -100,6 +100,49 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: frameworks-base AnimatorSet.java#AnimatorSet, play, setDuration, Builder, with
+    FrameworkClassSpec {
+        descriptor: "Landroid/animation/AnimatorSet;",
+        superclass: Some("Landroid/animation/Animator;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "()V",
+                handler: engine::set_init,
+            },
+            MethodSpec {
+                name: "play",
+                proto: "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;",
+                handler: engine::set_play,
+            },
+            MethodSpec {
+                name: "setDuration",
+                proto: "(J)Landroid/animation/AnimatorSet;",
+                handler: animator_set_duration,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/animation/AnimatorSet$Builder;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "with",
+            proto: "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;",
+            handler: engine::builder_with,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Landroid/animation/ValueAnimator;",
         superclass: Some("Landroid/animation/Animator;"),
@@ -110,6 +153,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base ValueAnimator.java#setDurationScale, sDurationScale
+            MethodSpec {
+                name: "setDurationScale",
+                proto: "(F)V",
+                handler: set_duration_scale,
+            },
             // cite: frameworks-base ValueAnimator.java#ValueAnimator, setDuration, getDuration, setFloatValues, setIntValues, addUpdateListener
             MethodSpec {
                 name: "<init>",
@@ -417,4 +466,14 @@ fn disable_transition_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+// only the scale the engine already runs at is supported
+fn set_duration_scale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let scale = match call.args() {
+        Some([DexValue::Float(scale)]) => *scale,
+        Some([DexValue::Int(bits)]) => f32::from_bits(*bits as u32),
+        _ => return Ok(None),
+    };
+    Ok((scale == 1.0).then_some(DexExecutionResult::Void))
 }

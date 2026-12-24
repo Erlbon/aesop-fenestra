@@ -263,6 +263,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)Z",
                 handler: value_at_boolean,
             },
+            // cite: frameworks-base SparseBooleanArray.java#clone
+            MethodSpec {
+                name: "clone",
+                proto: "()Landroid/util/SparseBooleanArray;",
+                handler: clone_boolean,
+            },
             // cite: frameworks-base SparseBooleanArray.java#keyAt
             MethodSpec {
                 name: "keyAt",
@@ -648,4 +654,22 @@ fn index_of_int_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .map(|idx| idx as i32)
         .unwrap_or(-1);
     Ok(Some(DexExecutionResult::Int(found)))
+}
+
+fn clone_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([source]) = call.args() else {
+        return Ok(None);
+    };
+    let copy = call.alloc_object("Landroid/util/SparseBooleanArray;");
+    let mut collections = call.collections_mut();
+    let entries = collections
+        .sparse_array_entries
+        .get(&call.value_identity_key(source))
+        .cloned()
+        .unwrap_or_default();
+    collections
+        .sparse_array_entries
+        .insert(call.value_identity_key(&copy), entries);
+    drop(collections);
+    Ok(Some(DexExecutionResult::Value(copy)))
 }

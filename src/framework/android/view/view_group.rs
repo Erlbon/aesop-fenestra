@@ -375,6 +375,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(IIII)V",
                 handler: set_margins,
             },
+            // cite: frameworks-base ViewGroup.java#setMarginStart, setMarginEnd, doResolveMargins
+            MethodSpec {
+                name: "setMarginStart",
+                proto: "(I)V",
+                handler: set_margin_start,
+            },
+            MethodSpec {
+                name: "setMarginEnd",
+                proto: "(I)V",
+                handler: set_margin_end,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -1137,6 +1148,31 @@ fn layout_params_init_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         .vm()
         .write_view_group_layout_params_size(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// left to right is the only layout direction modelled
+fn set_margin(call: &mut FrameworkCall<'_>, side: &str) -> Result<Option<DexExecutionResult>> {
+    let Some([params, value @ DexValue::Int(_)]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        params,
+        &DexFieldId {
+            class_descriptor: "Landroid/view/ViewGroup$MarginLayoutParams;".to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: side.to_owned(),
+        },
+        value.clone(),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn set_margin_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_margin(call, "leftMargin")
+}
+
+fn set_margin_end(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_margin(call, "rightMargin")
 }
 
 fn set_margins(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

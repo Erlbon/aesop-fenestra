@@ -44,6 +44,18 @@ impl dyn FrameworkVm + '_ {
         .then_some(())
     }
 
+    // cite: libcore Thread.java#isAlive
+    pub(crate) fn thread_is_alive(&self, thread: &DexValue) -> bool {
+        matches!(
+            self.read_stored_instance_field(thread, &thread_started_field()),
+            Some(DexValue::Int(1))
+        )
+    }
+
+    pub(crate) fn thread_terminated(&self, thread: &DexValue) {
+        self.write_stored_instance_field(thread, &thread_started_field(), DexValue::Int(2));
+    }
+
     pub(crate) fn thread_target(&self, thread: &DexValue) -> Option<DexValue> {
         if !dex_value_is_object_like(thread) {
             return None;

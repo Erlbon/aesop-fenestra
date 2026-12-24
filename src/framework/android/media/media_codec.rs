@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::media::noop_void;
 use crate::framework::state::{
     MediaCodecEntry, MediaCodecQueuedOutput, MediaCodecState, NioBuffer, NioBufferKind,
     ENCODING_PCM_16BIT,
@@ -246,6 +247,59 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
     // cite: frameworks-base MediaCodec.java#CodecException, isTransient, isRecoverable, getErrorCode
+    // cite: frameworks-base LoudnessCodecController.java#create, close
+    FrameworkClassSpec {
+        descriptor: "Landroid/media/LoudnessCodecController;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "create",
+            proto: "(ILjava/util/concurrent/Executor;Landroid/media/LoudnessCodecController$OnLoudnessCodecUpdateListener;)Landroid/media/LoudnessCodecController;",
+            handler: create_loudness_controller,
+        },
+        MethodSpec {
+            name: "close",
+            proto: "()V",
+            handler: noop_void,
+        }],
+    },
+    // cite: frameworks-base MediaCodec.java#Pattern
+    FrameworkClassSpec {
+        descriptor: "Landroid/media/MediaCodec$CryptoInfo$Pattern;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "(II)V",
+            handler: noop_void,
+        }],
+    },
+    // cite: frameworks-base MediaCodec.java#CryptoInfo
+    FrameworkClassSpec {
+        descriptor: "Landroid/media/MediaCodec$CryptoInfo;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: noop_void,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Landroid/media/MediaCodec$CodecException;",
         superclass: Some("Ljava/lang/IllegalStateException;"),
@@ -1897,4 +1951,10 @@ fn codec_release_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<De
         entry.free_output_slots.push_back(slot);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn create_loudness_controller(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_object("Landroid/media/LoudnessCodecController;"),
+    )))
 }

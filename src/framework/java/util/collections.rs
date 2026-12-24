@@ -420,6 +420,12 @@ const COPY_ON_WRITE_ARRAY_LIST_METHODS: &[MethodSpec] = &[
 ];
 
 const SET_METHODS: &[MethodSpec] = &[
+    // cite: libcore AbstractCollection.java#containsAll
+    MethodSpec {
+        name: "containsAll",
+        proto: "(Ljava/util/Collection;)Z",
+        handler: collection_contains_all,
+    },
     MethodSpec {
         name: "iterator",
         proto: "()Ljava/util/Iterator;",
@@ -678,6 +684,12 @@ const COPY_ON_WRITE_ARRAY_SET_METHODS: &[MethodSpec] = &[
 ];
 
 const ARRAY_DEQUE_METHODS: &[MethodSpec] = &[
+    // cite: libcore ArrayDeque.java#addAll
+    MethodSpec {
+        name: "addAll",
+        proto: "(Ljava/util/Collection;)Z",
+        handler: collection_add_all,
+    },
     // cite: libcore ArrayDeque.java#ArrayDeque
     MethodSpec {
         name: "<init>",
@@ -1957,6 +1969,30 @@ fn collection_retain_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         .vm()
         .retain_all_collection_values(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn collection_contains_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [_, other] = invocation.arguments.as_slice() else {
+        return Ok(None);
+    };
+    for value in call
+        .vm()
+        .collection_values_by_contract(other, call.depth() + 1)?
+    {
+        let mut contains = invocation.clone();
+        contains.arguments[1] = value;
+        if call
+            .vm()
+            .java_collection_contains_value(&contains, call.depth() + 1)?
+            == 0
+        {
+            return Ok(Some(DexExecutionResult::Int(0)));
+        }
+    }
+    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn collection_to_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

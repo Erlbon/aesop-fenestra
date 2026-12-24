@@ -113,6 +113,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()J",
                 handler: thread_get_id,
             },
+            // cite: libcore Thread.java#isAlive
+            MethodSpec {
+                name: "isAlive",
+                proto: "()Z",
+                handler: thread_is_alive,
+            },
             // cite: libcore Thread.java#join
             MethodSpec {
                 name: "join",
@@ -355,12 +361,15 @@ fn thread_sleep(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     };
     if millis > 0 {
         let current = call.vm().current_guest_thread();
-        if !is_main_guest_thread(&current) {
+        if call.vm().looper_of_thread(&current).is_none() {
             return Ok(Some(DexExecutionResult::Parked(
                 DexParkedExecution::with_park_timeout(millis.saturating_mul(1_000_000)),
             )));
         }
         std::thread::sleep(Duration::from_millis(millis as u64));
+        let now = call.vm().main_thread_uptime_millis();
+        call.vm()
+            .advance_main_thread_uptime(now.saturating_add(millis));
     }
     Ok(Some(DexExecutionResult::Void))
 }
@@ -402,4 +411,12 @@ fn thread_uncaught_exception(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn thread_is_alive(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(thread) = call.arg(0) else {
+        return Ok(None);
+    };
+    let alive = is_main_guest_thread(thread) || call.vm().thread_is_alive(thread);
+    Ok(Some(DexExecutionResult::Int(i32::from(alive))))
 }

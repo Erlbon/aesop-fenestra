@@ -10,6 +10,7 @@ use crate::framework::{
 // cite: libcore Objects.java#Objects
 // cite: libcore Locale.java#Locale, ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN
 // cite: libcore BitSet.java#BitSet
+// cite: libcore Formatter.java#Formatter, format, toString
 // cite: libcore Currency.java#Currency
 // cite: libcore NoSuchElementException.java#NoSuchElementException
 // cite: libcore ConcurrentModificationException.java#ConcurrentModificationException
@@ -152,6 +153,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getDisplayLanguage",
                 proto: "()Ljava/lang/String;",
                 handler: locale_get_display_language,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Ljava/util/Formatter;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/io/Closeable;", "Ljava/io/Flushable;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/Appendable;Ljava/util/Locale;)V",
+                handler: formatter_init,
+            },
+            MethodSpec {
+                name: "format",
+                proto: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;",
+                handler: formatter_format,
+            },
+            MethodSpec {
+                name: "format",
+                proto:
+                    "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;",
+                handler: formatter_format,
+            },
+            MethodSpec {
+                name: "toString",
+                proto: "()Ljava/lang/String;",
+                handler: formatter_to_string,
             },
         ],
     },
@@ -779,4 +813,34 @@ fn locale_to_language_tag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
             locale_string(tag)
         }),
     )
+}
+
+fn formatter_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .initialize_formatter(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn formatter_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .formatter_format(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn formatter_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .formatter_to_string(invocation)
+        .map(|value| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(value)))))
 }

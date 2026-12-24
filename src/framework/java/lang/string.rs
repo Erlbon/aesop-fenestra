@@ -715,7 +715,7 @@ fn string_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     };
     Ok(call
         .vm()
-        .string_format(invocation)
+        .string_format(invocation, call.depth())
         .map(|value| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(value)))))
 }
 

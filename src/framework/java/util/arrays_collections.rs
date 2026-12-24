@@ -80,6 +80,25 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
         proto: "([Ljava/lang/Object;[Ljava/lang/Object;)Z",
         handler: arrays_equals_object,
     },
+    // cite: libcore Arrays.java#equals
+    MethodSpec {
+        name: "equals",
+        proto: "([B[B)Z",
+        handler: arrays_equals_primitive,
+    },
+    // cite: libcore Arrays.java#binarySearch, binarySearch0
+    MethodSpec {
+        name: "binarySearch",
+        proto: "([II)I",
+        handler: arrays_binary_search_int,
+    },
+    // cite: libcore Arrays.java#sort
+    MethodSpec {
+        name: "sort",
+        proto: "([I)V",
+        handler: arrays_sort_int,
+    },
+    // cite: libcore Arrays.java#sort
     MethodSpec {
         name: "sort",
         proto: "([III)V",
@@ -495,6 +514,71 @@ fn arrays_equals_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .vm()
         .arrays_equals_object(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn arrays_binary_search_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([array, DexValue::Int(key)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(values) = call.vm().array_to_vec(array) else {
+        return Ok(None);
+    };
+    let Some(values) = values
+        .iter()
+        .map(|value| match value {
+            DexValue::Int(value) => Some(*value),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    let found = match values.binary_search(key) {
+        Ok(index) => i32::try_from(index).ok(),
+        Err(insertion) => i32::try_from(insertion).ok().map(|index| -index - 1),
+    };
+    Ok(found.map(DexExecutionResult::Int))
+}
+
+fn arrays_equals_primitive(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([left, right]) = call.args() else {
+        return Ok(None);
+    };
+    let is_null = |value: &DexValue| matches!(value, DexValue::Null | DexValue::Int(0));
+    let equal = match (is_null(left), is_null(right)) {
+        (true, true) => true,
+        (false, false) => {
+            let (Some(left), Some(right)) =
+                (call.vm().array_to_vec(left), call.vm().array_to_vec(right))
+            else {
+                return Ok(None);
+            };
+            left == right
+        }
+        _ => false,
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(equal))))
+}
+
+fn arrays_sort_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let Some(length) = invocation
+        .arguments
+        .first()
+        .and_then(|array| call.vm().array_to_vec(array))
+        .and_then(|values| i32::try_from(values.len()).ok())
+    else {
+        return Ok(None);
+    };
+    let mut range = invocation.clone();
+    range.arguments.push(DexValue::Int(0));
+    range.arguments.push(DexValue::Int(length));
+    Ok(call
+        .vm()
+        .arrays_sort_int_range(&range)
+        .map(|()| DexExecutionResult::Void))
 }
 
 fn arrays_sort_int_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

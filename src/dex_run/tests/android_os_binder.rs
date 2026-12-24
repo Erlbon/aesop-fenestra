@@ -1410,14 +1410,16 @@ fn messenger_built_from_a_local_messenger_binder_delivers_to_the_handler() {
         vec![client, message],
     );
 
-    assert_eq!(
-        program.read_static_field(&crate::dex::DexFieldId {
-            class_descriptor: HANDLER_SUBCLASS.to_owned(),
-            name: "ran".to_owned(),
-            type_descriptor: "I".to_owned(),
-        }),
-        Some(DexValue::Int(7))
-    );
+    let ran = crate::dex::DexFieldId {
+        class_descriptor: HANDLER_SUBCLASS.to_owned(),
+        name: "ran".to_owned(),
+        type_descriptor: "I".to_owned(),
+    };
+    assert_ne!(program.read_static_field(&ran), Some(DexValue::Int(7)));
+    program
+        .dispatch_pending_main_loop(420, 760, 0)
+        .expect("the queued message should dispatch");
+    assert_eq!(program.read_static_field(&ran), Some(DexValue::Int(7)));
 }
 
 // cite: frameworks-base Message.java#setData

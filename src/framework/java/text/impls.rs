@@ -2887,7 +2887,7 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), values))
     }
 
-    pub(crate) fn string_format(&self, invocation: &DexInvocation) -> Option<String> {
+    pub(crate) fn string_format(&self, invocation: &DexInvocation, depth: usize) -> Option<String> {
         let (format, argument_array) = match invocation.arguments.as_slice() {
             [DexValue::String(format), arguments] => (format, arguments),
             [locale, DexValue::String(format), arguments] => {
@@ -2900,9 +2900,63 @@ impl dyn FrameworkVm + '_ {
             }
             _ => return None,
         };
-        let values = self.array_to_vec(argument_array)?;
+        // cite: libcore Formatter.java#print
+        let values = self
+            .array_to_vec(argument_array)?
+            .into_iter()
+            .map(|value| match format_string_argument(&value) {
+                Some(_) => Some(value),
+                None => self
+                    .string_value_of_object(&value, depth + 1)
+                    .ok()
+                    .map(|text| DexValue::String(std::rc::Rc::from(text))),
+            })
+            .collect::<Option<Vec<_>>>()?;
 
         format_java_string(format, &values)
+    }
+
+    // cite: libcore Formatter.java#Formatter, format, toString
+    pub(crate) fn initialize_formatter(&self, invocation: &DexInvocation) -> Option<()> {
+        let [formatter, output, _locale] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        if !dex_value_is_object_like(output) {
+            return None;
+        }
+        self.framework()
+            .text
+            .borrow_mut()
+            .formatter_outputs
+            .insert_value(formatter, output.clone());
+
+        Some(())
+    }
+
+    fn formatter_output(&self, formatter: &DexValue) -> Option<DexValue> {
+        self.framework()
+            .text
+            .borrow()
+            .formatter_outputs
+            .get_value(formatter)
+            .cloned()
+    }
+
+    pub(crate) fn formatter_format(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        let (formatter, format, argument_array) = match invocation.arguments.as_slice() {
+            [formatter, DexValue::String(format), arguments]
+            | [formatter, _, DexValue::String(format), arguments] => (formatter, format, arguments),
+            _ => return None,
+        };
+        let text = format_java_string(format, &self.array_to_vec(argument_array)?)?;
+        self.append_string_builder_text(self.formatter_output(formatter)?, &text)?;
+
+        Some(formatter.clone())
+    }
+
+    pub(crate) fn formatter_to_string(&self, invocation: &DexInvocation) -> Option<String> {
+        let output = self.formatter_output(invocation.arguments.first()?)?;
+        self.char_sequence_text(&output)
     }
 
     pub(crate) fn initialize_string_builder(&self, invocation: &DexInvocation) -> Option<()> {
