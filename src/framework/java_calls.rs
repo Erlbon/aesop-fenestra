@@ -4,6 +4,8 @@ use crate::framework::vm::ClassInitializationResult;
 
 const CONTEXT: &str = "Java library call";
 const OBJECT: &str = "Ljava/lang/Object;";
+const STRING: &str = "Ljava/lang/String;";
+const LOCALE: &str = "Ljava/util/Locale;";
 
 pub(crate) type GuestFlow<T> = std::result::Result<T, DexExecutionResult>;
 
@@ -253,6 +255,34 @@ impl dyn FrameworkVm + '_ {
             self.call_java_method(&map, "put", &[OBJECT, OBJECT], OBJECT, &pair, depth)?;
         }
         Ok(map)
+    }
+
+    // cite: libcore Locale.java#getDefault
+    pub(crate) fn default_locale(&self, depth: usize) -> Result<DexValue> {
+        self.call_java_static(LOCALE, "getDefault", &[], LOCALE, &[], depth)
+    }
+
+    // cite: libcore Locale.java#forLanguageTag
+    pub(crate) fn locale_for_tag(&self, tag: &str, depth: usize) -> Result<DexValue> {
+        let tag = DexValue::String(tag.into());
+        self.call_java_static(LOCALE, "forLanguageTag", &[STRING], LOCALE, &[tag], depth)
+    }
+
+    // cite: libcore Locale.java#getLanguage, getScript, getCountry
+    pub(crate) fn locale_subtags(
+        &self,
+        locale: &DexValue,
+        depth: usize,
+    ) -> Result<(String, String, String)> {
+        let subtag = |name| -> Result<String> {
+            let value = self.call_java_method(locale, name, &[], STRING, &[], depth)?;
+            Ok(self.string_text(&value).unwrap_or_default())
+        };
+        Ok((
+            subtag("getLanguage")?,
+            subtag("getScript")?,
+            subtag("getCountry")?,
+        ))
     }
 
     // cite: libcore Collection.java#toArray

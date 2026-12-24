@@ -231,22 +231,6 @@ fn bootstraps_android_sdk_int() {
 }
 
 #[test]
-fn bootstraps_locale_constants() {
-    let field = DexFieldId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        type_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "ROOT".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_static_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/Locale;:ROOT"
-        )))
-    );
-}
-
-#[test]
 fn bootstraps_android_path_fill_type_static_fields() {
     let field = DexFieldId {
         class_descriptor: "Landroid/graphics/Path$FillType;".to_owned(),

@@ -66,7 +66,7 @@ fn currency_for_locale(call: &mut FrameworkCall<'_>) -> HandlerResult {
     if !icu::is_available() {
         return Ok(None);
     }
-    Ok(locale_id(call, 0).map(|locale| {
+    Ok(locale_id(call, 0)?.map(|locale| {
         let currency = icu::currency_of(&locale);
         DexExecutionResult::Value(currency.map_or(DexValue::Null, |code| new_currency(call, &code)))
     }))
@@ -99,7 +99,7 @@ fn currency_codes_today(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn currency_name(call: &FrameworkCall<'_>, style: i32) -> HandlerResult {
-    let (Some(code), Some(locale)) = (id_of(call, 0), locale_id(call, 1)) else {
+    let (Some(code), Some(locale)) = (id_of(call, 0), locale_id(call, 1)?) else {
         return Ok(None);
     };
     Ok(icu::currency_name(&code, &locale, style).map(text))

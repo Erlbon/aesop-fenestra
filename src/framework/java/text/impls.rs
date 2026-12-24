@@ -1,5 +1,6 @@
 use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
+use crate::icu;
 
 // cite: libcore Pattern.java#compile
 thread_local! {
@@ -3593,6 +3594,8 @@ pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
         "path.separator" => Some(":".to_owned()),
         "user.dir" => Some("/".to_owned()),
         "user.home" => Some(String::new()),
+        // cite: libcore Locale.java#initDefault
+        "user.locale" => Some(icu::default_locale_tag().unwrap_or_else(|| "en-US".to_owned())),
         _ => None,
     }
 }

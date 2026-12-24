@@ -770,7 +770,7 @@ fn libcore_date_formatter_writes_norwegian_names_and_rejects_impossible_dates() 
             0,
         )
     };
-    let norwegian = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:nb-NO"));
+    let norwegian = locale_value(&program, "nb-NO");
     let formatter = vm
         .call_java_static(
             FORMATTER,

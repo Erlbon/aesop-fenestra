@@ -105,6 +105,11 @@ icu_functions! {
     uloc_getISOCountries: fn() -> *const *const c_char;
     uloc_getISO3Language: fn(*const c_char) -> *const c_char;
     uloc_getISO3Country: fn(*const c_char) -> *const c_char;
+    uloc_getDefault: fn() -> *const c_char;
+    uloc_getDisplayLanguage: fn(*const c_char, *const c_char, *mut u16, i32, *mut Status) -> i32;
+    uloc_getDisplayScript: fn(*const c_char, *const c_char, *mut u16, i32, *mut Status) -> i32;
+    uloc_getDisplayCountry: fn(*const c_char, *const c_char, *mut u16, i32, *mut Status) -> i32;
+    uloc_getDisplayVariant: fn(*const c_char, *const c_char, *mut u16, i32, *mut Status) -> i32;
     u_charType: fn(i32) -> i8;
     u_charDirection: fn(i32) -> i32;
     u_getNumericValue: fn(i32) -> f64;

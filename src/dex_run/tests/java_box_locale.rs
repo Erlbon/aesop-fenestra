@@ -871,97 +871,6 @@ fn builtin_long_long_value_unboxes_reference() {
     );
 }
 
-#[test]
-fn builtin_locale_get_default_returns_bootstrap_locale() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "getDefault".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Locale;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-
-    assert_eq!(
-        program.invoke_method(&method, None),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:default")
-        )))
-    );
-}
-
-#[test]
-fn builtin_locale_for_language_tag_returns_tagged_locale() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "forLanguageTag".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/Locale;".to_owned(),
-            parameters: vec!["Ljava/lang/String;".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::String(std::rc::Rc::from("en-US"))]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:en-US")
-        )))
-    );
-}
-
-#[test]
-fn builtin_locale_get_country_returns_bootstrap_country() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "getCountry".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/Locale;:default",
-    ))]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("US")
-        )))
-    );
-}
-
-#[test]
-fn builtin_locale_get_display_language_returns_bootstrap_language() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "getDisplayLanguage".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/Locale;:default",
-    ))]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("English")
-        )))
-    );
-}
-
 // cite: art interpreter_common.h#FindMethodToCall
 // cite: libcore SecureRandom.java#SecureRandom
 #[test]
@@ -986,141 +895,116 @@ fn a_call_through_random_runs_the_secure_random_receiver() {
     assert!(draws.iter().any(|drawn| *drawn != draws[0]));
 }
 
-// cite: libcore Locale.java#getInstance, getVariant, hasExtensions, getUnicodeLocaleType, hashCode, toString, equals
-// cite: libcore BaseLocale.java#getInstance, hashCode
+const LOCALE: &str = "Ljava/util/Locale;";
+
+fn answer(program: &DexProgram, receiver: &DexValue, name: &str, arguments: &[DexValue]) -> String {
+    let parameters = vec![LOCALE; arguments.len()];
+    match call(program, receiver, name, &parameters, STRING, arguments) {
+        DexValue::String(text) => text.to_string(),
+        other => panic!("{name} returned {other}"),
+    }
+}
+
+// cite: libcore Locale.java#getDefault, initDefault, toLanguageTag
 #[test]
-fn locales_answer_like_the_reference_library() {
+fn the_default_locale_is_the_one_the_user_chose_in_the_system() {
     let program = DexProgram::new(Vec::new());
-    let locale_call = |signature: &str, arguments: Vec<DexValue>| {
-        call_builtin(&program, "Ljava/util/Locale;", signature, arguments)
-    };
-    let created = |outcome: Option<DexExecutionResult>| match outcome {
-        Some(DexExecutionResult::Value(locale)) => locale,
-        other => panic!("no locale: {other:?}"),
-    };
-    let tagged = |tag: &str| {
-        created(locale_call(
-            "forLanguageTag(Ljava/lang/String;)Ljava/util/Locale;",
-            vec![string_value(tag)],
-        ))
-    };
-    let instance = |language: &str, country: &str, variant: &str| {
-        created(locale_call(
-            "getInstance(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/util/Locale;",
-            [language, country, variant].map(string_value).to_vec(),
-        ))
-    };
-    let string_type = "Ljava/lang/String;";
-    for (locale, text, language, variant, extensions, hash, calendar) in [
-        (tagged("en-US"), "en_US", "en", "", 0, 96_636_889, None),
-        (
-            instance("JA", "jp", "JP"),
-            "ja_JP_JP_#u-ca-japanese",
-            "ja",
-            "JP",
-            1,
-            1_703_425_729,
-            Some("japanese"),
-        ),
-        (
-            instance("no", "NO", "NY"),
-            "no_NO_NY",
-            "no",
-            "NY",
-            0,
-            104_974_025,
-            None,
-        ),
-        (
-            tagged("zh-Hant-TW"),
-            "zh_TW_#Hant",
-            "zh",
-            "",
-            0,
-            -2_024_847_154,
-            None,
-        ),
-        (
-            tagged("de-DE-POSIX"),
-            "de_DE_POSIX",
-            "de",
-            "POSIX",
-            0,
-            171_745_761,
-            None,
-        ),
-        (
-            tagged("ar-EG-u-ca-islamic-nu-latn"),
-            "ar_EG_#u-ca-islamic-nu-latn",
-            "ar",
-            "",
-            1,
-            -707_591_916,
-            Some("islamic"),
-        ),
-        (instance("", "", ""), "", "", "", 0, 0, None),
-        (instance("", "US", ""), "_US", "", "", 0, 84_258, None),
+    let default = call_static(&program, LOCALE, "getDefault", &[], LOCALE, &[]);
+    let system = crate::icu::default_locale_tag().unwrap_or_else(|| "en-US".to_owned());
+    let expected = locale_value(&program, &system);
+    assert_eq!(
+        answer(&program, &default, "toLanguageTag", &[]),
+        answer(&program, &expected, "toLanguageTag", &[])
+    );
+}
+
+// cite: libcore Locale.java#setDefault, getDisplayLanguage, getDisplayCountry
+#[test]
+fn an_app_can_choose_its_own_default_language() {
+    let program = DexProgram::new(Vec::new());
+    set_default_locale(&program, "fr-FR");
+    let default = call_static(&program, LOCALE, "getDefault", &[], LOCALE, &[]);
+    assert_eq!(answer(&program, &default, "toString", &[]), "fr_FR");
+    let american = locale_value(&program, "en-US");
+    assert_eq!(
+        answer(&program, &american, "getDisplayLanguage", &[]),
+        "anglais"
+    );
+    assert_eq!(
+        answer(&program, &american, "getDisplayCountry", &[]),
+        "\u{c9}tats-Unis"
+    );
+}
+
+// cite: libcore Locale.java#getDisplayLanguage, getDisplayCountry
+#[test]
+fn names_of_languages_and_countries_come_in_the_asked_language() {
+    let program = DexProgram::new(Vec::new());
+    for (tag, asked, expected_language, expected_country) in [
+        ("de-DE", "nb-NO", "tysk", "Tyskland"),
+        ("en-US", "de-DE", "Englisch", "Vereinigte Staaten"),
+        ("nb-NO", "en-US", "Norwegian Bokm\u{e5}l", "Norway"),
     ] {
-        let ask = |signature: &str| locale_call(signature, vec![locale.clone()]);
+        let locale = locale_value(&program, tag);
+        let asked = [locale_value(&program, asked)];
         assert_eq!(
-            ask(&format!("toString(){string_type}")),
-            string_outcome(text)
+            answer(&program, &locale, "getDisplayLanguage", &asked),
+            expected_language
         );
         assert_eq!(
-            ask(&format!("getLanguage(){string_type}")),
-            string_outcome(language)
-        );
-        assert_eq!(
-            ask(&format!("getVariant(){string_type}")),
-            string_outcome(variant)
-        );
-        assert_eq!(
-            ask("hasExtensions()Z"),
-            Some(DexExecutionResult::Int(extensions))
-        );
-        assert_eq!(
-            ask("hashCode()I"),
-            Some(DexExecutionResult::Int(hash)),
-            "{text}"
-        );
-        let calendar_type = locale_call(
-            &format!("getUnicodeLocaleType({string_type}){string_type}"),
-            vec![locale.clone(), string_value("ca")],
-        );
-        assert_eq!(
-            calendar_type,
-            Some(DexExecutionResult::Value(
-                calendar.map_or(DexValue::Null, string_value)
-            ))
+            answer(&program, &locale, "getDisplayCountry", &asked),
+            expected_country
         );
     }
-    let ill_formed = locale_call(
-        &format!("getUnicodeLocaleType({string_type}){string_type}"),
-        vec![tagged("en"), string_value("calendar")],
-    );
+    let unknown = construct(&program, LOCALE, &[STRING], &[string_value("xx")]);
+    let english = [locale_value(&program, "en")];
     assert_eq!(
-        thrown_text(&program, ill_formed),
-        "java.lang.IllegalArgumentException: Ill-formed Unicode locale key: calendar"
-    );
-    let default = created(locale_call(
-        "getDefault(Ljava/util/Locale$Category;)Ljava/util/Locale;",
-        vec![DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/Locale$Category;:FORMAT",
-        ))],
-    ));
-    assert_eq!(
-        locale_call(
-            "equals(Ljava/lang/Object;)Z",
-            vec![default, instance("en", "US", "")]
-        ),
-        Some(DexExecutionResult::Int(1))
+        answer(&program, &unknown, "getDisplayLanguage", &english),
+        "xx"
     );
 }
 
-fn locale_value(tag: &str) -> DexValue {
-    DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{tag}")))
+// cite: libcore Locale.java#setDefault, getDefault
+// cite: libcore Formatter.java#format
+#[test]
+fn numbers_are_written_in_the_language_the_app_chose() {
+    let program = DexProgram::new(Vec::new());
+    let write = |tag: &str| {
+        set_default_locale(&program, tag);
+        let number =
+            DexValue::Reference(format!("Ljava/lang/Double;:{:x}", 1234.5f64.to_bits()).into());
+        let values = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), vec![number]);
+        let parameters = [STRING, "[Ljava/lang/Object;"];
+        let arguments = [string_value("%,.2f"), values];
+        match call_static(&program, STRING, "format", &parameters, STRING, &arguments) {
+            DexValue::String(text) => text.to_string(),
+            other => panic!("format returned {other}"),
+        }
+    };
+    assert_eq!(write("en-US"), "1,234.50");
+    assert_eq!(write("de-DE"), "1.234,50");
 }
 
+// cite: libcore Locale.java#Builder, setUnicodeLocaleKeyword, build
+#[test]
+fn a_locale_builder_makes_locales_with_extensions() {
+    const BUILDER: &str = "Ljava/util/Locale$Builder;";
+    let program = DexProgram::new(Vec::new());
+    let builder = construct(&program, BUILDER, &[], &[]);
+    let set = |name: &str, values: Vec<&str>| {
+        let parameters = vec![STRING; values.len()];
+        let values: Vec<_> = values.into_iter().map(string_value).collect();
+        call(&program, &builder, name, &parameters, BUILDER, &values);
+    };
+    set("setLanguage", vec!["th"]);
+    set("setRegion", vec!["TH"]);
+    set("setUnicodeLocaleKeyword", vec!["ca", "buddhist"]);
+    let locale = call(&program, &builder, "build", &[], LOCALE, &[]);
+    assert_eq!(
+        answer(&program, &locale, "toLanguageTag", &[]),
+        "th-TH-u-ca-buddhist"
+    );
+}
 fn number_format(program: &DexProgram, factory: &str, locale: &str) -> DexValue {
     call_static(
         program,
@@ -1128,14 +1012,19 @@ fn number_format(program: &DexProgram, factory: &str, locale: &str) -> DexValue 
         factory,
         &["Ljava/util/Locale;"],
         "Ljava/text/NumberFormat;",
-        &[locale_value(locale)],
+        &[locale_value(program, locale)],
     )
 }
 
 fn decimal_format(program: &DexProgram, pattern: &str) -> DexValue {
     let symbols_class = "Ljava/text/DecimalFormatSymbols;";
     let locale = "Ljava/util/Locale;";
-    let symbols = construct(program, symbols_class, &[locale], &[locale_value("en-US")]);
+    let symbols = construct(
+        program,
+        symbols_class,
+        &[locale],
+        &[locale_value(program, "en-US")],
+    );
     let arguments = [string_value(pattern), symbols];
     let format = "Ljava/text/DecimalFormat;";
     construct(program, format, &[STRING, symbols_class], &arguments)
@@ -1359,7 +1248,6 @@ fn static_fields_read_by_the_library_exist_with_their_types() {
     }
     for (class, names) in [
         ("Ljava/lang/Boolean;", &["TRUE", "FALSE"][..]),
-        ("Ljava/util/Locale;", &["ROOT", "US"][..]),
         ("Ljava/nio/ByteOrder;", &["BIG_ENDIAN", "LITTLE_ENDIAN"][..]),
         ("Lsun/misc/Unsafe;", &["theUnsafe"][..]),
         ("Ljdk/internal/misc/Unsafe;", &["theUnsafe"][..]),
@@ -1392,10 +1280,7 @@ fn static_fields_read_by_the_library_exist_with_their_types() {
             "{class}.{name}"
         );
     }
-    for (class, count) in [
-        ("Ljava/lang/Thread$State;", 6),
-        ("Ljava/util/Locale$Category;", 2),
-    ] {
+    for (class, count) in [("Ljava/lang/Thread$State;", 6)] {
         assert_eq!(registry.enum_constants(class).map(<[_]>::len), Some(count));
     }
 }
@@ -1417,7 +1302,7 @@ fn dates_are_written_and_read_in_their_time_zone_and_language() {
         call(&program, format, "setTimeZone", &[ZONE], "V", &[zone]);
     };
     let format = |pattern: &str, locale: &str, zone: &str| {
-        let arguments = [string_value(pattern), locale_value(locale)];
+        let arguments = [string_value(pattern), locale_value(&program, locale)];
         let format = construct(&program, FORMAT, &[STRING, LOCALE], &arguments);
         in_zone(&format, zone);
         format
@@ -1571,7 +1456,7 @@ fn dates_are_written_and_read_in_their_time_zone_and_language() {
             "getDateTimeInstance",
             &["I", "I", LOCALE],
             DATE_FORMAT,
-            &[medium, short, locale_value(locale)],
+            &[medium, short, locale_value(&program, locale)],
         );
         in_zone(&format, "Europe/Oslo");
         assert_eq!(written(&format, summer), expected);
@@ -1582,6 +1467,7 @@ fn dates_are_written_and_read_in_their_time_zone_and_language() {
 #[test]
 fn messages_take_numbers_choices_and_texts() {
     let program = DexProgram::new(Vec::new());
+    set_default_locale(&program, "en-US");
     let boxed = |value: i32| DexValue::Reference(format!("Ljava/lang/Integer;:{value}").into());
     let message = |count: i32| {
         let pattern = "{1} has {0,choice,0#no files|1#one file|1<{0,number,integer} files}''s";

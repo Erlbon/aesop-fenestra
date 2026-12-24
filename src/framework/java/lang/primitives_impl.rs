@@ -164,20 +164,6 @@ pub(crate) fn ordering_to_compare_value(ordering: std::cmp::Ordering) -> i32 {
     }
 }
 
-pub(crate) fn locale_for_language_tag(invocation: &DexInvocation) -> Option<DexValue> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    let DexValue::String(value) = &invocation.arguments[0] else {
-        return None;
-    };
-
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
-        "Ljava/util/Locale;:{value}"
-    ))))
-}
-
 pub(crate) fn string_value_of_char(invocation: &DexInvocation) -> Option<String> {
     if invocation.arguments.len() != 1 {
         return None;

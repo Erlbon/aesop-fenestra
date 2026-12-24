@@ -272,9 +272,7 @@ fn store_symbols(
             .vm()
             .call_java_static(LOCALE, "getDefault", &[], LOCALE, &[], call.depth())?,
     };
-    let Some(id) = locale_id_of(call, &locale) else {
-        return Ok(None);
-    };
+    let id = locale_id_of(call, &locale)?;
     let symbols = NumberSymbols {
         locale,
         currency: None,
@@ -357,10 +355,10 @@ fn symbols_set_currency(call: &mut FrameworkCall<'_>) -> HandlerResult {
     ) else {
         return Ok(None);
     };
-    let (Some(code), Some(locale)) = (currency::code_of(call, value), locale_id_of(call, &locale))
-    else {
+    let Some(code) = currency::code_of(call, value) else {
         return Ok(None);
     };
+    let locale = locale_id_of(call, &locale)?;
     change_symbols(call, |symbols| {
         symbols.values[CURRENCY_SYMBOL] = icu::currency_name(&code, &locale, 0)?;
         symbols.values[CURRENCY_CODE] = code;
@@ -402,9 +400,7 @@ fn format_for_style(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let (Some(locale), Some(style)) = (call.arg(0), int_arg(call, 1)) else {
         return Ok(None);
     };
-    let Some(id) = locale_id_of(call, locale) else {
-        return Ok(None);
-    };
+    let id = locale_id_of(call, locale)?;
     let Some(format) = NumberFormat::with_style(&id, style) else {
         let object = call.alloc_object(DECIMAL_FORMAT);
         let pattern = DexValue::String(ROOT_PATTERNS[style as usize].into());
@@ -444,9 +440,10 @@ fn format_for_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
     ) else {
         return Ok(None);
     };
-    let Some(id) = locale_id_of(call, &symbols.locale).filter(|_| icu::is_available()) else {
+    if !icu::is_available() {
         return Ok(None);
-    };
+    }
+    let id = locale_id_of(call, &symbols.locale)?;
     let Some(format) = NumberFormat::with_pattern(&id, pattern) else {
         return Ok(Some(malformed_pattern(call, pattern)));
     };

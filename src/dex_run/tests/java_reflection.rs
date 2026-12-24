@@ -2541,27 +2541,6 @@ fn annotation_type_and_class_is_annotation_present_follow_the_runtime_annotation
     );
 }
 
-// cite: libcore Locale.java#toLanguageTag, getScript
-#[test]
-fn locale_language_tag_and_script_come_from_its_subtags() {
-    let program = DexProgram::new(Vec::new());
-    let call = |name: &str, locale: &str| {
-        let method = test_method("Ljava/util/Locale;", name, "Ljava/lang/String;", &[]);
-        let receiver =
-            DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
-        match program.invoke_method(&method, Some(&test_invocation(vec![receiver]))) {
-            Some(DexExecutionResult::Value(DexValue::String(text))) => text.to_string(),
-            other => panic!("{name} should return a string, got {other:?}"),
-        }
-    };
-
-    assert_eq!(call("toLanguageTag", "CANADA_FRENCH"), "fr-CA");
-    assert_eq!(call("toLanguageTag", "ROOT"), "und");
-    assert_eq!(call("toLanguageTag", "zh_hant_tw"), "zh-Hant-TW");
-    assert_eq!(call("getScript", "zh-Hant-TW"), "Hant");
-    assert_eq!(call("getScript", "US"), "");
-}
-
 const SAMPLE_UNIT: &str = "Lcom/example/Unit;";
 const SAMPLE_UNIT_BODY: &str = "Lcom/example/Unit$1;";
 const SAMPLE_PARSER: &str = "Lcom/example/Parser;";
@@ -2816,10 +2795,7 @@ fn small_reflection_functions_match_libcore() {
     let class_call = |signature: &str, arguments: Vec<DexValue>| {
         call_builtin(&program, "Ljava/lang/Class;", signature, arguments)
     };
-    for (class, package) in [
-        ("Ljava/util/Locale$Category;", "java.util"),
-        ("[[I", "java.lang"),
-    ] {
+    for (class, package) in [("Ljava/util/TimeZone;", "java.util"), ("[[I", "java.lang")] {
         assert_eq!(
             class_call(
                 "getPackageName()Ljava/lang/String;",

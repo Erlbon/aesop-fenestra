@@ -46,9 +46,6 @@ Ljava/nio/file/StandardOpenOption; READ:Ljava/nio/file/StandardOpenOption;
 Ljava/nio/file/StandardOpenOption; WRITE:Ljava/nio/file/StandardOpenOption;
 Ljava/security/cert/X509Certificate; getSubjectX500Principal()Ljavax/security/auth/x500/X500Principal;
 Ljava/text/Collator; getInstance()Ljava/text/Collator;
-Ljava/util/Locale$Builder; addUnicodeLocaleAttribute(Ljava/lang/String;)Ljava/util/Locale$Builder;
-Ljava/util/Locale$Builder; setExtension(CLjava/lang/String;)Ljava/util/Locale$Builder;
-Ljava/util/Locale$Builder; setUnicodeLocaleKeyword(Ljava/lang/String;Ljava/lang/String;)Ljava/util/Locale$Builder;
 Ljava/util/jar/JarVerifier; isTrustedManifestEntry(Ljava/lang/String;)Z
 Ljava/util/zip/Adler32; updateByteBuffer(IJII)I
 Ljava/util/zip/CRC32; updateByteBuffer0(IJII)I

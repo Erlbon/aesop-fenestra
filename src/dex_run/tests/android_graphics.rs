@@ -448,12 +448,12 @@ fn builtin_paint_get_text_locale_returns_stored_or_default_locale() {
 
     assert_eq!(
         program.invoke_method(&method, Some(&test_invocation(vec![paint.clone()]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:default")
-        )))
+        Some(DexExecutionResult::Value(
+            program.fw().default_locale(0).unwrap()
+        ))
     );
 
-    let locale = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US"));
+    let locale = locale_value(&program, "en-US");
     assert!(program.write_stored_instance_field(
         &paint,
         &paint_text_locale_field(),

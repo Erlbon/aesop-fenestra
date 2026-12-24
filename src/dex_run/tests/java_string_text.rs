@@ -209,7 +209,7 @@ fn builtin_break_iterator_get_line_instance_allocates_line_iterator_for_locale()
             parameters: vec!["Ljava/util/Locale;".to_owned()],
         },
     };
-    let locale = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:default"));
+    let locale = program.fw().default_locale(0).unwrap();
 
     let Some(DexExecutionResult::Value(iterator)) =
         program.invoke_method(&method, Some(&test_invocation(vec![locale.clone()])))
@@ -565,7 +565,7 @@ fn string_format_writes_every_kind_of_argument() {
     let date = construct(&program, "Ljava/util/Date;", &["J"], &[time]);
     let parameters = ["Ljava/util/Locale;", STRING, "[Ljava/lang/Object;"];
     let format = |locale: &str, format: &str, values: Vec<DexValue>| {
-        let locale = DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
+        let locale = locale_value(&program, locale);
         let values = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), values);
         let arguments = [locale, string_value(format), values];
         match call_static(&program, STRING, "format", &parameters, STRING, &arguments) {
@@ -1551,7 +1551,7 @@ fn builtin_string_to_lower_case_locale_returns_lowercase_text() {
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("MeditationTimer")),
-                DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US")),
+                locale_value(&program, "en-US"),
             ])),
         ),
         Some(DexExecutionResult::Value(DexValue::String(
@@ -1578,7 +1578,7 @@ fn builtin_string_to_upper_case_locale_returns_uppercase_text() {
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("MeditationTimer")),
-                DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US")),
+                locale_value(&program, "en-US"),
             ])),
         ),
         Some(DexExecutionResult::Value(DexValue::String(
@@ -2329,6 +2329,7 @@ fn builtin_string_trim_and_format_float_precision_match_libcore() {
     // cite: libcore String.java#trim, format
     // cite: libcore Formatter.java#format
     let program = DexProgram::new(Vec::new());
+    set_default_locale(&program, "en-US");
     let trim = DexMethodId {
         class_descriptor: "Ljava/lang/String;".to_owned(),
         name: "trim".to_owned(),

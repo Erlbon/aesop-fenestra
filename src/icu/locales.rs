@@ -1,6 +1,6 @@
 use std::ffi::{c_char, CStr, CString};
 
-use super::functions;
+use super::{functions, text};
 
 fn owned(text: *const c_char) -> String {
     unsafe { CStr::from_ptr(text) }
@@ -60,6 +60,45 @@ pub(crate) fn iso3_country(locale: &str) -> Option<String> {
     Some(owned(unsafe {
         (functions()?.uloc_getISO3Country)(locale.as_ptr())
     }))
+}
+
+// cite: libcore ICU.java#getDefaultLocale
+pub(crate) fn default_locale_tag() -> Option<String> {
+    let id = owned(unsafe { (functions()?.uloc_getDefault)() });
+    let base = id.split('@').next().unwrap_or_default();
+    Some(base.replace('_', "-"))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum NamePart {
+    Language,
+    Script,
+    Country,
+    Variant,
+}
+
+// cite: libcore Locale.java#getDisplayLanguage, getDisplayScript, getDisplayCountry, getDisplayVariant
+pub(crate) fn display_name(part: NamePart, locale: &str, display_locale: &str) -> Option<String> {
+    let functions = functions()?;
+    let function = match part {
+        NamePart::Language => functions.uloc_getDisplayLanguage,
+        NamePart::Script => functions.uloc_getDisplayScript,
+        NamePart::Country => functions.uloc_getDisplayCountry,
+        NamePart::Variant => functions.uloc_getDisplayVariant,
+    };
+    let (locale, display_locale) = (
+        CString::new(locale).ok()?,
+        CString::new(display_locale).ok()?,
+    );
+    text(|buffer, capacity, status| unsafe {
+        function(
+            locale.as_ptr(),
+            display_locale.as_ptr(),
+            buffer,
+            capacity,
+            status,
+        )
+    })
 }
 
 pub(crate) fn icu_version() -> Option<String> {

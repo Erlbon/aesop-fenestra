@@ -104,6 +104,16 @@ pub(super) fn set_default_zone(program: &DexProgram, id: &str) {
     call_static(program, ZONE, "setDefault", &[ZONE], "V", &[zone]);
 }
 
+pub(super) fn locale_value(program: &DexProgram, tag: &str) -> DexValue {
+    program.fw().locale_for_tag(tag, 0).unwrap()
+}
+
+pub(super) fn set_default_locale(program: &DexProgram, tag: &str) {
+    const LOCALE: &str = "Ljava/util/Locale;";
+    let locale = [locale_value(program, tag)];
+    call_static(program, LOCALE, "setDefault", &[LOCALE], "V", &locale);
+}
+
 pub(super) fn construct(
     program: &DexProgram,
     class_descriptor: &str,

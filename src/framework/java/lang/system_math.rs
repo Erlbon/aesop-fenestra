@@ -24,6 +24,7 @@ const BOOTSTRAP_PROPERTIES: &[&str] = &[
     "path.separator",
     "user.dir",
     "user.home",
+    "user.locale",
     "user.name",
 ];
 

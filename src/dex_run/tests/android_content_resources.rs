@@ -4136,11 +4136,11 @@ fn builtin_locale_list_to_language_tags_returns_bootstrap_tag() {
             std::rc::Rc::from("Landroid/os/LocaleList;.bootstrap")
         )))
     );
+    let default = program.fw().default_locale(0).unwrap();
+    let default_tag = call(&program, &default, "toLanguageTag", &[], STRING, &[]);
     assert_eq!(
         program.invoke_method(&to_language_tags, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("en-US")
-        )))
+        Some(DexExecutionResult::Value(default_tag))
     );
     assert_eq!(
         program.invoke_method(&is_empty, Some(&invocation)),
@@ -4152,9 +4152,7 @@ fn builtin_locale_list_to_language_tags_returns_bootstrap_tag() {
     );
     assert_eq!(
         program.invoke_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:default")
-        )))
+        Some(DexExecutionResult::Value(default))
     );
 }
 

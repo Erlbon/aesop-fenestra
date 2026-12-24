@@ -728,10 +728,14 @@ fn get_text_locale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .paint_get_text_locale(invocation)
-        .map(DexExecutionResult::Value))
+    let Some(stored) = call.vm().paint_get_text_locale(invocation) else {
+        return Ok(None);
+    };
+    let locale = match stored {
+        Some(locale) => locale,
+        None => call.vm().default_locale(call.depth())?,
+    };
+    Ok(Some(DexExecutionResult::Value(locale)))
 }
 
 fn get_stroke_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

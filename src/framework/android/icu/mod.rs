@@ -5,12 +5,11 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::throwable::throwable_class;
 use crate::framework::java::net::errors;
-use crate::framework::java::util::misc::{is_region, locale_subtags};
 use crate::framework::{
     methods, FrameworkCall, FrameworkClassSpec, HandlerResult, InstanceFieldSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
 };
-use crate::icu;
+use crate::icu::{self, NamePart};
 
 const OBJECT: Option<&str> = Some("Ljava/lang/Object;");
 const DATE_FORMAT_SYMBOLS: &str = "Landroid/icu/text/DateFormatSymbols;";
@@ -88,10 +87,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         &[],
     ),
     // cite: libcore ICU.java#setDefaultLocale
+    // cite: libcore Locale.java#getDisplayLanguage, getDisplayScript, getDisplayCountry, getDisplayVariant
     class!(
         "Lcom/android/icu/util/LocaleNative;",
         0,
-        methods!["setDefault" "(Ljava/lang/String;)V" => |_| Ok(Some(DexExecutionResult::Void))]
+        methods![
+            "setDefault" "(Ljava/lang/String;)V" => |_| Ok(Some(DexExecutionResult::Void)),
+            "getDisplayLanguage" "(Ljava/util/Locale;Ljava/util/Locale;)Ljava/lang/String;" => |call| display_name(call, NamePart::Language),
+            "getDisplayScript" "(Ljava/util/Locale;Ljava/util/Locale;)Ljava/lang/String;" => |call| display_name(call, NamePart::Script),
+            "getDisplayCountry" "(Ljava/util/Locale;Ljava/util/Locale;)Ljava/lang/String;" => |call| display_name(call, NamePart::Country),
+            "getDisplayVariant" "(Ljava/util/Locale;Ljava/util/Locale;)Ljava/lang/String;" => |call| display_name(call, NamePart::Variant),
+        ]
     ),
     // cite: libcore ICU.java#getGMTZeroFormatString
     class!(
@@ -313,12 +319,14 @@ fn id_of(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
     }
 }
 
-fn locale_id(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
-    locale_id_of(call, call.arg(index)?)
+fn locale_id(call: &FrameworkCall<'_>, index: usize) -> Result<Option<String>> {
+    call.arg(index)
+        .map(|locale| locale_id_of(call, locale))
+        .transpose()
 }
 
-fn locale_id_of(call: &FrameworkCall<'_>, locale: &DexValue) -> Option<String> {
-    let (language, script, region) = locale_subtags(call, locale)?;
+fn locale_id_of(call: &FrameworkCall<'_>, locale: &DexValue) -> Result<String> {
+    let (language, script, region) = call.vm().locale_subtags(locale, call.depth())?;
     let mut id = language;
     for part in [script, region] {
         if !part.is_empty() {
@@ -326,11 +334,11 @@ fn locale_id_of(call: &FrameworkCall<'_>, locale: &DexValue) -> Option<String> {
             id.push_str(&part);
         }
     }
-    Some(id)
+    Ok(id)
 }
 
 fn from_locale(call: &FrameworkCall<'_>, class_descriptor: &str) -> HandlerResult {
-    Ok(locale_id(call, 0).map(|id| new_with_id(call, class_descriptor, &id)))
+    Ok(locale_id(call, 0)?.map(|id| new_with_id(call, class_descriptor, &id)))
 }
 
 fn from_ulocale(call: &FrameworkCall<'_>, class_descriptor: &str) -> HandlerResult {
@@ -396,6 +404,41 @@ fn ulocale_legacy_type(call: &mut FrameworkCall<'_>) -> HandlerResult {
     ))
 }
 
+fn display_name(call: &mut FrameworkCall<'_>, part: NamePart) -> HandlerResult {
+    let (Some(target), Some(shown)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    let (language, script, country) = call.vm().locale_subtags(target, call.depth())?;
+    let variant = call.vm().call_java_method(
+        target,
+        "getVariant",
+        &[],
+        "Ljava/lang/String;",
+        &[],
+        call.depth(),
+    )?;
+    let variant = call.vm().string_text(&variant).unwrap_or_default();
+    let mut parts = vec![language];
+    if !script.is_empty() {
+        parts.push(script);
+    }
+    if !country.is_empty() || !variant.is_empty() {
+        parts.push(country);
+    }
+    if !variant.is_empty() {
+        parts.push(variant);
+    }
+    let shown = locale_id_of(call, shown)?;
+    Ok(icu::display_name(part, &parts.join("_"), &shown).map(text))
+}
+
+// cite: libcore LanguageTag.java#isRegion
+fn is_region(text: &str) -> bool {
+    let alphabetic = |text: &str| text.bytes().all(|byte| byte.is_ascii_alphabetic());
+    (text.len() == 2 && alphabetic(text))
+        || (text.len() == 3 && text.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn ulocale_builder_set_region(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let (Some(builder), Some(region)) = (call.arg(0), string_arg(call, 1)) else {
         return Ok(None);
@@ -440,7 +483,7 @@ fn symbols_init(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn symbols_init_for_locale(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let (Some(receiver), Some(id)) = (call.arg(0), locale_id(call, 2)) else {
+    let (Some(receiver), Some(id)) = (call.arg(0), locale_id(call, 2)?) else {
         return Ok(None);
     };
     call.write_field(receiver, &id_field(), DexValue::String(id.into()));
@@ -694,7 +737,7 @@ fn zone_names_match(call: &mut FrameworkCall<'_>) -> HandlerResult {
 
 fn filled_zone_strings(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let (Some(locale), Some(zone_ids)) = (
-        locale_id(call, 0),
+        locale_id(call, 0)?,
         call.arg(1).and_then(|ids| call.vm().array_to_vec(ids)),
     ) else {
         return Ok(None);
