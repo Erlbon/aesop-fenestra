@@ -342,18 +342,20 @@ private:
 
     void choose_output() {
         const GUID wanted = ten_bit_ ? MFVideoFormat_P010 : MFVideoFormat_NV12;
-        for (DWORD i = 0;; ++i) {
-            ComPtr<IMFMediaType> type;
-            check(transform_->GetOutputAvailableType(0, i, &type), "no matching output type");
+        ComPtr<IMFMediaType> chosen;
+        check(transform_->GetOutputAvailableType(0, 0, &chosen), "no output type");
+        ComPtr<IMFMediaType> type;
+        for (DWORD i = 0; SUCCEEDED(transform_->GetOutputAvailableType(0, i, &type)); ++i) {
             GUID subtype;
             type->GetGUID(MF_MT_SUBTYPE, &subtype);
             if (subtype == wanted) {
-                check(transform_->SetOutputType(0, type.Get(), 0), "SetOutputType");
-                UINT32 width = 0;
-                MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &coded_height_);
-                return;
+                chosen = type;
+                break;
             }
         }
+        check(transform_->SetOutputType(0, chosen.Get(), 0), "SetOutputType");
+        UINT32 width = 0;
+        MFGetAttributeSize(chosen.Get(), MF_MT_FRAME_SIZE, &width, &coded_height_);
     }
 
     void receive(const FrameSink &sink) {
