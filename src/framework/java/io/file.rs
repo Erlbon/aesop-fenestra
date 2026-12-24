@@ -170,6 +170,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Z",
             handler: delete,
         },
+        // cite: libcore File.java#isInvalid
+        MethodSpec {
+            name: "isInvalid",
+            proto: "()Z",
+            handler: |call| {
+                let path = call
+                    .arg(0)
+                    .and_then(|file| file_path_from_value(call.vm(), file));
+                Ok(path.map(|path| DexExecutionResult::Int(i32::from(path.contains('\0')))))
+            },
+        },
         // cite: libcore File.java#deleteOnExit
         MethodSpec {
             name: "deleteOnExit",

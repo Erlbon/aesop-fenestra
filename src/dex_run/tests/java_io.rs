@@ -1566,3 +1566,61 @@ fn zip_files_are_written_and_read_back() {
         "Ljava/util/zip/ZipException;"
     );
 }
+
+// cite: libcore RandomAccessFile.java#RandomAccessFile, writeInt, seek, readInt, length, setLength, getFilePointer, close
+#[test]
+fn a_random_access_file_is_read_and_written_in_place() {
+    const FILE: &str = "Ljava/io/RandomAccessFile;";
+    let fixture = GuestIoFixture::new("random_access");
+    let program = fixture.program();
+    let files = fixture.private.join("files");
+    fs::create_dir_all(&files).expect("files directory should exist");
+    let open = |name: &str, mode: &str| {
+        let file = program.allocate_object_descriptor(FILE);
+        let path = string_value(&format!("/data/user/0/com.example/files/{name}"));
+        let outcome = call_library(
+            &program,
+            FILE,
+            "<init>(Ljava/lang/String;Ljava/lang/String;)V",
+            vec![file.clone(), path, string_value(mode)],
+        );
+        (file, outcome)
+    };
+    let (file, opened) = open("data.bin", "rw");
+    assert_eq!(opened, Some(DexExecutionResult::Void));
+    let ask = |name: &str, result: &str| call(&program, &file, name, &[], result, &[]);
+    let write = |value: i32| {
+        let value = [DexValue::Int(value)];
+        call(&program, &file, "writeInt", &["I"], "V", &value);
+    };
+    let seek = |to: i64| call(&program, &file, "seek", &["J"], "V", &[DexValue::Long(to)]);
+
+    write(1);
+    write(0x0203_0405);
+    seek(4);
+    assert_eq!(ask("readInt", "I"), DexValue::Int(0x0203_0405));
+    assert_eq!(ask("read", "I"), DexValue::Int(-1));
+    seek(0);
+    write(-2);
+    assert_eq!(ask("length", "J"), DexValue::Long(8));
+    seek(7);
+    let shorter = [DexValue::Long(5)];
+    call(&program, &file, "setLength", &["J"], "V", &shorter);
+    assert_eq!(ask("getFilePointer", "J"), DexValue::Long(5));
+    ask("close", "V");
+    assert_eq!(
+        fs::read(files.join("data.bin")).expect("data"),
+        [0xff, 0xff, 0xff, 0xfe, 2]
+    );
+    assert_eq!(
+        thrown_text(
+            &program,
+            call_library(&program, FILE, "length()J", vec![file.clone()])
+        ),
+        "java.io.IOException: fstat failed: EBADF (Bad file descriptor)"
+    );
+    assert_eq!(
+        thrown_class(open("absent.bin", "r").1),
+        "Ljava/io/FileNotFoundException;"
+    );
+}

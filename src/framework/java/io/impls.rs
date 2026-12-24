@@ -276,6 +276,36 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: libcore IoBridge.java#open
+    pub(crate) fn open_guest_file(
+        &self,
+        guest_path: &str,
+        writes: bool,
+    ) -> std::result::Result<OpenFile, DexValue> {
+        if let Some(bytes) = self.read_virtual_guest_file(guest_path) {
+            return Ok(OpenFile::made(bytes));
+        }
+        let access = if writes {
+            ExternalStorageAccess::Write
+        } else {
+            ExternalStorageAccess::Read
+        };
+        let path = self
+            .resolved_guest_path_result(guest_path, access)
+            .map_err(|detail| self.file_not_found_exception_for_path(guest_path, &detail))?;
+        let opened = if writes {
+            path.open_update()
+        } else {
+            path.open_read()
+        };
+        let file = opened
+            .map_err(|error| self.file_not_found_exception_for_io_error(guest_path, &error))?;
+        if file.metadata().is_ok_and(|metadata| metadata.is_dir()) {
+            return Err(self.file_not_found_exception_for_path(guest_path, "Is a directory"));
+        }
+        Ok(OpenFile::Stored(file))
+    }
+
     pub(crate) fn initialize_file_input_stream_from_file(
         &self,
         invocation: &DexInvocation,

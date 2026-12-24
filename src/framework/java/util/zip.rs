@@ -6,7 +6,7 @@ use zip::ZipArchive;
 
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::framework::java::io::streams::bytes_in_range;
+use crate::framework::java::io::streams::{bytes_in_range, store_bytes};
 use crate::framework::java::net::errors;
 use crate::framework::java_calls::export;
 use crate::framework::javax::net::ssl::values::{byte_array, field, string_array, text_of};
@@ -122,16 +122,6 @@ fn handle(call: &FrameworkCall<'_>, index: usize) -> Option<i64> {
 
 fn long(value: impl Into<u64>) -> DexExecutionResult {
     DexExecutionResult::Value(DexValue::Long(value.into() as i64))
-}
-
-fn store_bytes(call: &FrameworkCall<'_>, array: &DexValue, offset: i32, bytes: &[u8]) {
-    for (index, byte) in bytes.iter().enumerate() {
-        call.vm().array_set(
-            array,
-            offset as usize + index,
-            DexValue::Int(i32::from(*byte as i8)),
-        );
-    }
 }
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {

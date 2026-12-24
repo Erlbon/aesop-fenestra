@@ -86,6 +86,10 @@ impl ResolvedGuestPath {
         self.root.open_truncate(&self.components)
     }
 
+    pub fn open_update(&self) -> io::Result<File> {
+        self.root.open_update(&self.components)
+    }
+
     pub fn open_append(&self) -> io::Result<File> {
         self.root.open_append(&self.components)
     }

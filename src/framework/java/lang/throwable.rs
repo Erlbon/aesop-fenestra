@@ -256,6 +256,11 @@ const THROWABLE_METHODS: &[MethodSpec] = &[
         handler: throwable_get_suppressed,
     },
     MethodSpec {
+        name: "fillInStackTrace",
+        proto: "()Ljava/lang/Throwable;",
+        handler: |call| Ok(call.arg(0).cloned().map(DexExecutionResult::Value)),
+    },
+    MethodSpec {
         name: "getStackTrace",
         proto: "()[Ljava/lang/StackTraceElement;",
         handler: throwable_get_stack_trace,

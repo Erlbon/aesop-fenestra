@@ -172,6 +172,13 @@ impl Directory {
         Ok(file)
     }
 
+    pub fn open_update(&self, components: &[CString]) -> io::Result<File> {
+        let parent = self.parent(components)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true);
+        open_leaf_file(&parent.path()?, &mut options)
+    }
+
     pub fn open_append(&self, components: &[CString]) -> io::Result<File> {
         let parent = self.parent(components)?;
         open_leaf_file(&parent.path()?, OpenOptions::new().append(true))

@@ -29,6 +29,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: methods![
             "closeQuietly" "(Ljava/lang/AutoCloseable;)V" => close_quietly,
             "throwInterruptedIoException" "()V" => throw_interrupted_io_exception,
+            "setFdOwner" "(Ljava/io/FileDescriptor;Ljava/lang/Object;)V" => |_| Ok(Some(DexExecutionResult::Void)),
         ],
     },
     FrameworkClassSpec {
@@ -624,6 +625,16 @@ fn write_range(
     match bytes_in_range(call, array, offset, length)? {
         Ok(bytes) => write_bytes(call, receiver, &bytes),
         Err(thrown) => Ok(Some(thrown)),
+    }
+}
+
+pub(crate) fn store_bytes(call: &FrameworkCall<'_>, array: &DexValue, offset: i32, bytes: &[u8]) {
+    for (index, byte) in bytes.iter().enumerate() {
+        call.vm().array_set(
+            array,
+            offset as usize + index,
+            DexValue::Int(i32::from(*byte as i8)),
+        );
     }
 }
 

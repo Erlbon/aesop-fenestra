@@ -187,6 +187,10 @@ impl Directory {
         self.open_write(components, OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC)
     }
 
+    pub fn open_update(&self, components: &[CString]) -> io::Result<File> {
+        self.open_write(components, OFlags::RDWR | OFlags::CREATE)
+    }
+
     pub fn open_append(&self, components: &[CString]) -> io::Result<File> {
         self.open_write(components, OFlags::WRONLY | OFlags::APPEND)
     }

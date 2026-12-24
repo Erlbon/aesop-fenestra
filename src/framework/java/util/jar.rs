@@ -1,4 +1,3 @@
-use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::framework::java::net::errors;
 use crate::framework::java::security::cert::{certificate_array, CERTIFICATE_ARRAY};

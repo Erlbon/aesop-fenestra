@@ -12,6 +12,7 @@ pub(crate) struct ResourcesState {
     pub(crate) asset_fds: HashMap<String, AssetFdState>,
     pub(crate) file_descriptors: HashMap<String, AssetFdState>,
     pub(crate) writable_fd_paths: HashMap<String, String>,
+    pub(crate) open_files: HashMap<String, OpenFile>,
     pub(crate) current_ui_mode: Option<i32>,
     pub(crate) explicit_ui_mode_override: bool,
 }
@@ -26,10 +27,16 @@ impl ResourcesState {
             asset_fds: HashMap::new(),
             file_descriptors: HashMap::new(),
             writable_fd_paths: HashMap::new(),
+            open_files: HashMap::new(),
             current_ui_mode: None,
             explicit_ui_mode_override: false,
         }
     }
+}
+
+pub(crate) enum OpenFile {
+    Stored(std::fs::File),
+    Made(std::io::Cursor<Vec<u8>>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

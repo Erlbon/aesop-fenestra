@@ -52,11 +52,19 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "close",
-            proto: "()V",
-            handler: noop_void,
-        }],
+        methods: &[
+            MethodSpec {
+                name: "close",
+                proto: "()V",
+                handler: noop_void,
+            },
+            // cite: libcore AbstractInterruptibleChannel.java#isOpen
+            MethodSpec {
+                name: "isOpen",
+                proto: "()Z",
+                handler: |_| Ok(Some(DexExecutionResult::Int(1))),
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/nio/channels/FileChannel;",
