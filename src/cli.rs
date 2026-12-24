@@ -8,6 +8,7 @@ use crate::dex_run;
 use crate::error::{FenestraError, Result};
 use crate::fdroid;
 use crate::framework::android::app::service::ServiceBindOutcome;
+use crate::host_window::DockedPlace;
 use crate::inspect;
 use crate::install;
 use crate::launch;
@@ -29,6 +30,7 @@ const FEATURES: &[&str] = &[
     "fullscreen",
     "error-file",
     "fdroid",
+    "docked",
 ];
 
 #[derive(Debug, Default)]
@@ -478,9 +480,12 @@ fn run_launch_installed(program: &OsStr, mut args: Vec<OsString>) -> Result<()> 
     let size_word = take_option(&mut args, "--size")?;
     let fullscreen_flag = take_flag(&mut args, "--fullscreen");
     let (size, fullscreen) = parse_launch_window(size_word.as_deref(), fullscreen_flag)?;
+    let docked = take_option(&mut args, "--docked")?
+        .map(|place| DockedPlace::parse(&place))
+        .transpose()?;
     let error_file = take_option(&mut args, "--error-file")?;
     let package_name = single_package_argument(program, "launch", &args)?;
-    let result = launch::launch_installed_with_window(package_name, size, fullscreen);
+    let result = launch::launch_installed_with_window(package_name, size, fullscreen, docked);
     if let (Err(error), Some(path)) = (&result, error_file) {
         std::fs::write(&path, error.to_string()).map_err(|write_error| {
             FenestraError::with_source(format!("failed to write `{path}`"), write_error)
@@ -573,7 +578,7 @@ fn usage(program: &OsStr) -> String {
         "dex-run <apk> <class> <method>",
         "install <apk>",
         "list [--json]",
-        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] [--error-file path] <package>",
+        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] [--docked x,y,width,height] [--error-file path] <package>",
         "bind-service [--transact code [--parcel script] [--as package] [--then code:script]] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",

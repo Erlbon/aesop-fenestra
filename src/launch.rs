@@ -69,6 +69,7 @@ pub(crate) fn launch_apk_with_display_size(
         LaunchMetadata::from_report(&report)?,
         config,
         false,
+        None,
     )
 }
 
@@ -103,6 +104,7 @@ pub(crate) fn launch_installed_with_window(
     package_name: &str,
     display_size: Option<DisplaySize>,
     fullscreen: bool,
+    docked: Option<host_window::DockedPlace>,
 ) -> Result<()> {
     let _span = trace::span("launch", "launch installed package");
     let prefix = {
@@ -131,6 +133,7 @@ pub(crate) fn launch_installed_with_window(
         LaunchMetadata::from_artifact(&artifact),
         config,
         fullscreen,
+        docked,
     )
 }
 
@@ -217,6 +220,7 @@ fn run_installed(
     metadata: LaunchMetadata,
     config: FenestraConfig,
     fullscreen: bool,
+    docked: Option<host_window::DockedPlace>,
 ) -> Result<()> {
     if installed_app.launch_activity != metadata.launch_activity {
         return Err(FenestraError::new(format!(
@@ -294,7 +298,8 @@ fn run_installed(
     .with_screenshots_dir(Some(crate::external_storage::screenshots_dir(prefix)?))
     .with_gui_back_button(gui_back_button)
     .with_back_shortcut(back_shortcut)
-    .with_fullscreen(fullscreen);
+    .with_fullscreen(fullscreen)
+    .with_docked(docked);
     window_request = apply_window_identity(window_request, &installed_app);
     {
         let _span = trace::span("ui", "settle runtime view frames");
