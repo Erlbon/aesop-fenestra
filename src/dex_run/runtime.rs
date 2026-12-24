@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dex::{DexFieldId, DexMethodId};
-use crate::dex_interpreter::{DexInvocation, DexParkedExecution, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexParkedExecution, DexValue};
 
 pub(in crate::dex_run) use super::vm_heap::*;
 use crate::framework::helpers::map_identity_key;
@@ -185,6 +186,7 @@ pub(crate) struct VmState {
     pub(crate) parked_thread_values: HashMap<String, DexValue>,
     pub(crate) parked_thread_deadlines: HashMap<String, i64>,
     pub(crate) thread_resumes: Vec<ThreadResume>,
+    pub(crate) threads_waiting_inside_a_call: Vec<DexValue>,
 }
 
 impl VmState {
@@ -215,6 +217,7 @@ impl VmState {
             parked_thread_values: HashMap::new(),
             parked_thread_deadlines: HashMap::new(),
             thread_resumes: Vec::new(),
+            threads_waiting_inside_a_call: Vec::new(),
         }
     }
 }
@@ -743,6 +746,31 @@ impl DexRuntimeState {
                 .any(|waiter| same_thread(&waiter.thread))
     }
 
+    // cite: libcore Thread.java#getState
+    pub(super) fn thread_park_is_timed(&self, thread: &DexValue) -> Option<bool> {
+        let key = thread_storage_key(thread)?;
+        let vm = self.vm.borrow();
+        vm.parked_threads
+            .contains_key(&key)
+            .then(|| vm.parked_thread_deadlines.contains_key(&key))
+    }
+
+    // cite: libcore LockSupport.java#parkNanos
+    pub(super) fn advance_main_thread_uptime_to_next_park_deadline(&self) -> bool {
+        let mut vm = self.vm.borrow_mut();
+        let Some(deadline) = vm.parked_thread_deadlines.values().copied().min() else {
+            return false;
+        };
+        vm.main_thread_uptime_millis = vm.main_thread_uptime_millis.max(deadline);
+        true
+    }
+
+    pub(super) fn has_host_polling_thread(&self) -> bool {
+        self.vm.borrow().parked_threads.values().any(|execution| {
+            !execution.consumes_park_permit() && execution.park_timeout_nanos() > Some(0)
+        })
+    }
+
     pub(super) fn is_thread_parked(&self, thread: &DexValue) -> bool {
         let Some(key) = thread_storage_key(thread) else {
             return false;
@@ -982,9 +1010,7 @@ impl VmState {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. }
-                | ParkedRuntimeAction::CompleteFutureTask { .. }
-                | ParkedRuntimeAction::ReportFutureTask { .. } => {}
+                | ParkedRuntimeAction::KeepResult(_) => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.guest_stream_drains.remove(&stream_key);
                 }
@@ -1145,22 +1171,12 @@ pub(crate) enum ParkedRuntimeAction {
         method: DexMethodId,
         invocation: DexInvocation,
     },
-    DigestUpdateAfterRead {
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
-    },
+    KeepResult(Rc<RefCell<Option<DexExecutionResult>>>),
     ResumeGuestStreamRead {
         method: DexMethodId,
         invocation: DexInvocation,
         stream_key: String,
         buffer: DexValue,
-    },
-    CompleteFutureTask {
-        receiver: DexValue,
-        fixed_result: Option<DexValue>,
-    },
-    ReportFutureTask {
-        receiver: DexValue,
     },
 }
 

@@ -22,7 +22,7 @@ fn call(
 ) -> DexExecutionResult {
     let method = test_method(class, name, return_type, parameters);
     program
-        .invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+        .invoke_method(&method, Some(&test_invocation(arguments)))
         .unwrap_or_else(|| panic!("missing builtin {class}->{name}"))
 }
 

@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
 use crate::framework::FrameworkCall;
 
 pub(crate) const STRING: &str = "Ljava/lang/String;";
@@ -66,10 +67,6 @@ pub(crate) fn read_byte_array(call: &FrameworkCall<'_>, array: &DexValue) -> Opt
     Some(bytes)
 }
 
-pub(crate) fn array_list(call: &FrameworkCall<'_>, items: Vec<DexValue>) -> DexValue {
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, items);
-    list
+pub(crate) fn array_list(call: &FrameworkCall<'_>, items: Vec<DexValue>) -> Result<DexValue> {
+    call.vm().new_array_list(items, call.depth())
 }

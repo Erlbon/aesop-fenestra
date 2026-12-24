@@ -3,10 +3,13 @@ pub(crate) mod androidx;
 pub(crate) mod bootstrap;
 pub(crate) mod call;
 pub(crate) mod constants;
+pub(crate) mod dalvik;
 pub(crate) mod helpers;
 pub(crate) mod java;
+pub(crate) mod java_calls;
 pub(crate) mod javax;
-pub(crate) mod libcore_io;
+pub(crate) mod jdk;
+pub(crate) mod libcore_math;
 pub(crate) mod model;
 pub(crate) mod org;
 pub(crate) mod pre_dispatch;
@@ -93,6 +96,15 @@ pub(crate) struct MethodSpec {
     pub(crate) handler: FrameworkMethodFn,
 }
 
+macro_rules! methods {
+    ($($name:literal $proto:expr => $handler:expr),* $(,)?) => {
+        &[$($crate::framework::MethodSpec { name: $name, proto: $proto, handler: $handler }),*]
+    };
+}
+pub(crate) use methods;
+
+pub(crate) type HandlerResult = Result<Option<DexExecutionResult>>;
+
 #[derive(Clone, Copy)]
 pub(crate) struct FrameworkClassSpec {
     pub(crate) descriptor: &'static str,
@@ -117,16 +129,45 @@ impl FrameworkRegistry {
     pub(crate) fn global() -> &'static Self {
         static REGISTRY: OnceLock<FrameworkRegistry> = OnceLock::new();
         REGISTRY.get_or_init(|| {
-            Self::build_from_packages(&[
+            let mut registry = Self::build_from_packages(&[
                 android::ALL_CLASS_GROUPS,
                 androidx::ALL_CLASS_GROUPS,
+                dalvik::ALL_CLASS_GROUPS,
                 java::ALL_CLASS_GROUPS,
                 javax::ALL_CLASS_GROUPS,
-                libcore_io::ALL_CLASS_GROUPS,
+                jdk::ALL_CLASS_GROUPS,
+                libcore_math::ALL_CLASS_GROUPS,
                 org::ALL_CLASS_GROUPS,
                 sun::ALL_CLASS_GROUPS,
-            ])
+            ]);
+            registry.add_library_natives(java::io::file_system::NATIVES);
+            registry.add_library_natives(java::io::io_bridge::NATIVES);
+            registry.add_library_natives(java::io::serialization::NATIVES);
+            registry.add_library_natives(java::lang::primitives::NATIVES);
+            registry.add_library_natives(java::lang::process::NATIVES);
+            registry.add_library_natives(java::lang::reflect::NATIVES);
+            registry.add_library_natives(java::lang::system_math::NATIVES);
+            for (class, field) in java::lang::primitives::BOX_VALUES {
+                let key = (*class, field.name, field.type_descriptor);
+                registry.instance_fields.insert(key, *field);
+            }
+            registry.add_library_natives(java::util::zip::NATIVES);
+            registry.add_library_natives(org::expat::NATIVES);
+            registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
+            registry.add_library_natives(&[java::text::collators::NATIVES]);
+            registry
         })
+    }
+
+    fn add_library_natives(&mut self, natives: &[(&'static str, &'static [MethodSpec])]) {
+        for (class_descriptor, methods) in natives {
+            for method in *methods {
+                self.methods.insert(
+                    (class_descriptor, method.name, method.proto),
+                    method.handler,
+                );
+            }
+        }
     }
 
     pub(crate) fn build_from_packages(packages: &[&[&'static [FrameworkClassSpec]]]) -> Self {
@@ -305,6 +346,19 @@ impl FrameworkRegistry {
         names
     }
 
+    pub(crate) fn instance_field_type(
+        &self,
+        class_descriptor: &str,
+        name: &str,
+    ) -> Option<&'static str> {
+        self.classes
+            .get(class_descriptor)?
+            .instance_fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.type_descriptor)
+    }
+
     #[inline]
     pub(crate) fn instance_field(
         &self,
@@ -333,14 +387,16 @@ mod tests {
         for spec in registry.all_classes() {
             if let Some(superclass) = spec.superclass {
                 assert!(
-                    registry.is_framework_class(superclass),
+                    registry.is_framework_class(superclass)
+                        || crate::java_library::has_class(superclass),
                     "superclass {superclass} of {} is not registered",
                     spec.descriptor
                 );
             }
             for interface in spec.interfaces {
                 assert!(
-                    registry.is_framework_class(interface),
+                    registry.is_framework_class(interface)
+                        || crate::java_library::has_class(interface),
                     "interface {interface} of {} is not registered",
                     spec.descriptor
                 );

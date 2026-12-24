@@ -25,7 +25,7 @@ fn invoke(
     parameters: &[&str],
     arguments: Vec<DexValue>,
 ) -> Option<DexExecutionResult> {
-    program.invoke_builtin_method(
+    program.invoke_method(
         &test_method(class, name, return_type, parameters),
         Some(&test_invocation(arguments)),
     )
@@ -399,6 +399,7 @@ fn tls_client_with_guest_trust_manager_handshakes_and_streams_over_test_only_cer
     // cite: libcore SSLSocket.java#startHandshake, getSession
     // cite: libcore X509TrustManager.java#checkServerTrusted
     // cite: libcore SSLSocketFactory.java#createSocket
+    // cite: libcore HttpsURLConnection.java#getHostnameVerifier
     let program = program_with_accept_any_trust_manager();
     let (port, server) = local_tls_server(|stream| {
         let mut request = [0u8; 4];
@@ -459,15 +460,35 @@ fn tls_client_with_guest_trust_manager_handshakes_and_streams_over_test_only_cer
         &[],
         vec![certificate],
     ));
-    let names = program
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&alternative_names)
-        .cloned()
-        .expect("alternative names list");
+    let names = contents(&program, &alternative_names);
     assert_eq!(names.len(), 2);
+    let address = [string("https://localhost/")];
+    let url = construct(
+        &program,
+        "Ljava/net/URL;",
+        &["Ljava/lang/String;"],
+        &address,
+    );
+    let connection = "Ljava/net/URLConnection;";
+    let connection = call(&program, &url, "openConnection", &[], connection, &[]);
+    let verifier = "Ljavax/net/ssl/HostnameVerifier;";
+    let verifier = call(
+        &program,
+        &connection,
+        "getHostnameVerifier",
+        &[],
+        verifier,
+        &[],
+    );
+    for (host, named) in [("localhost", 1), ("example.org", 0)] {
+        let types = ["Ljava/lang/String;", "Ljavax/net/ssl/SSLSession;"];
+        let arguments = [string(host), session.clone()];
+        assert_eq!(
+            call(&program, &verifier, "verify", &types, "Z", &arguments),
+            DexValue::Int(named),
+            "{host}"
+        );
+    }
     let output = stream_of(&program, &secure, true);
     let input = stream_of(&program, &secure, false);
     assert_eq!(
@@ -691,14 +712,7 @@ fn tls_default_trust_manager_fetches_https_page_from_real_server_by_hand() {
         &[],
         vec![certificate],
     ));
-    let names = program
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&alternative_names)
-        .cloned()
-        .expect("alternative names list");
+    let names = contents(&program, &alternative_names);
     println!("subject alternative names: {}", names.len());
     let output = stream_of(&program, &secure, true);
     let input = stream_of(&program, &secure, false);
@@ -785,6 +799,11 @@ fn byte_stream(program: &DexProgram, bytes: &[u8]) -> DexValue {
 }
 
 fn generate_certificate(program: &DexProgram, bytes: &[u8]) -> Option<DexExecutionResult> {
+    let stream = byte_stream(program, bytes);
+    generate_certificate_from(program, stream)
+}
+
+fn generate_certificate_from(program: &DexProgram, stream: DexValue) -> Option<DexExecutionResult> {
     let factory = value_of(invoke(
         program,
         CERTIFICATE_FACTORY,
@@ -793,7 +812,6 @@ fn generate_certificate(program: &DexProgram, bytes: &[u8]) -> Option<DexExecuti
         &["Ljava/lang/String;"],
         vec![string("X.509")],
     ));
-    let stream = byte_stream(program, bytes);
     invoke(
         program,
         CERTIFICATE_FACTORY,
@@ -1025,16 +1043,22 @@ fn key_store_and_certificate_factory_report_their_contract_errors() {
         vec![signed_bytes(&program, TEST_ONLY_CERT_DER), DexValue::Int(0)],
     )));
     let pem = format!("-----BEGIN CERTIFICATE-----\n{encoded}-----END CERTIFICATE-----\n");
-    let from_pem = value_of(generate_certificate(&program, pem.as_bytes()));
-    assert_eq!(
-        invoke(
+    let two_certificates = byte_stream(&program, pem.repeat(2).as_bytes());
+    for _ in 0..2 {
+        let from_pem = value_of(generate_certificate_from(
             &program,
-            "Ljava/security/cert/Certificate;",
-            "equals",
-            "Z",
-            &["Ljava/lang/Object;"],
-            vec![from_pem, certificate],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
+            two_certificates.clone(),
+        ));
+        assert_eq!(
+            invoke(
+                &program,
+                "Ljava/security/cert/Certificate;",
+                "equals",
+                "Z",
+                &["Ljava/lang/Object;"],
+                vec![from_pem, certificate.clone()],
+            ),
+            Some(DexExecutionResult::Int(1))
+        );
+    }
 }

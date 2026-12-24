@@ -546,12 +546,14 @@ fn run_activity_runtime_worker(
                 send_activity_runtime_response(response, Ok(status));
             }
             ActivityRuntimeCommand::SurfaceSnapshot { response } => {
-                let snapshot = ActivitySurfaceSnapshot {
-                    activity_start: runtime.activity_start(),
-                    dialog_content_layouts: runtime.dialog_content_layouts(),
-                    preference_snapshot: runtime.preference_snapshot(),
-                };
-                send_activity_runtime_response(response, Ok(snapshot));
+                let snapshot = runtime.preference_snapshot().map(|preference_snapshot| {
+                    ActivitySurfaceSnapshot {
+                        activity_start: runtime.activity_start(),
+                        dialog_content_layouts: runtime.dialog_content_layouts(),
+                        preference_snapshot,
+                    }
+                });
+                send_activity_runtime_response(response, snapshot);
             }
             ActivityRuntimeCommand::ClickViewId { view_id, response } => {
                 send_activity_runtime_response(response, runtime.click_view_id(view_id));

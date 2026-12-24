@@ -2,9 +2,7 @@ use crate::dex::{DexFieldId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::state::HtmlConverterState;
-use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
-};
+use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 use super::html::decode_html_entities;
 
@@ -27,17 +25,6 @@ const VOID_TAGS: &[&str] = &[
 // cite: libcore XMLReader.java#getContentHandler, setContentHandler
 // cite: frameworks-base HtmlToSpannedConverter.java#HtmlToSpannedConverter
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    FrameworkClassSpec {
-        descriptor: "Lorg/xml/sax/XMLReader;",
-        superclass: None,
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[],
-    },
     FrameworkClassSpec {
         descriptor: "Lorg/ccil/cowan/tagsoup/Parser;",
         superclass: Some("Ljava/lang/Object;"),
@@ -519,6 +506,26 @@ fn char_array_proto() -> DexProto {
     }
 }
 
+// cite: libcore AttributesImpl.java#AttributesImpl, addAttribute
+fn sax_attributes(call: &FrameworkCall<'_>, attributes: &[(String, String)]) -> Result<DexValue> {
+    const STRING: &str = "Ljava/lang/String;";
+    let (vm, depth) = (call.vm(), call.depth());
+    let object = vm.new_java_object("Lorg/xml/sax/helpers/AttributesImpl;", &[], &[], depth)?;
+    for (name, value) in attributes {
+        let [uri, name, kind, value] = ["", name, "CDATA", value].map(string_value);
+        let arguments = [uri, name.clone(), name, kind, value];
+        vm.call_java_method(
+            &object,
+            "addAttribute",
+            &[STRING; 5],
+            "V",
+            &arguments,
+            depth,
+        )?;
+    }
+    Ok(object)
+}
+
 fn dispatch_event(
     call: &FrameworkCall<'_>,
     converter: &DexValue,
@@ -532,13 +539,7 @@ fn dispatch_event(
             if direct {
                 return handle_start_tag(call, converter, name);
             }
-            let id = call.vm().alloc_object_id();
-            let attributes_object =
-                DexValue::Reference(std::rc::Rc::from(format!("Lorg/xml/sax/Attributes;:{id}")));
-            call.io_net_mut().sax_attributes.insert(
-                call.value_identity_key(&attributes_object),
-                attributes.clone(),
-            );
+            let attributes_object = sax_attributes(call, attributes)?;
             call.vm().dispatch_optional_object_void_method(
                 handler,
                 "startElement",

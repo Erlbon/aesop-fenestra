@@ -13,10 +13,11 @@ pub(crate) type SharedTcpStream = Arc<Mutex<TcpStream>>;
 
 pub(crate) struct IoNetState {
     pub(crate) input_stream_values: HashMap<String, InputStreamState>,
-    pub(crate) byte_array_output_streams: HashMap<String, Vec<u8>>,
+    pub(crate) unencoded_stream_bytes: HashMap<String, Vec<u8>>,
     pub(crate) json_readers:
         HashMap<String, crate::framework::android::util::json_reader::JsonReaderState>,
-    pub(crate) sax_attributes: HashMap<String, Vec<(String, String)>>,
+    pub(crate) sax_parsers: HashMap<i64, SaxParser>,
+    pub(crate) sax_attributes: HashMap<i64, Vec<SaxAttribute>>,
     pub(crate) server_sockets: HashMap<String, TcpListener>,
     pub(crate) sockets: HashMap<String, SharedTcpStream>,
     pub(crate) socket_options: HashMap<String, SocketOptions>,
@@ -44,12 +45,30 @@ pub(crate) struct SslContextState {
     pub(crate) trust_manager: Option<DexValue>,
 }
 
+pub(crate) struct SaxParser {
+    pub(crate) encoding: DexValue,
+    pub(crate) namespaces: bool,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) chars: Vec<u16>,
+    pub(crate) line: i32,
+    pub(crate) column: i32,
+}
+
+#[derive(Clone)]
+pub(crate) struct SaxAttribute {
+    pub(crate) uri: String,
+    pub(crate) local_name: String,
+    pub(crate) qualified_name: String,
+    pub(crate) value: String,
+}
+
 impl IoNetState {
     pub(crate) fn new() -> Self {
         Self {
             input_stream_values: HashMap::new(),
-            byte_array_output_streams: HashMap::new(),
+            unencoded_stream_bytes: HashMap::new(),
             json_readers: HashMap::new(),
+            sax_parsers: HashMap::new(),
             sax_attributes: HashMap::new(),
             server_sockets: HashMap::new(),
             sockets: HashMap::new(),
@@ -181,25 +200,24 @@ pub(crate) enum PendingOp {
     WriteProgress {
         written: usize,
     },
-    QueueWait {
-        since: Instant,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InputStreamState {
     pub(crate) bytes: Vec<u8>,
     pub(crate) position: usize,
-    pub(crate) mark: usize,
 }
 
 impl InputStreamState {
     pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
-        Self {
-            bytes,
-            position: 0,
-            mark: 0,
-        }
+        Self { bytes, position: 0 }
+    }
+
+    pub(crate) fn take(&mut self, limit: usize) -> Vec<u8> {
+        let end = self.position + limit.min(self.buffered());
+        let taken = self.bytes[self.position..end].to_vec();
+        self.position = end;
+        taken
     }
 
     pub(crate) fn buffered(&self) -> usize {
@@ -211,7 +229,6 @@ impl InputStreamState {
             return;
         }
         self.bytes.drain(..self.position);
-        self.mark = self.mark.saturating_sub(self.position);
         self.position = 0;
     }
 }

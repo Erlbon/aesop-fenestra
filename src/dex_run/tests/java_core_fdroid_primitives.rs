@@ -6,7 +6,7 @@ fn string_value(text: &str) -> DexValue {
 }
 
 fn invoke_int(program: &DexProgram, method: &DexMethodId, arguments: Vec<DexValue>) -> Option<i32> {
-    match program.invoke_builtin_method(method, Some(&test_invocation(arguments))) {
+    match program.invoke_method(method, Some(&test_invocation(arguments))) {
         Some(DexExecutionResult::Int(value)) => Some(value),
         _ => None,
     }
@@ -17,7 +17,7 @@ fn invoke_value(
     method: &DexMethodId,
     arguments: Vec<DexValue>,
 ) -> Option<DexValue> {
-    match program.invoke_builtin_method(method, Some(&test_invocation(arguments))) {
+    match program.invoke_method(method, Some(&test_invocation(arguments))) {
         Some(DexExecutionResult::Value(value)) => Some(value),
         _ => None,
     }
@@ -280,65 +280,55 @@ fn libcore_arrays_copy_of_with_class_takes_the_requested_array_type() {
 #[test]
 fn libcore_enum_map_stores_entries_by_enum_key() {
     // cite: libcore EnumMap.java#put, get, size
+    const ROUNDING: &str = "Ljava/math/RoundingMode;";
+    const ENUM_MAP: &str = "Ljava/util/EnumMap;";
     let program = DexProgram::new(Vec::new());
-    let map = program.allocate_object("Ljava/util/EnumMap;".to_owned());
-    let red = program.allocate_object("Lcom/example/Color;".to_owned());
-    let green = program.allocate_object("Lcom/example/Color;".to_owned());
-    let init = test_method("Ljava/util/EnumMap;", "<init>", "V", &["Ljava/lang/Class;"]);
-    let put = test_method(
-        "Ljava/util/EnumMap;",
-        "put",
-        "Ljava/lang/Object;",
-        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
-    );
-    let get = test_method(
-        "Ljava/util/EnumMap;",
-        "get",
-        "Ljava/lang/Object;",
-        &["Ljava/lang/Object;"],
-    );
-    let size = test_method("Ljava/util/EnumMap;", "size", "I", &[]);
-
-    assert_eq!(
-        program.invoke_builtin_method(
-            &init,
-            Some(&test_invocation(vec![
-                map.clone(),
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Color;")),
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        invoke_value(
-            &program,
-            &put,
-            vec![map.clone(), red.clone(), string_value("first")]
-        ),
-        Some(DexValue::Null)
-    );
-    invoke_value(
+    let constant = |name: &str| {
+        program
+            .fw()
+            .java_static_field(ROUNDING, name, ROUNDING, 0)
+            .unwrap()
+    };
+    let (red, green) = (constant("UP"), constant("DOWN"));
+    let class = call(
         &program,
-        &put,
-        vec![map.clone(), green.clone(), string_value("second")],
+        &red,
+        "getDeclaringClass",
+        &[],
+        "Ljava/lang/Class;",
+        &[],
     );
-    assert_eq!(
-        invoke_value(&program, &get, vec![map.clone(), red.clone()]),
-        Some(string_value("first"))
-    );
-    assert_eq!(
-        invoke_value(
+    let map = construct(&program, ENUM_MAP, &["Ljava/lang/Class;"], &[class]);
+    let put = |key: &DexValue, value: &str| {
+        call(
             &program,
-            &put,
-            vec![map.clone(), red.clone(), string_value("again")]
-        ),
-        Some(string_value("first"))
-    );
+            &map,
+            "put",
+            &[OBJECT, OBJECT],
+            OBJECT,
+            &[key.clone(), string_value(value)],
+        )
+    };
+    let get = |key: &DexValue| {
+        call(
+            &program,
+            &map,
+            "get",
+            &[OBJECT],
+            OBJECT,
+            std::slice::from_ref(key),
+        )
+    };
+
+    assert_eq!(put(&red, "first"), DexValue::Null);
+    assert_eq!(put(&green, "second"), DexValue::Null);
+    assert_eq!(get(&red), string_value("first"));
+    assert_eq!(put(&red, "again"), string_value("first"));
+    assert_eq!(get(&green), string_value("second"));
     assert_eq!(
-        invoke_value(&program, &get, vec![map.clone(), green]),
-        Some(string_value("second"))
+        call(&program, &map, "size", &[], "I", &[]),
+        DexValue::Int(2)
     );
-    assert_eq!(invoke_int(&program, &size, vec![map]), Some(2));
 }
 
 #[test]
@@ -361,7 +351,7 @@ fn libcore_soft_reference_returns_its_referent() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![reference.clone(), referent.clone()]))
         ),
@@ -400,7 +390,7 @@ fn libcore_throwable_get_cause_and_localized_message_read_the_stored_state() {
     let bare = program.allocate_object("Ljava/lang/RuntimeException;".to_owned());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 exception.clone(),
@@ -432,48 +422,23 @@ fn libcore_throwable_get_cause_and_localized_message_read_the_stored_state() {
 fn libcore_collections_shuffle_permutes_the_list_in_place() {
     // cite: libcore Collections.java#shuffle
     let program = DexProgram::new(Vec::new());
-    let shuffle = test_method(
-        "Ljava/util/Collections;",
-        "shuffle",
-        "V",
-        &["Ljava/util/List;"],
-    );
-    let original: Vec<DexValue> = (0..8).map(DexValue::Int).collect();
+    let original = strings(&["a", "b", "c", "d", "e", "f", "g", "h"]);
     let mut changed_order = false;
 
     for _ in 0..20 {
-        let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow_mut()
-            .list_entries
-            .insert(map_identity_key(&list), original.clone());
-
-        assert_eq!(
-            program.invoke_builtin_method(&shuffle, Some(&test_invocation(vec![list.clone()]))),
-            Some(DexExecutionResult::Void)
+        let list = list_of(&program, original.clone());
+        let outcome = call_library(
+            &program,
+            "Ljava/util/Collections;",
+            "shuffle(Ljava/util/List;)V",
+            vec![list.clone()],
         );
-        let mut shuffled = program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&list))
-            .cloned()
-            .expect("list should still exist");
+        assert_eq!(outcome, Some(DexExecutionResult::Void));
+        let shuffled = contents(&program, &list);
         changed_order |= shuffled != original;
-        let mut numbers: Vec<i32> = shuffled
-            .drain(..)
-            .map(|value| match value {
-                DexValue::Int(number) => number,
-                other => panic!("unexpected element {other:?}"),
-            })
-            .collect();
-        numbers.sort_unstable();
-        assert_eq!(numbers, (0..8).collect::<Vec<i32>>());
+        let mut sorted = shuffled;
+        sorted.sort_by_key(|value| format!("{value}"));
+        assert_eq!(sorted, original);
     }
 
     assert!(changed_order, "20 shuffles of 8 elements never reordered");
@@ -927,7 +892,7 @@ fn frameworks_base_intent_set_type_clears_the_data() {
 }
 
 #[test]
-fn frameworks_base_date_utils_relative_time_span_in_utc() {
+fn frameworks_base_date_utils_relative_time_span() {
     // cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString
     // cite: cldr dateFields.json#en day-short, hour-short, minute-short, second-short, week-short
     // cite: frameworks-base DateUtils.java#getRelativeTimeSpanString
@@ -938,6 +903,7 @@ fn frameworks_base_date_utils_relative_time_span_in_utc() {
         "Ljava/lang/CharSequence;",
         &["J", "J", "J", "I"],
     );
+    set_default_zone(&program, "UTC");
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
@@ -978,6 +944,12 @@ fn frameworks_base_date_utils_relative_time_span_in_utc() {
             min_resolution
         );
     }
+    set_default_zone(&program, "Asia/Tokyo");
+    assert_eq!(
+        call(now - 5 * HOUR, DAY, SHOW_DATE_ABBREV),
+        Some(string_value("Yesterday"))
+    );
+    set_default_zone(&program, "UTC");
     let same_year = now - 30 * DAY;
     assert_eq!(
         call(same_year, DAY, SHOW_DATE_ABBREV),
@@ -1065,7 +1037,7 @@ fn libcore_optional_of_nullable_wraps_and_reads_back_a_value() {
         Some(string_value("off"))
     );
     assert!(matches!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![absent]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![absent]))),
         Some(DexExecutionResult::Throw(_))
     ));
 }

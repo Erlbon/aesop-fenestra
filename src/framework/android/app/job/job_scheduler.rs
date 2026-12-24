@@ -203,7 +203,7 @@ fn get_all_pending_jobs(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .filter(|job| job.namespace == namespace)
         .map(|job| job.info.clone())
         .collect();
-    let list = crate::framework::javax::net::ssl::values::array_list(call, infos);
+    let list = crate::framework::javax::net::ssl::values::array_list(call, infos)?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

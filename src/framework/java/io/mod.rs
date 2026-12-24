@@ -1,6 +1,7 @@
-pub(crate) mod file;
+pub(crate) mod file_channel;
+pub(crate) mod file_system;
 pub(crate) mod impls;
-pub(crate) mod nio_path;
-pub(crate) mod random_access;
-pub(crate) mod readers_writers;
+pub(crate) mod io_bridge;
+pub(crate) mod serialization;
 pub(crate) mod streams;
+pub(crate) mod unix_files;

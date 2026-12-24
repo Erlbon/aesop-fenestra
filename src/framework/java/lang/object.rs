@@ -1,8 +1,11 @@
 use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::{abstract_method, descriptor_to_java_name, value_class_descriptor};
+use crate::framework::java::lang::reflect_impl::class_reference;
 use crate::framework::java::lang::{
     core_impl as java_core, primitives_impl as java_primitives, reflect_impl as reflection,
 };
+use crate::framework::java::net::errors::throw;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
@@ -74,6 +77,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "notifyAll",
                 proto: "()V",
                 handler: object_notify_all,
+            },
+            // cite: libcore Object.java#finalize
+            MethodSpec {
+                name: "finalize",
+                proto: "()V",
+                handler: |_| Ok(Some(DexExecutionResult::Void)),
             },
             MethodSpec {
                 name: "equals",
@@ -161,7 +170,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore Runnable.java#run
+        methods: &[MethodSpec {
+            name: "run",
+            proto: "()V",
+            handler: abstract_method,
+        }],
     },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/CharSequence;",
@@ -215,6 +229,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
                 handler: enum_value_of,
             },
+            // cite: libcore Enum.java#getDeclaringClass
+            MethodSpec {
+                name: "getDeclaringClass",
+                proto: "()Ljava/lang/Class;",
+                handler: enum_get_declaring_class,
+            },
+            // cite: libcore Enum.java#compareTo, ordinal, name, toString
             MethodSpec {
                 name: "compareTo",
                 proto: "(Ljava/lang/Enum;)I",
@@ -298,13 +319,29 @@ fn object_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     Ok(reflection::object_hash_code(invocation).map(DexExecutionResult::Int))
 }
 
+// cite: art java_lang_Object.cc#Object_internalClone
+// cite: libcore Object.java#clone
 fn object_clone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(invocation), Some(receiver)) = (call.invocation(), call.arg(0)) else {
         return Ok(None);
     };
+    let Some(class) = value_class_descriptor(receiver).and_then(descriptor_to_java_name) else {
+        return Ok(None);
+    };
+    if !call
+        .vm()
+        .value_matches_type(receiver, "Ljava/lang/Cloneable;")
+    {
+        let message = format!("Class {class} doesn't implement Cloneable");
+        return Ok(Some(throw(
+            call,
+            "Ljava/lang/CloneNotSupportedException;",
+            &message,
+        )));
+    }
     Ok(call
         .vm()
-        .clone_array_object(invocation)
+        .clone_object(invocation)
         .map(DexExecutionResult::Value))
 }
 
@@ -550,7 +587,9 @@ fn char_sequence_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .map(DexExecutionResult::Int))
 }
 
-fn char_sequence_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(super) fn char_sequence_char_at(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     // cite: libcore CharSequence.java#charAt
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -588,6 +627,22 @@ fn enum_value_of(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         return Ok(None);
     };
     Ok(call.vm().enum_value_of(invocation))
+}
+
+// cite: libcore Enum.java#getDeclaringClass
+fn enum_get_declaring_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(class) = call
+        .arg(0)
+        .and_then(|constant| call.value_class_descriptor(constant))
+    else {
+        return Ok(None);
+    };
+    let declaring = call
+        .vm()
+        .superclass_descriptor(class)
+        .filter(|superclass| superclass != "Ljava/lang/Enum;")
+        .unwrap_or_else(|| class.to_owned());
+    Ok(Some(DexExecutionResult::Value(class_reference(&declaring))))
 }
 
 fn enum_compare_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

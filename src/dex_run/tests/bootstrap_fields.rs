@@ -1,5 +1,5 @@
 use super::super::*;
-use super::helpers::test_invocation;
+use super::helpers::{construct, test_invocation};
 
 #[test]
 fn bootstraps_display_metrics_with_android_baseline_density() {
@@ -72,23 +72,6 @@ fn bootstraps_configuration_with_android_baseline_font_scale() {
         bootstrap_instance_field(&font_scale),
         Some(DexValue::Float(BOOTSTRAP_FONT_SCALE))
     );
-}
-
-#[test]
-fn bootstraps_priority_queue_collection_hierarchy() {
-    assert_eq!(
-        bootstrap_superclass_descriptor("Ljava/util/PriorityQueue;"),
-        Some("Ljava/util/AbstractQueue;")
-    );
-    assert_eq!(
-        bootstrap_superclass_descriptor("Ljava/util/AbstractQueue;"),
-        Some("Ljava/util/AbstractCollection;")
-    );
-    assert_eq!(
-        bootstrap_direct_interface_descriptors("Ljava/util/AbstractQueue;"),
-        &["Ljava/util/Queue;"]
-    );
-    assert!(is_bootstrap_interface_descriptor("Ljava/util/Queue;"));
 }
 
 // cite: frameworks-base Resources.java#NotFoundException
@@ -241,22 +224,6 @@ fn bootstraps_component_activity_content_layout_id_as_zero() {
     };
 
     assert_eq!(bootstrap_instance_field(&field), Some(DexValue::Int(0)));
-}
-
-#[test]
-fn bootstraps_context_aware_helper_listeners() {
-    let field = DexFieldId {
-        class_descriptor: "Landroidx/activity/contextaware/ContextAwareHelper;".to_owned(),
-        type_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "listeners".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
 }
 
 // cite: frameworks-base Observable.java#mObservers
@@ -497,18 +464,6 @@ fn bootstraps_recycler_view_child_helpers() {
             "Landroidx/recyclerview/widget/RecyclerView;.g0:Lm0/n;",
         ),
         (
-            "Lm0/W;",
-            "Ljava/util/ArrayList;",
-            "a",
-            "Lm0/W;.a:Ljava/util/ArrayList;",
-        ),
-        (
-            "Lm0/W;",
-            "Ljava/util/ArrayList;",
-            "c",
-            "Lm0/W;.c:Ljava/util/ArrayList;",
-        ),
-        (
             "Lm0/b;",
             "Ljava/lang/Object;",
             "c",
@@ -611,38 +566,6 @@ fn bootstraps_view_pager_external_page_change_callbacks_field() {
 }
 
 #[test]
-fn bootstraps_composite_page_change_callbacks_list_field() {
-    let field = DexFieldId {
-        class_descriptor: "Landroidx/viewpager2/widget/CompositeOnPageChangeCallback;".to_owned(),
-        type_descriptor: "Ljava/util/List;".to_owned(),
-        name: "mCallbacks".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
-}
-
-#[test]
-fn bootstraps_tab_layout_selected_listeners_field() {
-    let field = DexFieldId {
-        class_descriptor: "Lcom/google/android/material/tabs/TabLayout;".to_owned(),
-        type_descriptor: "Ljava/util/ArrayList;".to_owned(),
-        name: "selectedListeners".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
-}
-
-#[test]
 fn bootstraps_lifecycle_registry_main_thread_enforcement_as_false() {
     let field = DexFieldId {
         class_descriptor: "Landroidx/lifecycle/LifecycleRegistry;".to_owned(),
@@ -703,24 +626,6 @@ fn bootstraps_lifecycle_registry_weak_owner() {
 }
 
 #[test]
-fn bootstraps_lifecycle_adapter_cache_maps() {
-    for name in ["a", "b"] {
-        let field = DexFieldId {
-            class_descriptor: "Landroidx/lifecycle/c;".to_owned(),
-            type_descriptor: "Ljava/util/HashMap;".to_owned(),
-            name: name.to_owned(),
-        };
-
-        assert_eq!(
-            bootstrap_instance_field(&field),
-            Some(DexValue::Reference(std::rc::Rc::from(
-                field.display_signature()
-            )))
-        );
-    }
-}
-
-#[test]
 fn bootstraps_safe_iterable_map_ends_as_null() {
     for name in ["a", "b"] {
         let field = DexFieldId {
@@ -769,24 +674,6 @@ fn bootstraps_fragment_manager_host_as_unattached() {
 }
 
 #[test]
-fn bootstraps_fragment_manager_pending_actions_as_empty_list() {
-    for name in ["d", "I", "J"] {
-        let field = DexFieldId {
-            class_descriptor: "Ld0/F;".to_owned(),
-            type_descriptor: "Ljava/util/ArrayList;".to_owned(),
-            name: name.to_owned(),
-        };
-
-        assert_eq!(
-            bootstrap_instance_field(&field),
-            Some(DexValue::Reference(std::rc::Rc::from(
-                field.display_signature()
-            )))
-        );
-    }
-}
-
-#[test]
 fn bootstraps_obfuscated_auto_night_secondary_handle_as_empty() {
     let field = DexFieldId {
         class_descriptor: "Ld0/g;".to_owned(),
@@ -806,22 +693,6 @@ fn bootstraps_component_activity_view_model_store_as_empty() {
     };
 
     assert_eq!(bootstrap_instance_field(&field), Some(DexValue::Null));
-}
-
-#[test]
-fn bootstraps_creation_extras_backing_map() {
-    let field = DexFieldId {
-        class_descriptor: "Lg0/b;".to_owned(),
-        type_descriptor: "Ljava/util/LinkedHashMap;".to_owned(),
-        name: "a".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
 }
 
 #[test]
@@ -879,43 +750,11 @@ fn bootstraps_appcompat_delegate_context_field() {
 }
 
 #[test]
-fn bootstraps_target_app_atomic_boolean_field() {
-    let field = DexFieldId {
-        class_descriptor: "Lt2/g;".to_owned(),
-        type_descriptor: "Ljava/util/concurrent/atomic/AtomicBoolean;".to_owned(),
-        name: "f".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
-}
-
-#[test]
 fn bootstraps_target_app_component_container_field() {
     let field = DexFieldId {
         class_descriptor: "Lt2/g;".to_owned(),
         type_descriptor: "Ly2/f;".to_owned(),
         name: "d".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_instance_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
-        )))
-    );
-}
-
-#[test]
-fn bootstraps_component_container_hash_map_field() {
-    let field = DexFieldId {
-        class_descriptor: "Ly2/f;".to_owned(),
-        type_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "b".to_owned(),
     };
 
     assert_eq!(
@@ -1095,4 +934,56 @@ fn bootstraps_context_aware_helper_context_as_null_and_accepts_writes() {
 
     assert_eq!(bootstrap_instance_field(&field), Some(DexValue::Null));
     assert!(bootstrap_instance_field_write(&field));
+}
+
+#[test]
+fn bootstraps_collection_fields_with_library_objects() {
+    let program = DexProgram::new(Vec::new());
+    let list = "Ljava/util/ArrayList;";
+    let map = "Ljava/util/HashMap;";
+    let linked_map = "Ljava/util/LinkedHashMap;";
+    let flag = "Ljava/util/concurrent/atomic/AtomicBoolean;";
+    for (class_descriptor, name, type_descriptor, library_class) in [
+        (
+            "Landroidx/activity/contextaware/ContextAwareHelper;",
+            "listeners",
+            "Ljava/util/Set;",
+            "Ljava/util/concurrent/CopyOnWriteArraySet;",
+        ),
+        (
+            "Landroidx/viewpager2/widget/CompositeOnPageChangeCallback;",
+            "mCallbacks",
+            "Ljava/util/List;",
+            list,
+        ),
+        (
+            "Lcom/google/android/material/tabs/TabLayout;",
+            "selectedListeners",
+            list,
+            list,
+        ),
+        ("Lm0/W;", "a", list, list),
+        ("Lm0/W;", "c", list, list),
+        ("Ld0/F;", "d", list, list),
+        ("Ld0/F;", "I", list, list),
+        ("Ld0/F;", "J", list, list),
+        ("Landroidx/lifecycle/c;", "a", map, map),
+        ("Landroidx/lifecycle/c;", "b", map, map),
+        ("Ly2/f;", "b", map, map),
+        ("Lg0/b;", "a", linked_map, linked_map),
+        ("Lt2/g;", "f", flag, flag),
+    ] {
+        let field = DexFieldId {
+            class_descriptor: class_descriptor.to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
+            name: name.to_owned(),
+        };
+
+        assert_eq!(
+            bootstrap_instance_library_class(&field),
+            Some(library_class),
+            "{class_descriptor}.{name}"
+        );
+        construct(&program, library_class, &[], &[]);
+    }
 }

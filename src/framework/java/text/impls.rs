@@ -1,4 +1,6 @@
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
+use crate::icu;
 
 // cite: libcore Pattern.java#compile
 thread_local! {
@@ -6,7 +8,7 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
+pub(crate) fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
     REGEX_CACHE.with(|cache| {
         if let Some(entry) = cache.borrow().get(pattern) {
             return entry.clone();
@@ -20,7 +22,7 @@ fn cached_regex(pattern: &str) -> Option<std::rc::Rc<fancy_regex::Regex>> {
 }
 
 // cite: libcore Matcher.java#appendExpandedReplacement
-fn regex_replacement(java: &str) -> Option<String> {
+pub(crate) fn regex_replacement(java: &str) -> Option<String> {
     let mut result = String::with_capacity(java.len());
     let mut chars = java.chars().peekable();
     while let Some(current) = chars.next() {
@@ -282,11 +284,14 @@ impl dyn FrameworkVm + '_ {
         let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
         let pattern_key = map_identity_key(&pattern_object);
 
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, effective_pattern);
+        self.framework().text.borrow_mut().regex_patterns.insert(
+            pattern_key,
+            RegexPatternState {
+                source: std::rc::Rc::clone(pattern),
+                translated: std::rc::Rc::from(effective_pattern),
+                flags: 0,
+            },
+        );
 
         Some(pattern_object)
     }
@@ -346,316 +351,16 @@ impl dyn FrameworkVm + '_ {
         let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
         let pattern_key = map_identity_key(&pattern_object);
 
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, effective_pattern);
-
-        Some(pattern_object)
-    }
-
-    pub(crate) fn regex_pattern_matcher(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let pattern_key = map_identity_key(&invocation.arguments[0]);
-        let pattern = self
-            .framework()
-            .text
-            .borrow()
-            .regex_patterns
-            .get(&pattern_key)?
-            .clone();
-        let input = self.char_sequence_text(&invocation.arguments[1])?;
-        let matcher = self.allocate_object("Ljava/util/regex/Matcher;".to_owned());
-        let matcher_key = map_identity_key(&matcher);
-
-        self.framework().text.borrow_mut().regex_matchers.insert(
-            matcher_key,
-            RegexMatcherState {
-                pattern,
-                input,
-                search_start: 0,
-                last_groups: Vec::new(),
-                region: None,
-                anchoring_bounds: true,
-                transparent_bounds: false,
+        self.framework().text.borrow_mut().regex_patterns.insert(
+            pattern_key,
+            RegexPatternState {
+                source: std::rc::Rc::clone(pattern),
+                translated: std::rc::Rc::from(effective_pattern),
+                flags,
             },
         );
 
-        Some(matcher)
-    }
-
-    // cite: libcore Matcher.java#region, lookingAt, useAnchoringBounds, useTransparentBounds
-    pub(crate) fn regex_matcher_region(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let [matcher, DexValue::Int(start), DexValue::Int(end)] = invocation.arguments.as_slice()
-        else {
-            return None;
-        };
-        let matcher_key = map_identity_key(matcher);
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(&matcher_key)?;
-        let length = utf16_units_before_byte(&state.input, state.input.len())?;
-        if *start < 0 || *start > *end || *end > length {
-            return None;
-        }
-        let from = utf16_units_to_byte_index(&state.input, *start)?;
-        let to = utf16_units_to_byte_index(&state.input, *end)?;
-        state.region = Some((from, to));
-        state.search_start = from;
-        state.last_groups.clear();
-        Some(matcher.clone())
-    }
-
-    pub(crate) fn regex_matcher_looking_at(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, region, anchoring, transparent) = {
-            let runtime = self.framework().text.borrow();
-            let state = runtime.regex_matchers.get(&matcher_key)?;
-            (
-                state.pattern.clone(),
-                state.input.clone(),
-                state.region,
-                state.anchoring_bounds,
-                state.transparent_bounds,
-            )
-        };
-        let (from, to) = region.unwrap_or((0, input.len()));
-        let (found, offset) = match (anchoring, transparent) {
-            (true, false) => {
-                let regex = cached_regex(&format!("^(?:{pattern})"))?;
-                (regex.captures(&input[from..to]).ok()?, from)
-            }
-            (false, true) if to == input.len() => {
-                let regex = cached_regex(&pattern)?;
-                let captures = regex
-                    .captures_from_pos(&input, from)
-                    .ok()?
-                    .filter(|captures| captures.get(0).is_some_and(|m| m.start() == from));
-                (captures, 0)
-            }
-            _ => return None,
-        };
-        let Some(captures) = found else {
-            self.write_regex_matcher_no_match(&matcher_key, from)?;
-            return Some(0);
-        };
-        let groups = regex_capture_groups(&captures)
-            .into_iter()
-            .map(|range| {
-                range.map(|range| RegexMatchRange {
-                    start: range.start + offset,
-                    end: range.end + offset,
-                })
-            })
-            .collect();
-        let end = captures.get(0)?.end() + offset;
-        self.write_regex_matcher_match(&matcher_key, end, groups)?;
-        Some(1)
-    }
-
-    pub(crate) fn regex_matcher_set_bounds(
-        &self,
-        invocation: &DexInvocation,
-        anchoring: bool,
-    ) -> Option<DexValue> {
-        let [matcher, DexValue::Int(enabled)] = invocation.arguments.as_slice() else {
-            return None;
-        };
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(&map_identity_key(matcher))?;
-        if anchoring {
-            state.anchoring_bounds = *enabled != 0;
-        } else {
-            state.transparent_bounds = *enabled != 0;
-        }
-        Some(matcher.clone())
-    }
-
-    pub(crate) fn regex_matcher_find(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        self.regex_matcher_find_at_byte_index(&matcher_key, &pattern, &input, search_start)
-    }
-
-    pub(crate) fn regex_matcher_find_from(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let DexValue::Int(start) = invocation.arguments[1] else {
-            return None;
-        };
-        let (pattern, input, _search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        let search_start = utf16_units_to_byte_index(&input, start)?;
-
-        self.regex_matcher_find_at_byte_index(&matcher_key, &pattern, &input, search_start)
-    }
-
-    pub(crate) fn regex_matcher_pattern(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let pattern = self
-            .framework()
-            .text
-            .borrow()
-            .regex_matchers
-            .get(&matcher_key)?
-            .pattern
-            .clone();
-        let pattern_object = self.allocate_object("Ljava/util/regex/Pattern;".to_owned());
-        let pattern_key = map_identity_key(&pattern_object);
-
-        self.framework()
-            .text
-            .borrow_mut()
-            .regex_patterns
-            .insert(pattern_key, pattern);
-
         Some(pattern_object)
-    }
-
-    fn regex_matcher_find_at_byte_index(
-        &self,
-        matcher_key: &str,
-        pattern: &str,
-        input: &str,
-        search_start: usize,
-    ) -> Option<i32> {
-        let regex = cached_regex(&pattern)?;
-        let captures = regex.captures_from_pos(&input, search_start).ok()?;
-
-        let Some(captures) = captures else {
-            self.write_regex_matcher_no_match(&matcher_key, input.len())?;
-            return Some(0);
-        };
-        let full_match = captures.get(0)?;
-        let groups = regex_capture_groups(&captures);
-        let next_search_start = next_regex_search_start(&input, full_match.end());
-
-        self.write_regex_matcher_match(&matcher_key, next_search_start, groups)?;
-
-        Some(1)
-    }
-
-    // cite: libcore Matcher.java#matches
-    pub(crate) fn regex_matcher_matches(&self, invocation: &DexInvocation) -> Option<i32> {
-        let matcher_key = regex_matcher_key(invocation)?;
-        let (pattern, input, _search_start) = self.regex_matcher_search_snapshot(&matcher_key)?;
-        let anchored_pattern = format!("^(?:{pattern})$");
-        let regex = cached_regex(&anchored_pattern)?;
-        let captures = regex.captures(&input).ok()?;
-
-        let Some(captures) = captures else {
-            self.write_regex_matcher_no_match(&matcher_key, 0)?;
-            return Some(0);
-        };
-
-        let groups = regex_capture_groups(&captures);
-        self.write_regex_matcher_match(&matcher_key, input.len(), groups)?;
-
-        Some(1)
-    }
-
-    pub(crate) fn regex_matcher_group(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-        let value = state.input.get(range.start..range.end)?;
-
-        Some(DexValue::String(std::rc::Rc::from(value.to_owned())))
-    }
-
-    pub(crate) fn regex_matcher_start(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-
-        utf16_units_before_byte(&state.input, range.start)
-    }
-
-    pub(crate) fn regex_matcher_end(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (matcher_key, group_index) = regex_matcher_group_key(invocation)?;
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let range = state.last_groups.get(group_index)?.as_ref()?;
-
-        utf16_units_before_byte(&state.input, range.end)
-    }
-
-    pub(crate) fn regex_matcher_replace_all(&self, invocation: &DexInvocation) -> Option<String> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let matcher_key = map_identity_key(&invocation.arguments[0]);
-        let DexValue::String(replacement) = &invocation.arguments[1] else {
-            return None;
-        };
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(&matcher_key)?;
-        let regex = cached_regex(&state.pattern)?;
-
-        let replacement = regex_replacement(replacement)?;
-        Some(
-            regex
-                .replace_all(&state.input, replacement.as_str())
-                .to_string(),
-        )
-    }
-
-    pub(crate) fn regex_matcher_search_snapshot(
-        &self,
-        matcher_key: &str,
-    ) -> Option<(String, String, usize)> {
-        let runtime = self.framework().text.borrow();
-        let state = runtime.regex_matchers.get(matcher_key)?;
-        if state.region.is_some() {
-            return None;
-        }
-
-        Some((
-            state.pattern.clone(),
-            state.input.clone(),
-            state.search_start,
-        ))
-    }
-
-    pub(crate) fn write_regex_matcher_no_match(
-        &self,
-        matcher_key: &str,
-        search_start: usize,
-    ) -> Option<()> {
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(matcher_key)?;
-
-        state.search_start = search_start;
-        state.last_groups.clear();
-
-        Some(())
-    }
-
-    pub(crate) fn write_regex_matcher_match(
-        &self,
-        matcher_key: &str,
-        search_start: usize,
-        groups: Vec<Option<RegexMatchRange>>,
-    ) -> Option<()> {
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.regex_matchers.get_mut(matcher_key)?;
-
-        state.search_start = search_start;
-        state.last_groups = groups;
-
-        Some(())
     }
 
     pub(crate) fn array_length(&self, array: &DexValue) -> Option<i32> {
@@ -2432,7 +2137,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let text = self.string_text(&invocation.arguments[0])?;
+        let text = self.char_sequence_text(&invocation.arguments[0])?;
         let DexValue::Int(src_begin) = invocation.arguments[1] else {
             return None;
         };
@@ -2877,7 +2582,7 @@ impl dyn FrameworkVm + '_ {
         let parts = if let Some(delimiter) = string_split_literal_delimiter(&pattern) {
             string_fast_split(&value, delimiter, limit)
         } else {
-            string_regex_split(&value, &pattern, limit)?
+            string_regex_split(&value, &translate_java_regex_quoting(&pattern), limit)?
         };
         let values = parts
             .into_iter()
@@ -2887,44 +2592,32 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), values))
     }
 
-    pub(crate) fn string_format(
+    // cite: libcore String.java#format
+    pub(crate) fn format_java_string(
         &self,
-        invocation: &DexInvocation,
+        locale: Option<&DexValue>,
+        format: &DexValue,
+        arguments: &DexValue,
         depth: usize,
-    ) -> Result<Option<String>> {
-        let (format, argument_array) = match invocation.arguments.as_slice() {
-            [DexValue::String(format), arguments] => (format, arguments),
-            [locale, DexValue::String(format), arguments] => {
-                match locale {
-                    DexValue::Null => {}
-                    value if dex_value_is_object_like(value) => {}
-                    _ => return Ok(None),
-                }
-                (format, arguments)
+    ) -> Result<GuestFlow<DexValue>> {
+        const FORMATTER: &str = "Ljava/util/Formatter;";
+        const STRING: &str = "Ljava/lang/String;";
+        let formatter = match locale {
+            Some(locale) => {
+                let locale = std::slice::from_ref(locale);
+                self.new_java_object(FORMATTER, &["Ljava/util/Locale;"], locale, depth)?
             }
-            _ => return Ok(None),
+            None => self.new_java_object(FORMATTER, &[], &[], depth)?,
         };
-        let values = self.format_arguments(argument_array, depth)?;
-
-        Ok(values.and_then(|values| format_java_string(format, &values)))
-    }
-
-    // cite: libcore Formatter.java#printString
-    pub(crate) fn format_arguments(
-        &self,
-        array: &DexValue,
-        depth: usize,
-    ) -> Result<Option<Vec<DexValue>>> {
-        let Some(mut values) = self.array_to_vec(array) else {
-            return Ok(None);
-        };
-        for value in &mut values {
-            if dex_value_is_object_like(value) && format_string_argument(value).is_none() {
-                let text = self.string_value_of_object(value, depth)?;
-                *value = DexValue::String(std::rc::Rc::from(text));
-            }
-        }
-        Ok(Some(values))
+        guest!(self.try_java_method(
+            &formatter,
+            "format",
+            &[STRING, "[Ljava/lang/Object;"],
+            FORMATTER,
+            &[format.clone(), arguments.clone()],
+            depth,
+        ));
+        self.try_java_method(&formatter, "toString", &[], STRING, &[], depth)
     }
 
     pub(crate) fn initialize_string_builder(&self, invocation: &DexInvocation) -> Option<()> {
@@ -3154,46 +2847,13 @@ impl dyn FrameworkVm + '_ {
         }
 
         let builder = invocation.arguments[0].clone();
-        let value = java_float_to_string(read_float_argument(&invocation.arguments[1])?)?;
+        let value = java_float_to_string(read_float_argument(&invocation.arguments[1])?);
         let mut runtime = self.framework().text.borrow_mut();
         let text = runtime
             .string_builder_values
             .entry_or_default_value(&builder);
 
         text.push_str(&value);
-
-        Some(builder)
-    }
-
-    pub(crate) fn insert_string_builder_char(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexValue> {
-        if invocation.arguments.len() != 3 {
-            return None;
-        }
-
-        let builder = invocation.arguments[0].clone();
-        let DexValue::Int(index) = invocation.arguments[1] else {
-            return None;
-        };
-        let DexValue::Int(value) = invocation.arguments[2] else {
-            return None;
-        };
-        let index = usize::try_from(index).ok()?;
-        let code_unit = u16::try_from(value).ok()?;
-        let mut runtime = self.framework().text.borrow_mut();
-        let text = runtime
-            .string_builder_values
-            .entry_or_default_value(&builder);
-        let mut units: Vec<u16> = text.encode_utf16().collect();
-
-        if index > units.len() {
-            return None;
-        }
-
-        units.insert(index, code_unit);
-        *text = String::from_utf16(&units).ok()?;
 
         Some(builder)
     }
@@ -3339,495 +2999,9 @@ impl dyn FrameworkVm + '_ {
             DexValue::Object(_) | DexValue::Reference(_) => self
                 .string_text(value)
                 .or_else(|| self.object_value_to_string(value)),
-            DexValue::Float(value) => Some(value.to_string()),
+            DexValue::Float(value) => Some(java_float_to_string(*value)),
             DexValue::Uninitialized => None,
         }
-    }
-
-    pub(crate) fn initialize_string_reader(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let DexValue::String(text) = &invocation.arguments[1] else {
-            return None;
-        };
-
-        let reader_key = map_identity_key(&invocation.arguments[0]);
-        let state = StringReaderState {
-            units: text.encode_utf16().collect(),
-            position: 0,
-            closed: false,
-        };
-
-        self.framework()
-            .text
-            .borrow_mut()
-            .string_reader_values
-            .insert(reader_key, state);
-
-        Some(())
-    }
-
-    pub(crate) fn read_string_reader_char(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let reader_key = map_identity_key(&invocation.arguments[0]);
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.string_reader_values.get_mut(&reader_key)?;
-
-        if state.closed {
-            return None;
-        }
-
-        let Some(unit) = state.units.get(state.position).copied() else {
-            return Some(-1);
-        };
-        state.position += 1;
-
-        Some(i32::from(unit))
-    }
-
-    pub(crate) fn read_string_reader_buffer(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 4 {
-            return None;
-        }
-
-        let reader_key = map_identity_key(&invocation.arguments[0]);
-        let array_arg = &invocation.arguments[1];
-        let DexValue::Int(offset) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Int(length) = invocation.arguments[3] else {
-            return None;
-        };
-        let offset = usize::try_from(offset).ok()?;
-        let length = usize::try_from(length).ok()?;
-
-        let array_len = self.array_len(array_arg)?;
-        if offset > array_len {
-            return None;
-        }
-        if length > array_len - offset {
-            return None;
-        }
-
-        let (units, read_count) = {
-            let mut text = self.framework().text.borrow_mut();
-            let state = text.string_reader_values.get_mut(&reader_key)?;
-            if state.closed {
-                return None;
-            }
-            if length == 0 {
-                return Some(0);
-            }
-            if state.position >= state.units.len() {
-                return Some(-1);
-            }
-
-            let remaining = state.units.len() - state.position;
-            let read_count = length.min(remaining);
-            let end = state.position + read_count;
-            let units = state.units[state.position..end].to_vec();
-            state.position = end;
-
-            (units, read_count)
-        };
-
-        for (index, unit) in units.into_iter().enumerate() {
-            if !self.array_set(array_arg, offset + index, DexValue::Int(i32::from(unit))) {
-                return None;
-            }
-        }
-
-        i32::try_from(read_count).ok()
-    }
-
-    pub(crate) fn close_string_reader(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let reader_key = map_identity_key(&invocation.arguments[0]);
-        let mut runtime = self.framework().text.borrow_mut();
-        let state = runtime.string_reader_values.get_mut(&reader_key)?;
-        state.closed = true;
-
-        Some(())
-    }
-
-    pub(crate) fn require_string_reader_receiver(&self, invocation: &DexInvocation) -> Option<()> {
-        let receiver = invocation.arguments.first()?;
-        let reader_key = map_identity_key(receiver);
-
-        if self
-            .framework()
-            .text
-            .borrow()
-            .string_reader_values
-            .contains_key(&reader_key)
-        {
-            return Some(());
-        }
-
-        None
-    }
-
-    pub(crate) fn initialize_string_writer(&self, invocation: &DexInvocation) -> Option<()> {
-        let writer = invocation.arguments.first()?;
-        let writer_key = map_identity_key(writer);
-
-        self.framework()
-            .text
-            .borrow_mut()
-            .string_writer_values
-            .insert(writer_key, String::new());
-
-        Some(())
-    }
-
-    pub(crate) fn write_string_writer_string(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let text = self.char_sequence_text(&invocation.arguments[1])?;
-        self.push_string_writer_text(&invocation.arguments[0], &text)
-    }
-
-    pub(crate) fn write_string_writer_string_range(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<()> {
-        if invocation.arguments.len() != 4 {
-            return None;
-        }
-
-        let text = self.char_sequence_text(&invocation.arguments[1])?;
-        let DexValue::Int(start) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Int(len) = invocation.arguments[3] else {
-            return None;
-        };
-        let end = start.checked_add(len)?;
-        let slice = utf16_string_slice(&text, start, end)?;
-
-        self.push_string_writer_text(&invocation.arguments[0], &slice)
-    }
-
-    // cite: libcore StringWriter.java#write
-    pub(crate) fn write_string_writer_char_array_range(
-        &self,
-        writer: &DexValue,
-        array_arg: &DexValue,
-        offset: i32,
-        length: i32,
-    ) -> Option<()> {
-        let offset = usize::try_from(offset).ok()?;
-        let length = usize::try_from(length).ok()?;
-        let array_len = self.array_len(array_arg)?;
-        if offset > array_len || length > array_len - offset {
-            return None;
-        }
-        let mut units = Vec::with_capacity(length);
-        for idx in offset..offset + length {
-            let value = self.array_get(array_arg, idx)?;
-            let DexValue::Int(ch) = value else {
-                return None;
-            };
-            units.push(ch as u16);
-        }
-        let text = String::from_utf16_lossy(&units);
-        self.push_string_writer_text(writer, &text)
-    }
-
-    pub(crate) fn write_string_writer_char(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let DexValue::Int(value) = invocation.arguments[1] else {
-            return None;
-        };
-        let character = char::from_u32(value as u32)?;
-
-        self.push_string_writer_text(&invocation.arguments[0], &character.to_string())
-    }
-
-    pub(crate) fn append_string_writer(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let writer = invocation.arguments[0].clone();
-        let text = self.char_sequence_text(&invocation.arguments[1])?;
-
-        self.push_string_writer_text(&writer, &text)?;
-
-        Some(writer)
-    }
-
-    pub(crate) fn append_string_writer_range(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexValue> {
-        if invocation.arguments.len() != 4 {
-            return None;
-        }
-
-        let writer = invocation.arguments[0].clone();
-        let text = self.char_sequence_text(&invocation.arguments[1])?;
-        let DexValue::Int(start) = invocation.arguments[2] else {
-            return None;
-        };
-        let DexValue::Int(end) = invocation.arguments[3] else {
-            return None;
-        };
-        let slice = utf16_string_slice(&text, start, end)?;
-
-        self.push_string_writer_text(&writer, &slice)?;
-
-        Some(writer)
-    }
-
-    pub(crate) fn append_string_writer_char(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 2 {
-            return None;
-        }
-
-        let writer = invocation.arguments[0].clone();
-        let DexValue::Int(value) = invocation.arguments[1] else {
-            return None;
-        };
-        let character = char::from_u32(value as u32)?;
-
-        self.push_string_writer_text(&writer, &character.to_string())?;
-
-        Some(writer)
-    }
-
-    pub(crate) fn string_writer_to_string(&self, invocation: &DexInvocation) -> Option<String> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let writer_key = map_identity_key(&invocation.arguments[0]);
-
-        Some(
-            self.framework()
-                .text
-                .borrow()
-                .string_writer_values
-                .get(&writer_key)
-                .cloned()
-                .unwrap_or_default(),
-        )
-    }
-
-    pub(crate) fn require_string_writer_receiver(&self, invocation: &DexInvocation) -> Option<()> {
-        let receiver = invocation.arguments.first()?;
-        let descriptor = value_class_descriptor(receiver)?;
-
-        if descriptor == "Ljava/io/StringWriter;" {
-            return Some(());
-        }
-
-        None
-    }
-
-    pub(crate) fn push_string_writer_text(&self, writer: &DexValue, text: &str) -> Option<()> {
-        let writer_key = map_identity_key(writer);
-        let mut runtime = self.framework().text.borrow_mut();
-        let value = runtime.string_writer_values.entry(writer_key).or_default();
-
-        value.push_str(text);
-
-        Some(())
-    }
-}
-
-// cite: libcore Formatter.java#parse
-pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option<String> {
-    let mut result = String::new();
-    let mut chars = format.chars().peekable();
-    let mut argument_index = 0usize;
-
-    while let Some(character) = chars.next() {
-        if character != '%' {
-            result.push(character);
-            continue;
-        }
-
-        if chars.peek() == Some(&'%') {
-            chars.next();
-            result.push('%');
-            continue;
-        }
-
-        // cite: libcore Formatter.java#Flags, leadingSign
-        let plus_sign = chars.next_if_eq(&'+').is_some();
-        let mut leading_zero = false;
-        let mut first_number = 0usize;
-        let mut saw_first_digits = false;
-        if chars.peek() == Some(&'0') {
-            chars.next();
-            leading_zero = true;
-            saw_first_digits = true;
-        }
-        while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-            chars.next();
-            saw_first_digits = true;
-            first_number = first_number.checked_mul(10)?.checked_add(digit as usize)?;
-        }
-
-        let (explicit_index, mut zero_pad, mut width) =
-            if saw_first_digits && !leading_zero && chars.peek() == Some(&'$') {
-                chars.next();
-                (Some(first_number.checked_sub(1)?), false, 0usize)
-            } else {
-                (None, leading_zero, first_number)
-            };
-
-        if explicit_index.is_some() {
-            if chars.peek() == Some(&'0') {
-                chars.next();
-                zero_pad = true;
-            }
-            while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-                chars.next();
-                width = width.checked_mul(10)?.checked_add(digit as usize)?;
-            }
-        }
-
-        let mut precision: Option<usize> = None;
-        if chars.peek() == Some(&'.') {
-            chars.next();
-            let mut prec_value = 0usize;
-            let mut saw_prec_digits = false;
-            while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-                chars.next();
-                saw_prec_digits = true;
-                prec_value = prec_value.checked_mul(10)?.checked_add(digit as usize)?;
-            }
-            if !saw_prec_digits {
-                return None;
-            }
-            precision = Some(prec_value);
-        }
-
-        // cite: libcore Formatter.java#FormatSpecifier, checkFloat
-        let conversion = chars.next()?;
-        let argument = match explicit_index {
-            Some(index) => arguments.get(index)?,
-            None => {
-                let value = arguments.get(argument_index)?;
-                argument_index += 1;
-                value
-            }
-        };
-        let formatted = match conversion {
-            's' => format_string_argument(argument)?,
-            'S' => format_string_argument(argument)?.to_uppercase(),
-            'd' => {
-                let value = format_integer_argument(argument)?;
-                if plus_sign && value >= 0 {
-                    format!("+{value}")
-                } else {
-                    value.to_string()
-                }
-            }
-            'x' => format!("{:x}", unsigned_integer_argument(argument)?),
-            'X' => format!("{:X}", unsigned_integer_argument(argument)?),
-            'f' => {
-                let value = format_float_argument(argument)?;
-                let digits = precision.unwrap_or(6);
-                if value.is_nan() {
-                    "NaN".to_owned()
-                } else if value.is_infinite() {
-                    if value.is_sign_negative() {
-                        "-Infinity".to_owned()
-                    } else {
-                        "Infinity".to_owned()
-                    }
-                } else {
-                    format!("{value:.digits$}")
-                }
-            }
-            _ => return None,
-        };
-        if plus_sign && conversion != 'd' {
-            return None;
-        }
-
-        if width > formatted.chars().count() {
-            let padding = width - formatted.chars().count();
-            let padding_character = if zero_pad { '0' } else { ' ' };
-            result.extend(std::iter::repeat(padding_character).take(padding));
-        }
-        result.push_str(&formatted);
-    }
-
-    Some(result)
-}
-
-pub(crate) fn format_string_argument(value: &DexValue) -> Option<String> {
-    match value {
-        DexValue::String(value) => Some(value.clone().to_string()),
-        DexValue::Null => Some("null".to_owned()),
-        DexValue::Int(value) => Some(value.to_string()),
-        DexValue::Long(value) => Some(value.to_string()),
-        DexValue::Float(value) => Some(value.to_string()),
-        DexValue::Reference(reference) => boxed_reference_display_value(reference),
-        DexValue::Object(_) | DexValue::Uninitialized => None,
-    }
-}
-
-// cite: libcore Formatter.java#print
-fn unsigned_integer_argument(value: &DexValue) -> Option<u64> {
-    let signed = format_integer_argument(value)?;
-    let bits = match value {
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Byte;:") => 8,
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Short;:") => 16,
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Long;:") => 64,
-        DexValue::Long(_) => 64,
-        _ => 32,
-    };
-    if bits == 64 {
-        Some(signed as u64)
-    } else {
-        Some(signed as u64 & ((1u64 << bits) - 1))
-    }
-}
-
-pub(crate) fn format_integer_argument(value: &DexValue) -> Option<i64> {
-    match value {
-        DexValue::Int(value) => Some(i64::from(*value)),
-        DexValue::Long(value) => Some(*value),
-        DexValue::Reference(reference) => boxed_integer_reference_value(reference),
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Float(_)
-        | DexValue::String(_)
-        | DexValue::Object(_) => None,
-    }
-}
-
-// cite: libcore Formatter.java#checkFloat
-pub(crate) fn format_float_argument(value: &DexValue) -> Option<f64> {
-    match value {
-        DexValue::Float(value) => Some(f64::from(*value)),
-        DexValue::Long(bits) => Some(f64::from_bits(*bits as u64)),
-        DexValue::Reference(reference) => boxed_double_reference_value(reference)
-            .map(|bits| f64::from_bits(bits as u64))
-            .or_else(|| boxed_float_reference_value(reference).map(f64::from)),
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Int(_)
-        | DexValue::String(_)
-        | DexValue::Object(_) => None,
     }
 }
 
@@ -3840,70 +3014,21 @@ pub(crate) fn boxed_reference_display_value(reference: &str) -> Option<String> {
         return Some("false".to_owned());
     }
 
+    // cite: libcore Character.java#toString
+    if let Some(value) = reference.strip_prefix("Ljava/lang/Character;:") {
+        return String::from_utf16(&[value.parse().ok()?]).ok();
+    }
+
     if let Some(value) = boxed_integer_reference_value(reference) {
         return Some(value.to_string());
     }
 
     if let Some(value) = boxed_float_reference_value(reference) {
-        return Some(value.to_string());
+        return Some(java_float_to_string(value));
     }
 
-    if let Some(value) = boxed_double_reference_value(reference) {
-        return Some(value.to_string());
-    }
-
-    None
-}
-
-pub(crate) fn regex_matcher_key(invocation: &DexInvocation) -> Option<String> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    Some(map_identity_key(&invocation.arguments[0]))
-}
-
-pub(crate) fn regex_matcher_group_key(invocation: &DexInvocation) -> Option<(String, usize)> {
-    match invocation.arguments.as_slice() {
-        [matcher] => Some((map_identity_key(matcher), 0)),
-        [matcher, DexValue::Int(group_index)] => {
-            let group_index = usize::try_from(*group_index).ok()?;
-            Some((map_identity_key(matcher), group_index))
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn regex_capture_groups(
-    captures: &fancy_regex::Captures<'_>,
-) -> Vec<Option<RegexMatchRange>> {
-    let mut groups = Vec::new();
-
-    for index in 0..captures.len() {
-        let range = captures.get(index).map(|matched| RegexMatchRange {
-            start: matched.start(),
-            end: matched.end(),
-        });
-        groups.push(range);
-    }
-
-    groups
-}
-
-pub(crate) fn next_regex_search_start(input: &str, match_end: usize) -> usize {
-    if match_end >= input.len() {
-        return match_end;
-    }
-
-    let Some(character) = input.get(match_end..).and_then(|tail| tail.chars().next()) else {
-        return match_end;
-    };
-
-    if character.len_utf8() == 0 {
-        return match_end;
-    }
-
-    match_end + character.len_utf8()
+    boxed_double_reference_value(reference)
+        .map(|bits| java_double_to_string(f64::from_bits(bits as u64)))
 }
 
 pub(crate) fn string_index_of_units(value: &str, needle: &str, from_index: i32) -> Option<i32> {
@@ -4404,21 +3529,28 @@ fn string_fast_split(value: &str, delimiter: char, limit: i32) -> Vec<String> {
     parts
 }
 
-fn string_regex_split(value: &str, pattern: &str, limit: i32) -> Option<Vec<String>> {
-    // cite: libcore Pattern.java#split
-    let re = regex::Regex::new(pattern).ok()?;
-    if value.is_empty() {
-        return Some(vec![String::new()]);
+// cite: libcore Pattern.java#split
+pub(crate) fn string_regex_split(value: &str, pattern: &str, limit: i32) -> Option<Vec<String>> {
+    let regex = cached_regex(pattern)?;
+    let mut parts = Vec::new();
+    let mut index = 0;
+    for found in regex.find_iter(value) {
+        let found = found.ok()?;
+        if limit > 0 && parts.len() as i32 == limit - 1 {
+            break;
+        }
+        if found.end() == 0 {
+            continue;
+        }
+        parts.push(value[index..found.start()].to_owned());
+        index = found.end();
     }
-    let mut parts: Vec<String> = if limit > 0 {
-        re.splitn(value, limit as usize)
-            .map(str::to_owned)
-            .collect()
-    } else {
-        re.split(value).map(str::to_owned).collect()
-    };
+    if index == 0 {
+        return Some(vec![value.to_owned()]);
+    }
+    parts.push(value[index..].to_owned());
     if limit == 0 {
-        while parts.last().is_some_and(|s| s.is_empty()) {
+        while parts.last().is_some_and(String::is_empty) {
             parts.pop();
         }
     }
@@ -4451,48 +3583,29 @@ fn boring_layout_metrics_height(program: &dyn FrameworkVm, metrics: &DexValue) -
     Some(bottom.saturating_sub(top).max(0))
 }
 
-pub(crate) fn system_get_property(invocation: &DexInvocation) -> Option<DexValue> {
-    let key = match invocation.arguments.as_slice() {
-        [DexValue::String(key)] => key,
-        [DexValue::String(key), DexValue::String(_)] => key,
-        [DexValue::String(key), DexValue::Null] => key,
-        _ => return None,
-    };
-
-    if let Some(value) = bootstrap_system_property(key) {
-        return Some(DexValue::String(std::rc::Rc::from(value)));
-    }
-
-    match invocation.arguments.as_slice() {
-        [DexValue::String(_)] => Some(DexValue::Null),
-        [DexValue::String(_), default_value] => Some(default_value.clone()),
+pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
+    match key {
+        "file.separator" => Some("/".to_owned()),
+        "java.io.tmpdir" => Some("/tmp".to_owned()),
+        "java.home" => Some("/apex/com.android.art".to_owned()),
+        "java.vm.name" => Some("Aesop Fenestra".to_owned()),
+        "line.separator" => Some("\n".to_owned()),
+        "os.name" => Some("Linux".to_owned()),
+        "path.separator" => Some(":".to_owned()),
+        "user.dir" => Some("/".to_owned()),
+        "user.home" => Some(String::new()),
+        // cite: libcore Locale.java#initDefault
+        "user.locale" => Some(icu::default_locale_tag().unwrap_or_else(|| "en-US".to_owned())),
         _ => None,
     }
 }
 
-pub(crate) fn print_stream_write(invocation: &DexInvocation) -> Option<()> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
-
-    match &invocation.arguments[0] {
-        DexValue::Object(_) | DexValue::Reference(_) => Some(()),
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Int(_)
-        | DexValue::Long(_)
-        | DexValue::Float(_)
-        | DexValue::String(_) => None,
-    }
-}
-
-pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
-    match key {
-        "file.separator" => Some("/".to_owned()),
-        "java.vm.name" => Some("Aesop Fenestra".to_owned()),
-        "line.separator" => Some("\n".to_owned()),
-        "os.name" => Some(std::env::consts::OS.to_owned()),
-        "path.separator" => Some(":".to_owned()),
+// cite: libcore Pattern.java#javaWhitespace
+// cite: libcore Character.java#isWhitespace, isDigit
+fn java_character_class(name: &str) -> Option<&'static str> {
+    match name {
+        "javaWhitespace" => Some(r"\t-\r\x1c-\x1f\p{Z}--\xa0\x{2007}\x{202f}"),
+        "javaDigit" => Some(r"\p{Nd}"),
         _ => None,
     }
 }
@@ -4511,6 +3624,9 @@ fn posix_class<'a>(
     rest.next_if_eq(&'{')?;
     let name: String = std::iter::from_fn(|| rest.next_if(|next| *next != '}')).collect();
     rest.next_if_eq(&'}')?;
+    if let Some(members) = java_character_class(&name) {
+        return Some((format!("[{negation}{members}]"), rest));
+    }
     let posix = [
         "Lower", "Upper", "ASCII", "Alpha", "Digit", "Alnum", "Punct", "Graph", "Print", "Blank",
         "Cntrl", "XDigit", "Space",

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::*;
 use super::helpers::*;
+use super::java_io::file_path;
 
 #[test]
 fn builtin_context_get_shared_preferences_returns_named_reference() {
@@ -24,7 +25,7 @@ fn builtin_context_get_shared_preferences_returns_named_reference() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/SharedPreferences;:ce:7072656673")
         )))
@@ -51,7 +52,7 @@ fn context_get_shared_preferences_rejects_path_separator_names() {
     ]);
 
     let Some(DexExecutionResult::Throw(exception)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+        program.invoke_method(&method, Some(&invocation))
     else {
         panic!("SharedPreferences name with a separator should throw");
     };
@@ -66,7 +67,7 @@ fn fabricated_shared_preferences_cannot_create_an_editor() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_edit_method(),
             Some(&test_invocation(vec![preferences])),
         ),
@@ -91,7 +92,7 @@ fn builtin_context_get_application_context_returns_application() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/app/Application;.bootstrap")
         )))
@@ -118,7 +119,7 @@ fn builtin_context_get_application_context_uses_manifest_application_class() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Lcom/example/App;.bootstrap")
         )))
@@ -149,10 +150,8 @@ fn context_impl_get_cache_dir_returns_android_guest_path() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/cache"
     );
     assert!(app_dir.join("apps/com.example/data/cache").is_dir());
 
@@ -183,10 +182,8 @@ fn context_impl_get_files_dir_returns_android_guest_path() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/files"
     );
     assert!(app_dir.join("apps/com.example/data/files").is_dir());
 
@@ -218,7 +215,7 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
         },
     };
     let call = |name: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &delete_file,
             Some(&test_invocation(vec![
                 context.clone(),
@@ -245,11 +242,11 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
             parameters: Vec::new(),
         },
     };
-    let Some(DexExecutionResult::Value(names)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(names)) = program.invoke_method(
         &list,
-        Some(&test_invocation(vec![DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files"),
-        )])),
+        Some(&test_invocation(vec![program
+            .fw()
+            .new_file("/data/user/0/com.example/files")])),
     ) else {
         panic!("File.list should return an array");
     };
@@ -263,7 +260,7 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
         &["Ljava/lang/String;"],
     );
     let open_named = |name: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &open,
             Some(&test_invocation(vec![
                 context.clone(),
@@ -311,7 +308,7 @@ fn package_manager_check_permission_matches_package_name_and_grant_state() {
         },
     };
     let result = |permission: &str, package_name: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("package_manager")),
@@ -372,22 +369,18 @@ fn context_impl_get_external_files_dirs_returns_single_primary_volume_entry() {
         DexValue::Int(0),
     ]);
 
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("getExternalFilesDirs should return a File[] value");
     };
 
+    let files = program.array_to_vec(&array).expect("an array");
+    let [file] = files.as_slice() else {
+        panic!("one directory expected: {files:?}");
+    };
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/storage/emulated/0/Android/data/com.example/files"
-        ))])
+        file_path(&program, Some(DexExecutionResult::Value(file.clone()))),
+        "/storage/emulated/0/Android/data/com.example/files"
     );
     assert!(app_dir
         .join("storage/Android/data/com.example/files")
@@ -421,10 +414,8 @@ fn context_impl_get_database_path_returns_android_guest_path() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/databases/timer.db")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/databases/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/databases").is_dir());
 
@@ -456,7 +447,7 @@ fn context_impl_make_filename_rejects_database_names_with_path_separators() {
     ]);
 
     let Some(DexExecutionResult::Throw(exception)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+        program.invoke_method(&method, Some(&invocation))
     else {
         panic!("database name with a separator should throw");
     };
@@ -490,10 +481,8 @@ fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace(
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/tmp/host.db")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/tmp/host.db"
     );
     let private_absolute = test_invocation(vec![
         DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;.bootstrap")),
@@ -502,10 +491,11 @@ fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace(
         )),
     ]);
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&private_absolute)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/custom/timer.db")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&method, Some(&private_absolute))
+        ),
+        "/data/user/0/com.example/custom/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/custom").is_dir());
 
@@ -559,79 +549,86 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
     assert!(program.value_matches_type(&device_context, "Landroid/content/Context;"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &context_no_arg_method("isDeviceProtectedStorage", "Z"),
             Some(&test_invocation(vec![credential_context.clone()])),
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &context_no_arg_method("isDeviceProtectedStorage", "Z"),
             Some(&test_invocation(vec![device_context.clone()])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &context_no_arg_method("isCredentialProtectedStorage", "Z"),
             Some(&test_invocation(vec![explicit_credential_context.clone()])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            credential_context.clone(),
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                credential_context.clone(),
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example"))
+        "/data/user/0/com.example"
     );
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            device_context.clone(),
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                device_context.clone(),
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/data/user_de/0/com.example"
-        ))
+        "/data/user_de/0/com.example"
     );
     assert_eq!(
-        program.invoke_builtin_method(
-            &context_string_file_method("getDatabasePath"),
-            Some(&test_invocation(vec![
-                device_context.clone(),
-                DexValue::String(std::rc::Rc::from("timer.db")),
-            ])),
+        file_path(
+            &program,
+            program.invoke_method(
+                &context_string_file_method("getDatabasePath"),
+                Some(&test_invocation(vec![
+                    device_context.clone(),
+                    DexValue::String(std::rc::Rc::from("timer.db")),
+                ])),
+            )
         ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user_de/0/com.example/databases/timer.db")
-        )))
+        "/data/user_de/0/com.example/databases/timer.db"
     );
     assert_eq!(
-        program.invoke_builtin_method(
-            &context_string_file_method("getSharedPreferencesPath"),
-            Some(&test_invocation(vec![
-                device_context.clone(),
-                DexValue::String(std::rc::Rc::from("prefs")),
-            ])),
+        file_path(
+            &program,
+            program.invoke_method(
+                &context_string_file_method("getSharedPreferencesPath"),
+                Some(&test_invocation(vec![
+                    device_context.clone(),
+                    DexValue::String(std::rc::Rc::from("prefs")),
+                ])),
+            )
         ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user_de/0/com.example/shared_prefs/prefs.xml")
-        )))
+        "/data/user_de/0/com.example/shared_prefs/prefs.xml"
     );
     assert!(device_data_dir.join("databases").is_dir());
     assert!(device_data_dir.join("shared_prefs").is_dir());
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            wrapper,
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                wrapper,
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/data/user_de/0/com.example"
-        ))
+        "/data/user_de/0/com.example"
     );
 
     for (method_name, directory_name) in [
@@ -641,14 +638,15 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
         ("getNoBackupFilesDir", "no_backup"),
     ] {
         assert_eq!(
-            invoke_context_value(
+            file_path(
                 &program,
-                &context_no_arg_method(method_name, "Ljava/io/File;"),
-                device_context.clone(),
+                Some(DexExecutionResult::Value(invoke_context_value(
+                    &program,
+                    &context_no_arg_method(method_name, "Ljava/io/File;"),
+                    device_context.clone(),
+                )))
             ),
-            DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/io/File;:/data/user_de/0/com.example/{directory_name}"
-            )))
+            format!("/data/user_de/0/com.example/{directory_name}")
         );
         assert!(device_data_dir.join(directory_name).is_dir());
         assert!(!data_dir.join(directory_name).exists());
@@ -696,7 +694,7 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
         assert_ne!(credential_preferences, device_preferences);
         assert_ne!(credential_collision, device_preferences);
         let editor = shared_preferences_editor(&program, device_preferences.clone());
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_int_method(),
             Some(&test_invocation(vec![
                 editor.clone(),
@@ -705,14 +703,14 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
             ])),
         );
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_editor_commit_method(),
                 Some(&test_invocation(vec![editor])),
             ),
             Some(DexExecutionResult::Int(1))
         );
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_get_int_method(),
                 Some(&test_invocation(vec![
                     credential_preferences,
@@ -723,7 +721,7 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_get_int_method(),
                 Some(&test_invocation(vec![
                     device_preferences,
@@ -752,7 +750,7 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
     );
     let device_preferences = context_shared_preferences(&program, device_context, "prefs");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_int_method(),
             Some(&test_invocation(vec![
                 device_preferences.clone(),
@@ -766,14 +764,14 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
     assert!(device_data_dir.join("shared_prefs/store.tsv").is_file());
     let editor = shared_preferences_editor(&program, device_preferences);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_clear_method(),
             Some(&test_invocation(vec![editor.clone()])),
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_commit_method(),
             Some(&test_invocation(vec![editor])),
         ),
@@ -794,7 +792,7 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
     );
     let device_preferences = context_shared_preferences(&program, device_context, "prefs");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_int_method(),
             Some(&test_invocation(vec![
                 device_preferences,
@@ -1064,7 +1062,7 @@ fn assert_guest_vfs_transaction_void(
     database: &DexValue,
 ) {
     assert_eq!(
-        program.invoke_builtin_method(method, Some(&test_invocation(vec![database.clone()])),),
+        program.invoke_method(method, Some(&test_invocation(vec![database.clone()])),),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1095,11 +1093,11 @@ fn builtin_context_component_callbacks_are_tracked_by_context() {
     let register_invocation = test_invocation(vec![context.clone(), callback.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&register, Some(&register_invocation)),
+        program.invoke_method(&register, Some(&register_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&register, Some(&register_invocation)),
+        program.invoke_method(&register, Some(&register_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1116,7 +1114,7 @@ fn builtin_context_component_callbacks_are_tracked_by_context() {
     let unregister_invocation = test_invocation(vec![context, callback]);
 
     assert_eq!(
-        program.invoke_builtin_method(&unregister, Some(&unregister_invocation)),
+        program.invoke_method(&unregister, Some(&unregister_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert!(program
@@ -1167,19 +1165,19 @@ fn builtin_intent_filter_constructor_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&count_actions, Some(&count_invocation)),
+        program.invoke_method(&count_actions, Some(&count_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_action, Some(&add_action_invocation)),
+        program.invoke_method(&add_action, Some(&add_action_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&count_actions, Some(&count_invocation)),
+        program.invoke_method(&count_actions, Some(&count_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1198,7 +1196,7 @@ fn builtin_broadcast_receiver_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1229,7 +1227,7 @@ fn builtin_component_name_constructor_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1248,7 +1246,7 @@ fn builtin_content_values_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1281,11 +1279,11 @@ fn builtin_content_values_put_string_stores_value() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&string_invocation)),
+        program.invoke_method(&put, Some(&string_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&null_invocation)),
+        program.invoke_method(&put, Some(&null_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1338,11 +1336,11 @@ fn builtin_content_values_put_long_stores_value() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&long_invocation)),
+        program.invoke_method(&put, Some(&long_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&put, Some(&null_invocation)),
+        program.invoke_method(&put, Some(&null_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1411,13 +1409,13 @@ fn builtin_context_package_manager_reports_no_features() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_package_manager, None),
+        program.invoke_method(&get_package_manager, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/pm/PackageManager;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_feature,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -1429,7 +1427,7 @@ fn builtin_context_package_manager_reports_no_features() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_activity_info, Some(&get_activity_info_invocation)),
+        program.invoke_method(&get_activity_info, Some(&get_activity_info_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/pm/ActivityInfo;.bootstrap")
         )))
@@ -1525,33 +1523,33 @@ fn builtin_empty_shared_preferences_returns_absent_and_defaults() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&contains, Some(&contains_invocation)),
+        program.invoke_method(&contains, Some(&contains_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_boolean, Some(&get_boolean_invocation)),
+        program.invoke_method(&get_boolean, Some(&get_boolean_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&get_int_invocation)),
+        program.invoke_method(&get_int, Some(&get_int_invocation)),
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_string, Some(&get_string_invocation)),
+        program.invoke_method(&get_string, Some(&get_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("system")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_string, Some(&get_null_string_invocation)),
+        program.invoke_method(&get_string, Some(&get_null_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_string, Some(&get_zero_string_invocation)),
+        program.invoke_method(&get_string, Some(&get_zero_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_long, Some(&get_long_invocation)),
+        program.invoke_method(&get_long, Some(&get_long_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(42)))
     );
 }
@@ -1564,7 +1562,7 @@ fn builtin_shared_preferences_editor_flow_completes() {
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
     let edit_invocation = test_invocation(vec![preferences.clone()]);
     let DexExecutionResult::Value(editor) = program
-        .invoke_builtin_method(&shared_preferences_edit_method(), Some(&edit_invocation))
+        .invoke_method(&shared_preferences_edit_method(), Some(&edit_invocation))
         .expect("edit should return an editor")
     else {
         panic!("edit should return an editor value");
@@ -1604,35 +1602,35 @@ fn builtin_shared_preferences_editor_flow_completes() {
     let commit_invocation = test_invocation(vec![editor.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_boolean_method(),
             Some(&put_invocation)
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_string_method(),
             Some(&put_string_invocation)
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_int_method(),
             Some(&put_int_invocation)
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_long_method(),
             Some(&put_long_invocation)
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_string_method(),
             Some(&get_string_invocation)
         ),
@@ -1641,21 +1639,21 @@ fn builtin_shared_preferences_editor_flow_completes() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_int_method(),
             Some(&get_int_invocation)
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_apply_method(),
             Some(&apply_invocation)
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_string_method(),
             Some(&get_string_invocation)
         ),
@@ -1664,14 +1662,14 @@ fn builtin_shared_preferences_editor_flow_completes() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_int_method(),
             Some(&get_int_invocation)
         ),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_commit_method(),
             Some(&commit_invocation)
         ),
@@ -1690,7 +1688,7 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
     let editor = shared_preferences_editor(&program, preferences.clone());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_string_method(),
             Some(&test_invocation(vec![
                 editor.clone(),
@@ -1701,7 +1699,7 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_int_method(),
             Some(&test_invocation(vec![
                 editor.clone(),
@@ -1712,7 +1710,7 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_apply_method(),
             Some(&test_invocation(vec![editor.clone()])),
         ),
@@ -1721,7 +1719,7 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
 
     let editor = shared_preferences_editor(&program, preferences.clone());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_remove_method(),
             Some(&test_invocation(vec![
                 editor.clone(),
@@ -1731,14 +1729,14 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_clear_method(),
             Some(&test_invocation(vec![editor.clone()])),
         ),
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_put_int_method(),
             Some(&test_invocation(vec![
                 editor.clone(),
@@ -1749,14 +1747,14 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         Some(DexExecutionResult::Value(editor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_editor_commit_method(),
             Some(&test_invocation(vec![editor])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_string_method(),
             Some(&test_invocation(vec![
                 preferences.clone(),
@@ -1769,7 +1767,7 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_int_method(),
             Some(&test_invocation(vec![
                 preferences,
@@ -1794,7 +1792,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
         let editor = shared_preferences_editor(&program, preferences.clone());
 
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_editor_put_boolean_method(),
                 Some(&test_invocation(vec![
                     editor.clone(),
@@ -1805,7 +1803,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
             Some(DexExecutionResult::Value(editor.clone()))
         );
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_editor_put_string_method(),
                 Some(&test_invocation(vec![
                     editor.clone(),
@@ -1816,7 +1814,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
             Some(DexExecutionResult::Value(editor.clone()))
         );
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &shared_preferences_editor_commit_method(),
                 Some(&test_invocation(vec![editor])),
             ),
@@ -1828,7 +1826,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
         .expect("program should reload persisted app data");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_boolean_method(),
             Some(&test_invocation(vec![
                 preferences.clone(),
@@ -1839,7 +1837,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_string_method(),
             Some(&test_invocation(vec![
                 preferences,
@@ -1870,7 +1868,7 @@ fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &shared_preferences_get_boolean_method(),
             Some(&test_invocation(vec![
                 preferences,
@@ -1886,7 +1884,7 @@ fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
 
 fn shared_preferences_editor(program: &DexProgram, preferences: DexValue) -> DexValue {
     let DexExecutionResult::Value(editor) = program
-        .invoke_builtin_method(
+        .invoke_method(
             &shared_preferences_edit_method(),
             Some(&test_invocation(vec![preferences])),
         )
@@ -2074,7 +2072,7 @@ fn context_string_file_method(name: &str) -> DexMethodId {
 
 fn invoke_context_value(program: &DexProgram, method: &DexMethodId, context: DexValue) -> DexValue {
     let Some(DexExecutionResult::Value(value)) =
-        program.invoke_builtin_method(method, Some(&test_invocation(vec![context])))
+        program.invoke_method(method, Some(&test_invocation(vec![context])))
     else {
         panic!("Context method should return a value");
     };
@@ -2091,7 +2089,7 @@ fn context_shared_preferences(program: &DexProgram, context: DexValue, name: &st
             parameters: vec!["Ljava/lang/String;".to_owned(), "I".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(preferences)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(preferences)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             context,
@@ -2133,7 +2131,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
             parameters: vec!["Ljava/lang/String;".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(uri)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(uri)) = program.invoke_method(
         &parse,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "app://host/notes/edit?noteId=1&noteColor=-657931#top",
@@ -2153,7 +2151,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getScheme", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2162,7 +2160,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getAuthority", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2171,7 +2169,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getPath", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2180,7 +2178,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getLastPathSegment", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2189,7 +2187,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getFragment", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2198,7 +2196,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &component("getSchemeSpecificPart", "Ljava/lang/String;"),
             Some(&test_invocation(vec![uri.clone()]))
         ),
@@ -2217,7 +2215,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_query_parameter,
             Some(&test_invocation(vec![
                 uri.clone(),
@@ -2239,7 +2237,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         },
     };
     let Some(DexExecutionResult::Value(segments)) =
-        program.invoke_builtin_method(&get_path_segments, Some(&test_invocation(vec![uri])))
+        program.invoke_method(&get_path_segments, Some(&test_invocation(vec![uri])))
     else {
         panic!("Uri.getPathSegments did not return a list");
     };
@@ -2253,7 +2251,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &list_get,
             Some(&test_invocation(vec![segments.clone(), DexValue::Int(0)]))
         ),
@@ -2262,7 +2260,7 @@ fn builtin_uri_component_accessors_parse_scheme_authority_path_query_fragment() 
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &list_get,
             Some(&test_invocation(vec![segments, DexValue::Int(1)]))
         ),
@@ -2290,7 +2288,7 @@ fn builtin_bundle_get_scalar_and_string_round_trip_with_defaults() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_int,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -2311,7 +2309,7 @@ fn builtin_bundle_get_scalar_and_string_round_trip_with_defaults() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -2321,7 +2319,7 @@ fn builtin_bundle_get_scalar_and_string_round_trip_with_defaults() {
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -2341,7 +2339,7 @@ fn builtin_bundle_get_scalar_and_string_round_trip_with_defaults() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_string,
             Some(&test_invocation(vec![
                 bundle,
@@ -2376,7 +2374,7 @@ fn builtin_bundle_scalars_are_stored_boxed_for_object_reads() {
         };
     let put = |method: &DexMethodId, key: &str, value: DexValue| {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 method,
                 Some(&test_invocation(vec![
                     bundle.clone(),
@@ -2388,7 +2386,7 @@ fn builtin_bundle_scalars_are_stored_boxed_for_object_reads() {
         );
     };
     let get = |method: &DexMethodId, key: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             method,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -2494,7 +2492,7 @@ fn builtin_bundle_copy_constructor_clones_source_entries() {
         },
     };
     program
-        .invoke_builtin_method(
+        .invoke_method(
             &put_int,
             Some(&test_invocation(vec![
                 source.clone(),
@@ -2514,7 +2512,7 @@ fn builtin_bundle_copy_constructor_clones_source_entries() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &copy_constructor,
             Some(&test_invocation(vec![copy.clone(), source]))
         ),
@@ -2531,7 +2529,7 @@ fn builtin_bundle_copy_constructor_clones_source_entries() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 copy,
@@ -2560,7 +2558,7 @@ fn builtin_intent_set_action_and_set_data_and_type_accept_null_as_zero() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_action,
             Some(&test_invocation(vec![
                 intent.clone(),
@@ -2580,7 +2578,7 @@ fn builtin_intent_set_action_and_set_data_and_type_accept_null_as_zero() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_action, Some(&test_invocation(vec![intent.clone()]))),
+        program.invoke_method(&get_action, Some(&test_invocation(vec![intent.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("android.intent.action.VIEW")
         )))
@@ -2600,7 +2598,7 @@ fn builtin_intent_set_action_and_set_data_and_type_accept_null_as_zero() {
     };
     let uri = DexValue::Reference(std::rc::Rc::from("Landroid/net/Uri;:content://notes/1"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_data_and_type,
             Some(&test_invocation(vec![
                 intent.clone(),
@@ -2634,7 +2632,7 @@ fn system_get_property_tmpdir_is_the_application_cache_directory() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_property,
             Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
                 "java.io.tmpdir"
@@ -2654,7 +2652,7 @@ fn system_set_property_returns_the_previous_value_and_is_read_back() {
     let program = DexProgram::new(Vec::new());
     let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
     let set = |value: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/lang/System;",
                 "setProperty",
@@ -2667,7 +2665,7 @@ fn system_set_property_returns_the_previous_value_and_is_read_back() {
     assert_eq!(set("one"), Some(DexExecutionResult::Value(DexValue::Null)));
     assert_eq!(set("two"), Some(DexExecutionResult::Value(text("one"))));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/lang/System;",
                 "getProperty",
@@ -2686,7 +2684,7 @@ fn unconfigurable_executor_service_returns_the_executor_and_rejects_null() {
     let program = DexProgram::new(Vec::new());
     let service = "Ljava/util/concurrent/ExecutorService;";
     let executors = "Ljava/util/concurrent/Executors;";
-    let Some(DexExecutionResult::Value(executor)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(executor)) = program.invoke_method(
         &test_method(executors, "newSingleThreadExecutor", service, &[]),
         Some(&test_invocation(vec![])),
     ) else {
@@ -2699,12 +2697,18 @@ fn unconfigurable_executor_service_returns_the_executor_and_rejects_null() {
         &[service],
     );
 
+    let Some(DexExecutionResult::Value(wrapped)) =
+        program.invoke_method(&wrap, Some(&test_invocation(vec![executor.clone()])))
+    else {
+        panic!("unconfigurableExecutorService should return a wrapper");
+    };
+    assert_ne!(wrapped, executor);
     assert_eq!(
-        program.invoke_builtin_method(&wrap, Some(&test_invocation(vec![executor.clone()]))),
-        Some(DexExecutionResult::Value(executor))
+        call(&program, &wrapped, "isShutdown", &[], "Z", &[]),
+        DexValue::Int(0)
     );
     assert!(matches!(
-        program.invoke_builtin_method(&wrap, Some(&test_invocation(vec![DexValue::Null]))),
+        program.invoke_method(&wrap, Some(&test_invocation(vec![DexValue::Null]))),
         Some(DexExecutionResult::Throw(_))
     ));
 }

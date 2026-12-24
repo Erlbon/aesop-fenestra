@@ -187,7 +187,7 @@ impl ActivityRuntimeWorker {
         Ok(ActivitySurfaceSnapshot {
             activity_start: self.runtime.activity_start(),
             dialog_content_layouts: self.runtime.dialog_content_layouts(),
-            preference_snapshot: self.runtime.preference_snapshot(),
+            preference_snapshot: self.runtime.preference_snapshot()?,
         })
     }
 }

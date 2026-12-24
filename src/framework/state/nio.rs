@@ -8,8 +8,10 @@ use crate::dex_interpreter::DexValue;
 pub(crate) enum NioBufferKind {
     Byte,
     Char,
+    Double,
     Float,
     Int,
+    Long,
     Short,
 }
 
@@ -19,6 +21,7 @@ impl NioBufferKind {
             Self::Byte => 1,
             Self::Short | Self::Char => 2,
             Self::Int | Self::Float => 4,
+            Self::Long | Self::Double => 8,
         }
     }
 }
@@ -62,6 +65,8 @@ pub(crate) struct NioBuffer {
     pub(crate) mark: Option<usize>,
     pub(crate) little_endian: bool,
     pub(crate) direct: bool,
+    pub(crate) read_only: bool,
+    pub(crate) view: bool,
     pub(crate) kind: NioBufferKind,
     pub(crate) array_backing: Option<NioArrayBacking>,
 }
@@ -78,6 +83,8 @@ impl NioBuffer {
             mark: None,
             little_endian: false,
             direct,
+            read_only: false,
+            view: false,
             kind,
             array_backing: None,
         }
@@ -94,6 +101,8 @@ impl NioBuffer {
             mark: None,
             little_endian,
             direct: false,
+            read_only: false,
+            view: false,
             kind,
             array_backing: None,
         }
@@ -182,6 +191,28 @@ impl NioBuffer {
         };
         dst.copy_from_slice(&bytes);
         true
+    }
+
+    pub(crate) fn read_element(&self, index: usize) -> Option<u64> {
+        let byte_index = index.checked_mul(self.kind.element_size())?;
+        match self.kind.element_size() {
+            2 => self.read_u16_at(byte_index).map(u64::from),
+            4 => self.read_u32_at(byte_index).map(u64::from),
+            8 => self.read_u64_at(byte_index),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn write_element(&self, index: usize, bits: u64) -> bool {
+        let Some(byte_index) = index.checked_mul(self.kind.element_size()) else {
+            return false;
+        };
+        match self.kind.element_size() {
+            2 => self.write_u16_at(byte_index, bits as u16),
+            4 => self.write_u32_at(byte_index, bits as u32),
+            8 => self.write_u64_at(byte_index, bits),
+            _ => false,
+        }
     }
 
     pub(crate) fn read_u64_at(&self, byte_index: usize) -> Option<u64> {

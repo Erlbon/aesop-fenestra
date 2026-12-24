@@ -20,7 +20,7 @@ fn builtin_get_identifier_resolves_android_framework_ids() {
         },
     };
     let identifier = |name: &str, def_type: &str, def_package: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(
@@ -65,7 +65,7 @@ fn builtin_application_get_process_name_returns_bootstrap_process() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(BOOTSTRAP_PROCESS_NAME.to_owned())
         )))
@@ -89,7 +89,7 @@ fn builtin_application_get_process_name_returns_loaded_package() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("com.darkempire78.opencalculator")
         )))
@@ -114,7 +114,7 @@ fn builtin_context_get_package_name_returns_loaded_package() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("context"))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("com.darkempire78.opencalculator")
         )))
@@ -145,7 +145,7 @@ fn builtin_context_check_permission_returns_granted() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(ANDROID_PERMISSION_GRANTED))
     );
 }
@@ -185,7 +185,7 @@ fn builtin_context_check_permission_uses_external_storage_runtime_grants() {
             DexValue::Int(1000),
             DexValue::Int(10000),
         ]);
-        program.invoke_builtin_method(&method, Some(&invocation))
+        program.invoke_method(&method, Some(&invocation))
     };
 
     assert_eq!(
@@ -216,10 +216,7 @@ fn builtin_context_check_permission_uses_external_storage_runtime_grants() {
         DexValue::Int(BOOTSTRAP_PROCESS_ID + 1),
         DexValue::Int(BOOTSTRAP_PROCESS_UID),
     ]);
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&foreign_process)),
-        None
-    );
+    assert_eq!(program.invoke_method(&method, Some(&foreign_process)), None);
 }
 
 #[test]
@@ -278,7 +275,7 @@ fn parsed_manifest_context_drives_application_target_and_storage_permission_chec
         },
     };
     let check = |permission: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &check_permission,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("context")),
@@ -338,13 +335,13 @@ fn builtin_color_state_list_value_of_stores_default_color() {
         },
     };
     let Some(DexExecutionResult::Value(color_state_list)) =
-        program.invoke_builtin_method(&value_of, Some(&test_invocation(vec![DexValue::Int(-32)])))
+        program.invoke_method(&value_of, Some(&test_invocation(vec![DexValue::Int(-32)])))
     else {
         panic!("ColorStateList.valueOf should allocate a color state list");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &default_color,
             Some(&test_invocation(vec![color_state_list]))
         ),
@@ -367,7 +364,7 @@ fn builtin_context_get_content_resolver_returns_bootstrap_resolver() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("context"))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/ContentResolver;.bootstrap")
         )))
@@ -406,7 +403,7 @@ fn builtin_content_resolver_register_content_observer_is_noop() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -433,7 +430,7 @@ fn builtin_settings_global_get_uri_for_returns_settings_uri() {
         },
     };
 
-    let Some(DexExecutionResult::Value(uri)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(uri)) = program.invoke_method(
         &get_uri_for,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "animator_duration_scale",
@@ -443,7 +440,7 @@ fn builtin_settings_global_get_uri_for_returns_settings_uri() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![uri]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![uri]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("content://settings/global/animator_duration_scale")
         )))
@@ -475,7 +472,7 @@ fn builtin_settings_global_get_float_returns_default_value() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Float(1.0)))
     );
 }
@@ -789,26 +786,26 @@ fn builtin_context_obtain_styled_attributes_returns_typed_array() {
     let get_drawable_invocation = test_invocation(vec![typed_array.clone(), DexValue::Int(0)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&obtain, Some(&invocation)),
+        program.invoke_method(&obtain, Some(&invocation)),
         Some(DexExecutionResult::Value(typed_array.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&obtain_attribute_set, Some(&attribute_set_invocation)),
+        program.invoke_method(&obtain_attribute_set, Some(&attribute_set_invocation)),
         Some(DexExecutionResult::Value(attribute_set_typed_array))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &obtain_attribute_set_with_style,
             Some(&styled_attribute_set_invocation)
         ),
         Some(DexExecutionResult::Value(styled_attribute_set_typed_array))
     );
     assert_eq!(
-        program.invoke_builtin_method(&theme_obtain, Some(&theme_invocation)),
+        program.invoke_method(&theme_obtain, Some(&theme_invocation)),
         Some(DexExecutionResult::Value(theme_typed_array))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &theme_obtain_attribute_set_with_style,
             Some(&theme_styled_attribute_set_invocation)
         ),
@@ -818,37 +815,37 @@ fn builtin_context_obtain_styled_attributes_returns_typed_array() {
     );
     // cite: frameworks-base TypedArray.java#hasValue
     assert_eq!(
-        program.invoke_builtin_method(&has_value, Some(&has_value_invocation)),
+        program.invoke_method(&has_value, Some(&has_value_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_boolean, Some(&get_action_bar_invocation)),
+        program.invoke_method(&get_boolean, Some(&get_action_bar_invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_boolean, Some(&get_boolean_invocation)),
+        program.invoke_method(&get_boolean, Some(&get_boolean_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_index_count,
             Some(&test_invocation(vec![typed_array.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_index, Some(&get_index_invocation)),
+        program.invoke_method(&get_index, Some(&get_index_invocation)),
         Some(DexExecutionResult::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_changing_configurations,
             Some(&test_invocation(vec![typed_array.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_resources,
             Some(&test_invocation(vec![typed_array.clone()]))
         ),
@@ -857,54 +854,54 @@ fn builtin_context_obtain_styled_attributes_returns_typed_array() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&get_value_invocation)),
+        program.invoke_method(&get_value, Some(&get_value_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_resource_id, Some(&get_resource_id_invocation)),
+        program.invoke_method(&get_resource_id, Some(&get_resource_id_invocation)),
         Some(DexExecutionResult::Int(2131296591))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_int, Some(&get_int_invocation)),
+        program.invoke_method(&get_int, Some(&get_int_invocation)),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_dimension_pixel_offset, Some(&get_dimension_invocation)),
+        program.invoke_method(&get_dimension_pixel_offset, Some(&get_dimension_invocation)),
         Some(DexExecutionResult::Int(12))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_dimension_pixel_size, Some(&get_dimension_invocation)),
+        program.invoke_method(&get_dimension_pixel_size, Some(&get_dimension_invocation)),
         Some(DexExecutionResult::Int(12))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_layout_dimension, Some(&get_dimension_invocation)),
+        program.invoke_method(&get_layout_dimension, Some(&get_dimension_invocation)),
         Some(DexExecutionResult::Int(12))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&get_text_invocation)),
+        program.invoke_method(&get_text, Some(&get_text_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_string, Some(&get_string_invocation)),
+        program.invoke_method(&get_string, Some(&get_string_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text_array, Some(&get_text_array_invocation)),
+        program.invoke_method(&get_text_array, Some(&get_text_array_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_state_list,
             Some(&get_color_state_list_invocation)
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_drawable, Some(&get_drawable_invocation)),
+        program.invoke_method(&get_drawable, Some(&get_drawable_invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&recycle, Some(&test_invocation(vec![typed_array]))),
+        program.invoke_method(&recycle, Some(&test_invocation(vec![typed_array]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -959,7 +956,7 @@ fn typed_array_get_string_reads_current_xml_attribute_by_styleable_name() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_string,
             Some(&test_invocation(vec![typed_array, DexValue::Int(0)]))
         ),
@@ -1017,7 +1014,7 @@ fn typed_array_get_drawable_reads_current_xml_attribute_by_styleable_name() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_drawable,
             Some(&test_invocation(vec![typed_array, DexValue::Int(0)]))
         ),
@@ -1074,7 +1071,7 @@ fn typed_array_get_resource_id_reads_current_xml_attribute_by_styleable_name() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_resource_id,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1144,7 +1141,7 @@ fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1155,7 +1152,7 @@ fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
         Some(DexExecutionResult::Int(48))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1239,7 +1236,7 @@ fn typed_array_null_and_at_null_xml_values_follow_type_null_contracts() {
             };
 
             assert_eq!(
-                program.invoke_builtin_method(
+                program.invoke_method(
                     &method,
                     Some(&test_invocation(vec![
                         typed_array.clone(),
@@ -1267,7 +1264,7 @@ fn typed_array_null_and_at_null_xml_values_follow_type_null_contracts() {
             };
 
             assert_eq!(
-                program.invoke_builtin_method(
+                program.invoke_method(
                     &method,
                     Some(&test_invocation(vec![
                         typed_array.clone(),
@@ -1288,7 +1285,7 @@ fn typed_array_null_and_at_null_xml_values_follow_type_null_contracts() {
             },
         };
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &has_value,
                 Some(&test_invocation(vec![
                     typed_array.clone(),
@@ -1309,7 +1306,7 @@ fn typed_array_null_and_at_null_xml_values_follow_type_null_contracts() {
         };
         let out_value = program.allocate_object("Landroid/util/TypedValue;".to_owned());
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &get_value,
                 Some(&test_invocation(vec![
                     typed_array,
@@ -1343,7 +1340,7 @@ fn typed_array_get_int_empty_xml_string_returns_caller_default() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1376,7 +1373,7 @@ fn typed_array_get_int_nonempty_malformed_xml_string_does_not_return_caller_defa
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1439,7 +1436,7 @@ fn typed_array_get_color_reads_current_xml_color_by_styleable_name() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1450,7 +1447,7 @@ fn typed_array_get_color_reads_current_xml_color_by_styleable_name() {
         Some(DexExecutionResult::Int(0x9911_2233u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1507,7 +1504,7 @@ fn typed_array_get_float_reads_current_xml_attribute_by_framework_styleable_name
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_float,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1614,7 +1611,7 @@ fn typed_array_get_dimension_reads_current_xml_attribute_by_framework_styleable_
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_dimension,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1630,7 +1627,7 @@ fn typed_array_get_dimension_reads_current_xml_attribute_by_framework_styleable_
         &get_layout_dimension,
     ] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 method,
                 Some(&test_invocation(vec![
                     typed_array.clone(),
@@ -1642,7 +1639,7 @@ fn typed_array_get_dimension_reads_current_xml_attribute_by_framework_styleable_
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_layout_dimension,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1653,7 +1650,7 @@ fn typed_array_get_dimension_reads_current_xml_attribute_by_framework_styleable_
         Some(DexExecutionResult::Int(80))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_layout_dimension,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1664,7 +1661,7 @@ fn typed_array_get_dimension_reads_current_xml_attribute_by_framework_styleable_
         Some(DexExecutionResult::Int(7))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_dimension_pixel_size,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1730,7 +1727,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_value,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1767,7 +1764,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
             },
         };
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &method,
                 Some(&test_invocation(vec![
                     typed_array.clone(),
@@ -1789,7 +1786,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
             parameters: vec!["I".to_owned(), "I".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &get_color,
         Some(&test_invocation(vec![
             typed_array.clone(),
@@ -1812,7 +1809,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
     };
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_array,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1835,7 +1832,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
     }
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_array,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -1865,7 +1862,7 @@ fn typed_array_missing_xml_reference_preserves_value_and_getter_contracts() {
             parameters: vec!["I".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &get_color_state_list,
         Some(&test_invocation(vec![typed_array, DexValue::Int(0)])),
     ) else {
@@ -1923,7 +1920,7 @@ fn typed_array_get_value_resolves_android_framework_color_reference() {
         );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_value,
             Some(&test_invocation(vec![
                 typed_array,
@@ -1961,7 +1958,7 @@ fn builtin_typed_value_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1984,7 +1981,7 @@ fn builtin_xml_as_attribute_set_returns_parser_reference() {
     let invocation = test_invocation(vec![parser.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(parser))
     );
 }
@@ -2101,73 +2098,73 @@ fn builtin_xml_pull_parser_iterates_events() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_event_type, Some(&invocation)),
+        program.invoke_method(&get_event_type, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_START_DOCUMENT))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&invocation)),
+        program.invoke_method(&next, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_START_TAG))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_name, Some(&invocation)),
+        program.invoke_method(&get_name, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("menu")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&invocation)),
+        program.invoke_method(&next, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_START_TAG))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_name, Some(&invocation)),
+        program.invoke_method(&get_name, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("item")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_attribute_value, Some(&get_attribute_value_invocation)),
+        program.invoke_method(&get_attribute_value, Some(&get_attribute_value_invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("true")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&invocation)),
+        program.invoke_method(&next, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_END_TAG))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&invocation)),
+        program.invoke_method(&next, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_END_TAG))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&invocation)),
+        program.invoke_method(&next, Some(&invocation)),
         Some(DexExecutionResult::Int(XML_PULL_END_DOCUMENT))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_depth, Some(&invocation)),
+        program.invoke_method(&get_depth, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&close, Some(&invocation)),
+        program.invoke_method(&close, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -2466,7 +2463,7 @@ fn builtin_context_get_theme_returns_context_scoped_theme() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Resources$Theme;:reference:Landroid/content/Context;.bootstrap"
                 .to_owned())
@@ -2509,11 +2506,11 @@ fn builtin_context_theme_wrapper_stores_base_context() {
     let getter_invocation = test_invocation(vec![wrapper]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_base_context, Some(&getter_invocation)),
+        program.invoke_method(&get_base_context, Some(&getter_invocation)),
         Some(DexExecutionResult::Value(base_context))
     );
 }
@@ -2607,7 +2604,7 @@ fn builtin_context_theme_wrapper_theme_inherits_base_theme() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_theme,
             Some(&test_invocation(vec![
                 base_context.clone(),
@@ -2617,7 +2614,7 @@ fn builtin_context_theme_wrapper_theme_inherits_base_theme() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 wrapper.clone(),
@@ -2628,13 +2625,13 @@ fn builtin_context_theme_wrapper_theme_inherits_base_theme() {
         Some(DexExecutionResult::Void)
     );
     let Some(DexExecutionResult::Value(theme)) =
-        program.invoke_builtin_method(&get_theme, Some(&test_invocation(vec![wrapper])))
+        program.invoke_method(&get_theme, Some(&test_invocation(vec![wrapper])))
     else {
         panic!("wrapper getTheme should return a theme");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 theme.clone(),
@@ -2650,7 +2647,7 @@ fn builtin_context_theme_wrapper_theme_inherits_base_theme() {
         Some(DexValue::Int(0xff11_1111u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 theme,
@@ -2696,7 +2693,7 @@ fn builtin_theme_resolve_attribute_returns_false_for_missing_attribute() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -2722,7 +2719,7 @@ fn builtin_theme_apply_style_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -2778,7 +2775,7 @@ fn builtin_activity_set_theme_resolves_style_bag_attribute() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_theme,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -2788,13 +2785,13 @@ fn builtin_activity_set_theme_resolves_style_bag_attribute() {
         Some(DexExecutionResult::Void)
     );
     let Some(DexExecutionResult::Value(theme)) =
-        program.invoke_builtin_method(&get_theme, Some(&test_invocation(vec![activity])))
+        program.invoke_method(&get_theme, Some(&test_invocation(vec![activity])))
     else {
         panic!("getTheme should return a theme");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 theme,
@@ -2905,7 +2902,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &apply_style,
             Some(&test_invocation(vec![
                 non_force_theme.clone(),
@@ -2916,7 +2913,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &apply_style,
             Some(&test_invocation(vec![
                 non_force_theme.clone(),
@@ -2927,7 +2924,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 non_force_theme.clone(),
@@ -2943,7 +2940,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexValue::Int(0xff11_1111u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 non_force_theme.clone(),
@@ -2959,7 +2956,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexValue::Int(0xff11_1111u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 non_force_theme,
@@ -2980,7 +2977,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &apply_style,
             Some(&test_invocation(vec![
                 forced_theme.clone(),
@@ -2991,7 +2988,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &apply_style,
             Some(&test_invocation(vec![
                 forced_theme.clone(),
@@ -3002,7 +2999,7 @@ fn builtin_theme_apply_style_resolves_parent_force_and_attribute_references() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 forced_theme,
@@ -3072,7 +3069,7 @@ fn builtin_theme_resolve_attribute_preserves_complex_style_references() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &DexMethodId {
                 class_descriptor: "Landroid/content/res/Resources$Theme;".to_owned(),
                 name: "applyStyle".to_owned(),
@@ -3091,7 +3088,7 @@ fn builtin_theme_resolve_attribute_preserves_complex_style_references() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &resolve_attribute,
             Some(&test_invocation(vec![
                 theme,
@@ -3146,12 +3143,12 @@ fn builtin_context_missing_string_throws_catchable_not_found_with_resource_id() 
 
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_string, Some(&invocation)),
+        program.invoke_method(&get_string, Some(&invocation)),
         "0x7f130004",
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_text, Some(&invocation)),
+        program.invoke_method(&get_text, Some(&invocation)),
         "0x7f130004",
     );
 }
@@ -3196,13 +3193,13 @@ fn builtin_resources_get_string_and_text_resolve_loaded_resource_table() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_string, Some(&invocation)),
+        program.invoke_method(&get_string, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("Create timer")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&invocation)),
+        program.invoke_method(&get_text, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("Create timer")
         )))
@@ -3312,14 +3309,14 @@ fn builtin_context_get_drawable_returns_reference_and_missing_color_throws() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_drawable, Some(&invocation)),
+        program.invoke_method(&get_drawable, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/graphics/drawable/Drawable;:resource:2131230999")
         )))
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_color, Some(&invocation)),
+        program.invoke_method(&get_color, Some(&invocation)),
         "0x7f080117",
     );
 }
@@ -3350,7 +3347,7 @@ fn builtin_resources_get_drawable_theme_overload_returns_resource_reference() {
     // cite: frameworks-base Resources.java#getDrawable
     // cite: androidx ImageResources.android.kt#imageResource
     assert_eq!(
-        program.invoke_builtin_method(&get_drawable, Some(&invocation)),
+        program.invoke_method(&get_drawable, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/graphics/drawable/Drawable;:resource:2131230999")
         )))
@@ -3371,7 +3368,7 @@ fn builtin_context_get_resources_returns_bootstrap_resources() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Resources;.bootstrap")
         )))
@@ -3393,7 +3390,7 @@ fn builtin_resources_get_system_returns_bootstrap_resources() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Resources;.bootstrap")
         )))
@@ -3415,7 +3412,7 @@ fn builtin_context_get_application_info_returns_populated_application_info() {
         },
     };
 
-    let Some(DexExecutionResult::Value(info)) = program.invoke_builtin_method(&method, None) else {
+    let Some(DexExecutionResult::Value(info)) = program.invoke_method(&method, None) else {
         panic!("Context.getApplicationInfo should return an ApplicationInfo object");
     };
     assert_eq!(
@@ -3572,69 +3569,69 @@ fn builtin_resources_missing_values_throw_and_framework_colors_resolve() {
 
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_dimension, Some(&invocation)),
+        program.invoke_method(&get_dimension, Some(&invocation)),
         "0x7f070074",
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_dimension_pixel_size, Some(&invocation)),
+        program.invoke_method(&get_dimension_pixel_size, Some(&invocation)),
         "0x7f070074",
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_boolean, Some(&invocation)),
+        program.invoke_method(&get_boolean, Some(&invocation)),
         "0x7f070074",
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_color, Some(&invocation)),
+        program.invoke_method(&get_color, Some(&invocation)),
         "0x7f070074",
     );
     assert_resource_not_found(
         &program,
-        program.invoke_builtin_method(&get_color_with_theme, Some(&themed_invocation)),
+        program.invoke_method(&get_color_with_theme, Some(&themed_invocation)),
         "0x7f070074",
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&framework_white_invocation)),
+        program.invoke_method(&get_color, Some(&framework_white_invocation)),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&framework_black_invocation)),
+        program.invoke_method(&get_color, Some(&framework_black_invocation)),
         Some(DexExecutionResult::Int(0xff00_0000u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&framework_transparent_invocation)),
+        program.invoke_method(&get_color, Some(&framework_transparent_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&framework_primary_light_invocation)),
+        program.invoke_method(&get_color, Some(&framework_primary_light_invocation)),
         Some(DexExecutionResult::Int(0xff2a_4174u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&framework_accent2_100_invocation)),
+        program.invoke_method(&get_color, Some(&framework_accent2_100_invocation)),
         Some(DexExecutionResult::Int(0xffdc_e2f9u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_resource_name, Some(&invocation)),
+        program.invoke_method(&get_resource_name, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("resource:2131165300")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_configuration, None),
+        program.invoke_method(&get_configuration, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Configuration;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_display_metrics, None),
+        program.invoke_method(&get_display_metrics, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/util/DisplayMetrics;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&update_configuration, Some(&update_invocation)),
+        program.invoke_method(&update_configuration, Some(&update_invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -3678,7 +3675,7 @@ fn builtin_resources_get_value_writes_file_backed_typed_value() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&invocation)),
+        program.invoke_method(&get_value, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3793,7 +3790,7 @@ fn builtin_configuration_constructor_returns_void() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3806,7 +3803,7 @@ fn builtin_configuration_constructor_returns_void() {
         Some(DexValue::Int(0x11))
     );
     assert_eq!(
-        program.invoke_builtin_method(&copy_constructor, Some(&copy_invocation)),
+        program.invoke_method(&copy_constructor, Some(&copy_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3814,17 +3811,17 @@ fn builtin_configuration_constructor_returns_void() {
         Some(DexValue::Float(1.25))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_locales, None),
+        program.invoke_method(&get_locales, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/LocaleList;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_layout_direction, None),
+        program.invoke_method(&get_layout_direction, None),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&update_from, Some(&update_invocation)),
+        program.invoke_method(&update_from, Some(&update_invocation)),
         Some(DexExecutionResult::Int(0x4000_0480))
     );
     assert_eq!(
@@ -3840,7 +3837,7 @@ fn builtin_configuration_constructor_returns_void() {
         Some(DexValue::Float(1.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&update_from, Some(&update_invocation)),
+        program.invoke_method(&update_from, Some(&update_invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -3882,7 +3879,7 @@ fn builtin_configuration_uses_aesopfenestra_ui_mode_config() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![constructed.clone()]))
         ),
@@ -3893,7 +3890,7 @@ fn builtin_configuration_uses_aesopfenestra_ui_mode_config() {
         Some(DexValue::Int(0x21))
     );
     assert_eq!(
-        program.invoke_builtin_method(&resources_get_configuration, None),
+        program.invoke_method(&resources_get_configuration, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/content/res/Configuration;.bootstrap")
         )))
@@ -3987,7 +3984,7 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_theme,
             Some(&test_invocation(vec![
                 activity.clone(),
@@ -3997,13 +3994,13 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
         Some(DexExecutionResult::Void)
     );
     let Some(DexExecutionResult::Value(typed_array)) =
-        program.invoke_builtin_method(&obtain, Some(&test_invocation(vec![activity, styleable])))
+        program.invoke_method(&obtain, Some(&test_invocation(vec![activity, styleable])))
     else {
         panic!("obtainStyledAttributes should return a typed array");
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_value,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -4013,7 +4010,7 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_value,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -4023,7 +4020,7 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_value,
             Some(&test_invocation(vec![
                 typed_array.clone(),
@@ -4042,14 +4039,14 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
         Some(DexValue::Int(0xff12_3456u32 as i32))
     );
 
-    let Some(DexExecutionResult::Value(color_state_list)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(color_state_list)) = program.invoke_method(
         &get_color_state_list,
         Some(&test_invocation(vec![typed_array, DexValue::Int(0)])),
     ) else {
         panic!("getColorStateList should return a color state list");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_default_color,
             Some(&test_invocation(vec![color_state_list]))
         ),
@@ -4130,34 +4127,32 @@ fn builtin_locale_list_to_language_tags_returns_bootstrap_tag() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_default, None),
+        program.invoke_method(&get_default, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/os/LocaleList;.bootstrap")
         )))
     );
+    let default = program.fw().default_locale(0).unwrap();
+    let default_tag = call(&program, &default, "toLanguageTag", &[], STRING, &[]);
     assert_eq!(
-        program.invoke_builtin_method(&to_language_tags, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("en-US")
-        )))
+        program.invoke_method(&to_language_tags, Some(&invocation)),
+        Some(DexExecutionResult::Value(default_tag))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&invocation)),
+        program.invoke_method(&is_empty, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&invocation)),
+        program.invoke_method(&size, Some(&invocation)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:default")
-        )))
+        program.invoke_method(&get, Some(&get_invocation)),
+        Some(DexExecutionResult::Value(default))
     );
 }
 
@@ -5449,7 +5444,7 @@ fn resources_update_configuration_and_system_night_mode_update_live_ui_mode() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &update_config,
             Some(&test_invocation(vec![
                 resources,
@@ -5475,7 +5470,7 @@ fn resources_update_configuration_and_system_night_mode_update_live_ui_mode() {
     };
     program.write_stored_instance_field(&config, &ui_mode_field, DexValue::Int(0x11));
     let Some(DexExecutionResult::Value(wrapped)) =
-        program.invoke_builtin_method(&create_cfg_ctx, Some(&test_invocation(vec![ctx, config])))
+        program.invoke_method(&create_cfg_ctx, Some(&test_invocation(vec![ctx, config])))
     else {
         panic!("createConfigurationContext should return a Context");
     };

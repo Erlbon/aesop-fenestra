@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::external_storage::GUEST_PRIMARY_EXTERNAL_ROOT;
@@ -34,18 +32,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     ],
 }];
 
-fn file(path: &str) -> Option<DexExecutionResult> {
-    Some(DexExecutionResult::Value(DexValue::Reference(Rc::from(
-        format!("Ljava/io/File;:{path}"),
-    ))))
+fn file(call: &FrameworkCall<'_>, path: &str) -> Option<DexExecutionResult> {
+    Some(DexExecutionResult::Value(call.vm().new_file(path)))
 }
 
-fn data_directory(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(file("/data"))
+fn data_directory(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(file(call, "/data"))
 }
 
-fn external_storage_directory(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(file(GUEST_PRIMARY_EXTERNAL_ROOT))
+fn external_storage_directory(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(file(call, GUEST_PRIMARY_EXTERNAL_ROOT))
 }
 
 fn external_storage_public_directory(
@@ -54,5 +50,5 @@ fn external_storage_public_directory(
     let Some(DexValue::String(kind)) = call.arg(0) else {
         return Ok(None);
     };
-    Ok(file(&format!("{GUEST_PRIMARY_EXTERNAL_ROOT}/{kind}")))
+    Ok(file(call, &format!("{GUEST_PRIMARY_EXTERNAL_ROOT}/{kind}")))
 }

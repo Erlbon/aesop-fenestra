@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::net::errors;
 use crate::framework::state::{NioArrayBacking, NioBuffer, NioBufferKind};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
 
@@ -33,9 +34,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: char_buffer_wrap_range,
         },
         MethodSpec {
+            name: "wrap",
+            proto: "(Ljava/lang/CharSequence;)Ljava/nio/CharBuffer;",
+            handler: char_buffer_wrap_text,
+        },
+        MethodSpec {
+            name: "wrap",
+            proto: "(Ljava/lang/CharSequence;II)Ljava/nio/CharBuffer;",
+            handler: char_buffer_wrap_text,
+        },
+        MethodSpec {
             name: "slice",
             proto: "()Ljava/nio/CharBuffer;",
             handler: char_buffer_slice,
+        },
+        MethodSpec {
+            name: "duplicate",
+            proto: "()Ljava/nio/CharBuffer;",
+            handler: char_buffer_duplicate,
         },
         MethodSpec {
             name: "get",
@@ -81,6 +97,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "put",
             proto: "(Ljava/lang/String;)Ljava/nio/CharBuffer;",
             handler: char_buffer_put_string,
+        },
+        // cite: libcore CharBuffer.java#put, compact
+        MethodSpec {
+            name: "put",
+            proto: "(Ljava/nio/CharBuffer;)Ljava/nio/CharBuffer;",
+            handler: char_buffer_put_buffer,
+        },
+        MethodSpec {
+            name: "compact",
+            proto: "()Ljava/nio/CharBuffer;",
+            handler: char_buffer_compact,
         },
         MethodSpec {
             name: "array",
@@ -230,14 +257,15 @@ fn char_buffer_allocate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some([DexValue::Int(capacity)]) = call.args() else {
         return Ok(None);
     };
-    let Ok(capacity) = usize::try_from(*capacity) else {
+    let Some(array) = call.vm().allocate_array("[C".to_owned(), *capacity) else {
         return Ok(Some(throw_class(
             call,
             "Ljava/lang/IllegalArgumentException;",
         )));
     };
-    let mut buffer = NioBuffer::allocate(NioBufferKind::Char, capacity, false);
+    let mut buffer = NioBuffer::allocate(NioBufferKind::Char, *capacity as usize, false);
     buffer.little_endian = true;
+    buffer.array_backing = Some(NioArrayBacking { array, offset: 0 });
     let object = alloc_char_buffer(call, buffer);
     Ok(Some(DexExecutionResult::Value(object)))
 }
@@ -287,6 +315,27 @@ fn char_buffer_wrap_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     wrap_array(call, array, offset, length)
 }
 
+// cite: libcore CharBuffer.java#wrap
+fn char_buffer_wrap_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([text, range @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let text = call.vm().string_value_of_object(text, call.depth())?;
+    let units: Vec<DexValue> = text
+        .encode_utf16()
+        .map(|unit| DexValue::Int(unit.into()))
+        .collect();
+    let (start, end) = match range {
+        [DexValue::Int(start), DexValue::Int(end)] => (*start, *end),
+        _ => (0, units.len() as i32),
+    };
+    if start < 0 || end < start {
+        return Ok(Some(throw_ioobe(call)));
+    }
+    let array = call.alloc_filled_array("[C", units);
+    wrap_array(call, &array, start as usize, (end - start) as usize)
+}
+
 // cite: libcore CharBuffer.java#slice
 fn char_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
@@ -311,6 +360,8 @@ fn char_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
             mark: None,
             little_endian: true,
             direct: parent.direct,
+            read_only: false,
+            view: false,
             kind: NioBufferKind::Char,
             array_backing: parent
                 .array_backing
@@ -323,6 +374,20 @@ fn char_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     };
     let object = alloc_char_buffer(call, slice);
     Ok(Some(DexExecutionResult::Value(object)))
+}
+
+// cite: libcore CharBuffer.java#duplicate
+fn char_buffer_duplicate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let Some(copy) = call.nio().buffers.get(&key).cloned() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(alloc_char_buffer(
+        call, copy,
+    ))))
 }
 
 fn char_buffer_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -503,6 +568,54 @@ fn char_buffer_put_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     let units: Vec<u16> = text.encode_utf16().collect();
     if !append_units(call, &key, &units) {
         return Ok(Some(throw_overflow(call)));
+    }
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: libcore CharBuffer.java#put
+fn char_buffer_put_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, source]) = call.args() else {
+        return Ok(None);
+    };
+    let source_key = call.value_identity_key(source);
+    let key = call.value_identity_key(receiver);
+    if key == source_key {
+        return Ok(Some(errors::throw(
+            call,
+            errors::ILLEGAL_ARGUMENT_EXCEPTION,
+            "The source buffer is this buffer",
+        )));
+    }
+    let (Some(units), Some(_)) = (
+        remaining_unit_values(call, &source_key),
+        CharStore::of(call, &key),
+    ) else {
+        return Ok(None);
+    };
+    if !append_units(call, &key, &units) {
+        return Ok(Some(throw_overflow(call)));
+    }
+    consume_units(call, &source_key, units.len());
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: libcore CharBuffer.java#compact
+fn char_buffer_compact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let (Some(store), Some(units)) = (CharStore::of(call, &key), remaining_unit_values(call, &key))
+    else {
+        return Ok(None);
+    };
+    for (index, unit) in units.iter().enumerate() {
+        store.store(call, index, *unit);
+    }
+    if let Some(buffer) = call.nio_mut().buffers.get_mut(&key) {
+        buffer.position = units.len();
+        buffer.limit = buffer.capacity;
+        buffer.mark = None;
     }
     Ok(Some(DexExecutionResult::Value(receiver.clone())))
 }

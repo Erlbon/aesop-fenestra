@@ -1,4 +1,7 @@
-use crate::dex_interpreter::DexValue;
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::error::Result;
+use crate::framework::bootstrap::is_primitive_descriptor;
+use crate::framework::FrameworkCall;
 
 pub(crate) fn dex_value_is_object_like(value: &DexValue) -> bool {
     matches!(value, DexValue::Object(_) | DexValue::Reference(_))
@@ -43,14 +46,6 @@ pub(crate) fn map_identity_key(value: &DexValue) -> String {
         DexValue::String(value) => format!("string:{value}"),
         DexValue::Uninitialized => "uninitialized".to_owned(),
     }
-}
-
-pub(crate) fn primitive_int_argument(value: &DexValue) -> Option<i32> {
-    let DexValue::Int(value) = value else {
-        return None;
-    };
-
-    Some(*value)
 }
 
 pub(crate) fn identity_key_is_in_active_object_scope(
@@ -108,6 +103,31 @@ pub(crate) fn proto_shorty(return_type: &str, parameters: &[String]) -> Option<S
     }
 
     Some(shorty)
+}
+
+pub(crate) fn dex_proto(return_type: &str, parameters: &[&str]) -> crate::dex::DexProto {
+    let parameters: Vec<String> = parameters
+        .iter()
+        .map(|parameter| (*parameter).to_owned())
+        .collect();
+    crate::dex::DexProto {
+        shorty: proto_shorty(return_type, &parameters).expect("static descriptors"),
+        return_type: return_type.to_owned(),
+        parameters,
+    }
+}
+
+// cite: libcore Class.java#getPackageName
+pub(crate) fn class_package_name(descriptor: &str) -> String {
+    let element = descriptor.trim_start_matches('[');
+    if is_primitive_descriptor(element) {
+        return "java.lang".to_owned();
+    }
+    descriptor_package_name(element).unwrap_or_default()
+}
+
+pub(crate) fn abstract_method(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(None)
 }
 
 pub(crate) fn descriptor_package_name(descriptor: &str) -> Option<String> {
@@ -208,46 +228,6 @@ pub(crate) fn descriptor_to_pretty_name(descriptor: &str) -> Option<String> {
     }
 
     Some(name)
-}
-
-pub(crate) fn java_long_decode(value: &str) -> Option<i64> {
-    let value = value.trim();
-    if value.is_empty() {
-        return None;
-    }
-
-    let (negative, unsigned) = if let Some(rest) = value.strip_prefix('-') {
-        (true, rest)
-    } else if let Some(rest) = value.strip_prefix('+') {
-        (false, rest)
-    } else {
-        (false, value)
-    };
-
-    let (radix, digits) = if let Some(rest) = unsigned
-        .strip_prefix("0x")
-        .or_else(|| unsigned.strip_prefix("0X"))
-    {
-        (16, rest)
-    } else if let Some(rest) = unsigned.strip_prefix('#') {
-        (16, rest)
-    } else if unsigned.starts_with('0') && unsigned.len() > 1 {
-        (8, &unsigned[1..])
-    } else {
-        (10, unsigned)
-    };
-
-    if digits.is_empty() {
-        return None;
-    }
-
-    let parsed = i64::from_str_radix(digits, radix).ok()?;
-
-    if negative {
-        parsed.checked_neg()
-    } else {
-        Some(parsed)
-    }
 }
 
 pub(crate) fn utf16_units_before_byte(input: &str, byte_index: usize) -> Option<i32> {
@@ -374,19 +354,5 @@ pub(crate) fn activity_receiver_argument(
         | DexValue::String(_) => Err(crate::error::FenestraError::new(format!(
             "Activity onCreate receiver is not object-backed\nreceiver: {receiver}"
         ))),
-    }
-}
-
-pub(crate) fn read_long_argument(value: &DexValue) -> Option<i64> {
-    match value {
-        DexValue::Long(value) => Some(*value),
-        _ => None,
-    }
-}
-
-pub(crate) fn read_int_argument(value: &DexValue) -> Option<i32> {
-    match value {
-        DexValue::Int(value) => Some(*value),
-        _ => None,
     }
 }

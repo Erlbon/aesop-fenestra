@@ -627,9 +627,7 @@ fn get_installed_packages(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
         write_installed_package_info(call, &info, &installed, flags)?;
         infos.push(info);
     }
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    let key = call.value_identity_key(&list);
-    call.collections_mut().list_entries.insert(key, infos);
+    let list = call.vm().new_array_list(infos, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 
@@ -720,9 +718,7 @@ fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 }
 
 fn query_empty_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    let key = call.value_identity_key(&list);
-    call.collections_mut().list_entries.insert(key, Vec::new());
+    let list = call.vm().new_array_list(Vec::new(), call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

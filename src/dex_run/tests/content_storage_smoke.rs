@@ -30,29 +30,14 @@ fn builtin_base_bundle_contains_key_returns_false_for_bootstrap_bundle() {
             ],
         },
     };
-    let key_set = DexMethodId {
-        class_descriptor: "Landroid/os/BaseBundle;".to_owned(),
-        name: "keySet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Set;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
 
     assert_eq!(
-        program.invoke_builtin_method(&contains_key, None),
+        program.invoke_method(&contains_key, None),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_string, None),
+        program.invoke_method(&put_string, None),
         Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&key_set, None),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Set;.empty")
-        )))
     );
 }
 
@@ -79,11 +64,11 @@ fn builtin_bundle_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&default_constructor, None),
+        program.invoke_method(&default_constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &capacity_constructor,
             Some(&test_invocation(vec![
                 DexValue::Object(DexObjectRef {
@@ -120,11 +105,11 @@ fn builtin_bundle_fresh_launch_parcelable_entries_are_empty() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&get_parcelable, None),
+        program.invoke_method(&get_parcelable, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&remove, None),
+        program.invoke_method(&remove, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -196,11 +181,11 @@ fn builtin_bundle_stores_keys_and_values() {
     let key = DexValue::String(std::rc::Rc::from("saved"));
 
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![bundle.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![bundle.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_string,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -211,53 +196,44 @@ fn builtin_bundle_stores_keys_and_values() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &contains_key,
             Some(&test_invocation(vec![bundle.clone(), key.clone()])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&size, Some(&test_invocation(vec![bundle.clone()]))),
+        program.invoke_method(&size, Some(&test_invocation(vec![bundle.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![bundle.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![bundle.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
 
     let Some(DexExecutionResult::Value(set)) =
-        program.invoke_builtin_method(&key_set, Some(&test_invocation(vec![bundle.clone()])))
+        program.invoke_method(&key_set, Some(&test_invocation(vec![bundle.clone()])))
     else {
         panic!("Bundle.keySet should return a Set value");
     };
-    assert_eq!(
-        program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&set)),
-        Some(&vec![key.clone()])
-    );
+    assert_eq!(contents(&program, &set), vec![key.clone()]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &remove,
             Some(&test_invocation(vec![bundle.clone(), key.clone()])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &contains_key,
             Some(&test_invocation(vec![bundle.clone(), key]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![bundle]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![bundle]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -306,14 +282,14 @@ fn builtin_bundle_put_all_copies_source_entries() {
         .insert((map_identity_key(&source), key.clone()), parcelable.clone());
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_all,
             Some(&test_invocation(vec![target.clone(), source])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_parcelable,
             Some(&test_invocation(vec![
                 target,
@@ -359,7 +335,7 @@ fn builtin_bundle_put_bundle_stores_nested_bundle_value() {
     let key = DexValue::String(std::rc::Rc::from("nested"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_bundle,
             Some(&test_invocation(vec![
                 bundle.clone(),
@@ -380,14 +356,14 @@ fn builtin_bundle_put_bundle_stores_nested_bundle_value() {
         Some(&nested)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &contains_key,
             Some(&test_invocation(vec![bundle.clone(), key.clone()])),
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_bundle,
             Some(&test_invocation(vec![bundle.clone(), key, DexValue::Null])),
         ),
@@ -419,7 +395,7 @@ fn builtin_bundle_set_class_loader_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Object(DexObjectRef {
@@ -456,11 +432,11 @@ fn builtin_process_identity_returns_deterministic_values() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&pid, None),
+        program.invoke_method(&pid, None),
         Some(DexExecutionResult::Int(1000))
     );
     assert_eq!(
-        program.invoke_builtin_method(&uid, None),
+        program.invoke_method(&uid, None),
         Some(DexExecutionResult::Int(10000))
     );
 }
@@ -500,18 +476,18 @@ fn builtin_android_observable_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![obs.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![obs.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &register,
             Some(&test_invocation(vec![obs.clone(), listener.clone()])),
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&unregister, Some(&test_invocation(vec![obs, listener]))),
+        program.invoke_method(&unregister, Some(&test_invocation(vec![obs, listener]))),
         Some(DexExecutionResult::Void)
     );
 }
@@ -674,24 +650,24 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor_with_error_handler,
             Some(&constructor_with_error_handler_invocation)
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_writable_database, Some(&invocation)),
+        program.invoke_method(&get_writable_database, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/database/sqlite/SQLiteDatabase;:reference:helper")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &database_is_open,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Landroid/database/sqlite/SQLiteDatabase;:reference:helper")
@@ -700,7 +676,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &raw_query_with_factory,
             Some(&test_invocation(vec![
                 DexValue::Reference(
@@ -718,7 +694,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         )))))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cursor_get_column_count,
             Some(&test_invocation(vec![DexValue::Reference(std::rc::Rc::from(format!(
                 "Landroid/database/Cursor;:sqlite:reference:Landroid/database/sqlite/SQLiteDatabase;:reference:helper:{}",
@@ -728,7 +704,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cursor_get_column_name,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(format!(
@@ -741,7 +717,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Value(DexValue::String(std::rc::Rc::from("1"))))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cursor_get_column_index,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from(format!(
@@ -754,7 +730,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cursor_move_to_next,
             Some(&test_invocation(vec![DexValue::Reference(std::rc::Rc::from(format!(
                 "Landroid/database/Cursor;:sqlite:reference:Landroid/database/sqlite/SQLiteDatabase;:reference:helper:{}",
@@ -764,7 +740,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &cursor_close,
             Some(&test_invocation(vec![DexValue::Reference(std::rc::Rc::from(format!(
                 "Landroid/database/Cursor;:sqlite:reference:Landroid/database/sqlite/SQLiteDatabase;:reference:helper:{}",
@@ -774,7 +750,7 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_write_ahead_logging_enabled,
             Some(&test_invocation(vec![helper.clone(), DexValue::Int(1)]))
         ),
@@ -792,13 +768,13 @@ fn builtin_sqlite_open_helper_constructor_returns_void() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_database_name, Some(&invocation)),
+        program.invoke_method(&get_database_name, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("timer.db")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&close, Some(&invocation)),
+        program.invoke_method(&close, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -820,7 +796,7 @@ fn builtin_intent_get_flags_returns_zero_for_bootstrap_intent() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -852,7 +828,7 @@ fn builtin_intent_class_constructor_stores_target_class() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -878,7 +854,7 @@ fn builtin_intent_get_data_returns_null_for_bootstrap_intent() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -907,8 +883,7 @@ fn builtin_uri_parse_stores_uri_string() {
     let invocation = test_invocation(vec![DexValue::String(std::rc::Rc::from(
         "https://github.com/Darkempire78/OpenCalc",
     ))]);
-    let Some(DexExecutionResult::Value(uri)) =
-        program.invoke_builtin_method(&parse, Some(&invocation))
+    let Some(DexExecutionResult::Value(uri)) = program.invoke_method(&parse, Some(&invocation))
     else {
         panic!("Uri.parse should return a Uri value");
     };
@@ -920,7 +895,7 @@ fn builtin_uri_parse_stores_uri_string() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![uri]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![uri]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("https://github.com/Darkempire78/OpenCalc")
         )))
@@ -969,17 +944,17 @@ fn builtin_intent_action_data_constructor_round_trips_values() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&invocation)),
+        program.invoke_method(&constructor, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_action, Some(&test_invocation(vec![intent.clone()]))),
+        program.invoke_method(&get_action, Some(&test_invocation(vec![intent.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("android.intent.action.VIEW")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_data, Some(&test_invocation(vec![intent]))),
+        program.invoke_method(&get_data, Some(&test_invocation(vec![intent]))),
         Some(DexExecutionResult::Value(uri))
     );
 }
@@ -1001,7 +976,7 @@ fn builtin_intent_get_extras_returns_null_for_bootstrap_intent() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -1076,7 +1051,7 @@ fn builtin_sqlite_database_insert_stores_content_values() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &exec_sql,
             Some(&test_invocation(vec![
                 database,
@@ -1089,15 +1064,15 @@ fn builtin_sqlite_database_insert_stores_content_values() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_string, Some(&put_string_invocation)),
+        program.invoke_method(&put_string, Some(&put_string_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&put_long, Some(&put_long_invocation)),
+        program.invoke_method(&put_long, Some(&put_long_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&insert, Some(&insert_invocation)),
+        program.invoke_method(&insert, Some(&insert_invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(1)))
     );
 }
@@ -1197,7 +1172,7 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
     program.register_database(&database);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &exec_sql,
             Some(&test_invocation(vec![
                 database.clone(),
@@ -1210,7 +1185,7 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_string,
             Some(&test_invocation(vec![
                 content_values.clone(),
@@ -1221,7 +1196,7 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &put_long,
             Some(&test_invocation(vec![
                 content_values.clone(),
@@ -1232,7 +1207,7 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &insert,
             Some(&test_invocation(vec![
                 database.clone(),
@@ -1251,7 +1226,7 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         stable_hash_i32(query)
     )));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &raw_query_with_factory,
             Some(&test_invocation(vec![
                 database,
@@ -1264,11 +1239,11 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         Some(DexExecutionResult::Value(cursor.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&move_to_next, Some(&test_invocation(vec![cursor.clone()]))),
+        program.invoke_method(&move_to_next, Some(&test_invocation(vec![cursor.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_string,
             Some(&test_invocation(vec![cursor.clone(), DexValue::Int(0)]))
         ),
@@ -1277,14 +1252,14 @@ fn builtin_sqlite_raw_query_reads_inserted_rows() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_long,
             Some(&test_invocation(vec![cursor.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Value(DexValue::Long(42)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&move_to_next, Some(&test_invocation(vec![cursor]))),
+        program.invoke_method(&move_to_next, Some(&test_invocation(vec![cursor]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1308,7 +1283,7 @@ fn builtin_sqlite_program_bind_string_accepts_sqlite_query_receiver() {
     program.register_database(&database);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &bind_string,
             Some(&test_invocation(vec![
                 query.clone(),
@@ -1858,7 +1833,7 @@ fn builtin_sqlite_pragma_table_info_uses_executed_schema() {
         "CREATE TABLE IF NOT EXISTS `Timer` (`name` TEXT NOT NULL, `duration` INTEGER NOT NULL)";
 
     let statement = program
-        .invoke_builtin_method(
+        .invoke_method(
             &compile_statement,
             Some(&test_invocation(vec![
                 database.clone(),
@@ -1871,12 +1846,12 @@ fn builtin_sqlite_pragma_table_info_uses_executed_schema() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&execute, Some(&test_invocation(vec![statement]))),
+        program.invoke_method(&execute, Some(&test_invocation(vec![statement]))),
         Some(DexExecutionResult::Void)
     );
 
     let cursor = program
-        .invoke_builtin_method(
+        .invoke_method(
             &raw_query_with_factory,
             Some(&test_invocation(vec![
                 database,
@@ -1946,7 +1921,7 @@ fn builtin_sqlite_master_query_returns_recorded_views() {
 
     for sql in [table_sql, view_sql] {
         let statement = program
-            .invoke_builtin_method(
+            .invoke_method(
                 &compile_statement,
                 Some(&test_invocation(vec![
                     database.clone(),
@@ -1959,14 +1934,14 @@ fn builtin_sqlite_master_query_returns_recorded_views() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&execute, Some(&test_invocation(vec![statement]))),
+            program.invoke_method(&execute, Some(&test_invocation(vec![statement]))),
             Some(DexExecutionResult::Void)
         );
     }
 
     let query = "SELECT name, sql FROM sqlite_master WHERE type = 'view' AND name = 'TimerSummary'";
     let cursor = program
-        .invoke_builtin_method(
+        .invoke_method(
             &raw_query_with_factory,
             Some(&test_invocation(vec![
                 database,
@@ -2038,7 +2013,7 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
         .unwrap();
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &exec_sql,
             Some(&test_invocation(vec![
                 writer_database.clone(),
@@ -2051,7 +2026,7 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &exec_sql,
             Some(&test_invocation(vec![
                 writer_database.clone(),
@@ -2065,7 +2040,7 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
     );
 
     let cursor = program
-        .invoke_builtin_method(
+        .invoke_method(
             &raw_query_with_factory,
             Some(&test_invocation(vec![
                 writer_database,
@@ -2091,309 +2066,6 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
 
     assert_eq!(cursor_state.columns, vec!["invalidated".to_owned()]);
     assert_eq!(cursor_state.rows, vec![vec![DexValue::Long(0)]]);
-}
-
-#[test]
-fn builtin_set_iterator_returns_empty_iterator() {
-    let program = DexProgram::new(Vec::new());
-    let set_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let iterable_iterator = DexMethodId {
-        class_descriptor: "Ljava/lang/Iterable;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set_size = DexMethodId {
-        class_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-
-    assert_eq!(
-        program.invoke_builtin_method(&set_iterator, None),
-        Some(DexExecutionResult::Value(empty_iterator()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&iterable_iterator, None),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Iterator;.empty")
-        )))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&set_size, None),
-        Some(DexExecutionResult::Int(0))
-    );
-}
-
-#[test]
-fn builtin_empty_iterator_has_next_returns_false() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "hasNext".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-
-    assert_eq!(
-        program.invoke_builtin_method(&method, None),
-        Some(DexExecutionResult::Int(0))
-    );
-}
-
-#[test]
-fn builtin_map_get_returns_null_for_empty_bootstrap_map() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("map")),
-        DexValue::Reference(std::rc::Rc::from("key")),
-    ]);
-
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-}
-
-#[test]
-fn builtin_hash_map_constructor_returns_void() {
-    let program = DexProgram::new(Vec::new());
-    let hash_map = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let linked_hash_map = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let linked_hash_map_with_capacity = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let linked_hash_map_with_capacity_load_and_order = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VIFZ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned(), "F".to_owned(), "Z".to_owned()],
-        },
-    };
-    let identity_hash_map = DexMethodId {
-        class_descriptor: "Ljava/util/IdentityHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let weak_hash_map = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let weak_hash_map_with_capacity = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let tree_map = DexMethodId {
-        class_descriptor: "Ljava/util/TreeMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let abstract_set = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractSet;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let concurrent_hash_map = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/ConcurrentHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let linked_hash_set = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashSet;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_set = DexMethodId {
-        class_descriptor: "Ljava/util/HashSet;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let linked_hash_set_with_capacity = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashSet;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let copy_on_write_array_set = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/CopyOnWriteArraySet;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let array_deque = DexMethodId {
-        class_descriptor: "Ljava/util/ArrayDeque;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let capacity_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("set")),
-        DexValue::Int(4),
-    ]);
-    let linked_map_full_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("linked-map")),
-        DexValue::Int(4),
-        DexValue::Float(0.75),
-        DexValue::Int(1),
-    ]);
-
-    assert_eq!(
-        program.invoke_builtin_method(&hash_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&linked_hash_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&linked_hash_map_with_capacity, Some(&capacity_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &linked_hash_map_with_capacity_load_and_order,
-            Some(&linked_map_full_invocation)
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&identity_hash_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_with_capacity, Some(&capacity_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&tree_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&abstract_set, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&concurrent_hash_map, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&linked_hash_set, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&hash_set, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&linked_hash_set_with_capacity, Some(&capacity_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&copy_on_write_array_set, None),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&array_deque, None),
-        Some(DexExecutionResult::Void)
-    );
 }
 
 const SQLITE_NO_TRANSACTION_MESSAGE: &str =
@@ -2455,7 +2127,7 @@ fn invoke_sqlite_transaction(
     database: &DexValue,
 ) -> DexExecutionResult {
     program
-        .invoke_builtin_method(method, Some(&test_invocation(vec![database.clone()])))
+        .invoke_method(method, Some(&test_invocation(vec![database.clone()])))
         .expect("SQLite transaction builtin should be handled")
 }
 
@@ -2519,7 +2191,7 @@ fn invoke_sqlite_exec_sql(
         },
     };
     program
-        .invoke_builtin_method(
+        .invoke_method(
             &method,
             Some(&test_invocation(vec![
                 database.clone(),

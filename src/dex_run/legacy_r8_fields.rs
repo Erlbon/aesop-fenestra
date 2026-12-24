@@ -98,15 +98,6 @@ pub(in crate::dex_run) fn bootstrap_instance_field(field: &DexFieldId) -> Option
         )));
     }
 
-    if field.class_descriptor == "Lm0/W;"
-        && matches!(field.name.as_str(), "a" | "c")
-        && field.type_descriptor == "Ljava/util/ArrayList;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "Lm0/b;"
         && matches!(field.name.as_str(), "c" | "d")
         && field.type_descriptor == "Ljava/lang/Object;"
@@ -129,15 +120,6 @@ pub(in crate::dex_run) fn bootstrap_instance_field(field: &DexFieldId) -> Option
     {
         return Some(DexValue::Reference(std::rc::Rc::from(
             "Landroidx/lifecycle/l;.b",
-        )));
-    }
-
-    if field.class_descriptor == "Landroidx/lifecycle/c;"
-        && matches!(field.name.as_str(), "a" | "b")
-        && field.type_descriptor == "Ljava/util/HashMap;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
         )));
     }
 
@@ -171,29 +153,11 @@ pub(in crate::dex_run) fn bootstrap_instance_field(field: &DexFieldId) -> Option
         return Some(DexValue::Null);
     }
 
-    if field.class_descriptor == "Ld0/F;"
-        && matches!(field.name.as_str(), "d" | "I" | "J")
-        && field.type_descriptor == "Ljava/util/ArrayList;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "La/m;"
         && field.name == "f"
         && field.type_descriptor == "Landroidx/lifecycle/K;"
     {
         return Some(DexValue::Null);
-    }
-
-    if field.class_descriptor == "Lg0/b;"
-        && field.name == "a"
-        && field.type_descriptor == "Ljava/util/LinkedHashMap;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
     }
 
     if field.class_descriptor == "Lg/m;" && field.name == "w" && field.type_descriptor == "Lg/F;" {
@@ -244,25 +208,7 @@ pub(in crate::dex_run) fn bootstrap_instance_field(field: &DexFieldId) -> Option
         return Some(DexValue::Null);
     }
 
-    if field.class_descriptor == "Lt2/g;"
-        && field.name == "f"
-        && field.type_descriptor == "Ljava/util/concurrent/atomic/AtomicBoolean;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "Lt2/g;" && field.name == "d" && field.type_descriptor == "Ly2/f;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
-    if field.class_descriptor == "Ly2/f;"
-        && field.name == "b"
-        && field.type_descriptor == "Ljava/util/HashMap;"
     {
         return Some(DexValue::Reference(std::rc::Rc::from(
             field.display_signature(),
@@ -313,6 +259,26 @@ pub(in crate::dex_run) fn bootstrap_instance_field(field: &DexFieldId) -> Option
     None
 }
 
+pub(in crate::dex_run) fn bootstrap_instance_library_class(
+    field: &DexFieldId,
+) -> Option<&'static str> {
+    match (
+        field.class_descriptor.as_str(),
+        field.name.as_str(),
+        field.type_descriptor.as_str(),
+    ) {
+        ("Lm0/W;", "a" | "c", "Ljava/util/ArrayList;")
+        | ("Ld0/F;", "d" | "I" | "J", "Ljava/util/ArrayList;") => Some("Ljava/util/ArrayList;"),
+        ("Landroidx/lifecycle/c;", "a" | "b", "Ljava/util/HashMap;")
+        | ("Ly2/f;", "b", "Ljava/util/HashMap;") => Some("Ljava/util/HashMap;"),
+        ("Lg0/b;", "a", "Ljava/util/LinkedHashMap;") => Some("Ljava/util/LinkedHashMap;"),
+        ("Lt2/g;", "f", "Ljava/util/concurrent/atomic/AtomicBoolean;") => {
+            Some("Ljava/util/concurrent/atomic/AtomicBoolean;")
+        }
+        _ => None,
+    }
+}
+
 pub(in crate::dex_run) fn bootstrap_instance_field_for_object(
     object: &DexValue,
     field: &DexFieldId,
@@ -346,6 +312,20 @@ pub(in crate::dex_run) fn bootstrap_instance_field_for_object(
     }
 
     None
+}
+
+pub(in crate::dex_run) fn bootstrap_static_library_class(
+    field: &DexFieldId,
+) -> Option<&'static str> {
+    match (
+        field.class_descriptor.as_str(),
+        field.name.as_str(),
+        field.type_descriptor.as_str(),
+    ) {
+        ("Lz1/d;", "b", "Ljava/util/Map;") => Some("Ljava/util/HashMap;"),
+        ("Lg/t;", "g", "Ls/e;") => Some("Ls/e;"),
+        _ => None,
+    }
 }
 
 pub(in crate::dex_run) fn bootstrap_static_field(field: &DexFieldId) -> Option<DexValue> {
@@ -414,15 +394,6 @@ pub(in crate::dex_run) fn bootstrap_static_field(field: &DexFieldId) -> Option<D
         )));
     }
 
-    if field.class_descriptor == "Lz1/d;"
-        && field.name == "b"
-        && field.type_descriptor == "Ljava/util/Map;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "LH1/h;"
         && matches!(field.name.as_str(), "c" | "d")
         && field.type_descriptor == "LH1/h;"
@@ -448,12 +419,6 @@ pub(in crate::dex_run) fn bootstrap_static_field(field: &DexFieldId) -> Option<D
 
     if field.class_descriptor == "Lq1/n;" && field.name == "a" && field.type_descriptor == "Lq1/n;"
     {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
-    if field.class_descriptor == "Lg/t;" && field.name == "g" && field.type_descriptor == "Ls/e;" {
         return Some(DexValue::Reference(std::rc::Rc::from(
             field.display_signature(),
         )));

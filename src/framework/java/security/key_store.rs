@@ -60,7 +60,9 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
-fn key_store_get_default_type(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(super) fn key_store_get_default_type(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(string_value("BKS"))))
 }
 

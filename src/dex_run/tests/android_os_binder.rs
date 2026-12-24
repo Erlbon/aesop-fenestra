@@ -20,7 +20,7 @@ fn invoke(
     arguments: Vec<DexValue>,
 ) -> DexExecutionResult {
     program
-        .invoke_builtin_method(
+        .invoke_method(
             &test_method(class, name, return_type, parameters),
             Some(&test_invocation(arguments)),
         )

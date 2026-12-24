@@ -224,7 +224,7 @@ impl dyn FrameworkVm + '_ {
         let is_recycler_view = value_class_descriptor(view).is_some_and(|descriptor| {
             self.descriptor_matches_type(descriptor, "Landroidx/recyclerview/widget/RecyclerView;")
         });
-        if !is_recycler_view || self.preference_snapshot().is_empty() {
+        if !is_recycler_view || !self.has_preference_groups() {
             return false;
         }
         self.raw_fields_of_value(view)

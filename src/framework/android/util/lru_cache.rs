@@ -3,31 +3,12 @@ use std::rc::Rc;
 use crate::dex::{DexFieldId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 const LRU_CACHE: &str = "Landroid/util/LruCache;";
 const LINKED_HASH_MAP: &str = "Ljava/util/LinkedHashMap;";
 const OBJECT: &str = "Ljava/lang/Object;";
-
-type Flow<T> = std::result::Result<T, DexExecutionResult>;
-
-macro_rules! guest {
-    ($expression:expr) => {
-        match $expression? {
-            Ok(value) => value,
-            Err(thrown) => return Ok(Err(thrown)),
-        }
-    };
-}
-
-macro_rules! export {
-    ($expression:expr) => {
-        match $expression? {
-            Ok(value) => value,
-            Err(thrown) => return Ok(Some(thrown)),
-        }
-    };
-}
 
 // cite: frameworks-base LruCache.java#LruCache, get, put, remove, trimToSize, resize, evictAll, entryRemoved, create, sizeOf, size, maxSize, hitCount, missCount, createCount, putCount, evictionCount, snapshot, toString
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -189,7 +170,7 @@ fn invoke(
     name: &str,
     proto: DexProto,
     arguments: Vec<DexValue>,
-) -> Result<Flow<DexValue>> {
+) -> Result<GuestFlow<DexValue>> {
     let result = call.vm().dispatch_object_method(
         receiver,
         name,
@@ -210,7 +191,11 @@ fn map_of(call: &FrameworkCall<'_>, this: &DexValue) -> Option<DexValue> {
     call.read_field(this, &field("map", "Ljava/util/LinkedHashMap;"))
 }
 
-fn map_get(call: &FrameworkCall<'_>, map: &DexValue, key: &DexValue) -> Result<Flow<DexValue>> {
+fn map_get(
+    call: &FrameworkCall<'_>,
+    map: &DexValue,
+    key: &DexValue,
+) -> Result<GuestFlow<DexValue>> {
     invoke(
         call,
         map,
@@ -220,7 +205,11 @@ fn map_get(call: &FrameworkCall<'_>, map: &DexValue, key: &DexValue) -> Result<F
     )
 }
 
-fn map_remove(call: &FrameworkCall<'_>, map: &DexValue, key: &DexValue) -> Result<Flow<DexValue>> {
+fn map_remove(
+    call: &FrameworkCall<'_>,
+    map: &DexValue,
+    key: &DexValue,
+) -> Result<GuestFlow<DexValue>> {
     invoke(
         call,
         map,
@@ -236,7 +225,7 @@ fn map_put_accessed(
     map: &DexValue,
     key: &DexValue,
     value: &DexValue,
-) -> Result<Flow<DexValue>> {
+) -> Result<GuestFlow<DexValue>> {
     let previous = guest!(map_remove(call, map, key));
     guest!(invoke(
         call,
@@ -253,7 +242,7 @@ fn map_get_accessed(
     call: &FrameworkCall<'_>,
     map: &DexValue,
     key: &DexValue,
-) -> Result<Flow<DexValue>> {
+) -> Result<GuestFlow<DexValue>> {
     let value = guest!(map_get(call, map, key));
     if !is_null(&value) {
         guest!(map_put_accessed(call, map, key, &value));
@@ -267,7 +256,7 @@ fn safe_size_of(
     this: &DexValue,
     key: &DexValue,
     value: &DexValue,
-) -> Result<Flow<i32>> {
+) -> Result<GuestFlow<i32>> {
     let result = guest!(invoke(
         call,
         this,
@@ -292,7 +281,7 @@ fn entry_removed_call(
     key: &DexValue,
     old_value: &DexValue,
     new_value: &DexValue,
-) -> Result<Flow<()>> {
+) -> Result<GuestFlow<()>> {
     guest!(invoke(
         call,
         this,
@@ -323,13 +312,13 @@ fn class_name(this: &DexValue) -> String {
 }
 
 // cite: frameworks-base LruCache.java#trimToSize
-fn trim(call: &FrameworkCall<'_>, this: &DexValue, max_size: i32) -> Result<Flow<()>> {
+fn trim(call: &FrameworkCall<'_>, this: &DexValue, max_size: i32) -> Result<GuestFlow<()>> {
     let Some(map) = map_of(call, this) else {
         return Ok(Ok(()));
     };
     loop {
         let size = counter(call, this, "size");
-        let entries = call.vm().map_entry_snapshot(&map);
+        let entries = guest!(call.vm().java_map_pairs(&map, call.depth()));
         if size < 0 || (entries.is_empty() && size != 0) {
             return Ok(Err(throw(
                 call,
@@ -374,11 +363,10 @@ fn init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         )));
     }
     set_counter(call, this, "maxSize", *max_size);
-    call.write_field(
-        this,
-        &field("map", "Ljava/util/LinkedHashMap;"),
-        call.alloc_object(LINKED_HASH_MAP),
-    );
+    let map = call
+        .vm()
+        .new_java_object(LINKED_HASH_MAP, &[], &[], call.depth())?;
+    call.write_field(this, &field("map", "Ljava/util/LinkedHashMap;"), map);
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -587,7 +575,9 @@ fn snapshot(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     let Some(map) = map_of(call, this) else {
         return Ok(None);
     };
-    let copy = call.alloc_object(LINKED_HASH_MAP);
+    let copy = call
+        .vm()
+        .new_java_object(LINKED_HASH_MAP, &[], &[], call.depth())?;
     export!(invoke(
         call,
         &copy,

@@ -391,10 +391,27 @@ impl DexParkedExecution {
 
     // cite: libcore LockSupport.java#parkNanos
     pub fn retry_after_timeout(nanos: i64) -> Self {
-        let mut execution = Self::with_park_timeout(nanos);
+        Self::retry_after_wake(Some(nanos))
+    }
+
+    // cite: libcore Thread.java#join
+    pub fn retry_after_wake(timeout_nanos: Option<i64>) -> Self {
+        let mut execution = Self::empty();
+        execution.park_timeout_nanos = timeout_nanos;
         execution.retry_invocation = true;
         execution.consumes_park_permit = false;
         execution
+    }
+
+    // cite: libcore Thread.java#yield, onSpinWait
+    pub fn yielding() -> Self {
+        let mut execution = Self::with_park_timeout(0);
+        execution.consumes_park_permit = false;
+        execution
+    }
+
+    pub(crate) fn retries_invocation(&self) -> bool {
+        self.retry_invocation
     }
 
     pub(crate) fn take_retry_invocation(&mut self) -> bool {
@@ -1077,17 +1094,6 @@ impl DexPendingResult {
     }
 
     #[inline]
-    pub(crate) fn from_null() -> Self {
-        Self {
-            value: DexRawValue {
-                tag: RegTag::Null,
-                word: 0,
-                boxed: None,
-            },
-        }
-    }
-
-    #[inline]
     pub(crate) fn from_object_id(id: u64) -> Self {
         Self {
             value: DexRawValue {
@@ -1749,6 +1755,37 @@ impl DexFrame {
             }
         }
         Ok(())
+    }
+
+    // cite: art interpreter_common.cc#SetStringInitValueToAllAliases
+    pub(crate) fn finish_string_constructor(
+        &mut self,
+        kind: DexInvokeKind,
+        receiver_register: Option<u16>,
+        result: DexInvocationResult,
+    ) -> DexInvocationResult {
+        let DexInvocationResult::RawValue(text) = &result else {
+            return result;
+        };
+        if kind != DexInvokeKind::Direct
+            || !matches!(text.value.tag, RegTag::String | RegTag::BoxedString)
+        {
+            return result;
+        }
+        let receiver = receiver_register.and_then(|register| self.read_value(register).ok());
+        let Some(DexValue::Object(string)) = receiver else {
+            return result;
+        };
+        if &*string.class_descriptor != "Ljava/lang/String;" {
+            return result;
+        }
+        for register in 0..self.len {
+            let value = self.read_value(register);
+            if matches!(value, Ok(DexValue::Object(alias)) if alias.id == string.id) {
+                let _ = text.clone().write_to_frame(self, register);
+            }
+        }
+        DexInvocationResult::Void
     }
 
     pub(crate) fn set_register_from_value(
@@ -2836,6 +2873,24 @@ fn continue_code(
                     len
                 } else {
                     let array = frame.read_value(array_register)?;
+                    // cite: art interpreter_switch_impl-inl.h#ARRAY_LENGTH
+                    if matches!(array, DexValue::Null | DexValue::Int(0)) {
+                        if let Some(finished) = dispatch_generated_exception(
+                            code,
+                            pc,
+                            DexGeneratedException {
+                                class_descriptor: "Ljava/lang/NullPointerException;".to_owned(),
+                                detail_message: None,
+                            },
+                            &mut pending_result,
+                            &mut pending_exception,
+                            &mut pc,
+                            invocation_handler,
+                        )? {
+                            return Ok(finished);
+                        }
+                        continue;
+                    }
                     invocation_handler.array_length(DexArrayLength {
                         destination_register,
                         array_register,
@@ -3307,9 +3362,12 @@ fn continue_code(
                 let invocation =
                     read_five_register_invocation_frame(code, &frame, pc, instruction, opcode)?;
                 let method_metric_start = crate::method_metrics::start_timing();
+                let kind = invocation.kind();
+                let receiver_register = invocation.argument_registers().first().copied();
                 let invocation_result = invocation_handler.invoke_from_frame(invocation);
                 crate::method_metrics::record_call_elapsed(method_metric_start);
-                let invocation_result = invocation_result?;
+                let invocation_result =
+                    frame.finish_string_constructor(kind, receiver_register, invocation_result?);
                 if let Some(finished) = complete_invocation_result(
                     code,
                     dex_file_index,
@@ -3327,9 +3385,12 @@ fn continue_code(
                 let invocation =
                     read_range_invocation_frame(code, &frame, pc, instruction, opcode)?;
                 let method_metric_start = crate::method_metrics::start_timing();
+                let kind = invocation.kind();
+                let receiver_register = invocation.argument_registers().first().copied();
                 let invocation_result = invocation_handler.invoke_from_frame(invocation);
                 crate::method_metrics::record_call_elapsed(method_metric_start);
-                let invocation_result = invocation_result?;
+                let invocation_result =
+                    frame.finish_string_constructor(kind, receiver_register, invocation_result?);
                 if let Some(finished) = complete_invocation_result(
                     code,
                     dex_file_index,
@@ -3477,6 +3538,25 @@ fn continue_code(
                 let value = frame.read_double(source)? as f32;
                 frame.set_float(destination, value)?;
                 pc += 1;
+            }
+            // cite: art common_throws.cc#ThrowArithmeticExceptionDivideByZero
+            0x93 | 0x94 | 0x9e | 0x9f | 0xb3 | 0xb4 | 0xbe | 0xbf | 0xd3 | 0xd4 | 0xdb | 0xdc
+                if divides_by_zero(code, &frame, pc, instruction)? =>
+            {
+                if let Some(finished) = dispatch_generated_exception(
+                    code,
+                    pc,
+                    DexGeneratedException {
+                        class_descriptor: "Ljava/lang/ArithmeticException;".to_owned(),
+                        detail_message: Some("divide by zero".to_owned()),
+                    },
+                    &mut pending_result,
+                    &mut pending_exception,
+                    &mut pc,
+                    invocation_handler,
+                )? {
+                    return Ok(finished);
+                }
             }
             0x90..=0x9a => {
                 let destination = u16::from(high_byte(instruction));
@@ -3844,25 +3924,30 @@ fn double_compare_result(left: f64, right: f64, opcode: u8) -> Result<i32> {
     }
 }
 
+fn divides_by_zero(
+    code: &DexCodeItem,
+    frame: &DexFrame,
+    pc: usize,
+    instruction: u16,
+) -> Result<bool> {
+    let source = u16::from(nibble_b(instruction));
+    Ok(match (instruction & 0x00ff) as u8 {
+        0x93 | 0x94 => frame.read_int(read_next_code_unit(code, pc)? >> 8)? == 0,
+        0x9e | 0x9f => frame.read_long(read_next_code_unit(code, pc)? >> 8)? == 0,
+        0xb3 | 0xb4 => frame.read_int(source)? == 0,
+        0xbe | 0xbf => frame.read_long(source)? == 0,
+        0xd3 | 0xd4 => read_next_code_unit(code, pc)? == 0,
+        _ => read_next_code_unit(code, pc)? >> 8 == 0,
+    })
+}
+
 fn int_binary_result(left: i32, right: i32, opcode: u8) -> Result<i32> {
     match opcode {
         0x90 => Ok(left.wrapping_add(right)),
         0x91 => Ok(left.wrapping_sub(right)),
         0x92 => Ok(left.wrapping_mul(right)),
-        0x93 => {
-            if right == 0 {
-                return Err(FenestraError::new("DEX div-int by zero"));
-            }
-
-            Ok(left.wrapping_div(right))
-        }
-        0x94 => {
-            if right == 0 {
-                return Err(FenestraError::new("DEX rem-int by zero"));
-            }
-
-            Ok(left.wrapping_rem(right))
-        }
+        0x93 => Ok(left.wrapping_div(right)),
+        0x94 => Ok(left.wrapping_rem(right)),
         0x95 => Ok(left & right),
         0x96 => Ok(left | right),
         0x97 => Ok(left ^ right),
@@ -3910,20 +3995,8 @@ fn long_binary_result(left: i64, right: i64, opcode: u8) -> Result<i64> {
         0x9b => Ok(left.wrapping_add(right)),
         0x9c => Ok(left.wrapping_sub(right)),
         0x9d => Ok(left.wrapping_mul(right)),
-        0x9e => {
-            if right == 0 {
-                return Err(FenestraError::new("DEX div-long by zero"));
-            }
-
-            Ok(left.wrapping_div(right))
-        }
-        0x9f => {
-            if right == 0 {
-                return Err(FenestraError::new("DEX rem-long by zero"));
-            }
-
-            Ok(left.wrapping_rem(right))
-        }
+        0x9e => Ok(left.wrapping_div(right)),
+        0x9f => Ok(left.wrapping_rem(right)),
         0xa0 => Ok(left & right),
         0xa1 => Ok(left | right),
         0xa2 => Ok(left ^ right),
@@ -4167,20 +4240,8 @@ fn int_lit8_result(source: i32, literal: i8, opcode: u8) -> Result<i32> {
         0xd8 => Ok(source.wrapping_add(literal)),
         0xd9 => Ok(literal.wrapping_sub(source)),
         0xda => Ok(source.wrapping_mul(literal)),
-        0xdb => {
-            if literal == 0 {
-                return Err(FenestraError::new("DEX div-int/lit8 by zero"));
-            }
-
-            Ok(source.wrapping_div(literal))
-        }
-        0xdc => {
-            if literal == 0 {
-                return Err(FenestraError::new("DEX rem-int/lit8 by zero"));
-            }
-
-            Ok(source.wrapping_rem(literal))
-        }
+        0xdb => Ok(source.wrapping_div(literal)),
+        0xdc => Ok(source.wrapping_rem(literal)),
         0xdd => Ok(source & literal),
         0xde => Ok(source | literal),
         0xdf => Ok(source ^ literal),
@@ -4200,20 +4261,8 @@ fn int_lit16_result(source: i32, literal: i16, opcode: u8) -> Result<i32> {
         0xd0 => Ok(source.wrapping_add(literal)),
         0xd1 => Ok(literal.wrapping_sub(source)),
         0xd2 => Ok(source.wrapping_mul(literal)),
-        0xd3 => {
-            if literal == 0 {
-                return Err(FenestraError::new("DEX div-int/lit16 by zero"));
-            }
-
-            Ok(source.wrapping_div(literal))
-        }
-        0xd4 => {
-            if literal == 0 {
-                return Err(FenestraError::new("DEX rem-int/lit16 by zero"));
-            }
-
-            Ok(source.wrapping_rem(literal))
-        }
+        0xd3 => Ok(source.wrapping_div(literal)),
+        0xd4 => Ok(source.wrapping_rem(literal)),
         0xd5 => Ok(source & literal),
         0xd6 => Ok(source | literal),
         0xd7 => Ok(source ^ literal),
@@ -6281,22 +6330,26 @@ mod tests {
         );
     }
 
+    // cite: art common_throws.cc#ThrowArithmeticExceptionDivideByZero
     #[test]
-    fn div_long_by_zero_errors() {
-        let mut code = code_item(6, vec![0x009e, 0x0504, 0x0011]);
-        code.ins_size = 2;
-
-        let error = interpret_code_with_initial_arguments(
-            &code,
-            Some(&[DexValue::Long(20), DexValue::Long(0)]),
-            &mut recording_handler(),
-        )
-        .expect_err("division by zero should fail");
-
-        assert!(
-            error.to_string().contains("DEX div-long by zero"),
-            "unexpected error: {error}"
-        );
+    fn division_by_zero_throws_what_an_app_can_catch() {
+        let longs = [DexValue::Long(20), DexValue::Long(0)];
+        let ints = [DexValue::Int(20), DexValue::Int(0)];
+        for (instructions, arguments) in [
+            (vec![0x009e, 0x0504, 0x0010], &longs),
+            (vec![0x54be, 0x0410], &longs),
+            (vec![0x0093, 0x0504, 0x000f], &ints),
+            (vec![0x00db, 0x0004, 0x000f], &ints),
+        ] {
+            let mut code = code_item(6, instructions);
+            code.ins_size = 2;
+            let mut handler = recording_handler();
+            let thrown =
+                interpret_code_with_initial_arguments(&code, Some(arguments), &mut handler)
+                    .expect("the exception reaches the caller");
+            let expected = test_object(0x4e50, "Ljava/lang/ArithmeticException;");
+            assert_eq!(thrown, DexExecutionResult::Throw(expected));
+        }
     }
 
     #[test]

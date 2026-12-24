@@ -24,7 +24,7 @@ fn builtin_lifecycle_event_get_target_state_maps_on_create_to_created() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroidx/lifecycle/Lifecycle$State;.CREATED")
         )))
@@ -51,13 +51,13 @@ fn builtin_obfuscated_lifecycle_event_target_state_maps_reached_events() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&on_create)),
+        program.invoke_method(&method, Some(&on_create)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroidx/lifecycle/l;.c:Landroidx/lifecycle/l;")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&on_destroy)),
+        program.invoke_method(&method, Some(&on_destroy)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroidx/lifecycle/l;.a:Landroidx/lifecycle/l;")
         )))
@@ -78,7 +78,7 @@ fn builtin_lifecycle_registry_handle_event_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -97,7 +97,7 @@ fn builtin_lifecycle_add_observer_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -127,9 +127,9 @@ fn builtin_lifecycle_scope_helpers_return_bootstrap_scope() {
         std::rc::Rc::from("Landroidx/lifecycle/LifecycleCoroutineScope;.bootstrap"),
     )));
 
-    assert_eq!(program.invoke_builtin_method(&owner_scope, None), expected);
+    assert_eq!(program.invoke_method(&owner_scope, None), expected);
     assert_eq!(
-        program.invoke_builtin_method(&lifecycle_scope, None),
+        program.invoke_method(&lifecycle_scope, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroidx/lifecycle/LifecycleCoroutineScope;.bootstrap")
         )))

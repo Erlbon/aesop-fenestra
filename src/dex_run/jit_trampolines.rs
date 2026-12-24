@@ -28,7 +28,7 @@ pub(super) fn jit_sync_enabled() -> bool {
 }
 
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]
-pub(super) fn compute_dex_aot_checksum(dex_files: &[DexFile]) -> u64 {
+pub(super) fn compute_dex_aot_checksum(dex_files: &[Arc<DexFile>]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |bytes: &[u8]| {
         for &b in bytes {
@@ -2619,7 +2619,14 @@ pub(super) extern "C" fn jit_rt_invoke(
             invoke.argument_registers.clone(),
             env.frame,
         );
-        let outcome = env.handler.invoke_from_frame(frame_invocation);
+        let outcome = env
+            .handler
+            .invoke_from_frame(frame_invocation)
+            .map(|result| {
+                let receiver_register = invoke.argument_registers.first().copied();
+                env.frame
+                    .finish_string_constructor(invoke.kind, receiver_register, result)
+            });
         if let Some(previous) = saved_class {
             env.handler.current_class_descriptor = previous;
         }

@@ -1,11 +1,13 @@
 pub(crate) mod character;
 pub(crate) mod class;
 pub(crate) mod core_impl;
+pub(crate) mod floating_decimal;
 pub(crate) mod generic_types;
 pub(crate) mod invoke;
 pub(crate) mod object;
 pub(crate) mod primitives;
 pub(crate) mod primitives_impl;
+pub(crate) mod process;
 pub(crate) mod proxy;
 pub(crate) mod reference;
 pub(crate) mod reflect;

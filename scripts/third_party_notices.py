@@ -25,6 +25,14 @@ TARGET = "x86_64-pc-windows-msvc"
 REPO = Path(__file__).resolve().parent.parent
 RECIPE = "scripts/build_ffmpeg_static.sh"
 SKIA_TEXTS = "Skia-and-bundled-libraries"
+LIBRARY_TEXTS = (
+    "LICENSE-GPL-2.0-with-Classpath-exception.txt",
+    "LICENSE-Apache-2.0.txt",
+    "LICENSE-BSD-3-Clause-java.time.txt",
+    "LICENSE-W3C-Software-2002.txt",
+    "NOTICE",
+    "NOTICE-ojluni",
+)
 
 PREFERENCE = [
     "MIT", "0BSD", "ISC", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "Unlicense",
@@ -292,6 +300,8 @@ def build_text():
     own = (REPO / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     for name in ("LICENSE.txt", "LICENSE-APACHE.txt"):
         add_text((REPO / "assets" / "fonts" / name).read_text(encoding="utf-8"), "Roboto fonts (assets/fonts)", "assets/fonts/" + name)
+    for name in LIBRARY_TEXTS:
+        add_text((REPO / "java-library" / name).read_text(encoding="utf-8"), "Android's Java library (java-library)", "java-library/" + name)
 
     out = []
     if problems:

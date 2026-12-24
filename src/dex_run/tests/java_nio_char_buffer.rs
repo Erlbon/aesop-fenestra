@@ -25,7 +25,7 @@ fn call(
     id: &DexMethodId,
     arguments: Vec<DexValue>,
 ) -> Option<DexExecutionResult> {
-    program.invoke_builtin_method(id, Some(&test_invocation(arguments)))
+    program.invoke_method(id, Some(&test_invocation(arguments)))
 }
 
 fn value(result: Option<DexExecutionResult>) -> DexValue {
@@ -107,6 +107,45 @@ fn char_buffer_wrap_aliases_the_guest_array_in_both_directions() {
             vec![buffer],
         )),
         array
+    );
+}
+
+// cite: libcore CharBuffer.java#allocate, array, duplicate, slice
+#[test]
+fn allocated_char_buffer_shares_its_array_with_duplicates_and_slices() {
+    let program = DexProgram::new(Vec::new());
+    let class = "Ljava/nio/CharBuffer;";
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, class, signature, arguments)
+    };
+    let buffer = value(ask(
+        "allocate(I)Ljava/nio/CharBuffer;",
+        vec![DexValue::Int(4)],
+    ));
+    let array = value(ask("array()[C", vec![buffer.clone()]));
+    assert_eq!(value(ask("array()[C", vec![buffer.clone()])), array);
+
+    ask(
+        "put(C)Ljava/nio/CharBuffer;",
+        vec![buffer.clone(), DexValue::Int(i32::from(b'a'))],
+    );
+    assert_eq!(array_ints(&program, &array), vec![i32::from(b'a'), 0, 0, 0]);
+
+    let duplicate = value(ask(
+        "duplicate()Ljava/nio/CharBuffer;",
+        vec![buffer.clone()],
+    ));
+    ask(
+        "put(C)Ljava/nio/CharBuffer;",
+        vec![duplicate, DexValue::Int(i32::from(b'b'))],
+    );
+    assert_eq!(array_ints(&program, &array)[1], i32::from(b'b'));
+
+    let slice = value(ask("slice()Ljava/nio/CharBuffer;", vec![buffer]));
+    assert!(program.array_set(&array, 2, DexValue::Int(i32::from(b'z'))));
+    assert_eq!(
+        ask("get(I)C", vec![slice, DexValue::Int(1)]),
+        Some(DexExecutionResult::Int(i32::from(b'z')))
     );
 }
 
@@ -448,4 +487,62 @@ fn charset_encoder_reports_overflow_when_the_character_does_not_fit() {
     assert_eq!(bytes, vec![0x41, 0]);
     assert!(!underflow);
     assert!(overflow);
+}
+
+// cite: libcore CharBuffer.java#compact, put
+#[test]
+fn char_buffer_compacts_and_takes_the_rest_of_another_buffer() {
+    let program = DexProgram::new(Vec::new());
+    let class = "Ljava/nio/CharBuffer;";
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, class, signature, arguments)
+    };
+    let value = |outcome: Option<DexExecutionResult>| match outcome {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("no value: {other:?}"),
+    };
+    let wrap = |text: &str| {
+        let units = text
+            .encode_utf16()
+            .map(|unit| DexValue::Int(i32::from(unit)));
+        let array = program.allocate_filled_array("[C".to_owned(), units.collect());
+        value(ask("wrap([C)Ljava/nio/CharBuffer;", vec![array]))
+    };
+    let buffer = wrap("abcdef");
+    for expected in ['a', 'b', 'c', 'd'] {
+        assert_eq!(
+            ask("get()C", vec![buffer.clone()]),
+            Some(DexExecutionResult::Int(expected as i32))
+        );
+    }
+    ask("compact()Ljava/nio/CharBuffer;", vec![buffer.clone()]);
+    let put = "put(Ljava/nio/CharBuffer;)Ljava/nio/CharBuffer;";
+    let source = wrap("xy");
+    ask(put, vec![buffer.clone(), source.clone()]);
+    assert_eq!(
+        ask("length()I", vec![source]),
+        Some(DexExecutionResult::Int(0))
+    );
+    let whole = value(ask("array()[C", vec![buffer.clone()]));
+    let text: String = program
+        .fw()
+        .array_to_vec(&whole)
+        .expect("array")
+        .iter()
+        .map(|unit| match unit {
+            DexValue::Int(unit) => char::from_u32(*unit as u32).expect("character"),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(text, "efxyef");
+    let overflow = ask(put, vec![buffer.clone(), wrap("123")]);
+    assert_eq!(
+        thrown_text(&program, overflow),
+        "java.nio.BufferOverflowException"
+    );
+    let same = ask(put, vec![buffer.clone(), buffer]);
+    assert_eq!(
+        thrown_text(&program, same),
+        "java.lang.IllegalArgumentException: The source buffer is this buffer"
+    );
 }

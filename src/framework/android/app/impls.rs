@@ -128,23 +128,29 @@ impl dyn FrameworkVm + '_ {
         runtime.dialog_content_layouts[dialog_content_layout_start..].to_vec()
     }
 
-    pub(crate) fn preference_snapshot(&self) -> Vec<DexPreferenceSnapshot> {
+    pub(crate) fn preference_snapshot(&self) -> Result<Vec<DexPreferenceSnapshot>> {
         let inflated = self.inflated_preference_snapshot();
         if !inflated.is_empty() {
-            return inflated;
+            return Ok(inflated);
         }
 
-        let (min_object_id, excluded_ranges) = {
-            let app = self.framework().app.borrow();
-            let min_id = app
-                .activity_stack
-                .last()
-                .map(|activity| activity.object_start)
-                .unwrap_or(0);
-            (min_id, app.finished_object_ranges.clone())
-        };
+        let (min_object_id, excluded_ranges) = self.active_object_scope();
+        preference_snapshot_from_runtime(self, self, min_object_id, &excluded_ranges, 0)
+    }
 
-        preference_snapshot_from_runtime(self, self, min_object_id, &excluded_ranges)
+    pub(crate) fn has_preference_groups(&self) -> bool {
+        let (min_object_id, excluded_ranges) = self.active_object_scope();
+        !self.inflated_preference_snapshot().is_empty()
+            || !preference_group_lists(self, min_object_id, &excluded_ranges).is_empty()
+    }
+
+    fn active_object_scope(&self) -> (u64, Vec<(u64, u64)>) {
+        let app = self.framework().app.borrow();
+        let min_object_id = app
+            .activity_stack
+            .last()
+            .map_or(0, |activity| activity.object_start);
+        (min_object_id, app.finished_object_ranges.clone())
     }
 
     pub(crate) fn perform_preference_click(
@@ -152,11 +158,13 @@ impl dyn FrameworkVm + '_ {
         preference_key: &str,
         depth: usize,
     ) -> Result<i32> {
-        let preference = self.preference_value(preference_key).ok_or_else(|| {
-            FenestraError::new(format!(
-                "preference click target was not found\npreference key: {preference_key}"
-            ))
-        })?;
+        let preference = self
+            .preference_value(preference_key, depth)?
+            .ok_or_else(|| {
+                FenestraError::new(format!(
+                    "preference click target was not found\npreference key: {preference_key}"
+                ))
+            })?;
         let Some(class_descriptor) = value_class_descriptor(&preference).map(str::to_owned) else {
             return Err(FenestraError::new(format!(
                 "preference click target has no class descriptor\npreference key: {preference_key}"
@@ -241,7 +249,7 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
-    fn preference_value(&self, preference_key: &str) -> Option<DexValue> {
+    fn preference_value(&self, preference_key: &str, depth: usize) -> Result<Option<DexValue>> {
         let (min_object_id, excluded_ranges) = {
             let app = self.framework().app.borrow();
             let min_id = app
@@ -251,17 +259,18 @@ impl dyn FrameworkVm + '_ {
                 .unwrap_or(0);
             (min_id, app.finished_object_ranges.clone())
         };
-        let group_children = preference_group_children(self, min_object_id, &excluded_ranges);
+        let group_children =
+            preference_group_children(self, min_object_id, &excluded_ranges, depth)?;
 
         for children in group_children.values() {
             for child in children {
                 if map_identity_key(child) == preference_key {
-                    return Some(child.clone());
+                    return Ok(Some(child.clone()));
                 }
             }
         }
 
-        None
+        Ok(None)
     }
 
     fn show_list_preference_dialog_if_needed(
@@ -431,11 +440,13 @@ impl dyn FrameworkVm + '_ {
         value: &str,
         depth: usize,
     ) -> Result<()> {
-        let preference = self.preference_value(preference_key).ok_or_else(|| {
-            FenestraError::new(format!(
+        let preference = self
+            .preference_value(preference_key, depth)?
+            .ok_or_else(|| {
+                FenestraError::new(format!(
                 "EditTextPreference commit target was not found\npreference key: {preference_key}"
             ))
-        })?;
+            })?;
         let Some(class_descriptor) = value_class_descriptor(&preference) else {
             return Err(FenestraError::new(format!(
                 "EditTextPreference commit target has no class descriptor\npreference key: {preference_key}"
@@ -489,11 +500,13 @@ impl dyn FrameworkVm + '_ {
         value: &str,
         depth: usize,
     ) -> Result<()> {
-        let preference = self.preference_value(preference_key).ok_or_else(|| {
-            FenestraError::new(format!(
+        let preference = self
+            .preference_value(preference_key, depth)?
+            .ok_or_else(|| {
+                FenestraError::new(format!(
                 "ListPreference selection target was not found\npreference key: {preference_key}"
             ))
-        })?;
+            })?;
         let Some(class_descriptor) = value_class_descriptor(&preference) else {
             return Err(FenestraError::new(format!(
                 "ListPreference selection target has no class descriptor\npreference key: {preference_key}"
@@ -3441,10 +3454,11 @@ fn preference_snapshot_from_runtime(
     runtime: &dyn FrameworkVm,
     min_object_id: u64,
     excluded_ranges: &[(u64, u64)],
-) -> Vec<DexPreferenceSnapshot> {
-    let group_children = preference_group_children(runtime, min_object_id, excluded_ranges);
+    depth: usize,
+) -> Result<Vec<DexPreferenceSnapshot>> {
+    let group_children = preference_group_children(runtime, min_object_id, excluded_ranges, depth)?;
     if group_children.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let child_group_keys = preference_child_group_keys(&group_children);
@@ -3474,7 +3488,7 @@ fn preference_snapshot_from_runtime(
         );
     }
 
-    snapshot
+    Ok(snapshot)
 }
 
 // cite: androidx PreferenceGroup.java#mPreferences
@@ -3488,10 +3502,27 @@ fn preference_group_children(
     runtime: &dyn FrameworkVm,
     min_object_id: u64,
     excluded_ranges: &[(u64, u64)],
-) -> HashMap<String, Vec<DexValue>> {
+    depth: usize,
+) -> Result<HashMap<String, Vec<DexValue>>> {
     let mut groups = HashMap::new();
+    for (owner_key, list) in preference_group_lists(runtime, min_object_id, excluded_ranges) {
+        let children = runtime
+            .java_collection_values(&list, depth)?
+            .map_err(|thrown| FenestraError::new(format!("preference group list {thrown}")))?;
+        groups.insert(owner_key, children);
+    }
 
-    let collections = runtime.framework().collections.borrow();
+    Ok(groups)
+}
+
+// cite: androidx PreferenceGroup.java#mPreferences
+fn preference_group_lists(
+    runtime: &dyn FrameworkVm,
+    min_object_id: u64,
+    excluded_ranges: &[(u64, u64)],
+) -> Vec<(String, DexValue)> {
+    let mut lists = Vec::new();
+
     for (owner_key, object_fields) in
         runtime.snapshot_owners_with_any_field(PREFERENCE_GROUP_CANONICAL_FIELDS)
     {
@@ -3507,15 +3538,12 @@ fn preference_group_children(
             continue;
         };
 
-        let list_key = map_identity_key(&value);
-        let Some(children) = collections.list_entries.get(&list_key) else {
-            continue;
-        };
-
-        groups.insert(owner_key, children.clone());
+        if runtime.value_matches_type(&value, "Ljava/util/List;") {
+            lists.push((owner_key, value));
+        }
     }
 
-    groups
+    lists
 }
 
 fn preference_child_group_keys(groups: &HashMap<String, Vec<DexValue>>) -> HashSet<String> {

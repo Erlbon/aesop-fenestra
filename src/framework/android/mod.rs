@@ -6,6 +6,7 @@ pub(crate) mod database;
 pub(crate) mod gesture;
 pub(crate) mod graphics;
 pub(crate) mod hardware;
+pub(crate) mod icu;
 pub(crate) mod location;
 pub(crate) mod media;
 pub(crate) mod net;
@@ -25,6 +26,9 @@ use super::FrameworkClassSpec;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     accounts::CLASSES,
+    icu::CLASSES,
+    icu::currency::CLASSES,
+    icu::numbers::CLASSES,
     animation::CLASSES,
     app::action_bar::CLASSES,
     app::activity::CLASSES,
@@ -118,6 +122,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     os::locale_list::CLASSES,
     os::parcel::CLASSES,
     os::power::CLASSES,
+    os::print_stream::CLASSES,
     os::process::CLASSES,
     os::remote_callback_list::CLASSES,
     os::file_observer::CLASSES,
@@ -136,7 +141,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::formatter::CLASSES,
     text::html::CLASSES,
     text::html_converter::CLASSES,
-    text::icu::CLASSES,
     text::text_utils::CLASSES,
     text::text_watcher::CLASSES,
     text::text_direction::CLASSES,
@@ -152,6 +156,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     util::display_metrics::CLASSES,
     util::float_math::CLASSES,
     util::log::CLASSES,
+    util::log_handler::CLASSES,
     util::lru_cache::CLASSES,
     util::pair::CLASSES,
     util::size::CLASSES,

@@ -1,23 +1,37 @@
-pub(crate) mod access_controller;
 pub(crate) mod cert;
 pub(crate) mod code_signer;
-pub(crate) mod digest_input_stream;
 pub(crate) mod key_store;
 pub(crate) mod secure_random;
 
 use std::rc::Rc;
 
+use sha2::Digest;
+
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
-use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_PUBLIC};
+use crate::framework::{
+    methods, FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+};
 
 pub(crate) const NO_SUCH_ALGORITHM_EXCEPTION: &str = "Ljava/security/NoSuchAlgorithmException;";
 
 // cite: libcore MessageDigest.java#MessageDigest, getInstance, update, digest, reset, getDigestLength, getAlgorithm
 // cite: libcore NoSuchAlgorithmException.java#NoSuchAlgorithmException
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    // cite: libcore Security.java#getProperty
+    FrameworkClassSpec {
+        descriptor: "Ljava/security/Security;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: methods!["getProperty" "(Ljava/lang/String;)Ljava/lang/String;" => security_property],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/security/NoSuchAlgorithmException;",
         superclass: Some("Ljava/security/GeneralSecurityException;"),
@@ -85,6 +99,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: md_reset,
             },
+            // cite: libcore MessageDigest.java#isEqual
+            MethodSpec {
+                name: "isEqual",
+                proto: "([B[B)Z",
+                handler: |call| {
+                    let Some([left, right]) = call.args() else {
+                        return Ok(None);
+                    };
+                    let equal = call.vm().array_to_vec(left) == call.vm().array_to_vec(right);
+                    Ok(Some(DexExecutionResult::Int(i32::from(equal))))
+                },
+            },
             MethodSpec {
                 name: "getDigestLength",
                 proto: "()I",
@@ -99,6 +125,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
+fn security_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let name = call.arg(0).and_then(|name| call.vm().string_text(name));
+    match name.as_deref() {
+        Some("keystore.type") => key_store::key_store_get_default_type(call),
+        _ => Ok(Some(DexExecutionResult::Value(DexValue::Null))),
+    }
+}
+
 fn alg_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/security/MessageDigest;".to_owned(),
@@ -111,7 +145,10 @@ fn normalize_algorithm(name: &str) -> Option<&'static str> {
     match name.to_ascii_uppercase().as_str() {
         "MD5" => Some("MD5"),
         "SHA" | "SHA1" | "SHA-1" => Some("SHA-1"),
+        "SHA224" | "SHA-224" => Some("SHA-224"),
         "SHA256" | "SHA-256" => Some("SHA-256"),
+        "SHA384" | "SHA-384" => Some("SHA-384"),
+        "SHA512" | "SHA-512" => Some("SHA-512"),
         _ => None,
     }
 }
@@ -200,7 +237,9 @@ fn compute_digest(alg: &str, data: &[u8]) -> Vec<u8> {
     match alg {
         "MD5" => md5(data).to_vec(),
         "SHA-1" => sha1(data).to_vec(),
-        "SHA-256" => sha256(data).to_vec(),
+        "SHA-224" => sha2::Sha224::digest(data).to_vec(),
+        "SHA-384" => sha2::Sha384::digest(data).to_vec(),
+        "SHA-512" => sha2::Sha512::digest(data).to_vec(),
         _ => sha256(data).to_vec(),
     }
 }
@@ -253,7 +292,10 @@ fn md_get_digest_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let len = match alg.as_str() {
         "MD5" => 16,
         "SHA-1" => 20,
+        "SHA-224" => 28,
         "SHA-256" => 32,
+        "SHA-384" => 48,
+        "SHA-512" => 64,
         _ => 0,
     };
     Ok(Some(DexExecutionResult::Int(len)))
@@ -472,7 +514,7 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
 
 #[cfg(test)]
 mod tests {
-    use super::{md5, sha1, sha256};
+    use super::{compute_digest, md5, sha1, sha256};
 
     #[test]
     fn message_digest_algorithms_match_standard_vectors() {
@@ -488,5 +530,7 @@ mod tests {
             to_hex(&sha256(b"abc")),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+        assert!(to_hex(&compute_digest("SHA-512", b"abc"))
+            .starts_with("ddaf35a193617abacc417349ae204131"));
     }
 }

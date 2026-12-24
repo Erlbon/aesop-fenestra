@@ -2,6 +2,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::util::base64::base64_decode;
 use crate::framework::java::net::errors;
+use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::javax::net::ssl::values::text_of;
 use crate::framework::state::check_certificate_der;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
@@ -61,10 +62,8 @@ fn factory_generate_certificate(
     let Some(stream) = call.arg(1) else {
         return Ok(None);
     };
-    let Some(remaining) = peek_input_stream(call, stream) else {
-        return Ok(None);
-    };
-    let (der, consumed) = match read_one_certificate(&remaining) {
+    let input = export!(read_certificate_bytes(call, stream));
+    let der = match read_one_certificate(&input) {
         Ok(parsed) => parsed,
         Err(detail) => return Ok(Some(errors::throw(call, CERTIFICATE_EXCEPTION, &detail))),
     };
@@ -75,56 +74,52 @@ fn factory_generate_certificate(
             &format!("Could not parse certificate: {detail}"),
         )));
     }
-    advance_input_stream(call, stream, consumed);
     Ok(Some(DexExecutionResult::Value(new_certificate(call, &der))))
 }
 
-fn read_one_certificate(input: &[u8]) -> std::result::Result<(Vec<u8>, usize), String> {
-    let start = input
-        .iter()
-        .position(|byte| !byte.is_ascii_whitespace())
-        .ok_or_else(|| "Could not parse certificate: empty input".to_owned())?;
-    let body = &input[start..];
+fn read_certificate_bytes(
+    call: &FrameworkCall<'_>,
+    stream: &DexValue,
+) -> Result<GuestFlow<Vec<u8>>> {
+    let mut input = Vec::new();
+    while !holds_one_certificate(&input) {
+        let byte = guest!(call
+            .vm()
+            .try_java_method(stream, "read", &[], "I", &[], call.depth()));
+        match byte {
+            DexValue::Int(byte) if byte >= 0 => input.push(byte as u8),
+            _ => break,
+        }
+        if input.len() == 1 && input[0].is_ascii_whitespace() {
+            input.clear();
+        }
+    }
+    Ok(Ok(input))
+}
+
+fn holds_one_certificate(input: &[u8]) -> bool {
+    if input.starts_with(b"-") {
+        return input
+            .strip_suffix(b"\n")
+            .is_some_and(|text| text.trim_ascii_end().ends_with(PEM_END));
+    }
+    first_element_len(input).is_some()
+}
+
+fn read_one_certificate(body: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    if body.is_empty() {
+        return Err("Could not parse certificate: empty input".to_owned());
+    }
     if !body.starts_with(PEM_BEGIN) {
         let length = first_element_len(body)
             .ok_or_else(|| "Could not parse certificate: truncated DER".to_owned())?;
-        return Ok((body[..length].to_vec(), start + length));
+        return Ok(body[..length].to_vec());
     }
     let text = &body[PEM_BEGIN.len()..];
     let end = text
         .windows(PEM_END.len())
         .position(|window| window == PEM_END)
         .ok_or_else(|| "Could not parse certificate: missing PEM end line".to_owned())?;
-    let der = base64_decode(&text[..end], 0)
-        .map_err(|()| "Could not parse certificate: bad PEM base64".to_owned())?;
-    let mut consumed = start + PEM_BEGIN.len() + end + PEM_END.len();
-    while input
-        .get(consumed)
-        .is_some_and(|byte| *byte == b'\r' || *byte == b'\n')
-    {
-        consumed += 1;
-    }
-    Ok((der, consumed))
-}
-
-fn peek_input_stream(call: &FrameworkCall<'_>, stream: &DexValue) -> Option<Vec<u8>> {
-    let key = call.vm().resolve_input_stream_key(stream)?;
-    let io_net = call.io_net();
-    let state = io_net.input_stream_values.get(&key)?;
-    Some(
-        state
-            .bytes
-            .get(state.position..)
-            .unwrap_or_default()
-            .to_vec(),
-    )
-}
-
-fn advance_input_stream(call: &FrameworkCall<'_>, stream: &DexValue, count: usize) {
-    let Some(key) = call.vm().resolve_input_stream_key(stream) else {
-        return;
-    };
-    if let Some(state) = call.io_net_mut().input_stream_values.get_mut(&key) {
-        state.position = (state.position + count).min(state.bytes.len());
-    }
+    base64_decode(&text[..end], 0)
+        .map_err(|()| "Could not parse certificate: bad PEM base64".to_owned())
 }

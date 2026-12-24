@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
-use crate::framework::{FrameworkCall, FrameworkClassSpec, ACC_PUBLIC};
+use crate::framework::java::lang::throwable::{throwable_class, THROWABLE_INIT_METHODS};
+use crate::framework::{FrameworkCall, FrameworkClassSpec};
 
 pub(crate) const SOCKET_EXCEPTION: &str = "Ljava/net/SocketException;";
 pub(crate) const CONNECT_EXCEPTION: &str = "Ljava/net/ConnectException;";
@@ -16,29 +16,17 @@ pub(crate) const ILLEGAL_ARGUMENT_EXCEPTION: &str = "Ljava/lang/IllegalArgumentE
 // cite: libcore ConnectException.java#ConnectException
 // cite: libcore NoRouteToHostException.java#NoRouteToHostException
 // cite: libcore UnknownHostException.java#UnknownHostException
-// cite: libcore InterruptedIOException.java#InterruptedIOException
 // cite: libcore SocketTimeoutException.java#SocketTimeoutException
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     exception_class(SOCKET_EXCEPTION, IO_EXCEPTION),
     exception_class(CONNECT_EXCEPTION, SOCKET_EXCEPTION),
     exception_class("Ljava/net/NoRouteToHostException;", SOCKET_EXCEPTION),
     exception_class(UNKNOWN_HOST_EXCEPTION, IO_EXCEPTION),
-    exception_class("Ljava/io/InterruptedIOException;", IO_EXCEPTION),
     exception_class(SOCKET_TIMEOUT_EXCEPTION, "Ljava/io/InterruptedIOException;"),
 ];
 
 const fn exception_class(descriptor: &'static str, superclass: &'static str) -> FrameworkClassSpec {
-    FrameworkClassSpec {
-        descriptor,
-        superclass: Some(superclass),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: THROWABLE_INIT_METHODS,
-    }
+    throwable_class(descriptor, superclass, THROWABLE_INIT_METHODS)
 }
 
 pub(crate) fn detail_message_field() -> DexFieldId {

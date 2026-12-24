@@ -10,9 +10,9 @@ mod input;
 mod io_net;
 mod io_tls;
 mod jobs;
+mod native_bn;
 mod nio;
 mod object_map;
-mod ordered_entries;
 mod parcel;
 mod proxy;
 mod resources;
@@ -35,9 +35,9 @@ pub(crate) use input::*;
 pub(crate) use io_net::*;
 pub(crate) use io_tls::*;
 pub(crate) use jobs::*;
+pub(crate) use native_bn::*;
 pub(crate) use nio::*;
 pub(crate) use object_map::*;
-pub(crate) use ordered_entries::OrderedEntries;
 pub(crate) use parcel::*;
 pub(crate) use proxy::*;
 pub(crate) use resources::*;
@@ -61,6 +61,7 @@ pub(crate) struct FrameworkState {
     pub(crate) io_net: RefCell<IoNetState>,
     pub(crate) connectivity: RefCell<ConnectivityState>,
     pub(crate) jobs: RefCell<JobsState>,
+    pub(crate) native_bn: RefCell<NativeBnState>,
     pub(crate) nio: RefCell<NioBufferState>,
     pub(crate) gles: RefCell<GlesState>,
     pub(crate) audio: RefCell<AudioState>,
@@ -85,6 +86,7 @@ impl FrameworkState {
             io_net: RefCell::new(IoNetState::new()),
             connectivity: RefCell::new(ConnectivityState::new()),
             jobs: RefCell::new(JobsState::new()),
+            native_bn: RefCell::new(NativeBnState::default()),
             nio: RefCell::new(NioBufferState::new()),
             gles: RefCell::new(GlesState::new()),
             audio: RefCell::new(AudioState::new()),

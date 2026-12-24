@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
@@ -64,9 +65,17 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn locales_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/os/LocaleList;".to_owned(),
+        type_descriptor: "[Ljava/util/Locale;".to_owned(),
+        name: "mLocales".to_owned(),
+    }
+}
+
 fn parsed_locales(call: &FrameworkCall<'_>) -> Option<Vec<DexValue>> {
-    let key = call.value_identity_key(call.arg(0)?);
-    call.collections().list_entries.get(&key).cloned()
+    let array = call.read_field(call.arg(0)?, &locales_field())?;
+    call.vm().array_to_vec(&array)
 }
 
 // cite: frameworks-base LocaleList.java#isEmpty
@@ -86,15 +95,14 @@ fn for_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     let Some(tags) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
         return Ok(None);
     };
-    let locales: Vec<DexValue> = tags
+    let locales = tags
         .split(',')
         .filter(|tag| !tag.is_empty())
-        .map(|tag| DexValue::Reference(Rc::from(format!("Ljava/util/Locale;:{tag}"))))
-        .collect();
+        .map(|tag| call.vm().locale_for_tag(tag, call.depth()))
+        .collect::<Result<Vec<_>>>()?;
     let list = call.alloc_object("Landroid/os/LocaleList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, locales);
+    let array = call.alloc_filled_array("[Ljava/util/Locale;", locales);
+    call.write_field(&list, &locales_field(), array);
     Ok(Some(DexExecutionResult::Value(list)))
 }
 
@@ -105,19 +113,25 @@ fn get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 }
 
 fn to_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let tags = parsed_locales(call).map_or_else(
-        || "en-US".to_owned(),
-        |locales| {
-            locales
-                .iter()
-                .filter_map(|locale| match locale {
-                    DexValue::Reference(reference) => reference.strip_prefix("Ljava/util/Locale;:"),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-        },
-    );
+    let locales = match parsed_locales(call) {
+        Some(locales) => locales,
+        None => vec![call.vm().default_locale(call.depth())?],
+    };
+    let tags = locales
+        .iter()
+        .map(|locale| {
+            let tag = call.vm().call_java_method(
+                locale,
+                "toLanguageTag",
+                &[],
+                "Ljava/lang/String;",
+                &[],
+                call.depth(),
+            )?;
+            Ok(call.vm().string_text(&tag).unwrap_or_default())
+        })
+        .collect::<Result<Vec<_>>>()?
+        .join(",");
     Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
         tags,
     )))))
@@ -140,7 +154,7 @@ fn get_locale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     if index != 0 {
         return Ok(None);
     }
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Ljava/util/Locale;:default"),
-    ))))
+    call.vm()
+        .default_locale(call.depth())
+        .map(|locale| Some(DexExecutionResult::Value(locale)))
 }

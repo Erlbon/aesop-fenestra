@@ -41,6 +41,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;",
                 handler: new_proxy_instance,
             },
+            // cite: libcore Proxy.java#getProxyClass
+            MethodSpec {
+                name: "getProxyClass",
+                proto: "(Ljava/lang/ClassLoader;[Ljava/lang/Class;)Ljava/lang/Class;",
+                handler: get_proxy_class,
+            },
+            // cite: libcore Proxy.java#getInvocationHandler, isProxyClass
             MethodSpec {
                 name: "getInvocationHandler",
                 proto: "(Ljava/lang/Object;)Ljava/lang/reflect/InvocationHandler;",
@@ -60,6 +67,17 @@ fn new_proxy_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     call.vm().proxy_new_instance(invocation).map(Some)
+}
+
+// cite: libcore Proxy.java#getProxyClass
+fn get_proxy_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(interfaces) = call.arg(1) else {
+        return Ok(None);
+    };
+    Ok(Some(match call.vm().proxy_class(interfaces) {
+        Ok(descriptor) => DexExecutionResult::Value(class_reference(&descriptor)),
+        Err(exception) => DexExecutionResult::Throw(exception),
+    }))
 }
 
 fn get_invocation_handler(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -106,19 +124,29 @@ impl dyn FrameworkVm + '_ {
                 invocation.arguments.len()
             )));
         };
-        let npe =
-            || DexExecutionResult::Throw(throw_new(self, "Ljava/lang/NullPointerException;", None));
         if *handler == DexValue::Null {
-            return Ok(npe());
+            return Ok(DexExecutionResult::Throw(throw_new(
+                self,
+                "Ljava/lang/NullPointerException;",
+                None,
+            )));
         }
-        let Some(interface_values) = self.array_to_vec(interfaces) else {
-            return Ok(npe());
+        let class_descriptor = match self.proxy_class(interfaces) {
+            Ok(descriptor) => descriptor,
+            Err(exception) => return Ok(DexExecutionResult::Throw(exception)),
         };
+        let proxy = self.allocate_object(class_descriptor);
+        self.write_stored_instance_field(&proxy, &proxy_handler_field(), handler.clone());
+        Ok(DexExecutionResult::Value(proxy))
+    }
+
+    // cite: libcore Proxy.java#getProxyClass, ProxyClassFactory
+    fn proxy_class(&self, interfaces: &DexValue) -> std::result::Result<String, DexValue> {
+        let npe = || throw_new(self, "Ljava/lang/NullPointerException;", None);
+        let interface_values = self.array_to_vec(interfaces).ok_or_else(npe)?;
         let mut descriptors: Vec<String> = Vec::with_capacity(interface_values.len());
         for value in &interface_values {
-            let Some(descriptor) = class_reference_descriptor_from_value(value) else {
-                return Ok(npe());
-            };
+            let descriptor = class_reference_descriptor_from_value(value).ok_or_else(npe)?;
             let name = descriptor_to_java_name(descriptor).unwrap_or_default();
             let is_interface = match self.load_class(descriptor) {
                 Some(loaded) => loaded.class_def.access_flags & JAVA_ACC_INTERFACE != 0,
@@ -132,35 +160,27 @@ impl dyn FrameworkVm + '_ {
                 None
             };
             if let Some(message) = message {
-                return Ok(DexExecutionResult::Throw(throw_new(
+                return Err(throw_new(
                     self,
                     "Ljava/lang/IllegalArgumentException;",
                     Some(message),
-                )));
+                ));
             }
             descriptors.push(descriptor.to_owned());
         }
 
-        let class_descriptor = {
-            let mut state = self.framework().proxy.borrow_mut();
-            match state.class_by_interfaces.get(&descriptors) {
-                Some(existing) => existing.clone(),
-                None => {
-                    let created =
-                        format!("{PROXY_CLASS_PREFIX}{};", state.class_by_interfaces.len());
-                    state
-                        .class_by_interfaces
-                        .insert(descriptors.clone(), created.clone());
-                    state
-                        .interfaces_by_class
-                        .insert(created.clone(), descriptors);
-                    created
-                }
-            }
-        };
-        let proxy = self.allocate_object(class_descriptor);
-        self.write_stored_instance_field(&proxy, &proxy_handler_field(), handler.clone());
-        Ok(DexExecutionResult::Value(proxy))
+        let mut state = self.framework().proxy.borrow_mut();
+        if let Some(existing) = state.class_by_interfaces.get(&descriptors) {
+            return Ok(existing.clone());
+        }
+        let created = format!("{PROXY_CLASS_PREFIX}{};", state.class_by_interfaces.len());
+        state
+            .class_by_interfaces
+            .insert(descriptors.clone(), created.clone());
+        state
+            .interfaces_by_class
+            .insert(created.clone(), descriptors);
+        Ok(created)
     }
 
     fn proxy_interfaces_of(&self, value: &DexValue) -> Option<Vec<String>> {
