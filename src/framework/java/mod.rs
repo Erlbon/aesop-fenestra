@@ -9,9 +9,10 @@ pub(crate) mod text;
 pub(crate) mod util;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
-    io::nio_path::CLASSES,
+    io::file_channel::CLASSES,
     io::io_bridge::CLASSES,
     io::streams::CLASSES,
+    io::unix_files::CLASSES,
     lang::class::CLASSES,
     lang::invoke::CLASSES,
     lang::object::CLASSES,

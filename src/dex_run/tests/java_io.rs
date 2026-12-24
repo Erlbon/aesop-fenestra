@@ -1072,13 +1072,6 @@ pub(super) fn file_path(program: &DexProgram, outcome: Option<DexExecutionResult
     file_path_from_value(program.fw(), &file).expect("a java.io.File")
 }
 
-fn object_value(id: u64, class_descriptor: &str) -> DexValue {
-    DexValue::Object(DexObjectRef {
-        id,
-        class_descriptor: std::rc::Rc::from(class_descriptor),
-    })
-}
-
 fn open_stream(
     program: &DexProgram,
     class: &str,
@@ -1553,9 +1546,11 @@ fn a_file_answers_every_question_android_answers() {
     assert_eq!(ask("lastModified", "J"), time[0]);
     assert_eq!(ask("canExecute", "Z"), DexValue::Int(0));
     assert!(matches!(ask("getUsableSpace", "J"), DexValue::Long(1..)));
+    let as_path = ask("toPath", "Ljava/nio/file/Path;");
+    let shown = call(&program, &as_path, "toString", &[], STRING, &[]);
     assert_eq!(
-        ask("toPath", "Ljava/nio/file/Path;"),
-        DexValue::Reference("Ljava/nio/file/Path;:/data/user/0/com.example/files/a b.txt".into())
+        text(&program, &shown),
+        "/data/user/0/com.example/files/a b.txt"
     );
     let names = [string_value("new"), DexValue::Null];
     let made = call_static(
@@ -1571,4 +1566,148 @@ fn a_file_answers_every_question_android_answers() {
         .strip_prefix("/data/user/0/com.example/cache/")
         .expect("the app's cache folder");
     assert!(fixture.private.join("cache").join(made).is_file());
+}
+
+// cite: libcore Files.java#write, readAllBytes, readAllLines, newBufferedReader, exists, size, list, createDirectories
+// cite: libcore FileChannel.java#open
+#[test]
+fn nio_files_write_read_and_list_inside_the_app_folder() {
+    const PATH: &str = "Ljava/nio/file/Path;";
+    const FILES: &str = "Ljava/nio/file/Files;";
+    const OPEN_OPTIONS: &str = "[Ljava/nio/file/OpenOption;";
+    const CHARSET: &str = "Ljava/nio/charset/Charset;";
+    const LIST: &str = "Ljava/util/List;";
+    const CHANNEL: &str = "Ljava/nio/channels/FileChannel;";
+    const BUFFER: &str = "Ljava/nio/ByteBuffer;";
+    let fixture = GuestIoFixture::new("nio_files");
+    let program = fixture.program();
+    let files = fixture.private.join("files");
+    fs::create_dir_all(&files).expect("files directory should exist");
+    let path = |name: &str| {
+        let more = program.allocate_filled_array("[Ljava/lang/String;".to_owned(), Vec::new());
+        let name = string_value(&format!("/data/user/0/com.example/files/{name}"));
+        call_static(
+            &program,
+            "Ljava/nio/file/Paths;",
+            "get",
+            &[STRING, "[Ljava/lang/String;"],
+            PATH,
+            &[name, more],
+        )
+    };
+    let empty = |class: &str| program.allocate_filled_array(class.to_owned(), Vec::new());
+    let files_call = |name: &str, parameters: &[&str], result: &str, arguments: &[DexValue]| {
+        call_static(&program, FILES, name, parameters, result, arguments)
+    };
+    let bytes = |bytes: &[u8]| {
+        let values = bytes.iter().map(|byte| DexValue::Int((*byte as i8).into()));
+        program.allocate_filled_array("[B".to_owned(), values.collect())
+    };
+
+    let note = path("note.txt");
+    let content = [note.clone(), bytes(b"one\ntwo\n"), empty(OPEN_OPTIONS)];
+    files_call("write", &[PATH, "[B", OPEN_OPTIONS], PATH, &content);
+    assert_eq!(
+        fs::read(files.join("note.txt")).expect("written"),
+        b"one\ntwo\n"
+    );
+    assert_eq!(
+        files_call("size", &[PATH], "J", &[note.clone()]),
+        DexValue::Long(8)
+    );
+    let link_options = "[Ljava/nio/file/LinkOption;";
+    let exists = files_call(
+        "exists",
+        &[PATH, link_options],
+        "Z",
+        &[note.clone(), empty(link_options)],
+    );
+    assert_eq!(exists, DexValue::Int(1));
+
+    let read = files_call("readAllBytes", &[PATH], "[B", &[note.clone()]);
+    assert_eq!(program.array_to_vec(&read).expect("bytes").len(), 8);
+    let lines = files_call("readAllLines", &[PATH], LIST, &[note.clone()]);
+    assert_eq!(
+        call(&program, &lines, "size", &[], "I", &[]),
+        DexValue::Int(2)
+    );
+    let index = [DexValue::Int(1)];
+    let second = call(
+        &program,
+        &lines,
+        "get",
+        &["I"],
+        "Ljava/lang/Object;",
+        &index,
+    );
+    assert_eq!(text(&program, &second), "two");
+    let name = [string_value("UTF-8")];
+    let utf8 = call_static(&program, CHARSET, "forName", &[STRING], CHARSET, &name);
+    let reader = files_call(
+        "newBufferedReader",
+        &[PATH, CHARSET],
+        "Ljava/io/BufferedReader;",
+        &[note.clone(), utf8],
+    );
+    let first = call(&program, &reader, "readLine", &[], STRING, &[]);
+    assert_eq!(text(&program, &first), "one");
+
+    let open = [note.clone(), empty(OPEN_OPTIONS)];
+    let channel = call_static(
+        &program,
+        CHANNEL,
+        "open",
+        &[PATH, OPEN_OPTIONS],
+        CHANNEL,
+        &open,
+    );
+    let size = [DexValue::Int(5)];
+    let buffer = call_static(&program, BUFFER, "allocate", &["I"], BUFFER, &size);
+    let count = call(&program, &channel, "read", &[BUFFER], "I", &[buffer]);
+    assert_eq!(count, DexValue::Int(5));
+    assert_eq!(
+        call(&program, &channel, "position", &[], "J", &[]),
+        DexValue::Long(5)
+    );
+    call(&program, &channel, "close", &[], "V", &[]);
+
+    let attributes = "[Ljava/nio/file/attribute/FileAttribute;";
+    let made = [path("sub/inner"), empty(attributes)];
+    files_call("createDirectories", &[PATH, attributes], PATH, &made);
+    assert!(files.join("sub/inner").is_dir());
+    let listed = files_call("list", &[PATH], "Ljava/util/stream/Stream;", &[path("sub")]);
+    let count = call(&program, &listed, "count", &[], "J", &[]);
+    assert_eq!(count, DexValue::Long(1));
+    files_call("delete", &[PATH], "V", &[note]);
+    assert!(!files.join("note.txt").exists());
+}
+
+// cite: libcore UnixException.java#translateToIOException
+#[test]
+fn nio_files_refuse_a_path_outside_the_app_folders() {
+    let fixture = GuestIoFixture::new("nio_outside");
+    let program = fixture.program();
+    let more = program.allocate_filled_array("[Ljava/lang/String;".to_owned(), Vec::new());
+    let name = string_value("/data/user/0/com.other/files/secret.txt");
+    let path = call_static(
+        &program,
+        "Ljava/nio/file/Paths;",
+        "get",
+        &[STRING, "[Ljava/lang/String;"],
+        "Ljava/nio/file/Path;",
+        &[name, more],
+    );
+    let refused = program.fw().call_java_static(
+        "Ljava/nio/file/Files;",
+        "readAllBytes",
+        &["Ljava/nio/file/Path;"],
+        "[B",
+        &[path],
+        0,
+    );
+    let error = refused.expect_err("a path outside the app's folders is refused");
+    assert!(
+        error.to_string().contains("AccessDeniedException"),
+        "{error}"
+    );
 }

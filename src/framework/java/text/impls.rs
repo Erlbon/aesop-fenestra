@@ -3590,7 +3590,7 @@ pub(crate) fn bootstrap_system_property(key: &str) -> Option<String> {
         "java.home" => Some("/apex/com.android.art".to_owned()),
         "java.vm.name" => Some("Aesop Fenestra".to_owned()),
         "line.separator" => Some("\n".to_owned()),
-        "os.name" => Some(std::env::consts::OS.to_owned()),
+        "os.name" => Some("Linux".to_owned()),
         "path.separator" => Some(":".to_owned()),
         "user.dir" => Some("/".to_owned()),
         "user.home" => Some(String::new()),

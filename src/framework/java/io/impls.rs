@@ -1,6 +1,11 @@
 use crate::external_storage::ExternalStorageAccess;
-use crate::framework::java::io::io_bridge::{ACCESS_MODE, O_APPEND, O_CREAT, O_TRUNC};
+use crate::framework::java::io::io_bridge::{ACCESS_MODE, O_APPEND, O_CREAT, O_EXCL, O_TRUNC};
 use crate::framework::prelude::*;
+
+pub(crate) struct OpenFailure {
+    pub(crate) kind: std::io::ErrorKind,
+    pub(crate) detail: String,
+}
 
 impl dyn FrameworkVm + '_ {
     // cite: libcore File.java#File
@@ -76,9 +81,27 @@ impl dyn FrameworkVm + '_ {
         guest_path: &str,
         flags: i32,
     ) -> std::result::Result<OpenFile, DexValue> {
+        self.try_open_guest_file(guest_path, flags)
+            .map_err(|failure| self.file_not_found_exception_for_path(guest_path, &failure.detail))
+    }
+
+    // cite: libcore IoBridge.java#open
+    pub(crate) fn try_open_guest_file(
+        &self,
+        guest_path: &str,
+        flags: i32,
+    ) -> std::result::Result<OpenFile, OpenFailure> {
         if let Some(bytes) = self.read_virtual_guest_file(guest_path) {
             return Ok(OpenFile::made(bytes));
         }
+        let failure = |kind, detail: &str| OpenFailure {
+            kind,
+            detail: detail.to_owned(),
+        };
+        let from_io = |error: std::io::Error| OpenFailure {
+            kind: error.kind(),
+            detail: guest_io_error_detail(&error),
+        };
         let writes = flags & ACCESS_MODE != 0;
         let access = if writes {
             ExternalStorageAccess::Write
@@ -87,14 +110,16 @@ impl dyn FrameworkVm + '_ {
         };
         let path = self
             .resolved_guest_path_result(guest_path, access)
-            .map_err(|detail| self.file_not_found_exception_for_path(guest_path, &detail))?;
+            .map_err(|detail| failure(std::io::ErrorKind::PermissionDenied, &detail))?;
         if writes && flags & O_CREAT == 0 && path.metadata().is_err() {
-            return Err(
-                self.file_not_found_exception_for_path(guest_path, "No such file or directory")
-            );
+            return Err(failure(
+                std::io::ErrorKind::NotFound,
+                "No such file or directory",
+            ));
         }
         let opened = match (writes, flags & O_APPEND != 0, flags & O_TRUNC != 0) {
             (false, _, _) => path.open_read(),
+            (true, _, _) if flags & O_EXCL != 0 => path.create_new(),
             (true, true, _) => path.open_append().or_else(|error| match error.kind() {
                 std::io::ErrorKind::NotFound => path.open_truncate(),
                 _ => Err(error),
@@ -102,10 +127,9 @@ impl dyn FrameworkVm + '_ {
             (true, false, true) => path.open_truncate(),
             (true, false, false) => path.open_update(),
         };
-        let file = opened
-            .map_err(|error| self.file_not_found_exception_for_io_error(guest_path, &error))?;
+        let file = opened.map_err(from_io)?;
         if file.metadata().is_ok_and(|metadata| metadata.is_dir()) {
-            return Err(self.file_not_found_exception_for_path(guest_path, "Is a directory"));
+            return Err(failure(std::io::ErrorKind::IsADirectory, "Is a directory"));
         }
         Ok(OpenFile::Stored(file))
     }

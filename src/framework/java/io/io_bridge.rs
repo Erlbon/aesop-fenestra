@@ -21,6 +21,7 @@ const IO_EXCEPTION: &str = "Ljava/io/IOException;";
 
 pub(crate) const ACCESS_MODE: i32 = 3;
 pub(crate) const O_CREAT: i32 = 64;
+pub(crate) const O_EXCL: i32 = 128;
 pub(crate) const O_TRUNC: i32 = 512;
 pub(crate) const O_APPEND: i32 = 1024;
 const NO_SUCH_FILE: i32 = 2;
@@ -100,7 +101,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             on_file(call, 0, "fdatasync", |file| file.sync().map(|()| DexExecutionResult::Void))
         }],
     ),
-    // cite: libcore OsConstants.java#F_DUPFD_CLOEXEC, F_OK, R_OK, W_OK, X_OK, O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, SEEK_SET, SEEK_CUR, errnoName
+    // cite: libcore OsConstants.java#EACCES, EAGAIN, EEXIST, EINVAL, EISDIR, ELOOP, EMFILE, ENODATA, ENOENT, ENOSPC, ENOSYS, ENOTDIR, ENOTEMPTY, ERANGE, EROFS, EXDEV, O_DSYNC, O_EXCL, O_NOFOLLOW, O_SYNC, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IRGRP, S_IROTH, S_IRUSR, S_IWGRP, S_IWOTH, S_IWUSR, S_IXGRP, S_IXOTH, S_IXUSR, F_DUPFD_CLOEXEC, F_OK, R_OK, W_OK, X_OK, O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, SEEK_SET, SEEK_CUR, errnoName
     plain_class(
         "Landroid/system/OsConstants;",
         ACC_PUBLIC | ACC_FINAL,
@@ -110,6 +111,42 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             StaticFieldSpec::int("W_OK", 2),
             StaticFieldSpec::int("R_OK", 4),
             StaticFieldSpec::int("F_DUPFD_CLOEXEC", 1030),
+            StaticFieldSpec::int("EACCES", 13),
+            StaticFieldSpec::int("EAGAIN", 11),
+            StaticFieldSpec::int("EEXIST", 17),
+            StaticFieldSpec::int("EINVAL", 22),
+            StaticFieldSpec::int("EISDIR", 21),
+            StaticFieldSpec::int("ELOOP", 40),
+            StaticFieldSpec::int("EMFILE", 24),
+            StaticFieldSpec::int("ENODATA", 61),
+            StaticFieldSpec::int("ENOENT", 2),
+            StaticFieldSpec::int("ENOSPC", 28),
+            StaticFieldSpec::int("ENOSYS", 38),
+            StaticFieldSpec::int("ENOTDIR", 20),
+            StaticFieldSpec::int("ENOTEMPTY", 39),
+            StaticFieldSpec::int("ERANGE", 34),
+            StaticFieldSpec::int("EROFS", 30),
+            StaticFieldSpec::int("EXDEV", 18),
+            StaticFieldSpec::int("O_DSYNC", 4096),
+            StaticFieldSpec::int("O_EXCL", 128),
+            StaticFieldSpec::int("O_NOFOLLOW", 131072),
+            StaticFieldSpec::int("O_SYNC", 1052672),
+            StaticFieldSpec::int("S_IFBLK", 24576),
+            StaticFieldSpec::int("S_IFCHR", 8192),
+            StaticFieldSpec::int("S_IFDIR", 16384),
+            StaticFieldSpec::int("S_IFIFO", 4096),
+            StaticFieldSpec::int("S_IFLNK", 40960),
+            StaticFieldSpec::int("S_IFMT", 61440),
+            StaticFieldSpec::int("S_IFREG", 32768),
+            StaticFieldSpec::int("S_IRGRP", 32),
+            StaticFieldSpec::int("S_IROTH", 4),
+            StaticFieldSpec::int("S_IRUSR", 256),
+            StaticFieldSpec::int("S_IWGRP", 16),
+            StaticFieldSpec::int("S_IWOTH", 2),
+            StaticFieldSpec::int("S_IWUSR", 128),
+            StaticFieldSpec::int("S_IXGRP", 8),
+            StaticFieldSpec::int("S_IXOTH", 1),
+            StaticFieldSpec::int("S_IXUSR", 64),
             StaticFieldSpec::int("O_RDONLY", 0),
             StaticFieldSpec::int("O_WRONLY", 1),
             StaticFieldSpec::int("O_RDWR", 2),
@@ -121,21 +158,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         methods!["errnoName" "(I)Ljava/lang/String;" => |call| error_text(call, 0, |(name, _)| name)],
     ),
-    // cite: libcore FileChannelImpl.java#open
-    plain_class(
-        "Lsun/nio/ch/FileChannelImpl;",
-        ACC_PUBLIC,
-        &[],
-        methods![
-            "open" "(Ljava/io/FileDescriptor;Ljava/lang/String;ZZLjava/lang/Object;)Ljava/nio/channels/FileChannel;" => open_channel,
-            "open" "(Ljava/io/FileDescriptor;Ljava/lang/String;ZZZLjava/lang/Object;)Ljava/nio/channels/FileChannel;" => open_channel,
-        ],
-    ),
 ];
 
 // cite: libcore FileDescriptor.java#sync, isSocket
 // cite: libcore FileInputStream.java#initIDs, skip0, available0
 // cite: libcore FileOutputStream.java#initIDs
+// cite: libcore UnixCopyFile.java#transfer
 pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
     (
         "Ljava/io/FileDescriptor;",
@@ -156,13 +184,50 @@ pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
         "Ljava/io/FileOutputStream;",
         methods!["initIDs" "()V" => |_| Ok(Some(DexExecutionResult::Void))],
     ),
+    (
+        "Lsun/nio/fs/UnixCopyFile;",
+        methods!["transfer" "(IIJ)V" => transfer],
+    ),
 ];
+
+fn transfer(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([DexValue::Int(to), DexValue::Int(from), ..]) = call.args() else {
+        return Ok(None);
+    };
+    let (to, from) = (numbered_key(*to), numbered_key(*from));
+    let mut resources = call.resources_mut();
+    let (Some(mut source), true) = (
+        resources.open_files.remove(&from),
+        resources.open_files.contains_key(&to),
+    ) else {
+        drop(resources);
+        return Ok(Some(not_open(call, "transfer")));
+    };
+    let mut copied = Ok(());
+    let mut chunk = vec![0u8; 64 * 1024];
+    while copied.is_ok() {
+        copied = match source.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => match resources.open_files.get_mut(&to) {
+                Some(target) => target.write_all(&chunk[..count]),
+                None => break,
+            },
+            Err(error) => Err(error),
+        };
+    }
+    resources.open_files.insert(from, source);
+    drop(resources);
+    Ok(Some(match copied {
+        Ok(()) => DexExecutionResult::Void,
+        Err(error) => failed(call, "transfer", &error),
+    }))
+}
 
 fn sync_descriptor(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(descriptor) = call.arg(0) else {
         return Ok(None);
     };
-    let key = call.value_identity_key(descriptor);
+    let key = file_key(call, descriptor);
     let synced = call
         .resources_mut()
         .open_files
@@ -190,7 +255,7 @@ fn on_stream_file(
     let Some(descriptor) = call.read_field(stream, &field) else {
         return Ok(None);
     };
-    let key = call.value_identity_key(&descriptor);
+    let key = file_key(call, &descriptor);
     let outcome = call.resources_mut().open_files.get_mut(&key).map(run);
     Ok(Some(match outcome {
         Some(Ok(result)) => result,
@@ -223,6 +288,33 @@ fn available_in_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
     })
 }
 
+pub(crate) fn numbered_key(number: i32) -> String {
+    format!("fd:{number}")
+}
+
+fn number_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: FILE_DESCRIPTOR.to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "descriptor".to_owned(),
+    }
+}
+
+// cite: libcore FileDescriptor.java#getInt$, setInt$
+pub(crate) fn file_key(call: &FrameworkCall<'_>, descriptor: &DexValue) -> String {
+    match call.read_field(descriptor, &number_field()) {
+        Some(DexValue::Int(number))
+            if call
+                .resources()
+                .open_files
+                .contains_key(&numbered_key(number)) =>
+        {
+            numbered_key(number)
+        }
+        _ => call.value_identity_key(descriptor),
+    }
+}
+
 fn error_text(
     call: &mut FrameworkCall<'_>,
     index: usize,
@@ -253,7 +345,7 @@ fn on_file(
     let Some(descriptor) = call.arg(index) else {
         return Ok(None);
     };
-    let key = call.value_identity_key(descriptor);
+    let key = file_key(call, descriptor);
     let outcome = call.resources_mut().open_files.get_mut(&key).map(run);
     let number = match outcome {
         Some(Ok(result)) => return Ok(Some(result)),
@@ -362,12 +454,15 @@ fn open(call: &mut FrameworkCall<'_>) -> HandlerResult {
         Err(exception) => return Ok(Some(DexExecutionResult::Throw(exception))),
     };
     let descriptor = call.alloc_object(FILE_DESCRIPTOR);
-    let key = call.value_identity_key(&descriptor);
+    let identity = call.value_identity_key(&descriptor);
     let mut resources = call.resources_mut();
+    let number = resources.take_descriptor();
     if writes {
-        resources.writable_fd_paths.insert(key.clone(), path);
+        resources.writable_fd_paths.insert(identity, path);
     }
-    resources.open_files.insert(key, file);
+    resources.open_files.insert(numbered_key(number), file);
+    drop(resources);
+    call.write_field(&descriptor, &number_field(), DexValue::Int(number));
     Ok(Some(DexExecutionResult::Value(descriptor)))
 }
 
@@ -375,10 +470,11 @@ fn close(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(descriptor) = call.arg(0) else {
         return Ok(None);
     };
-    let key = call.value_identity_key(descriptor);
+    let key = file_key(call, descriptor);
+    let identity = call.value_identity_key(descriptor);
     let mut resources = call.resources_mut();
     resources.open_files.remove(&key);
-    resources.writable_fd_paths.remove(&key);
+    resources.writable_fd_paths.remove(&identity);
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -397,7 +493,7 @@ fn read(call: &mut FrameworkCall<'_>) -> HandlerResult {
         return Ok(None);
     };
     let mut bytes = export!(bytes_in_range(call, array, *offset, *length));
-    let key = call.value_identity_key(descriptor);
+    let key = file_key(call, descriptor);
     let count = match call.resources_mut().open_files.get_mut(&key) {
         Some(file) => file.read(&mut bytes),
         None => return Ok(Some(not_open(call, "read"))),
@@ -421,7 +517,7 @@ fn write(call: &mut FrameworkCall<'_>) -> HandlerResult {
         return Ok(None);
     };
     let bytes = export!(bytes_in_range(call, array, *offset, *length));
-    let key = call.value_identity_key(descriptor);
+    let key = file_key(call, descriptor);
     let written = match call.resources_mut().open_files.get_mut(&key) {
         Some(file) => file.write_all(&bytes),
         None => return Ok(Some(not_open(call, "write"))),
@@ -498,51 +594,43 @@ fn new_status(call: &FrameworkCall<'_>, size: i64) -> HandlerResult {
     Ok(Some(DexExecutionResult::Value(result)))
 }
 
-fn open_channel(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let path = call.arg(1).and_then(|path| text_of(call, path));
-    Ok(path.map(|path| {
-        let channel = format!("Ljava/nio/channels/FileChannel;:{path}");
-        DexExecutionResult::Value(DexValue::Reference(channel.into()))
-    }))
-}
-
 impl OpenFile {
-    fn sync(&mut self) -> std::io::Result<()> {
+    pub(crate) fn sync(&mut self) -> std::io::Result<()> {
         match self {
             Self::Stored(file) => file.sync_data(),
             Self::Made(_) => Ok(()),
         }
     }
 
-    fn length(&mut self) -> std::io::Result<u64> {
+    pub(crate) fn length(&mut self) -> std::io::Result<u64> {
         match self {
             Self::Stored(file) => file.metadata().map(|metadata| metadata.len()),
             Self::Made(content) => Ok(content.get_ref().len() as u64),
         }
     }
 
-    fn set_length(&mut self, length: u64) -> std::io::Result<()> {
+    pub(crate) fn set_length(&mut self, length: u64) -> std::io::Result<()> {
         match self {
             Self::Stored(file) => file.set_len(length),
             Self::Made(_) => Err(std::io::ErrorKind::InvalidInput.into()),
         }
     }
 
-    fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+    pub(crate) fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Self::Stored(file) => file.read(bytes),
             Self::Made(content) => content.read(bytes),
         }
     }
 
-    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+    pub(crate) fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         match self {
             Self::Stored(file) => file.write_all(bytes),
             Self::Made(_) => Err(std::io::ErrorKind::PermissionDenied.into()),
         }
     }
 
-    fn seek(&mut self, target: SeekFrom) -> std::io::Result<u64> {
+    pub(crate) fn seek(&mut self, target: SeekFrom) -> std::io::Result<u64> {
         match self {
             Self::Stored(file) => file.seek(target),
             Self::Made(content) => content.seek(target),

@@ -155,6 +155,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Thread;",
                 handler: thread_current_thread,
             },
+            // cite: libcore Thread.java#blockedOn
+            MethodSpec {
+                name: "blockedOn",
+                proto: "(Lsun/nio/ch/Interruptible;)V",
+                handler: |_| Ok(Some(DexExecutionResult::Void)),
+            },
             // cite: libcore Thread.java#interrupted, isInterrupted, interrupt
             MethodSpec {
                 name: "interrupted",

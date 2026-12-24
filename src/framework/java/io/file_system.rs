@@ -2,7 +2,6 @@ use crate::capability_fs::MetadataKind;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::external_storage::ExternalStorageAccess;
 use crate::framework::java::io::impls::{file_path_from_value, guest_io_error_detail};
-use crate::framework::java::io::nio_path::path_of_file;
 use crate::framework::java::net::errors;
 use crate::framework::javax::net::ssl::values::string_value;
 use crate::framework::{methods, FrameworkCall, HandlerResult, MethodSpec};
@@ -12,14 +11,6 @@ const IO_EXCEPTION: &str = "Ljava/io/IOException;";
 const LONGEST_NAME: i64 = 255;
 
 pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
-    // cite: libcore File.java#toPath
-    (
-        "Ljava/io/File;",
-        methods!["toPath" "()Ljava/nio/file/Path;" => |call| {
-            let path = call.arg(0).and_then(|file| path_of_file(call.vm(), file));
-            Ok(path.map(DexExecutionResult::Value))
-        }],
-    ),
     // cite: libcore UnixFileSystem_md.c#canonicalize0, getBooleanAttributes0, getLastModifiedTime0, setPermission0, createFileExclusively0, list0, createDirectory0, setLastModifiedTime0, setReadOnly0, getSpace0, getNameMax0, initIDs
     (
         "Ljava/io/UnixFileSystem;",

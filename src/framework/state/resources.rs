@@ -1,8 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::binary_xml::XmlEvent;
 use crate::resource_table::ResourcePrimitive;
+
+const FIRST_DESCRIPTOR: i32 = 3;
 
 pub(crate) struct ResourcesState {
     pub(crate) themes: HashMap<String, RuntimeTheme>,
@@ -13,11 +15,18 @@ pub(crate) struct ResourcesState {
     pub(crate) file_descriptors: HashMap<String, AssetFdState>,
     pub(crate) writable_fd_paths: HashMap<String, String>,
     pub(crate) open_files: HashMap<String, OpenFile>,
+    pub(crate) next_descriptor: i32,
+    pub(crate) open_directories: HashMap<i32, VecDeque<String>>,
     pub(crate) current_ui_mode: Option<i32>,
     pub(crate) explicit_ui_mode_override: bool,
 }
 
 impl ResourcesState {
+    pub(crate) fn take_descriptor(&mut self) -> i32 {
+        self.next_descriptor += 1;
+        self.next_descriptor - 1
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             themes: HashMap::new(),
@@ -28,6 +37,8 @@ impl ResourcesState {
             file_descriptors: HashMap::new(),
             writable_fd_paths: HashMap::new(),
             open_files: HashMap::new(),
+            next_descriptor: FIRST_DESCRIPTOR,
+            open_directories: HashMap::new(),
             current_ui_mode: None,
             explicit_ui_mode_override: false,
         }
