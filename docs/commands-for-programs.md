@@ -1,0 +1,135 @@
+# Commands for other programs
+
+[Back to README](../README.md) · [Use Aesop Fenestra](usage.md)
+
+This page is for a program that starts Aesop Fenestra and reads its answers. [Roda](https://github.com/Erlbon/Roda) is one.
+
+> [!WARNING]
+> `uninstall` and `clear-data` delete the app's data at once and don't ask first. Your program must ask the user.
+> Only `uninstall --keep-data` keeps the data.
+
+## Apps
+
+A global `--prefix <dir>` goes before the command and wins over
+`AESOP_FENESTRA_PREFIX`:
+
+```sh
+aesopfenestra --prefix "C:\Roda\Android" launch org.example.app
+```
+
+```sh
+aesopfenestra version --json
+aesopfenestra list --json
+aesopfenestra inspect --json /path/to/app.apk
+aesopfenestra icon org.example.app out.png --size 192
+aesopfenestra launch --size phone|large|tablet|fullscreen org.example.app
+aesopfenestra launch --fullscreen org.example.app
+aesopfenestra launch --docked 0,32,367,754 org.example.app
+aesopfenestra uninstall --keep-data org.example.app
+aesopfenestra clear-data org.example.app
+aesopfenestra clear-cache org.example.app
+```
+
+- `version --json` prints `{"version", "features"}`; the feature words are
+  `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
+  `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen`,
+  `error-file`, `fdroid` (all six `fdroid` commands below are there) and
+  `docked`.
+- `list --json` and `inspect --json` give `package`, `label` (the app's own
+  name as text, else the package), `version_name`, `version_code`,
+  `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
+  app's data folders, cache included). `inspect` adds `signer_sha256` (the
+  SHA-256 of the signing certificate, as read from the APK's v3.1, v3, v2 or
+  v1 signature) and `signer_scheme`. The signature is read, not verified.
+- `icon` writes the launcher icon as PNG. Adaptive icons are drawn as a circle
+  from their background and foreground layers; a legacy PNG or WebP icon is
+  scaled. Vector layers support solid fills, strokes, groups and clip paths;
+  gradient paths and framework icon resources are not drawn.
+- `launch --size` sets the logical display of this run: `phone` is 420x760,
+  `large` 480x900, `tablet` 800x1280.
+- `launch --size fullscreen` (or `--fullscreen` alone) uses the landscape TV
+  display, 960x540, and opens the window full screen. `--fullscreen` next to a
+  named size keeps that size. The app window, nav bar included, is scaled
+  evenly to fit the monitor and centred on black. `F11` or the button at the
+  right of the nav bar switches between windowed and full screen at any time;
+  the app's own display size does not change, only how it is shown. A maximised
+  window is scaled the same way, and on Windows a window that is taller or wider
+  than the free part of the screen opens smaller, in the same proportions. A
+  scaled window does not use the direct-GPU present path, and the screenshot
+  flash is skipped.
+- `launch --docked x,y,width,height` opens the window for a program that shows
+  it inside its own window: no title bar, no taskbar button, not made the active
+  window, its inner size width by height at x,y on the virtual screen, in
+  device pixels (x and y may be negative; width and height above 0). The app
+  window is scaled evenly into that size and centred on black, as when
+  maximised. The program that docks it moves and sizes it from outside after
+  that. The nav bar has no full-screen button while the window is docked. On
+  Windows, the window message registered as `AesopFenestra.Undock` (posted to the
+  window) gives the window its title bar, its taskbar button, its own size and
+  its full-screen button back, and ends the docked state.
+- `launch --error-file <path>` writes the error to that file when the app cannot
+  start or stops on an error, for a program that starts apps without a console.
+- The window title is the app's label and its icon is the app's icon. The
+  process gets the Windows app identity `Roda.Android.<package>`.
+- Installing an APK over a package signed by a different certificate is
+  refused, with both certificate digests in the message.
+- `uninstall --keep-data` removes the app but leaves its `data` and
+  `data_de` folders, which a later install of the same package picks up.
+- `aesopfenestraw.exe` is the same program built for the Windows GUI subsystem
+  (no console window), for shortcuts.
+
+## F-Droid
+
+`aesopfenestra fdroid` searches F-Droid's list of apps and installs from it.
+The list is downloaded once with `refresh` and kept under the prefix in
+`fdroid/`; `search`, `info` and `updates` read that copy and never use the
+network. Only `refresh`, `get` and `images` talk to f-droid.org, so a caller can
+ask the user before it runs one of them.
+
+```sh
+aesopfenestra fdroid refresh
+aesopfenestra fdroid search [words] [--locale nb-NO] [--limit 50] [--offset 0]
+aesopfenestra fdroid info org.example.app [--locale nb-NO]
+aesopfenestra fdroid updates [--locale nb-NO]
+aesopfenestra fdroid get org.example.app [--version-code 12]
+aesopfenestra fdroid images org.example.app org.example.other [--screenshots] [--locale nb-NO]
+```
+
+- Every command answers with JSON. The first line of stdout is the whole
+  answer; read only that line. A failure prints
+  `{"error":{"code","message"}}` on stdout and exits with status 1, and the
+  last line on stderr is `error: <message>`.
+- The error `code` is one of: `offline`, `server`, `gone`, `truncated`,
+  `index_signature`, `index_rollback`, `index_stale`, `index_format`,
+  `hash_mismatch`, `apk_mismatch`, `signer_mismatch`, `not_found`,
+  `incompatible`, `downgrade`, `no_launcher`, `no_index`, `busy`, `disk`,
+  `install_failed` and `usage`.
+- `refresh`, `get` and `images` print progress on stderr, one JSON line each,
+  at most ten a second: `{"progress":"download","done":1,"total":9}`. The
+  steps are `download`, `check`, `store` and `install`. `get` is safe to stop
+  until its `install` line; after it, the app is being written.
+- The list is verified against F-Droid's signing key before it is used. A
+  second `refresh`, `get` or `images` while one runs gets `busy`.
+- `search` and `info` give the local path of the icon (`icon`) and of each
+  screenshot (`path`) once `images` has stored it, otherwise `null`.
+- `get` picks the newest stable version that fits this Android level and the
+  installed app's signing key, or the version in `--version-code`. It refuses
+  before downloading when the version is blocked (`incompatible`, or
+  `signer_mismatch` when the installed app's key is not one F-Droid lists for
+  that version), older than the installed one (`downgrade`) or the list is too
+  old (`index_stale`). The downloaded file must match the list's size and
+  SHA-256, be the package and version code asked for, be signed by a key the
+  list names and by the installed app's key, and have one launch activity.
+  Only then is it installed; if any check fails the installed app is not
+  touched, and the downloaded file is deleted either way. An update keeps the
+  app's data. The answer is `package`, `label`, `version_name`,
+  `version_code`, `updated_from` (the version code that was installed, else
+  `null`), `changed` (false when the same version code was installed again),
+  `signer_sha256` and `google_services` (`none_found` or `possible`).
+- `images` takes one or more packages and answers
+  `{"images":[{"package","kind","id","path"}],"failed":[]}`. `kind` is `icon`
+  or `screenshot` and `id` is the picture's SHA-256. A picture that cannot be
+  fetched or fails its hash goes in `failed` as
+  `{"package","kind","id","error":{"code","message"}}` and the others still
+  come through; a package F-Droid does not list is there with `kind` and `id`
+  `null`. Pictures already stored are not downloaded again.
