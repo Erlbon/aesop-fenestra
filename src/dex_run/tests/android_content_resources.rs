@@ -3209,6 +3209,80 @@ fn builtin_resources_get_string_and_text_resolve_loaded_resource_table() {
     );
 }
 
+// cite: frameworks-base Resources.java#getString
+// cite: libcore String.java#format
+// cite: libcore Formatter.java#printString
+#[test]
+fn formatted_strings_use_the_text_of_the_apps_own_objects() {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    let duration = TestClass {
+        descriptor: "Ltest/Duration;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "toString",
+            return_type: "Ljava/lang/String;",
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: vec![Op::ConstString(0, "15m"), Op::ReturnObject(0)],
+        }],
+    };
+    let format = "%1$s / %2$s";
+    let program = DexProgram::with_resource_context(
+        vec![crate::dex::parse_dex_file("duration.dex", build_dex(&duration)).expect("dex")],
+        None,
+        None,
+        None,
+        None,
+        Some(minimal_test_resource_table("string", "durations", format)),
+    );
+    let arguments = program.allocate_filled_array(
+        "[Ljava/lang/Object;".to_owned(),
+        vec![
+            program.allocate_object("Ltest/Duration;".to_owned()),
+            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:5")),
+        ],
+    );
+    let expected = Some(DexExecutionResult::Value(DexValue::String(
+        std::rc::Rc::from("15m / 5"),
+    )));
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Landroid/content/res/Resources;",
+                "getString",
+                "Ljava/lang/String;",
+                &["I", "[Ljava/lang/Object;"],
+            ),
+            Some(&test_invocation(vec![
+                DexValue::Reference(std::rc::Rc::from(
+                    "Landroid/content/res/Resources;.bootstrap",
+                )),
+                DexValue::Int(0x7f01_0000),
+                arguments.clone(),
+            ])),
+        ),
+        expected
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &test_method(
+                "Ljava/lang/String;",
+                "format",
+                "Ljava/lang/String;",
+                &["Ljava/lang/String;", "[Ljava/lang/Object;"],
+            ),
+            Some(&test_invocation(vec![
+                DexValue::String(std::rc::Rc::from(format)),
+                arguments,
+            ])),
+        ),
+        expected
+    );
+}
+
 // cite: frameworks-base Context.java#getColor, getDrawable
 // cite: frameworks-base Resources.java#getColor, NotFoundException
 #[test]

@@ -1325,8 +1325,9 @@ fn remote(name: &str, content: &[u8]) -> Value {
 #[test]
 fn images_stores_what_matches_its_hash_and_reports_the_rest_without_failing_the_batch() {
     let (icon, first, second) = (b"icon-bytes", b"shot-one", b"shot-two");
+    let icon_name = "/org.example.app/en-US/icon_75b2-NEz_4JckMR3sNK1Qk0mXv9fTtYcWl8uGh7pBoE=.png";
     let mut app = package("App", 1);
-    app["metadata"]["icon"] = json!({ "en-US": remote("/org.example.app/en-US/icon.png", icon) });
+    app["metadata"]["icon"] = json!({ "en-US": remote(icon_name, icon) });
     app["metadata"]["screenshots"] = json!({ "phone": { "en-US": [
         remote("/org.example.app/en-US/phoneScreenshots/1.png", first),
         remote("/org.example.app/en-US/phoneScreenshots/2.png", second),
@@ -1334,7 +1335,7 @@ fn images_stores_what_matches_its_hash_and_reports_the_rest_without_failing_the_
     let folder = TestFolder::with_apps(json!({ APP: app }));
     let repo = Repo {
         files: HashMap::from([
-            ("/org.example.app/en-US/icon.png".to_owned(), icon.to_vec()),
+            (icon_name.to_owned(), icon.to_vec()),
             (
                 "/org.example.app/en-US/phoneScreenshots/1.png".to_owned(),
                 first.to_vec(),

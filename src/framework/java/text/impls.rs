@@ -2887,22 +2887,44 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), values))
     }
 
-    pub(crate) fn string_format(&self, invocation: &DexInvocation) -> Option<String> {
+    pub(crate) fn string_format(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<Option<String>> {
         let (format, argument_array) = match invocation.arguments.as_slice() {
             [DexValue::String(format), arguments] => (format, arguments),
             [locale, DexValue::String(format), arguments] => {
                 match locale {
                     DexValue::Null => {}
                     value if dex_value_is_object_like(value) => {}
-                    _ => return None,
+                    _ => return Ok(None),
                 }
                 (format, arguments)
             }
-            _ => return None,
+            _ => return Ok(None),
         };
-        let values = self.array_to_vec(argument_array)?;
+        let values = self.format_arguments(argument_array, depth)?;
 
-        format_java_string(format, &values)
+        Ok(values.and_then(|values| format_java_string(format, &values)))
+    }
+
+    // cite: libcore Formatter.java#printString
+    pub(crate) fn format_arguments(
+        &self,
+        array: &DexValue,
+        depth: usize,
+    ) -> Result<Option<Vec<DexValue>>> {
+        let Some(mut values) = self.array_to_vec(array) else {
+            return Ok(None);
+        };
+        for value in &mut values {
+            if dex_value_is_object_like(value) && format_string_argument(value).is_none() {
+                let text = self.string_value_of_object(value, depth)?;
+                *value = DexValue::String(std::rc::Rc::from(text));
+            }
+        }
+        Ok(Some(values))
     }
 
     pub(crate) fn initialize_string_builder(&self, invocation: &DexInvocation) -> Option<()> {

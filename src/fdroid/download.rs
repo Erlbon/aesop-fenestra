@@ -46,7 +46,7 @@ fn is_plain_path(name: &str) -> bool {
                 && !part.starts_with('.')
                 && part
                     .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-=".contains(&byte))
         })
     })
 }
