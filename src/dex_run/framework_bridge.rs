@@ -2,6 +2,7 @@ use crate::config::DisplaySize;
 use crate::dex::{DexFieldId, DexMethodId};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::choreographer::VsyncCallbackFrame;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
 use std::rc::Rc;
 
@@ -573,7 +574,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 true
             }
             super::vm_heap::RuntimeArray::Object { .. } => arr.sort_int_range(from..to),
-            super::vm_heap::RuntimeArray::Long(_) => false,
+            super::vm_heap::RuntimeArray::Long(slice) => {
+                slice[from..to].sort_unstable();
+                true
+            }
         }
     }
 
@@ -755,6 +759,18 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn vm_remove_choreographer_frame_callback(&self, callback: &DexValue) {
         self.runtime.remove_choreographer_frame_callback(callback);
+    }
+
+    fn vm_post_choreographer_vsync_callback(&self, callback: DexValue) {
+        self.runtime.post_choreographer_vsync_callback(callback);
+    }
+
+    fn vm_remove_choreographer_vsync_callback(&self, callback: &DexValue) {
+        self.runtime.remove_choreographer_vsync_callback(callback);
+    }
+
+    fn vsync_callback_frame(&self) -> Option<VsyncCallbackFrame> {
+        self.runtime.vm.borrow().vsync_callback_frame
     }
 
     fn post_choreographer_runnable_callback(

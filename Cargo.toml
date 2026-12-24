@@ -71,6 +71,7 @@ default = ["jit", "gpu", "audio", "media-ffmpeg"]
 audio-decode = ["dep:symphonia"]
 audio = ["dep:cpal", "audio-decode"]
 media-ffmpeg = []
+media-video = ["media-ffmpeg"]
 gpu = ["dep:wgpu"]
 jit = [
     "dep:cranelift-jit",

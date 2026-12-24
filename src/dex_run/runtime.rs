@@ -6,6 +6,7 @@ use crate::dex::{DexFieldId, DexMethodId};
 use crate::dex_interpreter::{DexInvocation, DexParkedExecution, DexValue};
 
 pub(in crate::dex_run) use super::vm_heap::*;
+use crate::framework::android::view::choreographer::VsyncCallbackFrame;
 use crate::framework::helpers::map_identity_key;
 pub(crate) use crate::framework::state::*;
 
@@ -175,6 +176,9 @@ pub(crate) struct VmState {
     pub(crate) handler_loopers: HashMap<String, DexValue>,
     pub(crate) handler_posts: Vec<HandlerPost>,
     pub(crate) choreographer_frame_callbacks: Vec<DexValue>,
+    pub(crate) choreographer_vsync_callbacks: Vec<DexValue>,
+    frame_waited_behind_messages: bool,
+    pub(crate) vsync_callback_frame: Option<VsyncCallbackFrame>,
     pub(crate) choreographer_delayed_frame_callbacks: Vec<ChoreographerFrameCallback>,
     pub(crate) choreographer_runnable_callbacks: Vec<ChoreographerRunnableCallback>,
     pub(crate) parked_threads: HashMap<String, DexParkedExecution>,
@@ -205,6 +209,9 @@ impl VmState {
             handler_loopers: HashMap::new(),
             handler_posts: Vec::new(),
             choreographer_frame_callbacks: Vec::new(),
+            choreographer_vsync_callbacks: Vec::new(),
+            frame_waited_behind_messages: false,
+            vsync_callback_frame: None,
             choreographer_delayed_frame_callbacks: Vec::new(),
             choreographer_runnable_callbacks: Vec::new(),
             parked_threads: HashMap::new(),
@@ -285,31 +292,32 @@ impl DexRuntimeState {
         vm.handler_posts = immediate_handler_posts;
         let thread_resumes = take_limited(&mut vm.thread_resumes, remaining);
         remaining = remaining.saturating_sub(thread_resumes.len());
-        let choreographer_callbacks = if include_frame_callbacks
-            && tasks.is_empty()
-            && handler_posts.is_empty()
-            && thread_resumes.is_empty()
-        {
+        // cite: frameworks-base Choreographer.java#FrameDisplayEventReceiver, onVsync, scheduleVsyncLocked
+        let queue_is_empty =
+            tasks.is_empty() && handler_posts.is_empty() && thread_resumes.is_empty();
+        let limited = max_work_items.is_some();
+        let frame_waited = limited && vm.frame_waited_behind_messages;
+        let run_frame = include_frame_callbacks && (queue_is_empty || frame_waited);
+        if include_frame_callbacks {
+            vm.frame_waited_behind_messages = limited && !run_frame;
+        }
+        if run_frame && !queue_is_empty {
+            remaining = usize::MAX;
+        }
+        let include_frame_callbacks = run_frame;
+        let choreographer_callbacks = if include_frame_callbacks {
             vm.take_due_choreographer_runnable_callbacks(remaining)
         } else {
             Vec::new()
         };
         remaining = remaining.saturating_sub(choreographer_callbacks.len());
-        let delayed_frame_callbacks = if include_frame_callbacks
-            && tasks.is_empty()
-            && handler_posts.is_empty()
-            && thread_resumes.is_empty()
-        {
+        let delayed_frame_callbacks = if include_frame_callbacks {
             vm.take_due_choreographer_frame_callbacks(remaining)
         } else {
             Vec::new()
         };
         remaining = remaining.saturating_sub(delayed_frame_callbacks.len());
-        let frame_callbacks = if include_frame_callbacks
-            && tasks.is_empty()
-            && handler_posts.is_empty()
-            && thread_resumes.is_empty()
-        {
+        let frame_callbacks = if include_frame_callbacks {
             let mut callbacks = delayed_frame_callbacks;
             callbacks.extend(take_limited(
                 &mut vm.choreographer_frame_callbacks,
@@ -319,12 +327,19 @@ impl DexRuntimeState {
         } else {
             Vec::new()
         };
+        remaining = remaining.saturating_sub(frame_callbacks.len());
+        let vsync_callbacks = if include_frame_callbacks {
+            take_limited(&mut vm.choreographer_vsync_callbacks, remaining)
+        } else {
+            Vec::new()
+        };
 
         MainThreadWork {
             tasks,
             handler_posts,
             choreographer_callbacks,
             frame_callbacks,
+            vsync_callbacks,
             thread_resumes,
         }
     }
@@ -649,6 +664,30 @@ impl DexRuntimeState {
             .retain(|registered| map_identity_key(&registered.callback) != callback_key);
     }
 
+    pub(in crate::dex_run) fn post_choreographer_vsync_callback(&self, callback: DexValue) {
+        self.vm
+            .borrow_mut()
+            .choreographer_vsync_callbacks
+            .push(callback);
+    }
+
+    pub(in crate::dex_run) fn remove_choreographer_vsync_callback(&self, callback: &DexValue) {
+        let callback_key = map_identity_key(callback);
+        self.vm
+            .borrow_mut()
+            .choreographer_vsync_callbacks
+            .retain(|registered| map_identity_key(registered) != callback_key);
+    }
+
+    pub(super) fn set_vsync_callback_frame(&self, frame_time_nanos: Option<i64>) {
+        let mut vm = self.vm.borrow_mut();
+        let frame_interval_nanos = vm.frame_interval_nanos;
+        vm.vsync_callback_frame = frame_time_nanos.map(|frame_time_nanos| VsyncCallbackFrame {
+            frame_time_nanos,
+            frame_interval_nanos,
+        });
+    }
+
     pub(super) fn post_choreographer_runnable_callback(
         &self,
         callback_type: i32,
@@ -719,6 +758,26 @@ impl DexRuntimeState {
         self.framework.gles.borrow().has_active_continuous_surface()
     }
 
+    pub(super) fn awaits_video_decoder(&self) -> bool {
+        self.framework
+            .audio
+            .borrow()
+            .media_codecs
+            .values()
+            .any(|codec| codec.awaits_video_worker())
+    }
+
+    pub(super) fn has_video_work(&self) -> bool {
+        let frames_wait = self
+            .framework
+            .gles
+            .borrow()
+            .video_layers
+            .values()
+            .any(|layer| layer.has_waiting_frames());
+        frames_wait || self.awaits_video_decoder()
+    }
+
     // cite: libcore LockSupport.java#park, unpark
     pub(super) fn take_thread_resumes(&self) -> Vec<ThreadResume> {
         std::mem::take(&mut self.vm.borrow_mut().thread_resumes)
@@ -767,6 +826,7 @@ impl DexRuntimeState {
             || !vm.main_thread_tasks.is_empty()
             || !vm.thread_resumes.is_empty()
             || !vm.choreographer_frame_callbacks.is_empty()
+            || !vm.choreographer_vsync_callbacks.is_empty()
             || vm.has_due_choreographer_frame_work()
         {
             return Some(0);
@@ -774,7 +834,8 @@ impl DexRuntimeState {
 
         let frame_interval = vm.frame_interval_millis_ceil();
         let now = vm.main_thread_uptime_millis;
-        let mut earliest: Option<i64> = has_gl_surface.then_some(frame_interval);
+        let mut earliest: Option<i64> =
+            (has_gl_surface || self.has_video_work()).then_some(frame_interval);
         for post in &vm.handler_posts {
             let delay = post.due_time_millis.saturating_sub(now).max(0);
             earliest = Some(earliest.map_or(delay, |current| current.min(delay)));
@@ -834,7 +895,9 @@ impl DexRuntimeState {
             return true;
         }
         let vm = self.vm.borrow();
-        !vm.choreographer_frame_callbacks.is_empty() || vm.has_due_choreographer_frame_work()
+        !vm.choreographer_frame_callbacks.is_empty()
+            || !vm.choreographer_vsync_callbacks.is_empty()
+            || vm.has_due_choreographer_frame_work()
     }
 
     #[cfg(test)]
@@ -1125,6 +1188,7 @@ pub(crate) struct MainThreadWork {
     pub(super) handler_posts: Vec<HandlerPost>,
     pub(super) choreographer_callbacks: Vec<ChoreographerRunnableCallback>,
     pub(super) frame_callbacks: Vec<DexValue>,
+    pub(super) vsync_callbacks: Vec<DexValue>,
     pub(super) thread_resumes: Vec<ThreadResume>,
 }
 

@@ -3,9 +3,11 @@ use std::sync::Arc;
 
 use crate::audio::{shared_audio_engine, AudioCaptureStream, DecodedClip, ProbedAudioStream};
 use crate::dex_interpreter::DexValue;
+use crate::framework::android::view::surface_view::SurfaceTarget;
+use crate::framework::android::view::video_layer::VideoScaling;
 use crate::media::{
-    AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig, MediaExtractorReader,
-    MediaMuxerWriter,
+    AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig, DecodedVideoFrame,
+    MediaExtractorReader, MediaMuxerWriter, VideoCodec, VideoWorker,
 };
 
 pub(crate) const STREAM_VOICE_CALL: i32 = 0;
@@ -159,15 +161,31 @@ pub(crate) enum MediaCodecState {
     Uninitialized,
     Configured,
     Executing,
+    Flushed,
     Error,
     Released,
 }
 
-#[derive(Debug, Clone)]
 pub(crate) struct MediaCodecQueuedOutput {
     pub(crate) bytes: Vec<u8>,
     pub(crate) presentation_time_us: i64,
     pub(crate) flags: i32,
+    pub(crate) frame: Option<DecodedVideoFrame>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CodecCallback {
+    pub(crate) handler: DexValue,
+    pub(crate) callback: DexValue,
+}
+
+pub(crate) struct VideoCodecSession {
+    pub(crate) codec: VideoCodec,
+    pub(crate) csd: Vec<u8>,
+    pub(crate) target: SurfaceTarget,
+    pub(crate) worker: Option<VideoWorker>,
+    pub(crate) output_size: Option<(u32, u32)>,
+    pub(crate) held_frames: HashMap<usize, DecodedVideoFrame>,
 }
 
 pub(crate) struct MediaCodecEntry {
@@ -192,6 +210,29 @@ pub(crate) struct MediaCodecEntry {
     pub(crate) free_output_slots: VecDeque<usize>,
     pub(crate) dequeued_output_slots: HashSet<usize>,
     pub(crate) queued_outputs: VecDeque<MediaCodecQueuedOutput>,
+    pub(crate) callback: Option<CodecCallback>,
+    pub(crate) video: Option<VideoCodecSession>,
+    pub(crate) video_scaling: VideoScaling,
+}
+
+impl MediaCodecEntry {
+    pub(crate) fn awaits_video_worker(&self) -> bool {
+        let worker = self.video.as_ref().and_then(|video| video.worker.as_ref());
+        self.state == MediaCodecState::Executing
+            && worker.is_some_and(|worker| worker.has_news(!self.free_output_slots.is_empty()))
+    }
+
+    pub(crate) fn reset_buffers(&mut self) {
+        self.queued_outputs.clear();
+        self.input_eos = false;
+        self.free_input_slots = (0..self.input_buffers.len()).collect();
+        self.dequeued_input_slots.clear();
+        self.free_output_slots = (0..self.output_buffers.len()).collect();
+        self.dequeued_output_slots.clear();
+        if let Some(video) = self.video.as_mut() {
+            video.held_frames.clear();
+        }
+    }
 }
 
 pub(crate) struct MediaMuxerEntry {

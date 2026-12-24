@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::dex_interpreter::DexValue;
+use crate::framework::android::view::video_layer::VideoLayer;
 use crate::gles2::Gles2Context;
 
 pub(crate) const GLSURFACEVIEW_RENDERMODE_WHEN_DIRTY: i32 = 0;
@@ -100,6 +101,7 @@ pub(crate) fn surface_events(
 
 pub(crate) struct GlesState {
     pub(crate) surface_holders: BTreeMap<String, SurfaceHolderState>,
+    pub(crate) video_layers: BTreeMap<String, VideoLayer>,
     pub(crate) gl_surface_views: HashMap<String, GlSurfaceViewState>,
     pub(crate) active_surface_key: Option<String>,
     pub(crate) default_context: Gles2Context,
@@ -109,6 +111,7 @@ impl GlesState {
     pub(crate) fn new() -> Self {
         Self {
             surface_holders: BTreeMap::new(),
+            video_layers: BTreeMap::new(),
             gl_surface_views: HashMap::new(),
             active_surface_key: None,
             default_context: Gles2Context::new(0, 0),

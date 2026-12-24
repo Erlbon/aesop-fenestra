@@ -926,6 +926,54 @@ fn string_format_hex_masks_negative_values_to_the_argument_width() {
     );
 }
 
+// cite: libcore Formatter.java#printCharacter
+#[test]
+fn string_format_character_prints_a_boxed_character_or_code_point() {
+    let arguments = [
+        DexValue::String(std::rc::Rc::from("")),
+        DexValue::Int(1),
+        DexValue::Int(6),
+        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Character;:76")),
+        DexValue::Int(150),
+        DexValue::Int(0x1f600),
+    ];
+    assert_eq!(
+        crate::framework::java::text::impls::format_java_string("hvc1.%s%d.%X.%c%d %c", &arguments),
+        Some("hvc1.1.6.L150 \u{1f600}".to_owned())
+    );
+}
+
+// cite: libcore Formatter.java#printBoolean
+#[test]
+fn string_format_boolean_is_false_only_for_null_and_boxed_false() {
+    let program = DexProgram::new(Vec::new());
+    let boxed = |value| {
+        let value_of = test_method(
+            "Ljava/lang/Boolean;",
+            "valueOf",
+            "Ljava/lang/Boolean;",
+            &["Z"],
+        );
+        match program.invoke_builtin_method(
+            &value_of,
+            Some(&test_invocation(vec![DexValue::Int(value)])),
+        ) {
+            Some(DexExecutionResult::Value(value)) => value,
+            other => panic!("Boolean.valueOf gave {other:?}"),
+        }
+    };
+    let arguments = [
+        boxed(0),
+        boxed(1),
+        DexValue::Null,
+        DexValue::String(std::rc::Rc::from("false")),
+    ];
+    assert_eq!(
+        crate::framework::java::text::impls::format_java_string("%b %b %b %b", &arguments),
+        Some("false true false true".to_owned())
+    );
+}
+
 // cite: libcore Formatter.java#Flags, leadingSign
 #[test]
 fn string_format_plus_flag_signs_non_negative_integers() {

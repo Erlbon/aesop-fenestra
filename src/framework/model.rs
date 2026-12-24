@@ -49,6 +49,7 @@ pub struct DexViewSnapshot {
     pub view_text_cursors: Vec<DexViewTextCursor>,
     pub view_images: Vec<DexViewImage>,
     pub view_visibilities: Vec<DexViewVisibility>,
+    pub transparent_view_ids: Vec<i32>,
     pub view_enabled_states: Vec<DexViewEnabled>,
     pub click_listeners: Vec<DexViewClickListener>,
     pub declared_on_click_handlers: Vec<DexDeclaredOnClickHandler>,

@@ -3351,6 +3351,8 @@ fn system_service_runtime_descriptor(service_name: &str) -> Option<&'static str>
         "autofill" => Some("Landroid/view/autofill/AutofillManager;"),
         "clipboard" => Some("Landroid/content/ClipboardManager;"),
         "connectivity" => Some("Landroid/net/ConnectivityManager;"),
+        // cite: frameworks-base SystemServiceRegistry.java#DISPLAY_SERVICE, DisplayManager
+        "display" => Some("Landroid/hardware/display/DisplayManager;"),
         "input_method" => Some("Landroid/view/inputmethod/InputMethodManager;"),
         "jobscheduler" => Some("Landroid/app/job/JobScheduler;"),
         "layout_inflater" => Some("Landroid/view/LayoutInflater;"),
@@ -3381,6 +3383,7 @@ pub(crate) fn system_service_name_for_class(class_descriptor: &str) -> Option<&'
             Some("clipboard")
         }
         "Landroid/net/ConnectivityManager;" => Some("connectivity"),
+        "Landroid/hardware/display/DisplayManager;" => Some("display"),
         "Landroid/view/autofill/AutofillManager;" => Some("autofill"),
         "Landroid/view/inputmethod/InputMethodManager;" => Some("input_method"),
         "Landroid/app/job/JobScheduler;" => Some("jobscheduler"),

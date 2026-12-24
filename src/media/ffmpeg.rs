@@ -202,7 +202,7 @@ extern "C" {
     fn wd_audio_decoder_destroy(dec: *mut WdAudioDecoder);
 }
 
-fn read_err_buf(buf: &[c_char]) -> String {
+pub(super) fn read_err_buf(buf: &[c_char]) -> String {
     unsafe { CStr::from_ptr(buf.as_ptr()) }
         .to_string_lossy()
         .into_owned()

@@ -2,6 +2,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
+use crate::framework::java::util::iso_languages::ISO_LANGUAGES;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
@@ -126,6 +127,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "<init>",
                 proto: "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
                 handler: locale_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/String;)V",
+                handler: locale_init_language,
+            },
+            // cite: libcore Locale.java#getISOLanguages, getISO3Language
+            MethodSpec {
+                name: "getISOLanguages",
+                proto: "()[Ljava/lang/String;",
+                handler: locale_get_iso_languages,
+            },
+            MethodSpec {
+                name: "getISO3Language",
+                proto: "()Ljava/lang/String;",
+                handler: locale_get_iso3_language,
             },
             MethodSpec {
                 name: "getCountry",
@@ -757,6 +774,43 @@ fn locale_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     let receiver = receiver.clone();
     call.write_field(&receiver, &locale_tag_field(), tag);
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Locale.java#Locale
+fn locale_init_language(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, language @ DexValue::String(_)]) = call.args() else {
+        return Ok(None);
+    };
+    let (receiver, language) = (receiver.clone(), language.clone());
+    call.write_field(&receiver, &locale_tag_field(), language);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Locale.java#getISOLanguages, convertOldISOCodes
+fn locale_get_iso_languages(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let languages = ISO_LANGUAGES
+        .iter()
+        .filter(|(language, _)| !matches!(*language, "iw" | "in" | "ji"))
+        .map(|(language, _)| DexValue::String(std::rc::Rc::from(*language)))
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.vm()
+            .allocate_filled_array("[Ljava/lang/String;".to_owned(), languages),
+    )))
+}
+
+// cite: libcore Locale.java#getISO3Language
+fn locale_get_iso3_language(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some((language, _, _)) = receiver_locale_subtags(call) else {
+        return Ok(None);
+    };
+    if language.is_empty() || language.len() == 3 {
+        return Ok(Some(locale_string(language)));
+    }
+    Ok(ISO_LANGUAGES
+        .iter()
+        .find(|(two_letters, _)| *two_letters == language)
+        .map(|(_, three_letters)| locale_string((*three_letters).to_owned())))
 }
 
 fn locale_subtags(tag: &str) -> Option<(String, String, String)> {

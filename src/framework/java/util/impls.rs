@@ -5032,6 +5032,27 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
+    // cite: libcore Collections.java#max
+    pub(crate) fn collections_max_with_comparator(
+        &self,
+        collection: &DexValue,
+        comparator: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        let mut values = self
+            .collection_values_by_contract(collection, depth)?
+            .into_iter();
+        let Some(mut candidate) = values.next() else {
+            return Ok(None);
+        };
+        for next in values {
+            if self.compare_with_comparator(comparator, &next, &candidate, depth)? > 0 {
+                candidate = next;
+            }
+        }
+        Ok(Some(candidate))
+    }
+
     // cite: libcore Collections.java#sort
     pub(crate) fn collections_sort_list(
         &self,

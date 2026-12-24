@@ -1187,10 +1187,9 @@ impl dyn FrameworkVm + '_ {
 
         let is_pool_executor = match invocation.arguments.first()? {
             DexValue::Reference(executor) => {
-                executor.as_ref() == "Ljava/util/concurrent/ExecutorService;.single"
-                    || executor.as_ref() == "Ljava/util/concurrent/ExecutorService;.cached"
-                    || executor.as_ref() == "Ljava/util/concurrent/ScheduledExecutorService;.single"
-                    || executor.starts_with("Ljava/util/concurrent/ExecutorService;.fixed/")
+                executor.starts_with("Ljava/util/concurrent/ExecutorService;.")
+                    || executor
+                        .starts_with("Ljava/util/concurrent/ScheduledExecutorService;.single")
             }
             DexValue::Object(object) => {
                 let mut current = Some(object.class_descriptor.as_ref().to_owned());

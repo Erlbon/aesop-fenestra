@@ -269,11 +269,15 @@ fn default_config_attrib(attr: i32) -> Option<i32> {
     }
 }
 
-fn attrib_list_matches_default(call: &FrameworkCall<'_>, attrib_list: &DexValue) -> bool {
+pub(crate) fn attrib_list_matches_default(
+    call: &FrameworkCall<'_>,
+    attrib_list: &DexValue,
+    offset: usize,
+) -> bool {
     let Some(len) = call.vm().array_len(attrib_list) else {
         return true;
     };
-    let mut i = 0;
+    let mut i = offset;
     while i < len {
         let attr = match call.vm().array_get(attrib_list, i) {
             Some(DexValue::Int(v)) => v,
@@ -313,7 +317,7 @@ fn egl_choose_config(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     else {
         return Ok(None);
     };
-    let matched = attrib_list_matches_default(call, attrib_list);
+    let matched = attrib_list_matches_default(call, attrib_list, 0);
     let count = i32::from(matched);
     if !matches!(num_config, DexValue::Null) && call.vm().array_len(num_config).unwrap_or(0) >= 1 {
         call.vm().array_set(num_config, 0, DexValue::Int(count));

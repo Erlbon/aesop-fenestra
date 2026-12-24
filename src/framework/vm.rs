@@ -12,6 +12,7 @@ use crate::external_storage::ExternalStoragePolicy;
 use crate::guest_filesystem::{GuestFilesystem, PrivateStorageKind};
 use crate::resource_table::{ResourceFile, ResourceResolutionConfig, ResourceValue};
 
+use super::android::view::choreographer::VsyncCallbackFrame;
 use super::state::FrameworkState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +164,9 @@ pub(crate) trait FrameworkVm {
     );
     fn vm_post_choreographer_frame_callback(&self, callback: DexValue, delay_millis: i64);
     fn vm_remove_choreographer_frame_callback(&self, callback: &DexValue);
+    fn vm_post_choreographer_vsync_callback(&self, callback: DexValue);
+    fn vm_remove_choreographer_vsync_callback(&self, callback: &DexValue);
+    fn vsync_callback_frame(&self) -> Option<VsyncCallbackFrame>;
     fn post_choreographer_runnable_callback(
         &self,
         callback_type: i32,

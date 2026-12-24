@@ -1,3 +1,5 @@
+pub(crate) mod display;
+
 use std::rc::Rc;
 
 use crate::dex::DexFieldId;

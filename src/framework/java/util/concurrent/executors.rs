@@ -661,6 +661,13 @@ fn executor_service_execute(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         .map(|()| DexExecutionResult::Void))
 }
 
+fn new_pool(call: &FrameworkCall<'_>, kind: &str) -> DexExecutionResult {
+    let id = call.vm().alloc_object_id();
+    DexExecutionResult::Value(DexValue::Reference(Rc::from(format!(
+        "Ljava/util/concurrent/{kind}#{id}"
+    ))))
+}
+
 fn new_fixed_thread_pool(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(args) = call.args() else {
         return Ok(None);
@@ -676,31 +683,24 @@ fn new_fixed_thread_pool(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
             call.alloc_object("Ljava/lang/IllegalArgumentException;"),
         )));
     }
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!(
-            "Ljava/util/concurrent/ExecutorService;.fixed/{thread_count}"
-        )),
-    ))))
+    Ok(Some(new_pool(
+        call,
+        &format!("ExecutorService;.fixed/{thread_count}"),
+    )))
 }
 
-fn new_cached_thread_pool(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Ljava/util/concurrent/ExecutorService;.cached"),
-    ))))
+fn new_cached_thread_pool(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(new_pool(call, "ExecutorService;.cached")))
 }
 
-fn new_single_thread_executor(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Ljava/util/concurrent/ExecutorService;.single"),
-    ))))
+fn new_single_thread_executor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(new_pool(call, "ExecutorService;.single")))
 }
 
 fn new_single_thread_scheduled_executor(
-    _call: &mut FrameworkCall<'_>,
+    call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.single"),
-    ))))
+    Ok(Some(new_pool(call, "ScheduledExecutorService;.single")))
 }
 
 // cite: libcore Executors.java#newScheduledThreadPool
@@ -720,11 +720,10 @@ fn new_scheduled_thread_pool(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
             call.alloc_object("Ljava/lang/IllegalArgumentException;"),
         )));
     }
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!(
-            "Ljava/util/concurrent/ScheduledExecutorService;.scheduled/{core_pool_size}"
-        )),
-    ))))
+    Ok(Some(new_pool(
+        call,
+        &format!("ScheduledExecutorService;.scheduled/{core_pool_size}"),
+    )))
 }
 
 // cite: libcore Executors.java#unconfigurableExecutorService, DelegatedExecutorService

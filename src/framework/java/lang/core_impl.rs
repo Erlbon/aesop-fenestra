@@ -788,9 +788,14 @@ impl dyn FrameworkVm + '_ {
         if invocation.arguments.len() != 1 || !dex_value_is_object_like(&invocation.arguments[0]) {
             return None;
         }
+        eprint!("{}", self.throwable_stack_text(&invocation.arguments[0])?);
+        Some(())
+    }
 
-        // cite: libcore Throwable.java#printStackTrace, toString
-        let mut current = invocation.arguments[0].clone();
+    // cite: libcore Throwable.java#printStackTrace, toString
+    pub(crate) fn throwable_stack_text(&self, throwable: &DexValue) -> Option<String> {
+        let mut text = String::new();
+        let mut current = throwable.clone();
         let mut printed = 0;
         while dex_value_is_object_like(&current) {
             let class_descriptor = match &current {
@@ -807,11 +812,11 @@ impl dyn FrameworkVm + '_ {
                 Some(DexValue::String(message)) => format!("{class_name}: {message}"),
                 _ => class_name,
             };
-            if printed == 0 {
-                eprintln!("{header}");
-            } else {
-                eprintln!("Caused by: {header}");
+            if printed > 0 {
+                text.push_str("Caused by: ");
             }
+            text.push_str(&header);
+            text.push('\n');
 
             printed += 1;
             if printed > 8 {
@@ -822,7 +827,7 @@ impl dyn FrameworkVm + '_ {
                 .unwrap_or(DexValue::Null);
         }
 
-        Some(())
+        Some(text)
     }
 
     pub(crate) fn throwable_init_cause(&self, invocation: &DexInvocation) -> Option<DexValue> {

@@ -3208,6 +3208,26 @@ impl dyn FrameworkVm + '_ {
         Some(builder)
     }
 
+    pub(crate) fn append_string_builder_double(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<DexValue> {
+        let [builder, DexValue::Long(bits), ..] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        let value = crate::framework::java::math::impls::java_double_to_string(f64::from_bits(
+            *bits as u64,
+        ))?;
+        self.framework()
+            .text
+            .borrow_mut()
+            .string_builder_values
+            .entry_or_default_value(builder)
+            .push_str(&value);
+
+        Some(builder.clone())
+    }
+
     pub(crate) fn insert_string_builder_char(
         &self,
         invocation: &DexInvocation,
@@ -3784,6 +3804,19 @@ pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option
             }
             'x' => format!("{:x}", unsigned_integer_argument(argument)?),
             'X' => format!("{:X}", unsigned_integer_argument(argument)?),
+            // cite: libcore Formatter.java#printBoolean
+            'b' => match argument {
+                DexValue::Null | DexValue::Int(0) => "false".to_owned(),
+                DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Boolean;") => {
+                    boxed_reference_display_value(reference)?
+                }
+                _ => "true".to_owned(),
+            },
+            // cite: libcore Formatter.java#printCharacter
+            'c' => u32::try_from(format_integer_argument(argument)?)
+                .ok()
+                .and_then(char::from_u32)?
+                .to_string(),
             'f' => {
                 let value = format_float_argument(argument)?;
                 let digits = precision.unwrap_or(6);

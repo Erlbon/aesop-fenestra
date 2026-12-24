@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::map_identity_key;
 use crate::framework::state::SurfaceHolderState;
+use crate::framework::vm::FrameworkVm;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -153,6 +155,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base Surface.java#Surface, nativeCreateFromSurfaceTexture
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/graphics/SurfaceTexture;)V",
+                handler: surface_from_texture,
+            },
             MethodSpec {
                 name: "isValid",
                 proto: "()Z",
@@ -173,7 +181,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
+fn surface_from_texture(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if matches!(call.arg(1), Some(DexValue::Null | DexValue::Int(0))) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
 const HOLDER_PREFIX: &str = "Landroid/view/SurfaceHolder;:";
+const SURFACE_PREFIX: &str = "Landroid/view/Surface;:";
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
@@ -267,8 +285,37 @@ fn get_surface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         .map(|v| call.value_identity_key(v))
         .unwrap_or_default();
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!("Landroid/view/Surface;:{key}")),
+        Rc::from(format!("{SURFACE_PREFIX}{key}")),
     ))))
+}
+
+pub(crate) enum SurfaceTarget {
+    View(String),
+    Texture,
+}
+
+pub(crate) fn surface_target(vm: &dyn FrameworkVm, surface: &DexValue) -> Option<SurfaceTarget> {
+    match surface {
+        DexValue::Object(_) if vm.value_matches_type(surface, "Landroid/view/Surface;") => {
+            Some(SurfaceTarget::Texture)
+        }
+        _ => view_key_of_surface(vm, surface).map(SurfaceTarget::View),
+    }
+}
+
+fn view_key_of_surface(vm: &dyn FrameworkVm, surface: &DexValue) -> Option<String> {
+    let DexValue::Reference(reference) = surface else {
+        return None;
+    };
+    let holder = reference.strip_prefix(SURFACE_PREFIX)?;
+    let gles = vm.framework().gles.borrow();
+    gles.surface_holders
+        .keys()
+        .find(|key| {
+            let known = DexValue::Reference(Rc::from(format!("{HOLDER_PREFIX}{key}")));
+            map_identity_key(&known) == holder
+        })
+        .cloned()
 }
 
 fn get_surface_frame(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

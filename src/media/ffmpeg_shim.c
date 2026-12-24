@@ -1302,3 +1302,183 @@ void wd_audio_decoder_flush_buffers(WdAudioDecoder *dec) {
         dec->swr_in_channels = 0;
     }
 }
+
+typedef struct WdVideoDecoder {
+    AVCodecContext *ctx;
+    AVPacket *pkt;
+} WdVideoDecoder;
+
+typedef struct WdVideoFrameInfo {
+    const uint8_t *planes[3];
+    int linesize[3];
+    int width;
+    int height;
+    int bit_depth;
+    int full_range;
+    int matrix;
+    int64_t pts_us;
+} WdVideoFrameInfo;
+
+static enum AVCodecID video_kind_to_id(int hevc) {
+    return hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264;
+}
+
+int wd_video_decoder_available(int hevc) {
+    return avcodec_find_decoder(video_kind_to_id(hevc)) != NULL;
+}
+
+void wd_video_decoder_destroy(WdVideoDecoder *dec) {
+    if (!dec) {
+        return;
+    }
+    av_packet_free(&dec->pkt);
+    avcodec_free_context(&dec->ctx);
+    free(dec);
+}
+
+WdVideoDecoder *wd_video_decoder_create(
+    int hevc,
+    int threads,
+    const uint8_t *csd,
+    size_t csd_len,
+    char *err_buf,
+    size_t err_cap
+) {
+    av_log_set_level(AV_LOG_ERROR);
+
+    const AVCodec *codec = avcodec_find_decoder(video_kind_to_id(hevc));
+    if (!codec) {
+        write_err(err_buf, err_cap, "video decoder not compiled into FFmpeg", 0);
+        return NULL;
+    }
+    if (csd_len > (size_t)(INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)) {
+        write_err(err_buf, err_cap, "decoder extradata exceeds maximum size", 0);
+        return NULL;
+    }
+
+    WdVideoDecoder *dec = (WdVideoDecoder *)calloc(1, sizeof(WdVideoDecoder));
+    if (!dec) {
+        write_err(err_buf, err_cap, "out of memory allocating WdVideoDecoder", 0);
+        return NULL;
+    }
+    dec->pkt = av_packet_alloc();
+    dec->ctx = avcodec_alloc_context3(codec);
+    if (!dec->pkt || !dec->ctx) {
+        write_err(err_buf, err_cap, "out of memory allocating video decoder context", 0);
+        wd_video_decoder_destroy(dec);
+        return NULL;
+    }
+    dec->ctx->pkt_timebase = (AVRational){1, 1000000};
+    dec->ctx->thread_count = threads;
+    if (csd_len > 0) {
+        dec->ctx->extradata = (uint8_t *)av_mallocz(csd_len + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (!dec->ctx->extradata) {
+            write_err(err_buf, err_cap, "out of memory allocating decoder extradata", 0);
+            wd_video_decoder_destroy(dec);
+            return NULL;
+        }
+        memcpy(dec->ctx->extradata, csd, csd_len);
+        dec->ctx->extradata_size = (int)csd_len;
+    }
+
+    int ret = avcodec_open2(dec->ctx, codec, NULL);
+    if (ret < 0) {
+        write_err(err_buf, err_cap, "avcodec_open2(video decoder) failed", ret);
+        wd_video_decoder_destroy(dec);
+        return NULL;
+    }
+    return dec;
+}
+
+int wd_video_decoder_send(
+    WdVideoDecoder *dec,
+    const uint8_t *data,
+    size_t len,
+    int64_t pts_us,
+    char *err_buf,
+    size_t err_cap
+) {
+    int ret;
+    if (!data) {
+        ret = avcodec_send_packet(dec->ctx, NULL);
+        if (ret == AVERROR_EOF) {
+            return 0;
+        }
+    } else {
+        if (len > (size_t)INT_MAX) {
+            write_err(err_buf, err_cap, "decoder input exceeds INT_MAX", 0);
+            return AVERROR(EINVAL);
+        }
+        ret = av_new_packet(dec->pkt, (int)len);
+        if (ret >= 0) {
+            memcpy(dec->pkt->data, data, len);
+            dec->pkt->pts = pts_us;
+            ret = avcodec_send_packet(dec->ctx, dec->pkt);
+            av_packet_unref(dec->pkt);
+        }
+    }
+    if (ret < 0) {
+        write_err(err_buf, err_cap, "avcodec_send_packet(video) failed", ret);
+        return ret;
+    }
+    return 0;
+}
+
+int wd_video_decoder_receive(
+    WdVideoDecoder *dec,
+    AVFrame **out_frame,
+    WdVideoFrameInfo *out,
+    char *err_buf,
+    size_t err_cap
+) {
+    *out_frame = NULL;
+    AVFrame *frame = av_frame_alloc();
+    if (!frame) {
+        write_err(err_buf, err_cap, "av_frame_alloc failed", 0);
+        return AVERROR(ENOMEM);
+    }
+    int ret = avcodec_receive_frame(dec->ctx, frame);
+    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+        av_frame_free(&frame);
+        return 0;
+    }
+    if (ret < 0) {
+        av_frame_free(&frame);
+        write_err(err_buf, err_cap, "avcodec_receive_frame(video) failed", ret);
+        return ret;
+    }
+
+    switch (frame->format) {
+        case AV_PIX_FMT_YUV420P:
+        case AV_PIX_FMT_YUVJ420P:
+            out->bit_depth = 8;
+            break;
+        case AV_PIX_FMT_YUV420P10LE:
+            out->bit_depth = 10;
+            break;
+        default:
+            av_frame_free(&frame);
+            write_err(err_buf, err_cap, "decoded video is not 4:2:0 with 8 or 10 bits", 0);
+            return AVERROR(ENOSYS);
+    }
+    for (int plane = 0; plane < 3; plane++) {
+        out->planes[plane] = frame->data[plane];
+        out->linesize[plane] = frame->linesize[plane];
+    }
+    out->width = frame->width;
+    out->height = frame->height;
+    out->full_range = frame->color_range == AVCOL_RANGE_JPEG
+        || frame->format == AV_PIX_FMT_YUVJ420P;
+    out->matrix = frame->colorspace;
+    out->pts_us = frame->best_effort_timestamp;
+    *out_frame = frame;
+    return 1;
+}
+
+void wd_video_frame_free(AVFrame *frame) {
+    av_frame_free(&frame);
+}
+
+void wd_video_decoder_flush(WdVideoDecoder *dec) {
+    avcodec_flush_buffers(dec->ctx);
+}

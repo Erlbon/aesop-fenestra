@@ -615,6 +615,7 @@ mod tests {
             view_text_cursors: Vec::new(),
             view_images: Vec::new(),
             view_visibilities: Vec::new(),
+            transparent_view_ids: Vec::new(),
             view_enabled_states: Vec::new(),
             click_listeners: Vec::new(),
             declared_on_click_handlers: Vec::new(),

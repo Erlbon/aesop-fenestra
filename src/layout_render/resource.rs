@@ -41,6 +41,12 @@ pub fn summarize_activity_layouts(
     let mut visibility_by_id = BTreeMap::new();
     let mut scrollable_view_ids = BTreeSet::new();
     let runtime_visibility_by_id = runtime_visibility_by_id(snapshot);
+    // cite: frameworks-base View.java#isVisibleToUser
+    let transparent_by_id: BTreeMap<u32, i32> = snapshot
+        .transparent_view_ids
+        .iter()
+        .filter_map(|view_id| Some((u32::try_from(*view_id).ok()?, ANDROID_VIEW_INVISIBLE)))
+        .collect();
     let runtime_enabled_by_id = runtime_enabled_by_id(snapshot);
     let runtime_texts_by_id = runtime_texts_by_id(snapshot);
 
@@ -134,6 +140,7 @@ pub fn summarize_activity_layouts(
         let mut layout_text_elements = Vec::new();
         let mut subtree_ends = BTreeMap::new();
         collect_view_visibilities(&tree, &mut visibility_by_id);
+        apply_runtime_visibility(&mut tree, &transparent_by_id);
         collect_scrollable_view_ids(&tree, false, &mut scrollable_view_ids);
         {
             let _span = trace::stat_span("perf", "layout collect text elements");
@@ -987,6 +994,10 @@ fn drawable_intrinsic_pixel_size(
     resource_id: u32,
     theme: &LayoutTheme,
 ) -> Result<Option<(u32, u32)>> {
+    // cite: frameworks-base Drawable.java#getIntrinsicWidth, getIntrinsicHeight
+    if android_framework::color_resource(resource_id).is_some() {
+        return Ok(None);
+    }
     let resource = match apk.resources()? {
         Some(table) if std::ptr::eq(table.bytes(), resources) => {
             table.resolve_file_for_config(resource_id, theme.config)?
@@ -1111,6 +1122,18 @@ fn load_drawable_resource_from_apk_inner(
         return Err(FenestraError::new(format!(
             "drawable resource 0x{resource_id:08x} exceeded container resolution depth"
         )));
+    }
+    // cite: frameworks-base ResourcesImpl.java#loadDrawable, isColorDrawable
+    if let Some(color) = android_framework::color_resource(resource_id) {
+        return Ok(LayoutDrawable {
+            resource_id,
+            path: String::new(),
+            content: crate::ui::ActivityImageContent::Shape(
+                crate::ui::ResolvedShapeDrawable::rectangle(color),
+            ),
+            tint_color: None,
+            center_inside: false,
+        });
     }
     let table = match apk.resources()? {
         Some(table) if std::ptr::eq(table.bytes(), resources) => Some(table),

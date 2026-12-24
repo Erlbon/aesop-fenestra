@@ -77,6 +77,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base AudioManager.java#getSpatializer
+            MethodSpec {
+                name: "getSpatializer",
+                proto: "()Landroid/media/Spatializer;",
+                handler: get_spatializer,
+            },
             // cite: frameworks-base AudioManager.java#getStreamVolume
             MethodSpec {
                 name: "getStreamVolume",
@@ -181,6 +187,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+// cite: frameworks-base AudioManager.java#getSpatializer
+fn get_spatializer(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        "Landroid/media/Spatializer;:device".into(),
+    ))))
+}
 
 // cite: frameworks-base AudioManager.java#getStreamVolume
 fn get_stream_volume(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

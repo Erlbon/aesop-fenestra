@@ -124,12 +124,51 @@ fn builtin_executors_new_fixed_thread_pool_returns_executor_service() {
         DexValue::Reference(std::rc::Rc::from("thread-factory")),
     ]);
 
-    assert_eq!(
+    assert_pool_reference(
         program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.fixed/2")
-        )))
+        "Ljava/util/concurrent/ExecutorService;.fixed/2#",
     );
+}
+
+fn assert_pool_reference(result: Option<DexExecutionResult>, prefix: &str) {
+    match result {
+        Some(DexExecutionResult::Value(DexValue::Reference(pool))) => {
+            assert!(pool.starts_with(prefix), "{pool} is not a {prefix}");
+        }
+        other => panic!("expected {prefix}, got {other:?}"),
+    }
+}
+
+// cite: libcore Executors.java#newSingleThreadExecutor
+// cite: libcore ThreadPoolExecutor.java#shutdown, execute
+#[test]
+fn shutting_down_one_single_thread_executor_leaves_the_others_running() {
+    let program = DexProgram::new(Vec::new());
+    let service = "Ljava/util/concurrent/ExecutorService;";
+    let invoke = |class: &str, name: &str, return_type: &str, arguments: Vec<DexValue>| {
+        program
+            .invoke_builtin_method(
+                &test_method(class, name, return_type, &[]),
+                Some(&test_invocation(arguments)),
+            )
+            .expect(name)
+    };
+    let create = || match invoke(
+        "Ljava/util/concurrent/Executors;",
+        "newSingleThreadExecutor",
+        service,
+        Vec::new(),
+    ) {
+        DexExecutionResult::Value(executor) => executor,
+        other => panic!("expected an executor, got {other:?}"),
+    };
+    let (closed, open) = (create(), create());
+
+    invoke(service, "shutdown", "V", vec![closed.clone()]);
+
+    let is_shutdown = |executor| invoke(service, "isShutdown", "Z", vec![executor]);
+    assert_eq!(is_shutdown(closed), DexExecutionResult::Int(1));
+    assert_eq!(is_shutdown(open), DexExecutionResult::Int(0));
 }
 
 #[test]
@@ -146,11 +185,9 @@ fn builtin_executors_new_cached_thread_pool_returns_executor_service() {
         },
     };
 
-    assert_eq!(
+    assert_pool_reference(
         program.invoke_builtin_method(&method, Some(&test_invocation(Vec::new()))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ExecutorService;.cached")
-        )))
+        "Ljava/util/concurrent/ExecutorService;.cached#",
     );
 }
 
@@ -3288,11 +3325,9 @@ fn builtin_executors_new_scheduled_thread_pool_accepts_zero_and_rejects_negative
         program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Int(size)])))
     };
 
-    assert_eq!(
+    assert_pool_reference(
         create(0),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/concurrent/ScheduledExecutorService;.scheduled/0")
-        )))
+        "Ljava/util/concurrent/ScheduledExecutorService;.scheduled/0#",
     );
     let Some(DexExecutionResult::Throw(DexValue::Object(exception))) = create(-1) else {
         panic!("a negative pool size should throw");

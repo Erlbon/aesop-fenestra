@@ -374,6 +374,22 @@ impl dyn FrameworkVm + '_ {
             initialization_depth,
             instance_id,
         )?;
+        // cite: frameworks-base LayoutInflater.java#inflate
+        if let Some(parent) = invocation
+            .arguments
+            .get(2)
+            .filter(|parent| dex_value_is_object_like(parent))
+        {
+            let element = self.layout_xml_events(layout_id)?.and_then(|events| {
+                events.into_iter().find_map(|event| match event {
+                    XmlEvent::Start(element) => Some(element),
+                    XmlEvent::End(_) => None,
+                })
+            });
+            if let Some(element) = element {
+                self.generate_inflated_layout_params(parent, &root, &element)?;
+            }
+        }
         if expected_argument_count == 4
             && invocation
                 .arguments
@@ -900,6 +916,47 @@ impl dyn FrameworkVm + '_ {
                 &view_group_layout_params_int_field(field_name),
                 DexValue::Int(size),
             );
+        }
+        // cite: frameworks-base ViewGroup.java#MarginLayoutParams
+        let all_sides = self.xml_element_layout_size(element, "layout_margin")?;
+        for (attribute_name, field_name) in [
+            ("layout_marginLeft", "leftMargin"),
+            ("layout_marginTop", "topMargin"),
+            ("layout_marginRight", "rightMargin"),
+            ("layout_marginBottom", "bottomMargin"),
+            ("layout_marginStart", "leftMargin"),
+            ("layout_marginEnd", "rightMargin"),
+        ] {
+            let margin = match all_sides {
+                Some(margin) => Some(margin),
+                None => self.xml_element_layout_size(element, attribute_name)?,
+            };
+            if let Some(margin) = margin {
+                let _ = self.write_stored_instance_field(
+                    &params,
+                    &view_group_margin_layout_params_int_field(field_name),
+                    DexValue::Int(margin),
+                );
+            }
+        }
+        // cite: frameworks-base FrameLayout.java#LayoutParams, gravity
+        if self.value_matches_type(&params, "Landroid/widget/FrameLayout$LayoutParams;") {
+            let gravity = element
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "layout_gravity")
+                .and_then(|attribute| match attribute.value {
+                    crate::binary_xml::XmlValue::Hex(gravity) => Some(gravity as i32),
+                    crate::binary_xml::XmlValue::Integer(gravity) => Some(gravity),
+                    _ => None,
+                });
+            if let Some(gravity) = gravity {
+                let _ = self.write_stored_instance_field(
+                    &params,
+                    &frame_layout_params_gravity_field(),
+                    DexValue::Int(gravity),
+                );
+            }
         }
         let _ = self.write_stored_instance_field(view, &view_layout_params_field(), params);
         Ok(())

@@ -234,21 +234,42 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         interfaces: &[],
         modifiers: ACC_PUBLIC | ACC_FINAL | ACC_ENUM,
         new_instance: None,
-        enum_constants: &[
-            "UP",
-            "DOWN",
-            "CEILING",
-            "FLOOR",
-            "HALF_UP",
-            "HALF_DOWN",
-            "HALF_EVEN",
-            "UNNECESSARY",
-        ],
+        enum_constants: ROUNDING_MODES,
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods: &[
+            // cite: libcore RoundingMode.java#RoundingMode
+            MethodSpec {
+                name: "values",
+                proto: "()[Ljava/math/RoundingMode;",
+                handler: rounding_mode_values,
+            },
+        ],
     },
 ];
+
+// cite: libcore RoundingMode.java#UP, DOWN, CEILING, FLOOR, HALF_UP, HALF_DOWN, HALF_EVEN, UNNECESSARY
+const ROUNDING_MODES: &[&str] = &[
+    "UP",
+    "DOWN",
+    "CEILING",
+    "FLOOR",
+    "HALF_UP",
+    "HALF_DOWN",
+    "HALF_EVEN",
+    "UNNECESSARY",
+];
+
+fn rounding_mode_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let modes = ROUNDING_MODES
+        .iter()
+        .map(|name| DexValue::Reference(Rc::from(format!("Ljava/math/RoundingMode;.{name}"))))
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.vm()
+            .allocate_filled_array("[Ljava/math/RoundingMode;".to_owned(), modes),
+    )))
+}
 
 fn big_decimal_zero(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(Rc::from("Ljava/math/BigDecimal;:0")))

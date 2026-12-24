@@ -5,6 +5,7 @@ pub(crate) mod display_metrics;
 pub(crate) mod float_math;
 pub(crate) mod json_reader;
 pub(crate) mod log;
+pub(crate) mod long_sparse_array;
 pub(crate) mod lru_cache;
 pub(crate) mod pair;
 pub(crate) mod range;

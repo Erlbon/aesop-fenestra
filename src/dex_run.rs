@@ -553,6 +553,7 @@ impl DexActivityRuntime {
         runtime.has_pending_main_work()
             || runtime.has_delayed_handler_posts()
             || runtime.has_active_gl_surface_work()
+            || runtime.has_video_work()
     }
 
     pub fn main_thread_idle(&self) -> bool {
@@ -3420,6 +3421,7 @@ impl DexProgram {
                 )?;
             dispatched +=
                 crate::framework::android::net::network_callback::pump_network_callbacks(self, 0)?;
+            dispatched += crate::framework::android::media::codec_events::pump_media_codecs(self);
             dispatched += crate::framework::android::app::job::job_runner::pump_jobs(self, 0)?;
             if self
                 .fw()
@@ -3435,15 +3437,15 @@ impl DexProgram {
                 + work.choreographer_callbacks.len()
                 + work.frame_callbacks.len()
                 + work.thread_resumes.len();
-            let has_frame_callbacks =
-                !work.choreographer_callbacks.is_empty() || !work.frame_callbacks.is_empty();
+            let has_frame_callbacks = !work.choreographer_callbacks.is_empty()
+                || !work.frame_callbacks.is_empty()
+                || !work.vsync_callbacks.is_empty();
             let traversal_pending = self.runtime.has_dispatchable_traversal_request();
             let gl_pending = !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work();
 
             if work.tasks.is_empty()
                 && work.handler_posts.is_empty()
-                && work.choreographer_callbacks.is_empty()
-                && work.frame_callbacks.is_empty()
+                && !has_frame_callbacks
                 && work.thread_resumes.is_empty()
                 && !traversal_pending
                 && !gl_pending
@@ -3558,6 +3560,17 @@ impl DexProgram {
                     }
                     dispatched += 1;
                 }
+                for callback in work.vsync_callbacks {
+                    let method_metric_start = crate::method_metrics::start_timing();
+                    let _span = trace::span("runtime", "dispatch Choreographer vsync callback");
+                    self.runtime
+                        .set_vsync_callback_frame(Some(frame_time_nanos));
+                    let result = self.dispatch_vsync_callback(&callback, depth + 1);
+                    self.runtime.set_vsync_callback_frame(None);
+                    crate::method_metrics::record_render_callback_elapsed(method_metric_start);
+                    result?;
+                    dispatched += 1;
+                }
             }
             if has_frame_callbacks {
                 dispatched_frame_batch = true;
@@ -3615,6 +3628,7 @@ impl DexProgram {
             }
 
             dispatched += self.pump_surface_holders(depth + 1)?;
+            dispatched += crate::framework::android::view::video_layer::show_due_video_frames(self);
 
             if !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work() {
                 pumped_gl_surfaces = true;
@@ -3878,6 +3892,7 @@ impl DexProgram {
     // cite: frameworks-base Looper.java#loop
     pub(super) fn run_while_looper_waits(&self, millis: Option<i64>, depth: usize) -> Result<()> {
         self.pump_pending_started_threads(depth)?;
+        crate::framework::android::media::codec_events::pump_media_codecs(self);
         let current = self.runtime.vm.borrow().current_guest_thread.clone();
         let now = self.runtime.vm.borrow().main_thread_uptime_millis;
         let queued: Vec<HandlerPost> = self.runtime.vm.borrow().handler_posts.clone();
@@ -3906,7 +3921,13 @@ impl DexProgram {
         if others.is_empty() {
             let timeout = millis.filter(|&millis| millis > 0);
             let until_due = next_due.map(|due| due.saturating_sub(now));
-            if let Some(step) = timeout.into_iter().chain(until_due).min() {
+            let until_decoded = self.runtime.awaits_video_decoder().then_some(1);
+            if let Some(step) = timeout
+                .into_iter()
+                .chain(until_due)
+                .chain(until_decoded)
+                .min()
+            {
                 let step = step.max(1);
                 std::thread::sleep(std::time::Duration::from_millis(step as u64));
                 let mut vm = self.runtime.vm.borrow_mut();
@@ -3959,13 +3980,32 @@ impl DexProgram {
                 parameters: vec!["Landroid/os/Message;".to_owned()],
             },
         };
-        let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
-        else {
-            return Ok(None);
-        };
         let arguments = [receiver.clone(), message.clone()];
-        match self.execute_method(None, &resolved, Some(&arguments), depth + 1)? {
+        let result = match self
+            .resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+        {
+            Some(resolved) => self.execute_method(None, &resolved, Some(&arguments), depth + 1)?,
+            None => {
+                let invocation = DexInvocation {
+                    kind: dex_interpreter::DexInvokeKind::Virtual,
+                    method_index: 0,
+                    range: false,
+                    argument_registers: smallvec::SmallVec::new(),
+                    arguments: arguments.into_iter().collect(),
+                };
+                let builtin = self.invoke_builtin_method_in_hierarchy_at_depth(
+                    &method,
+                    &invocation,
+                    depth + 1,
+                    None,
+                )?;
+                let Some(result) = builtin else {
+                    return Ok(None);
+                };
+                result
+            }
+        };
+        match result {
             DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
                 "Handler.handleMessage threw uncaught {}",
                 self.describe_uncaught_throw(&exception)
@@ -4256,6 +4296,24 @@ impl DexProgram {
         DexExecutionResult::Value(outcome)
     }
 
+    // cite: frameworks-base Choreographer.java#VsyncCallback, onVsync
+    fn dispatch_vsync_callback(&self, callback: &DexValue, depth: usize) -> Result<()> {
+        self.dispatch_object_void_method(
+            callback,
+            "onVsync",
+            dex::DexProto {
+                shorty: "VL".to_owned(),
+                return_type: "V".to_owned(),
+                parameters: vec!["Landroid/view/Choreographer$FrameData;".to_owned()],
+            },
+            vec![DexValue::Reference(
+                "Landroid/view/Choreographer$FrameData;:main".into(),
+            )],
+            "Choreographer.VsyncCallback",
+            depth,
+        )
+    }
+
     fn dispatch_frame_callback(
         &self,
         callback: &DexValue,
@@ -4395,6 +4453,14 @@ impl DexProgram {
                 }
             }
             let holder = DexValue::Reference(format!("Landroid/view/SurfaceHolder;:{key}").into());
+            if ready.is_none() {
+                self.runtime
+                    .framework
+                    .gles
+                    .borrow_mut()
+                    .video_layers
+                    .remove(&key);
+            }
             for (callback, event) in pending {
                 dispatched += 1;
                 match event {

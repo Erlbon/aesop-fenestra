@@ -4737,6 +4737,62 @@ fn builtin_choreographer_main_instance_and_callbacks_are_available() {
     );
 }
 
+// cite: frameworks-base Choreographer.java#FrameData, checkInCallback, FrameTimeline
+#[test]
+fn vsync_frame_data_is_readable_only_inside_the_callback() {
+    let program = DexProgram::new(Vec::new());
+    let frame_data = DexValue::Reference("Landroid/view/Choreographer$FrameData;:main".into());
+    let call = |class: &str, name: &str, return_type: &str, receiver: &DexValue| {
+        let method = DexMethodId {
+            class_descriptor: class.to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: return_type[..1].replace('[', "L"),
+                return_type: return_type.to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![receiver.clone()])))
+    };
+    let data_class = "Landroid/view/Choreographer$FrameData;";
+    let timeline_class = "Landroid/view/Choreographer$FrameTimeline;";
+
+    assert!(matches!(
+        call(data_class, "getFrameTimeNanos", "J", &frame_data),
+        Some(DexExecutionResult::Throw(_))
+    ));
+
+    program.runtime.set_vsync_callback_frame(Some(1_000));
+    let interval = crate::dex_run::FRAME_INTERVAL_NANOS;
+    assert_eq!(
+        call(data_class, "getFrameTimeNanos", "J", &frame_data),
+        Some(DexExecutionResult::Value(DexValue::Long(1_000)))
+    );
+    let Some(DexExecutionResult::Value(timelines)) = call(
+        data_class,
+        "getFrameTimelines",
+        "[Landroid/view/Choreographer$FrameTimeline;",
+        &frame_data,
+    ) else {
+        panic!("no frame timelines");
+    };
+    let timelines = program.array_to_vec(&timelines).expect("timeline array");
+    for (timeline, expected) in timelines
+        .iter()
+        .zip([1_000 + interval, 1_000 + 2 * interval])
+    {
+        assert_eq!(
+            call(
+                timeline_class,
+                "getExpectedPresentationTimeNanos",
+                "J",
+                timeline
+            ),
+            Some(DexExecutionResult::Value(DexValue::Long(expected)))
+        );
+    }
+}
+
 #[test]
 fn ui_thread_pump_dispatches_choreographer_frame_callbacks() {
     let program = DexProgram::new(Vec::new());
@@ -4872,6 +4928,182 @@ fn ui_thread_work_limit_leaves_extra_due_handler_posts_queued() {
     let vm = runtime.vm.borrow();
     assert_eq!(vm.handler_posts.len(), 1);
     assert_eq!(vm.handler_posts[0].runnable, second_runnable);
+}
+
+// cite: frameworks-base Choreographer.java#FrameDisplayEventReceiver, onVsync
+#[test]
+fn a_busy_message_queue_delays_a_frame_by_one_pass_only() {
+    let program = DexProgram::new(Vec::new());
+    let object = |id, class: &str| {
+        DexValue::Object(DexObjectRef {
+            id,
+            class_descriptor: std::rc::Rc::from(class),
+        })
+    };
+    let runtime = &program.runtime;
+    for id in 0..3 {
+        runtime.post_handler_runnable(
+            "reference:handler".to_owned(),
+            object(id, "Lexample/Runnable;"),
+            0,
+            false,
+        );
+    }
+    let frame_callback = object(8, "Lexample/FrameCallback;");
+    let vsync_callback = object(9, "Lexample/VsyncCallback;");
+    {
+        let mut vm = runtime.vm.borrow_mut();
+        vm.choreographer_frame_callbacks
+            .push(frame_callback.clone());
+        vm.choreographer_vsync_callbacks
+            .push(vsync_callback.clone());
+    }
+
+    let first = runtime.take_main_thread_work_with_limit(true, Some(1));
+    assert_eq!(first.handler_posts.len(), 1);
+    assert!(first.frame_callbacks.is_empty() && first.vsync_callbacks.is_empty());
+
+    let second = runtime.take_main_thread_work_with_limit(true, Some(1));
+    assert_eq!(second.handler_posts.len(), 1);
+    assert_eq!(second.frame_callbacks, vec![frame_callback]);
+    assert_eq!(second.vsync_callbacks, vec![vsync_callback]);
+
+    let third = runtime.take_main_thread_work_with_limit(true, Some(1));
+    assert_eq!(third.handler_posts.len(), 1);
+}
+
+// cite: frameworks-base FrameLayout.java#layoutChildren
+// cite: frameworks-base SurfaceView.java#updateSurface
+// cite: frameworks-base View.java#isVisibleToUser
+#[test]
+fn a_surface_view_in_a_layout_file_gets_its_place_from_the_frame_layouts_around_it() {
+    const FRAME: &str = "Landroid/widget/FrameLayout;";
+    const PARAMS: &str = "Landroid/widget/FrameLayout$LayoutParams;";
+    let program = DexProgram::new(Vec::new());
+    let root = DexValue::Reference(format!("{FRAME}:layout/42").into());
+    let player = layout_child_reference(43, 2131296322, FRAME);
+    let surface = program.allocate_object("Landroid/view/SurfaceView;".to_owned());
+    push_test_activity(&program);
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .content_layouts
+        .push(42);
+    program.fw().append_view_child(&root, &player);
+    program.fw().append_view_child(&player, &surface);
+    let give_params = |view: &DexValue, width: i32, height: i32, gravity: i32| {
+        let params = program.allocate_object(PARAMS.to_owned());
+        for (field, value) in [
+            (view_group_layout_params_int_field("width"), width),
+            (view_group_layout_params_int_field("height"), height),
+            (frame_layout_params_gravity_field(), gravity),
+        ] {
+            program.write_stored_instance_field(&params, &field, DexValue::Int(value));
+        }
+        program.write_stored_instance_field(view, &view_layout_params_field(), params);
+    };
+    const CENTER: i32 = 0x11;
+    const BOTTOM_END: i32 = 0x0080_0055;
+    give_params(&player, 200, 100, BOTTOM_END);
+    give_params(&surface, 300, 50, CENTER);
+    let get_holder = DexMethodId {
+        class_descriptor: "Landroid/view/SurfaceView;".to_owned(),
+        name: "getHolder".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Landroid/view/SurfaceHolder;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    program.invoke_builtin_method(&get_holder, Some(&test_invocation(vec![surface.clone()])));
+
+    program
+        .fw()
+        .lay_out_surface_views(420, 760, 0)
+        .expect("layout");
+
+    let bounds = |view: &DexValue| {
+        ["left", "top", "right", "bottom"].map(|side| program.fw().read_view_bound(view, side))
+    };
+    assert_eq!(bounds(&root), [0, 0, 420, 760]);
+    assert_eq!(bounds(&player), [220, 660, 420, 760]);
+    assert_eq!(bounds(&surface), [-50, 25, 250, 75]);
+
+    let set_alpha = DexMethodId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        name: "setAlpha".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "VF".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: vec!["F".to_owned()],
+        },
+    };
+    for (alpha, transparent) in [(0.0, vec![2131296322]), (0.5, Vec::new())] {
+        program.invoke_builtin_method(
+            &set_alpha,
+            Some(&test_invocation(vec![
+                player.clone(),
+                DexValue::Float(alpha),
+            ])),
+        );
+        assert_eq!(
+            program.fw().view_snapshot().transparent_view_ids,
+            transparent
+        );
+    }
+
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .inflated_layouts
+        .push(44);
+    let controls = DexValue::Reference(format!("{FRAME}:layout/44").into());
+    program.fw().append_view_child(&root, &controls);
+    program
+        .fw()
+        .append_view_child(&view_reference(ANDROID_CONTENT_VIEW_ID), &root);
+    assert_eq!(program.fw().attached_inflated_layout_ids(), vec![44]);
+    program.write_stored_instance_field(&root, &view_visibility_field(), DexValue::Int(8));
+    assert!(program.fw().attached_inflated_layout_ids().is_empty());
+}
+
+fn push_test_activity(program: &DexProgram) {
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .activity_stack
+        .push(RuntimeActivity {
+            class_descriptor: "Lexample/PlayerActivity;".to_owned(),
+            receiver: DexValue::Reference("Lexample/PlayerActivity;:activity".into()),
+            method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
+            result: "void".to_owned(),
+            object_start: 0,
+            content_layout_start: 0,
+            inflated_layout_start: 0,
+            initial_inflated_layout_end: 0,
+            dialog_content_layout_start: 0,
+            runtime_view_root_start: 0,
+            layout_managed_view_start: 0,
+            view_lookup_start: 0,
+            needs_recreate: false,
+            saved_chrome: None,
+            result_target: None,
+            result_code: 0,
+            result_intent: None,
+            adapter_rows_snapshot: std::collections::HashMap::new(),
+            adapter_item_clicks_snapshot: std::collections::HashMap::new(),
+            content_view_children_snapshot: Vec::new(),
+            fragment_state: crate::framework::state::FragmentState::Resumed,
+            fragment_manager: None,
+            support_fragment_manager: None,
+            attached_fragment_managers: Vec::new(),
+        });
 }
 
 #[test]

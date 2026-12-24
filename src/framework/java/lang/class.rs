@@ -322,6 +322,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/Class;",
                 handler: load_class,
             },
+            // cite: libcore ClassLoader.java#getResource
+            MethodSpec {
+                name: "getResource",
+                proto: "(Ljava/lang/String;)Ljava/net/URL;",
+                handler: get_resource,
+            },
             // cite: libcore ClassLoader.java#getSystemClassLoader, createSystemClassLoader
             MethodSpec {
                 name: "getSystemClassLoader",
@@ -409,6 +415,19 @@ fn get_system_class_loader(_call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         std::rc::Rc::from("Ljava/lang/ClassLoader;.app"),
     ))))
+}
+
+// cite: libcore ClassLoader.java#getResource, findResource
+fn get_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::String(name)]) = call.args() else {
+        return Ok(None);
+    };
+    if let Some(apk) = call.vm().cached_apk() {
+        if apk.read_optional_file(name)?.is_some() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn get_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

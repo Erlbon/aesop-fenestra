@@ -21,4 +21,5 @@ pub(crate) mod rectf;
 pub(crate) mod region;
 pub(crate) mod render_node;
 pub(crate) mod shader;
+pub(crate) mod surface_texture;
 pub(crate) mod typeface;

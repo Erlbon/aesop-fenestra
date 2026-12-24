@@ -418,7 +418,6 @@ pub struct ResolvedShapeDrawable {
     pub intrinsic_height: Option<f32>,
 }
 
-#[cfg(test)]
 impl ResolvedShapeDrawable {
     pub const fn rectangle(solid_color: u32) -> Self {
         Self {

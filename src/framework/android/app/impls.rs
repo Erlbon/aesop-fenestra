@@ -85,6 +85,7 @@ impl dyn FrameworkVm + '_ {
             view_text_cursors: view_field_snapshot.cursors,
             view_images: view_field_snapshot.images,
             view_visibilities: view_field_snapshot.visibilities,
+            transparent_view_ids: view_field_snapshot.transparent_view_ids,
             view_enabled_states: view_field_snapshot.enabled_states,
             click_listeners: click_listener_snapshot(&view_state.view_click_listeners),
             declared_on_click_handlers: declared_on_click_snapshot(
@@ -2459,6 +2460,7 @@ impl dyn FrameworkVm + '_ {
             // cite: frameworks-base ListView.java#obtainView
             .filter(|layout_id| !adapter_item_layout_ids.contains(layout_id))
             .filter(|layout_id| !preference_row_layout_ids.contains(layout_id))
+            .filter(|layout_id| !self.layout_is_only_in_hidden_views(*layout_id))
             .filter(|layout_id| {
                 content_set.contains(layout_id)
                     || reachable_layout_ids.contains(layout_id)
@@ -2466,6 +2468,40 @@ impl dyn FrameworkVm + '_ {
                         .contains(&map_identity_key(&self.layout_reference_for_id(*layout_id)))
             })
             .collect()
+    }
+
+    // cite: frameworks-base ViewGroup.java#dispatchDraw
+    // cite: frameworks-base View.java#GONE, INVISIBLE
+    fn layout_is_only_in_hidden_views(&self, layout_id: i32) -> bool {
+        let state = self.framework().view.borrow();
+        let mut holders = state
+            .view_parents
+            .iter_other()
+            .filter(|(key, parent)| {
+                layout_id_from_identity_key(key) == Some(layout_id)
+                    && layout_id_from_identity_key(&map_identity_key(parent)) != Some(layout_id)
+            })
+            .map(|(_, parent)| parent)
+            .peekable();
+        holders.peek().is_some()
+            && holders.all(|holder| {
+                let mut current = Some(holder);
+                let mut seen = HashSet::new();
+                while let Some(view) = current {
+                    if matches!(
+                        self.read_stored_instance_field(view, &view_visibility_field()),
+                        Some(DexValue::Int(visibility)) if visibility != 0
+                    ) {
+                        return true;
+                    }
+                    let key = map_identity_key(view);
+                    current = state.view_parents.get(&key);
+                    if !seen.insert(key) {
+                        return false;
+                    }
+                }
+                false
+            })
     }
 
     // cite: androidx PreferenceGroupAdapter.java#onCreateViewHolder
@@ -3403,7 +3439,7 @@ fn layout_id_from_value(value: &DexValue) -> Option<i32> {
     layout_id_from_reference(reference)
 }
 
-fn layout_root_id_from_identity_key(key: &str) -> Option<i32> {
+pub(crate) fn layout_root_id_from_identity_key(key: &str) -> Option<i32> {
     let reference = key.strip_prefix("reference:")?;
     if reference.contains("/id/") {
         return None;
@@ -3937,6 +3973,39 @@ fn runtime_canvas_frame_snapshot(runtime: &dyn FrameworkVm) -> Vec<DexRuntimeCan
                 width: frame_w,
                 height: frame_h,
                 ops: vec![op],
+            });
+        }
+        for (key, layer) in &gles.video_layers {
+            let (Some(shown), Some(holder)) = (&layer.shown, gles.surface_holders.get(key)) else {
+                continue;
+            };
+            if !runtime.view_value_is_shown(&holder.view) {
+                continue;
+            }
+            let bound = |side: &str| runtime.read_view_bound(&holder.view, side);
+            let width = bound("right").saturating_sub(bound("left")).max(0) as u32;
+            let height = bound("bottom").saturating_sub(bound("top")).max(0) as u32;
+            let (x, y) = runtime
+                .view_location_on_screen(&holder.view)
+                .unwrap_or((bound("left"), bound("top")));
+            frames.push(DexRuntimeCanvasFrame {
+                root_view_key: key.clone(),
+                class_descriptor: value_class_descriptor(&holder.view)
+                    .unwrap_or("Landroid/view/SurfaceView;")
+                    .to_owned(),
+                x,
+                y,
+                width,
+                height,
+                ops: vec![DexRuntimeCanvasOp::RgbaImage {
+                    left: 0.0,
+                    top: 0.0,
+                    right: width as f32,
+                    bottom: height as f32,
+                    width: shown.width,
+                    height: shown.height,
+                    rgba: shown.rgba.clone(),
+                }],
             });
         }
     }
@@ -4683,6 +4752,7 @@ struct ViewFieldSnapshot {
     cursors: Vec<DexViewTextCursor>,
     images: Vec<DexViewImage>,
     visibilities: Vec<DexViewVisibility>,
+    transparent_view_ids: Vec<i32>,
     enabled_states: Vec<DexViewEnabled>,
 }
 
@@ -4693,6 +4763,7 @@ fn view_field_snapshot(
 ) -> ViewFieldSnapshot {
     let text_field = text_view_text_field().display_signature();
     let visibility_field = view_visibility_field().display_signature();
+    let alpha_field = view_float_field("alpha").display_signature();
     let enabled_field = view_enabled_field().display_signature();
     let drawable_field = image_view_drawable_field().display_signature();
     let start_field = text_view_selection_start_field().display_signature();
@@ -4701,6 +4772,7 @@ fn view_field_snapshot(
 
     let mut texts: BTreeMap<i32, (u8, String)> = BTreeMap::new();
     let mut visibilities: BTreeMap<i32, (u8, i32)> = BTreeMap::new();
+    let mut transparent: BTreeMap<i32, (u8, bool)> = BTreeMap::new();
     let mut enabled_states: BTreeMap<i32, (u8, bool)> = BTreeMap::new();
     let mut images: BTreeMap<i32, (u8, u32)> = BTreeMap::new();
     let mut cursors = Vec::new();
@@ -4750,6 +4822,21 @@ fn view_field_snapshot(
                 Some((existing, _)) if *existing > priority => {}
                 _ => {
                     visibilities.insert(view_id, (priority, visibility));
+                }
+            }
+        }
+
+        // cite: frameworks-base View.java#setAlpha, isVisibleToUser
+        let alpha = match field(6, &alpha_field) {
+            Some(DexValue::Float(alpha)) => Some(alpha),
+            Some(DexValue::Int(bits)) => Some(f32::from_bits(bits as u32)),
+            _ => None,
+        };
+        if let Some(alpha) = alpha {
+            match transparent.get(&view_id) {
+                Some((existing, _)) if *existing > priority => {}
+                _ => {
+                    transparent.insert(view_id, (priority, alpha <= 0.0));
                 }
             }
         }
@@ -4822,6 +4909,11 @@ fn view_field_snapshot(
                 view_id,
                 visibility,
             })
+            .collect(),
+        transparent_view_ids: transparent
+            .into_iter()
+            .filter(|(_, (_, transparent))| *transparent)
+            .map(|(view_id, _)| view_id)
             .collect(),
         enabled_states: enabled_states
             .into_iter()

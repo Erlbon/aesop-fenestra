@@ -24,6 +24,7 @@ foreach ($exe in 'aesopfenestra.exe', 'aesopfenestraw.exe') {
     $private = [regex]::Match($text, '(?i)[a-z]:[\\/](users|temp)[\\/][ -~]{0,80}')
     if ($private.Success) { throw "$exe contains a path of this PC: $($private.Value)" }
     if ($text -match 'MSVCP140|VCRUNTIME140') { throw "$exe still needs the Visual C++ runtime ($($Matches[0]).dll)" }
+    if ($text -match 'mmco: unref short failure|Could not find ref with POC') { throw "$exe holds an H.264 or HEVC decoder ($($Matches[0])); releases leave them out" }
 }
 
 $version = (& "$repo\target\release\aesopfenestra.exe" version --json | ConvertFrom-Json).version

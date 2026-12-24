@@ -249,6 +249,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/String;",
                 handler: url_get_protocol,
             },
+            // cite: libcore URL.java#toString, toExternalForm
+            MethodSpec {
+                name: "toString",
+                proto: "()Ljava/lang/String;",
+                handler: url_to_string,
+            },
             // cite: libcore URL.java#openConnection
             MethodSpec {
                 name: "openConnection",
@@ -409,6 +415,13 @@ fn url_get_protocol(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .split_once(':')
         .map(|(protocol, _)| protocol.to_ascii_lowercase());
     Ok(Some(nullable_string(protocol.as_deref())))
+}
+
+fn url_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(|url| call.read_field(url, &url_spec_field()))
+        .map(DexExecutionResult::Value))
 }
 
 fn url_open_connection(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -200,6 +200,26 @@ fn http_answer_cut_short_is_an_error_and_not_an_end_of_stream() {
     peer.join().expect("server");
 }
 
+// cite: libcore URL.java#toString, toExternalForm
+#[test]
+fn url_text_is_its_address() {
+    let program = DexProgram::new(Vec::new());
+    let url = program.allocate_object(URL.to_owned());
+    let spec = string("https://example.com/a/video.mov?x=1");
+    invoke(
+        &program,
+        URL,
+        "<init>",
+        "V",
+        &[STRING],
+        vec![url.clone(), spec.clone()],
+    );
+    assert_eq!(
+        invoke(&program, URL, "toString", STRING, &[], vec![url]),
+        DexExecutionResult::Value(spec)
+    );
+}
+
 // cite: libcore HttpURLConnection.java#setInstanceFollowRedirects
 #[test]
 fn http_redirect_is_followed_only_when_the_connection_asks_for_it() {

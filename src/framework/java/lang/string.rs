@@ -168,6 +168,12 @@ const STRING_METHODS: &[MethodSpec] = &[
         proto: "(Ljava/lang/String;)Z",
         handler: string_starts_with,
     },
+    // cite: libcore String.java#startsWith
+    MethodSpec {
+        name: "startsWith",
+        proto: "(Ljava/lang/String;I)Z",
+        handler: string_starts_with_offset,
+    },
     MethodSpec {
         name: "endsWith",
         proto: "(Ljava/lang/String;)Z",
@@ -374,6 +380,12 @@ const STRING_BUILDER_METHODS: &[MethodSpec] = &[
         name: "append",
         proto: "(F)Ljava/lang/StringBuilder;",
         handler: sb_append_float,
+    },
+    // cite: libcore StringBuilder.java#append
+    MethodSpec {
+        name: "append",
+        proto: "(D)Ljava/lang/StringBuilder;",
+        handler: sb_append_double,
     },
     MethodSpec {
         name: "append",
@@ -1101,6 +1113,22 @@ fn string_starts_with(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .map(DexExecutionResult::Int))
 }
 
+// cite: libcore String.java#startsWith
+fn string_starts_with_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::String(text), DexValue::String(prefix), DexValue::Int(offset)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let text: Vec<u16> = text.encode_utf16().collect();
+    let prefix: Vec<u16> = prefix.encode_utf16().collect();
+    let starts = usize::try_from(*offset)
+        .ok()
+        .and_then(|offset| text.get(offset..))
+        .is_some_and(|rest| rest.starts_with(&prefix));
+    Ok(Some(DexExecutionResult::Int(i32::from(starts))))
+}
+
 fn string_ends_with(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -1391,6 +1419,17 @@ fn sb_append_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(call
         .vm()
         .append_string_builder_float(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+// cite: libcore AbstractStringBuilder.java#append
+fn sb_append_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .append_string_builder_double(invocation)
         .map(DexExecutionResult::Value))
 }
 

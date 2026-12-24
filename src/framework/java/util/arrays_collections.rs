@@ -90,12 +90,22 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "binarySearch",
         proto: "([II)I",
-        handler: arrays_binary_search_int,
+        handler: arrays_binary_search_integral,
+    },
+    MethodSpec {
+        name: "binarySearch",
+        proto: "([JJ)I",
+        handler: arrays_binary_search_integral,
     },
     // cite: libcore Arrays.java#sort
     MethodSpec {
         name: "sort",
         proto: "([I)V",
+        handler: arrays_sort_int,
+    },
+    MethodSpec {
+        name: "sort",
+        proto: "([J)V",
         handler: arrays_sort_int,
     },
     // cite: libcore Arrays.java#sort
@@ -148,6 +158,11 @@ const ARRAYS_METHODS: &[MethodSpec] = &[
         name: "copyOf",
         proto: "([FI)[F",
         handler: arrays_copy_of_float,
+    },
+    MethodSpec {
+        name: "copyOf",
+        proto: "([BI)[B",
+        handler: arrays_copy_of_byte,
     },
     // cite: libcore Arrays.java#toString
     MethodSpec {
@@ -205,6 +220,12 @@ const COLLECTIONS_METHODS: &[MethodSpec] = &[
         name: "sort",
         proto: "(Ljava/util/List;)V",
         handler: collections_sort,
+    },
+    // cite: libcore Collections.java#max
+    MethodSpec {
+        name: "max",
+        proto: "(Ljava/util/Collection;Ljava/util/Comparator;)Ljava/lang/Object;",
+        handler: collections_max_with_comparator,
     },
     MethodSpec {
         name: "unmodifiableList",
@@ -516,24 +537,27 @@ fn arrays_equals_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .map(DexExecutionResult::Int))
 }
 
-fn arrays_binary_search_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([array, DexValue::Int(key)]) = call.args() else {
+fn arrays_binary_search_integral(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let integral = |value: &DexValue| match value {
+        DexValue::Int(value) => Some(i64::from(*value)),
+        DexValue::Long(value) => Some(*value),
+        _ => None,
+    };
+    let Some([array, key, ..]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(key) = integral(key) else {
         return Ok(None);
     };
     let Some(values) = call.vm().array_to_vec(array) else {
         return Ok(None);
     };
-    let Some(values) = values
-        .iter()
-        .map(|value| match value {
-            DexValue::Int(value) => Some(*value),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()
-    else {
+    let Some(values) = values.iter().map(integral).collect::<Option<Vec<_>>>() else {
         return Ok(None);
     };
-    let found = match values.binary_search(key) {
+    let found = match values.binary_search(&key) {
         Ok(index) => i32::try_from(index).ok(),
         Err(insertion) => i32::try_from(insertion).ok().map(|index| -index - 1),
     };
@@ -656,6 +680,19 @@ fn arrays_copy_of_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 // cite: libcore Arrays.java#copyOf
 fn arrays_copy_of_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    arrays_copy_of_primitive(call, "[F", DexValue::Float(0.0))
+}
+
+// cite: libcore Arrays.java#copyOf
+fn arrays_copy_of_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    arrays_copy_of_primitive(call, "[B", DexValue::Int(0))
+}
+
+fn arrays_copy_of_primitive(
+    call: &mut FrameworkCall<'_>,
+    array_type: &str,
+    zero: DexValue,
+) -> Result<Option<DexExecutionResult>> {
     let Some([array, DexValue::Int(new_length)]) = call.args() else {
         return Ok(None);
     };
@@ -667,8 +704,10 @@ fn arrays_copy_of_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some(mut values) = call.vm().array_to_vec(array) else {
         return Ok(None);
     };
-    values.resize(new_len, DexValue::Float(0.0));
-    let result = call.vm().allocate_filled_array("[F".to_owned(), values);
+    values.resize(new_len, zero);
+    let result = call
+        .vm()
+        .allocate_filled_array(array_type.to_owned(), values);
     Ok(Some(DexExecutionResult::Value(result)))
 }
 
@@ -737,6 +776,24 @@ fn collections_shuffle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn collections_max_with_comparator(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let (Some(collection), Some(comparator)) = (call.arg(0), call.arg(1)) else {
+        return Ok(None);
+    };
+    if matches!(comparator, DexValue::Null | DexValue::Int(0)) {
+        return Ok(None);
+    }
+    let largest =
+        call.vm()
+            .collections_max_with_comparator(collection, comparator, call.depth())?;
+    Ok(Some(match largest {
+        Some(value) => DexExecutionResult::Value(value),
+        None => DexExecutionResult::Throw(call.alloc_object("Ljava/util/NoSuchElementException;")),
+    }))
 }
 
 fn collections_sort(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -12,6 +12,8 @@ mod android_content_storage;
 mod android_context_services;
 mod android_graphics;
 mod android_layout_menu;
+#[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
+mod android_media_codec;
 mod android_net_connectivity;
 mod android_os_binder;
 mod android_os_handler;

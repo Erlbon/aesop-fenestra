@@ -4,16 +4,25 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::media::codec_events::{deliver_codec_events, set_callback};
+use crate::framework::android::media::codec_list::available_codecs;
 use crate::framework::android::media::noop_void;
+use crate::framework::android::view::surface_view::{surface_target, SurfaceTarget};
+use crate::framework::android::view::video_layer::{present, VideoScaling};
+use crate::framework::helpers::map_identity_key;
 use crate::framework::state::{
     MediaCodecEntry, MediaCodecQueuedOutput, MediaCodecState, NioBuffer, NioBufferKind,
-    ENCODING_PCM_16BIT,
+    VideoCodecSession, ENCODING_PCM_16BIT,
 };
+use crate::framework::vm::FrameworkVm;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_FINAL,
-    ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
+    StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
-use crate::media::{AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig};
+use crate::media::{
+    AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig, VideoCodec, VideoInput,
+    VideoWorker,
+};
 
 const CODEC_BUFFER_SLOTS: usize = 4;
 const CODEC_DEFAULT_BUFFER_CAPACITY: usize = 65_536;
@@ -111,6 +120,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Z",
                 handler: format_contains_key,
             },
+            MethodSpec {
+                name: "getValueTypeForKey",
+                proto: "(Ljava/lang/String;)I",
+                handler: format_get_value_type_for_key,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -170,9 +184,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: codec_create_decoder_by_type,
             },
             MethodSpec {
+                name: "createByCodecName",
+                proto: "(Ljava/lang/String;)Landroid/media/MediaCodec;",
+                handler: codec_create_by_codec_name,
+            },
+            MethodSpec {
+                name: "setCallback",
+                proto: "(Landroid/media/MediaCodec$Callback;Landroid/os/Handler;)V",
+                handler: set_callback,
+            },
+            MethodSpec {
+                name: "setVideoScalingMode",
+                proto: "(I)V",
+                handler: codec_set_video_scaling_mode,
+            },
+            MethodSpec {
                 name: "configure",
                 proto: "(Landroid/media/MediaFormat;Landroid/view/Surface;Landroid/media/MediaCrypto;I)V",
                 handler: codec_configure,
+            },
+            MethodSpec {
+                name: "setOutputSurface",
+                proto: "(Landroid/view/Surface;)V",
+                handler: codec_set_output_surface,
             },
             MethodSpec {
                 name: "start",
@@ -244,7 +278,44 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(IZ)V",
                 handler: codec_release_output_buffer,
             },
+            MethodSpec {
+                name: "releaseOutputBuffer",
+                proto: "(IJ)V",
+                handler: codec_release_output_buffer,
+            },
         ],
+    },
+    // cite: frameworks-base MediaCodec.java#Callback
+    FrameworkClassSpec {
+        descriptor: "Landroid/media/MediaCodec$Callback;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: noop_void,
+        }],
+    },
+    // cite: frameworks-base LogSessionId.java#LogSessionId, LOG_SESSION_ID_NONE
+    FrameworkClassSpec {
+        descriptor: "Landroid/media/metrics/LogSessionId;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[StaticFieldSpec {
+            name: "LOG_SESSION_ID_NONE",
+            type_descriptor: "Landroid/media/metrics/LogSessionId;",
+            value: StaticFieldValue::Dynamic(no_log_session),
+        }],
+        instance_fields: &[],
+        methods: &[],
     },
     // cite: frameworks-base MediaCodec.java#CodecException, isTransient, isRecoverable, getErrorCode
     // cite: frameworks-base LoudnessCodecController.java#create, close
@@ -361,8 +432,8 @@ fn return_false(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     Ok(Some(DexExecutionResult::Int(0)))
 }
 
-fn throw_exception(
-    call: &mut FrameworkCall<'_>,
+pub(crate) fn throw_exception(
+    call: &FrameworkCall<'_>,
     descriptor: &str,
     message: &str,
 ) -> DexExecutionResult {
@@ -693,6 +764,32 @@ fn format_contains_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(Some(DexExecutionResult::Int(i32::from(found))))
 }
 
+// cite: frameworks-base MediaFormat.java#getValueTypeForKey, TYPE_NULL, TYPE_INTEGER, TYPE_LONG, TYPE_FLOAT, TYPE_STRING, TYPE_BYTE_BUFFER
+fn format_get_value_type_for_key(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, name]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(name) = call.vm().string_text(name) else {
+        return Ok(None);
+    };
+    let audio = call.audio();
+    let value = audio
+        .media_formats
+        .get(&call.value_identity_key(receiver))
+        .and_then(|values| values.get(&name));
+    let value_type = match value {
+        None | Some(DexValue::Null) => 0,
+        Some(DexValue::Int(_)) => 1,
+        Some(DexValue::Long(_)) => 2,
+        Some(DexValue::Float(_)) => 3,
+        Some(DexValue::String(_)) => 4,
+        Some(_) => 5,
+    };
+    Ok(Some(DexExecutionResult::Int(value_type)))
+}
+
 fn allocate_codec_byte_buffer(call: &mut FrameworkCall<'_>, capacity: usize) -> DexValue {
     let obj = call
         .vm()
@@ -745,6 +842,12 @@ fn is_supported_decoder_mime(mime: &str) -> bool {
             | "audio/flac"
             | "audio/raw"
     )
+}
+
+fn video_codec_for_mime(mime: &str) -> Option<VideoCodec> {
+    available_codecs()
+        .filter(|codec| codec.mime.eq_ignore_ascii_case(mime))
+        .find_map(|codec| codec.video)
 }
 
 fn read_byte_buffer_bytes(call: &FrameworkCall<'_>, value: &DexValue) -> Vec<u8> {
@@ -813,6 +916,9 @@ fn allocate_codec_entry(
                 free_output_slots: (0..CODEC_BUFFER_SLOTS).collect(),
                 dequeued_output_slots: HashSet::new(),
                 queued_outputs: VecDeque::new(),
+                callback: None,
+                video: None,
+                video_scaling: VideoScaling::default(),
             },
         );
     obj
@@ -871,7 +977,7 @@ fn codec_create_decoder_by_type(
             "invalid MIME type",
         )));
     };
-    if !is_supported_decoder_mime(&mime_type) {
+    if !is_supported_decoder_mime(&mime_type) && video_codec_for_mime(&mime_type).is_none() {
         return Ok(Some(throw_exception(
             call,
             "Ljava/io/IOException;",
@@ -930,6 +1036,12 @@ fn codec_configure(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
             "format missing KEY_MIME",
         )));
     };
+    if let Some(codec) = video_codec_for_mime(&mime) {
+        let Some(surface) = args.get(2) else {
+            return Ok(None);
+        };
+        return configure_video(call, &key, codec, format, &format_map, surface);
+    }
     let csd0 = format_map
         .get("csd-0")
         .map(|buf| read_byte_buffer_bytes(call, buf))
@@ -1090,6 +1202,12 @@ fn codec_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         return Ok(None);
     };
     let key = call.value_identity_key(&receiver);
+    if resume_after_flush(call, &key) {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    if let Some(started) = start_video(call, &key) {
+        return Ok(Some(started));
+    }
     let (is_encoder, encoder_cfg, decoder_cfg, input_fmt_map) = {
         let audio = call.vm().framework().audio.borrow();
         let Some(entry) = audio.media_codecs.get(&key) else {
@@ -1173,14 +1291,11 @@ fn codec_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
             entry.output_format = Some(out_fmt_obj);
             entry.state = MediaCodecState::Executing;
             entry.output_format_emitted = false;
-            entry.input_eos = false;
             entry.last_pts_us = 0;
-            entry.queued_outputs.clear();
-            entry.free_input_slots = (0..entry.input_buffers.len()).collect();
-            entry.dequeued_input_slots.clear();
-            entry.free_output_slots = (0..entry.output_buffers.len()).collect();
-            entry.dequeued_output_slots.clear();
+            entry.reset_buffers();
         }
+        drop(audio);
+        deliver_codec_events(call.vm(), &key);
         return Ok(Some(DexExecutionResult::Void));
     }
 
@@ -1240,21 +1355,19 @@ fn codec_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         entry.output_format = Some(out_fmt_obj);
         entry.state = MediaCodecState::Executing;
         entry.output_format_emitted = false;
-        entry.input_eos = false;
         entry.last_pts_us = 0;
-        entry.queued_outputs.clear();
+        entry.reset_buffers();
         if !csd0.is_empty() {
             entry.queued_outputs.push_back(MediaCodecQueuedOutput {
                 bytes: csd0,
                 presentation_time_us: 0,
                 flags: BUFFER_FLAG_CODEC_CONFIG,
+                frame: None,
             });
         }
-        entry.free_input_slots = (0..entry.input_buffers.len()).collect();
-        entry.dequeued_input_slots.clear();
-        entry.free_output_slots = (0..entry.output_buffers.len()).collect();
-        entry.dequeued_output_slots.clear();
     }
+    drop(audio);
+    deliver_codec_events(call.vm(), &key);
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -1284,13 +1397,15 @@ fn codec_stop(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     entry.state = MediaCodecState::Uninitialized;
     entry.encoder = None;
     entry.decoder = None;
-    entry.input_eos = false;
+    entry.video = None;
     entry.output_format_emitted = false;
-    entry.queued_outputs.clear();
-    entry.free_input_slots = (0..entry.input_buffers.len()).collect();
-    entry.dequeued_input_slots.clear();
-    entry.free_output_slots = (0..entry.output_buffers.len()).collect();
-    entry.dequeued_output_slots.clear();
+    entry.reset_buffers();
+    let callback = entry.callback.clone();
+    drop(audio);
+    if let Some(callback) = callback {
+        call.vm()
+            .remove_handler_runnables(&map_identity_key(&callback.handler), None);
+    }
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -1343,13 +1458,14 @@ fn codec_flush(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
             "flush requires Executing state",
         )));
     }
-    entry.queued_outputs.clear();
-    entry.input_eos = false;
     entry.last_pts_us = 0;
-    entry.free_input_slots = (0..entry.input_buffers.len()).collect();
-    entry.dequeued_input_slots.clear();
-    entry.free_output_slots = (0..entry.output_buffers.len()).collect();
-    entry.dequeued_output_slots.clear();
+    entry.reset_buffers();
+    if entry.callback.is_some() {
+        entry.state = MediaCodecState::Flushed;
+    }
+    if let Some(worker) = entry.video.as_ref().and_then(|video| video.worker.as_ref()) {
+        worker.flush();
+    }
     if entry.is_encoder {
         if let Some(cfg) = entry.encoder_config {
             match AudioEncoder::new_aac(cfg) {
@@ -1564,6 +1680,17 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         data[start..end].to_vec()
     };
     entry.dequeued_input_slots.remove(&input_slot);
+    if let Some(worker) = entry.video.as_ref().and_then(|video| video.worker.as_ref()) {
+        let end_of_stream = (flags & BUFFER_FLAG_END_OF_STREAM) != 0;
+        worker.queue(VideoInput {
+            slot: input_slot,
+            bytes,
+            pts_us: pts,
+            end_of_stream,
+        });
+        entry.input_eos = end_of_stream;
+        return Ok(Some(DexExecutionResult::Void));
+    }
     if !entry.free_input_slots.contains(&input_slot) {
         entry.free_input_slots.push_back(input_slot);
     }
@@ -1592,6 +1719,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                             } else {
                                 0
                             },
+                            frame: None,
                         });
                     }
                 }
@@ -1620,6 +1748,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                             } else {
                                 0
                             },
+                            frame: None,
                         });
                     }
                 }
@@ -1637,6 +1766,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                 bytes: Vec::new(),
                 presentation_time_us: entry.last_pts_us,
                 flags: BUFFER_FLAG_END_OF_STREAM,
+                frame: None,
             });
         }
     } else {
@@ -1678,6 +1808,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                             bytes: frame.bytes,
                             presentation_time_us: frame.pts_us,
                             flags: 0,
+                            frame: None,
                         });
                     }
                     if let (Some((rate, ch)), Some(out_fmt)) =
@@ -1708,6 +1839,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                                 bytes: frame.bytes,
                                 presentation_time_us: frame.pts_us,
                                 flags: 0,
+                                frame: None,
                             });
                         }
                     }
@@ -1726,6 +1858,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                 bytes: Vec::new(),
                 presentation_time_us: entry.last_pts_us,
                 flags: BUFFER_FLAG_END_OF_STREAM,
+                frame: None,
             });
         }
     }
@@ -1735,15 +1868,34 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
             map.insert("channel-count".to_owned(), DexValue::Int(i32::from(ch)));
         }
     }
+    drop(audio);
+    deliver_codec_events(call.vm(), &key);
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn buffer_info_field(name: &str, type_descriptor: &str) -> DexFieldId {
+pub(crate) fn buffer_info_field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/media/MediaCodec$BufferInfo;".to_owned(),
         name: name.to_owned(),
         type_descriptor: type_descriptor.to_owned(),
     }
+}
+
+pub(crate) fn fill_output_buffer(vm: &dyn FrameworkVm, buffer: &DexValue, bytes: &[u8]) -> i32 {
+    let mut nio = vm.framework().nio.borrow_mut();
+    let Some(target) = nio.buffers.get_mut(&map_identity_key(buffer)) else {
+        return 0;
+    };
+    let end = target.byte_offset.saturating_add(bytes.len());
+    let mut data = target.storage.borrow_mut();
+    if data.len() < end {
+        data.resize(end, 0);
+        target.capacity = bytes.len();
+    }
+    data[target.byte_offset..end].copy_from_slice(bytes);
+    target.position = 0;
+    target.limit = bytes.len();
+    bytes.len() as i32
 }
 
 // cite: frameworks-base MediaCodec.java#dequeueOutputBuffer
@@ -1793,27 +1945,9 @@ fn codec_dequeue_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<De
         (out_slot, out_buf, frame)
     };
     let (out_slot, out_buf, frame) = dequeued;
-    let written = if let Some(out_val) = out_buf {
-        let out_key = call.value_identity_key(&out_val);
-        let mut nio = call.vm().framework().nio.borrow_mut();
-        if let Some(dst) = nio.buffers.get_mut(&out_key) {
-            let needed = dst.byte_offset.saturating_add(frame.bytes.len());
-            let mut data = dst.storage.borrow_mut();
-            if data.len() < needed {
-                data.resize(needed, 0);
-                dst.capacity = frame.bytes.len();
-            }
-            let n = frame.bytes.len();
-            data[dst.byte_offset..dst.byte_offset + n].copy_from_slice(&frame.bytes);
-            dst.position = 0;
-            dst.limit = n;
-            n as i32
-        } else {
-            0
-        }
-    } else {
-        0
-    };
+    let written = out_buf.map_or(0, |buffer| {
+        fill_output_buffer(call.vm(), &buffer, &frame.bytes)
+    });
     call.write_field(&info, &buffer_info_field("offset", "I"), DexValue::Int(0));
     call.write_field(
         &info,
@@ -1854,7 +1988,7 @@ fn codec_get_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     }
     let buf = usize::try_from(*index)
         .ok()
-        .filter(|idx| entry.dequeued_output_slots.contains(idx))
+        .filter(|idx| entry.video.is_none() && entry.dequeued_output_slots.contains(idx))
         .and_then(|i| entry.output_buffers.get(i))
         .cloned()
         .unwrap_or(DexValue::Null);
@@ -1918,8 +2052,13 @@ fn codec_get_output_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
 
 // cite: frameworks-base MediaCodec.java#releaseOutputBuffer
 fn codec_release_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([receiver, DexValue::Int(index), _]) = call.args() else {
+    let Some([receiver, DexValue::Int(index), how @ ..]) = call.args() else {
         return Ok(None);
+    };
+    let (render, render_time_nanos) = match how {
+        [DexValue::Int(render)] => (*render != 0, None),
+        [DexValue::Long(time), ..] => (true, Some(*time)),
+        _ => return Ok(None),
     };
     let key = call.value_identity_key(receiver);
     let mut audio = call.vm().framework().audio.borrow_mut();
@@ -1935,6 +2074,11 @@ fn codec_release_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<De
             call.alloc_object("Ljava/lang/IllegalStateException;"),
         )));
     }
+    let view_key = match entry.video.as_ref().map(|video| &video.target) {
+        Some(SurfaceTarget::Texture) if render => return Ok(None),
+        Some(SurfaceTarget::View(view_key)) if render => Some(view_key.clone()),
+        _ => None,
+    };
     let Ok(slot) = usize::try_from(*index) else {
         drop(audio);
         return Ok(Some(DexExecutionResult::Throw(
@@ -1950,7 +2094,201 @@ fn codec_release_output_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<De
     if !entry.free_output_slots.contains(&slot) {
         entry.free_output_slots.push_back(slot);
     }
+    let scaling = entry.video_scaling;
+    let released = entry
+        .video
+        .as_mut()
+        .and_then(|video| video.held_frames.remove(&slot));
+    drop(audio);
+    if let (Some(view_key), Some(frame)) = (view_key, released) {
+        present(call.vm(), &view_key, frame, scaling, render_time_nanos);
+    }
+    deliver_codec_events(call.vm(), &key);
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn no_log_session(_context: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(
+        "Landroid/media/metrics/LogSessionId;:none".into(),
+    ))
+}
+
+// cite: frameworks-base MediaCodec.java#setOutputSurface, mHasSurface
+fn codec_set_output_surface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, surface]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(target) = surface_target(call.vm(), surface) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let replaced = call
+        .audio_mut()
+        .media_codecs
+        .get_mut(&key)
+        .and_then(|entry| entry.video.as_mut())
+        .map(|video| video.target = target);
+    Ok(Some(match replaced {
+        Some(()) => DexExecutionResult::Void,
+        None => throw_exception(
+            call,
+            "Ljava/lang/IllegalStateException;",
+            "codec was not configured for an output surface",
+        ),
+    }))
+}
+
+// cite: frameworks-base MediaCodec.java#createByCodecName
+fn codec_create_by_codec_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(name) = call.arg(0).and_then(|name| call.vm().string_text(name)) else {
+        return Ok(None);
+    };
+    let Some(codec) = available_codecs().find(|codec| codec.name == name) else {
+        return Ok(Some(throw_exception(
+            call,
+            "Ljava/lang/IllegalArgumentException;",
+            &format!("unknown codec: {name}"),
+        )));
+    };
+    Ok(Some(DexExecutionResult::Value(allocate_codec_entry(
+        call,
+        codec.mime.to_owned(),
+        codec.is_encoder,
+    ))))
+}
+
+// cite: frameworks-base MediaCodec.java#setVideoScalingMode, VIDEO_SCALING_MODE_SCALE_TO_FIT, VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+fn codec_set_video_scaling_mode(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(mode)]) = call.args() else {
+        return Ok(None);
+    };
+    let scaling = match mode {
+        1 => VideoScaling::Fit,
+        2 => VideoScaling::Crop,
+        _ => {
+            return Ok(Some(DexExecutionResult::Throw(
+                call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+            )))
+        }
+    };
+    let key = call.value_identity_key(receiver);
+    if let Some(entry) = call.audio_mut().media_codecs.get_mut(&key) {
+        entry.video_scaling = scaling;
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base MediaFormat.java#KEY_MIME, KEY_WIDTH, KEY_HEIGHT, KEY_MAX_INPUT_SIZE
+fn configure_video(
+    call: &mut FrameworkCall<'_>,
+    key: &str,
+    codec: VideoCodec,
+    format: DexValue,
+    values: &HashMap<String, DexValue>,
+    surface: &DexValue,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(target) = surface_target(call.vm(), surface) else {
+        return Ok(None);
+    };
+    let positive = |name: &str| match values.get(name) {
+        Some(DexValue::Int(value)) if *value > 0 => Some(*value as usize),
+        _ => None,
+    };
+    let (Some(width), Some(height)) = (positive("width"), positive("height")) else {
+        return Ok(Some(throw_exception(
+            call,
+            "Ljava/lang/IllegalArgumentException;",
+            "format missing valid KEY_WIDTH or KEY_HEIGHT",
+        )));
+    };
+    let csd = ["csd-0", "csd-1", "csd-2"]
+        .iter()
+        .filter_map(|name| values.get(*name))
+        .flat_map(|buffer| read_byte_buffer_bytes(call, buffer))
+        .collect();
+    let capacity = positive("max-input-size")
+        .unwrap_or(width * height * 3 / 4)
+        .clamp(CODEC_DEFAULT_BUFFER_CAPACITY, CODEC_MAX_BUFFER_CAPACITY);
+    let input_buffers = {
+        let mut audio = call.audio_mut();
+        let Some(entry) = audio
+            .media_codecs
+            .get_mut(key)
+            .filter(|entry| entry.state == MediaCodecState::Uninitialized)
+        else {
+            drop(audio);
+            return Ok(Some(throw_exception(
+                call,
+                "Ljava/lang/IllegalStateException;",
+                "configure requires Uninitialized state",
+            )));
+        };
+        if entry.callback.is_none() {
+            return Ok(None);
+        }
+        entry.format = Some(format);
+        entry.output_format = None;
+        entry.buffer_capacity = capacity;
+        entry.video = Some(VideoCodecSession {
+            codec,
+            csd,
+            target,
+            worker: None,
+            output_size: None,
+            held_frames: HashMap::new(),
+        });
+        entry.state = MediaCodecState::Configured;
+        entry.input_buffers.clone()
+    };
+    for buffer in &input_buffers {
+        resize_codec_byte_buffer(call, buffer, capacity);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn start_video(call: &mut FrameworkCall<'_>, key: &str) -> Option<DexExecutionResult> {
+    let started = {
+        let mut audio = call.audio_mut();
+        let entry = audio
+            .media_codecs
+            .get_mut(key)
+            .filter(|entry| entry.state == MediaCodecState::Configured)?;
+        let video = entry.video.as_mut()?;
+        let started = VideoWorker::start(video.codec, &video.csd);
+        entry.state = match &started {
+            Ok(_) => MediaCodecState::Executing,
+            Err(_) => MediaCodecState::Error,
+        };
+        started.map(|worker| video.worker = Some(worker))
+    };
+    Some(match started {
+        Ok(()) => {
+            deliver_codec_events(call.vm(), key);
+            DexExecutionResult::Void
+        }
+        Err(error) => throw_exception(
+            call,
+            "Landroid/media/MediaCodec$CodecException;",
+            &format!("video decoder initialization failed: {error}"),
+        ),
+    })
+}
+
+// cite: frameworks-base MediaCodec.java#flush, start
+fn resume_after_flush(call: &mut FrameworkCall<'_>, key: &str) -> bool {
+    let resumed = call
+        .audio_mut()
+        .media_codecs
+        .get_mut(key)
+        .filter(|entry| entry.state == MediaCodecState::Flushed)
+        .map(|entry| entry.state = MediaCodecState::Executing)
+        .is_some();
+    if resumed {
+        deliver_codec_events(call.vm(), key);
+    }
+    resumed
 }
 
 fn create_loudness_controller(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
