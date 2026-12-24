@@ -850,10 +850,11 @@ pub(super) fn activity_text_elements(
     let side_margin = 24u32;
 
     for source in &summary.text_elements {
-        if let Some(frame) = source
-            .frame
-            .filter(|frame| frame.width != 0 && frame.height != 0)
-        {
+        if let Some(frame) = source.frame {
+            // cite: frameworks-base ViewGroup.java#FLAG_CLIP_CHILDREN, drawChild
+            if frame.width == 0 || frame.height == 0 {
+                continue;
+            }
             elements.push(host_window::ActivityTextElement {
                 text: source.text.clone(),
                 kind: activity_text_kind(source.kind),

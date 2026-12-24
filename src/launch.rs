@@ -799,13 +799,13 @@ mod tests {
     }
 
     #[test]
-    fn maps_zero_frame_text_elements_with_fallback_frame() {
+    fn a_view_without_height_is_not_drawn_aosp_draw_child() {
         let summary = layout_render::LayoutRenderSummary {
             lines: Vec::new(),
             view_visibilities: Vec::new(),
             scrollable_view_ids: std::collections::BTreeSet::new(),
             text_elements: vec![layout_render::LayoutTextElement {
-                text: String::new(),
+                text: "7×8".to_owned(),
                 kind: layout_render::LayoutTextKind::Label,
                 view_id: Some(2131296539),
                 on_click: None,
@@ -839,35 +839,7 @@ mod tests {
 
         let elements = activity_text_elements(&summary, 420, 760);
 
-        assert_eq!(
-            elements,
-            vec![host_window::ActivityTextElement {
-                text: String::new(),
-                kind: host_window::ActivityTextKind::Label,
-                view_id: Some(2131296539),
-                preference_key: None,
-                accessory: None,
-                image: None,
-                text_size: None,
-                text_padding_left: 0,
-                text_padding_right: 0,
-                text_color: None,
-                background_color: None,
-                alignment: host_window::ActivityTextAlignment::Start,
-                editable: true,
-                enabled: true,
-                cursor: None,
-                x: 40,
-                y: 52,
-                width: 356,
-                height: 26,
-                clip: None,
-                background_corner_radius: 0,
-                background_border_color: None,
-                background_border_width: 0,
-                elevation_px: 0,
-            }]
-        );
+        assert_eq!(elements, Vec::new());
     }
 
     // cite: frameworks-base ViewGroup.java#dispatchDraw
