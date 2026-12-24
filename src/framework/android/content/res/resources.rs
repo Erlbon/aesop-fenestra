@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::content::context::obtain_attribute_set_styled_attributes;
+use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -331,10 +332,12 @@ fn open_raw_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .open_raw_resource(invocation)
-        .map(DexExecutionResult::Value))
+    let Some(bytes) = call.vm().raw_resource_bytes(invocation) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(byte_array_input_stream(
+        call, &bytes,
+    )?)))
 }
 
 // cite: frameworks-base Resources.java#openRawResourceFd

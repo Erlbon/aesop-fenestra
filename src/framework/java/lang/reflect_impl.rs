@@ -1545,9 +1545,7 @@ impl dyn FrameworkVm + '_ {
             )));
         }
 
-        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor)
-            && !crate::framework::libcore_io::has_complete_method_table(class_descriptor)
-        {
+        if crate::framework::FrameworkRegistry::global().is_framework_class(class_descriptor) {
             return None;
         }
         Some(self.no_such_method(class_descriptor, name, &parameters))

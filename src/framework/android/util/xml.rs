@@ -1,5 +1,7 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::io::streams::read_to_end;
+use crate::framework::java_calls::export;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_INTERFACE, ACC_PUBLIC};
 
 // cite: frameworks-base AttributeSet.java#AttributeSet
@@ -141,9 +143,10 @@ fn as_attribute_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 }
 
 fn parse(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(stream), Some(handler)) = (call.arg(0), call.arg(2)) else {
         return Ok(None);
     };
-    call.vm().sax_parse(invocation, call.depth())?;
+    let bytes = export!(read_to_end(call, stream));
+    call.vm().sax_parse(&bytes, handler, call.depth())?;
     Ok(Some(DexExecutionResult::Void))
 }

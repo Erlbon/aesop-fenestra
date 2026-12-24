@@ -410,6 +410,10 @@ impl DexParkedExecution {
         execution
     }
 
+    pub(crate) fn retries_invocation(&self) -> bool {
+        self.retry_invocation
+    }
+
     pub(crate) fn take_retry_invocation(&mut self) -> bool {
         std::mem::take(&mut self.retry_invocation)
     }
@@ -986,7 +990,6 @@ impl DexRawValue {
         Self { tag, word, boxed }
     }
 
-    #[cfg(test)]
     fn into_value(self) -> Result<DexValue> {
         match self.tag {
             RegTag::Uninitialized => Err(FenestraError::new("DEX raw value is uninitialized")),
@@ -1123,7 +1126,6 @@ impl DexPendingResult {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn into_value(self) -> Result<DexValue> {
         self.value.into_value()
     }
@@ -1753,6 +1755,37 @@ impl DexFrame {
             }
         }
         Ok(())
+    }
+
+    // cite: art interpreter_common.cc#SetStringInitValueToAllAliases
+    pub(crate) fn finish_string_constructor(
+        &mut self,
+        kind: DexInvokeKind,
+        receiver_register: Option<u16>,
+        result: DexInvocationResult,
+    ) -> DexInvocationResult {
+        let DexInvocationResult::RawValue(text) = &result else {
+            return result;
+        };
+        if kind != DexInvokeKind::Direct
+            || !matches!(text.value.tag, RegTag::String | RegTag::BoxedString)
+        {
+            return result;
+        }
+        let receiver = receiver_register.and_then(|register| self.read_value(register).ok());
+        let Some(DexValue::Object(string)) = receiver else {
+            return result;
+        };
+        if &*string.class_descriptor != "Ljava/lang/String;" {
+            return result;
+        }
+        for register in 0..self.len {
+            let value = self.read_value(register);
+            if matches!(value, Ok(DexValue::Object(alias)) if alias.id == string.id) {
+                let _ = text.clone().write_to_frame(self, register);
+            }
+        }
+        DexInvocationResult::Void
     }
 
     pub(crate) fn set_register_from_value(
@@ -3329,9 +3362,12 @@ fn continue_code(
                 let invocation =
                     read_five_register_invocation_frame(code, &frame, pc, instruction, opcode)?;
                 let method_metric_start = crate::method_metrics::start_timing();
+                let kind = invocation.kind();
+                let receiver_register = invocation.argument_registers().first().copied();
                 let invocation_result = invocation_handler.invoke_from_frame(invocation);
                 crate::method_metrics::record_call_elapsed(method_metric_start);
-                let invocation_result = invocation_result?;
+                let invocation_result =
+                    frame.finish_string_constructor(kind, receiver_register, invocation_result?);
                 if let Some(finished) = complete_invocation_result(
                     code,
                     dex_file_index,
@@ -3349,9 +3385,12 @@ fn continue_code(
                 let invocation =
                     read_range_invocation_frame(code, &frame, pc, instruction, opcode)?;
                 let method_metric_start = crate::method_metrics::start_timing();
+                let kind = invocation.kind();
+                let receiver_register = invocation.argument_registers().first().copied();
                 let invocation_result = invocation_handler.invoke_from_frame(invocation);
                 crate::method_metrics::record_call_elapsed(method_metric_start);
-                let invocation_result = invocation_result?;
+                let invocation_result =
+                    frame.finish_string_constructor(kind, receiver_register, invocation_result?);
                 if let Some(finished) = complete_invocation_result(
                     code,
                     dex_file_index,

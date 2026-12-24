@@ -1035,7 +1035,7 @@ fn builtin_system_identity_hash_code_returns_stable_identity_hash() {
 fn builtin_print_stream_println_returns_void() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
-        class_descriptor: "Ljava/io/PrintStream;".to_owned(),
+        class_descriptor: "Lcom/android/internal/os/AndroidPrintStream;".to_owned(),
         name: "println".to_owned(),
         proto: crate::dex::DexProto {
             shorty: "VL".to_owned(),
@@ -1044,7 +1044,9 @@ fn builtin_print_stream_println_returns_void() {
         },
     };
     let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/io/PrintStream;:System.out")),
+        DexValue::Reference(std::rc::Rc::from(
+            "Lcom/android/internal/os/AndroidPrintStream;:System.out",
+        )),
         DexValue::String(std::rc::Rc::from("message")),
     ]);
     let system_out = DexFieldId {
@@ -1056,7 +1058,7 @@ fn builtin_print_stream_println_returns_void() {
     assert_eq!(
         bootstrap_static_field(&system_out),
         Some(DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/PrintStream;:System.out"
+            "Lcom/android/internal/os/AndroidPrintStream;:System.out"
         )))
     );
     assert_eq!(
@@ -3948,9 +3950,11 @@ fn tree_map_with_case_insensitive_order_matches_keys_through_the_comparator() {
 }
 
 #[test]
-fn crc32_and_short_reverse_bytes_follow_libcore() {
+fn crc32_and_reverse_bytes_follow_libcore() {
     // cite: libcore CRC32.java#update, getValue
     // cite: libcore Short.java#reverseBytes
+    // cite: libcore Integer.java#reverseBytes
+    // cite: libcore Long.java#reverseBytes
     let program = DexProgram::new(Vec::new());
     let crc = DexValue::Object(DexObjectRef {
         id: 41,
@@ -3987,6 +3991,21 @@ fn crc32_and_short_reverse_bytes_follow_libcore() {
             Some(&test_invocation(vec![DexValue::Int(0x00ff)]))
         ),
         Some(DexExecutionResult::Int(-256))
+    );
+    let reversed = |class: &str, kind: &str, value: DexValue| {
+        call_static(&program, class, "reverseBytes", &[kind], kind, &[value])
+    };
+    assert_eq!(
+        reversed("Ljava/lang/Integer;", "I", DexValue::Int(0x0102_0380)),
+        DexValue::Int(0x8003_0201_u32 as i32)
+    );
+    assert_eq!(
+        reversed(
+            "Ljava/lang/Long;",
+            "J",
+            DexValue::Long(0x0102_0304_0506_0708)
+        ),
+        DexValue::Long(0x0807_0605_0403_0201)
     );
 }
 

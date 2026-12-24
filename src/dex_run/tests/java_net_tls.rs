@@ -771,6 +771,11 @@ fn byte_stream(program: &DexProgram, bytes: &[u8]) -> DexValue {
 }
 
 fn generate_certificate(program: &DexProgram, bytes: &[u8]) -> Option<DexExecutionResult> {
+    let stream = byte_stream(program, bytes);
+    generate_certificate_from(program, stream)
+}
+
+fn generate_certificate_from(program: &DexProgram, stream: DexValue) -> Option<DexExecutionResult> {
     let factory = value_of(invoke(
         program,
         CERTIFICATE_FACTORY,
@@ -779,7 +784,6 @@ fn generate_certificate(program: &DexProgram, bytes: &[u8]) -> Option<DexExecuti
         &["Ljava/lang/String;"],
         vec![string("X.509")],
     ));
-    let stream = byte_stream(program, bytes);
     invoke(
         program,
         CERTIFICATE_FACTORY,
@@ -1011,16 +1015,22 @@ fn key_store_and_certificate_factory_report_their_contract_errors() {
         vec![signed_bytes(&program, TEST_ONLY_CERT_DER), DexValue::Int(0)],
     )));
     let pem = format!("-----BEGIN CERTIFICATE-----\n{encoded}-----END CERTIFICATE-----\n");
-    let from_pem = value_of(generate_certificate(&program, pem.as_bytes()));
-    assert_eq!(
-        invoke(
+    let two_certificates = byte_stream(&program, pem.repeat(2).as_bytes());
+    for _ in 0..2 {
+        let from_pem = value_of(generate_certificate_from(
             &program,
-            "Ljava/security/cert/Certificate;",
-            "equals",
-            "Z",
-            &["Ljava/lang/Object;"],
-            vec![from_pem, certificate],
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
+            two_certificates.clone(),
+        ));
+        assert_eq!(
+            invoke(
+                &program,
+                "Ljava/security/cert/Certificate;",
+                "equals",
+                "Z",
+                &["Ljava/lang/Object;"],
+                vec![from_pem, certificate.clone()],
+            ),
+            Some(DexExecutionResult::Int(1))
+        );
+    }
 }

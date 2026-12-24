@@ -161,6 +161,11 @@ const BYTE_METHODS: &[MethodSpec] = &[
 
 const INTEGER_METHODS: &[MethodSpec] = &[
     MethodSpec {
+        name: "reverseBytes",
+        proto: "(I)I",
+        handler: integer_reverse_bytes,
+    },
+    MethodSpec {
         name: "valueOf",
         proto: "(I)Ljava/lang/Integer;",
         handler: integer_value_of,
@@ -297,6 +302,11 @@ const INTEGER_METHODS: &[MethodSpec] = &[
 ];
 
 const LONG_METHODS: &[MethodSpec] = &[
+    MethodSpec {
+        name: "reverseBytes",
+        proto: "(J)J",
+        handler: long_reverse_bytes,
+    },
     MethodSpec {
         name: "valueOf",
         proto: "(J)Ljava/lang/Long;",
@@ -1098,6 +1108,24 @@ fn short_reverse_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     };
     Ok(Some(DexExecutionResult::Int(i32::from(
         (*value as i16).swap_bytes(),
+    ))))
+}
+
+// cite: libcore Integer.java#reverseBytes
+fn integer_reverse_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(value.swap_bytes())))
+}
+
+// cite: libcore Long.java#reverseBytes
+fn long_reverse_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::Long(
+        value.swap_bytes(),
     ))))
 }
 

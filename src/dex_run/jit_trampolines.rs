@@ -2619,7 +2619,14 @@ pub(super) extern "C" fn jit_rt_invoke(
             invoke.argument_registers.clone(),
             env.frame,
         );
-        let outcome = env.handler.invoke_from_frame(frame_invocation);
+        let outcome = env
+            .handler
+            .invoke_from_frame(frame_invocation)
+            .map(|result| {
+                let receiver_register = invoke.argument_registers.first().copied();
+                env.frame
+                    .finish_string_constructor(invoke.kind, receiver_register, result)
+            });
         if let Some(previous) = saved_class {
             env.handler.current_class_descriptor = previous;
         }

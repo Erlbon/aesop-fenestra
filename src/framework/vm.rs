@@ -221,12 +221,6 @@ pub(crate) trait FrameworkVm {
         stream_key: String,
         buffer: DexValue,
     );
-    fn append_parked_digest_update(
-        &self,
-        execution: &mut DexParkedExecution,
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
-    );
     fn invoke_virtual_to_string(
         &self,
         receiver: &DexValue,
@@ -291,6 +285,11 @@ pub(crate) trait FrameworkVm {
         execution: DexParkedExecution,
         depth: usize,
     ) -> Result<()>;
+    fn complete_parked_call(
+        &self,
+        execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<DexExecutionResult>;
     fn append_parked_invoke_exact_void(
         &self,
         execution: &mut DexParkedExecution,

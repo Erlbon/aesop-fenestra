@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::io::impls::byte_array_input_stream;
+use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::state::{AssetFdState, InputStreamState};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_FINAL,
@@ -171,8 +171,8 @@ fn asset_manager_open(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         None => return Ok(Some(throw_file_not_found(call, &relative_path))),
     };
     Ok(Some(DexExecutionResult::Value(byte_array_input_stream(
-        call, bytes,
-    ))))
+        call, &bytes,
+    )?)))
 }
 
 pub(crate) fn allocate_asset_fd(

@@ -1,5 +1,7 @@
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
+use crate::framework::java::io::streams::read_to_end;
+use crate::framework::java_calls::export;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_INTERFACE, ACC_PUBLIC};
 
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -46,12 +48,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
 }];
 
 fn set_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(parser), Some(stream)) = (call.arg(0), call.arg(1)) else {
         return Ok(None);
     };
+    let bytes = export!(read_to_end(call, stream));
     Ok(call
         .vm()
-        .xml_pull_parser_set_input(invocation)
+        .xml_pull_parser_set_input(parser, &bytes)
         .map(|()| DexExecutionResult::Void))
 }
 

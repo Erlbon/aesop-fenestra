@@ -17,6 +17,7 @@ use super::inet::{
     new_inet_address, new_socket_address, resolve_host, socket_address_parts, unknown_host,
     Resolved,
 };
+use super::socket_io::{SOCKET_INPUT_STREAM, SOCKET_OUTPUT_STREAM};
 
 const SOCKET: &str = "Ljava/net/Socket;";
 const NO_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -533,7 +534,7 @@ fn socket_get_input_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         Some(reference) => reference,
         None => {
             let id = call.vm().alloc_object_id();
-            let reference = format!("Ljava/io/InputStream;:socket/{id}");
+            let reference = format!("{SOCKET_INPUT_STREAM}:socket/{id}");
             let stream_key =
                 call.value_identity_key(&DexValue::Reference(Rc::from(reference.as_str())));
             let mut io_net = call.io_net_mut();
@@ -571,7 +572,7 @@ fn socket_get_output_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         Some(reference) => reference,
         None => {
             let id = call.vm().alloc_object_id();
-            let reference = format!("Ljava/io/OutputStream;:socket/{id}");
+            let reference = format!("{SOCKET_OUTPUT_STREAM}:socket/{id}");
             let stream_key =
                 call.value_identity_key(&DexValue::Reference(Rc::from(reference.as_str())));
             let mut io_net = call.io_net_mut();

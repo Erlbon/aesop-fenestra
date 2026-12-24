@@ -145,16 +145,23 @@ impl DexProgram {
         Some(self.allocate_runtime_array(descriptor.to_owned(), cloned))
     }
 
+    pub(in crate::dex_run) fn nearest_framework_class(
+        &self,
+        class_descriptor: &str,
+    ) -> Option<String> {
+        let registry = crate::framework::FrameworkRegistry::global();
+        let mut class = class_descriptor.to_owned();
+        while !registry.is_framework_class(&class) {
+            class = self.superclass_descriptor(&class)?;
+        }
+        Some(class)
+    }
+
     fn clone_fields(&self, receiver: &DexValue) -> Option<DexValue> {
         let DexValue::Object(object) = receiver else {
             return None;
         };
-        let registry = crate::framework::FrameworkRegistry::global();
-        let mut class = object.class_descriptor.to_string();
-        while !registry.is_framework_class(&class) {
-            class = self.superclass_descriptor(&class)?;
-        }
-        if class != "Ljava/lang/Object;" {
+        if self.nearest_framework_class(&object.class_descriptor)? != "Ljava/lang/Object;" {
             return None;
         }
         let cloned = self.allocate_object_descriptor(&object.class_descriptor);

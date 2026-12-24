@@ -120,14 +120,16 @@ impl dyn FrameworkVm + '_ {
         arguments: &[DexValue],
         depth: usize,
     ) -> Result<DexValue> {
-        let result = self.dispatch_object_method(
-            receiver,
-            name,
-            proto(parameters, return_type),
-            register_values(parameters, arguments),
-            CONTEXT,
-            depth,
-        )?;
+        let result = self.finished_java_call(depth, || {
+            self.dispatch_object_method(
+                receiver,
+                name,
+                proto(parameters, return_type),
+                register_values(parameters, arguments),
+                CONTEXT,
+                depth,
+            )
+        })?;
         self.java_result_value(result, name, return_type)
     }
 
@@ -153,17 +155,18 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn initialize_java_class(&self, class_descriptor: &str, depth: usize) -> Result<()> {
-        match self.ensure_class_initialized(class_descriptor, depth)? {
-            ClassInitializationResult::Complete => Ok(()),
-            ClassInitializationResult::Throw(exception) => Err(FenestraError::new(format!(
-                "{CONTEXT}: initializing {class_descriptor} threw {}",
-                self.describe_uncaught_throw(&exception)
-            ))),
-            ClassInitializationResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(format!(
-                    "{CONTEXT}: initializing {class_descriptor} parked the thread"
-                )))
+        loop {
+            match self.ensure_class_initialized(class_descriptor, depth)? {
+                ClassInitializationResult::Complete => return Ok(()),
+                ClassInitializationResult::Throw(exception) => {
+                    return Err(FenestraError::new(format!(
+                        "{CONTEXT}: initializing {class_descriptor} threw {}",
+                        self.describe_uncaught_throw(&exception)
+                    )))
+                }
+                ClassInitializationResult::Parked(execution) => {
+                    self.complete_parked_current_thread(execution, depth)?
+                }
             }
         }
     }
@@ -175,27 +178,44 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         let name = format!("{}.{}", method.class_descriptor, method.display_signature());
-        let result = match self.resolve_exact_method(method)? {
+        let resolved = self.resolve_exact_method(method)?;
+        let invocation = DexInvocation {
+            kind: DexInvokeKind::Direct,
+            range: false,
+            method_index: 0,
+            argument_registers: Default::default(),
+            arguments: arguments.into_iter().collect(),
+        };
+        let result = self.finished_java_call(depth, || match &resolved {
             Some(resolved) => {
-                Some(self.execute_method(None, &resolved, Some(&arguments), depth + 1)?)
+                self.execute_method(None, resolved, Some(&invocation.arguments), depth + 1)
             }
-            None => {
-                let invocation = DexInvocation {
-                    kind: DexInvokeKind::Direct,
-                    range: false,
-                    method_index: 0,
-                    argument_registers: Default::default(),
-                    arguments: arguments.into_iter().collect(),
-                };
-                self.invoke_registered_framework_method(method, Some(&invocation), depth, None)?
-            }
-        };
-        let Some(result) = result else {
-            return Err(FenestraError::new(format!(
-                "{CONTEXT}: next missing primitive: method {name}"
-            )));
-        };
+            None => self
+                .invoke_registered_framework_method(method, Some(&invocation), depth, None)?
+                .ok_or_else(|| {
+                    FenestraError::new(format!("{CONTEXT}: next missing primitive: method {name}"))
+                }),
+        })?;
         self.java_result_value(result, &name, &method.proto.return_type)
+    }
+
+    // cite: libcore LockSupport.java#park, unpark
+    fn finished_java_call(
+        &self,
+        depth: usize,
+        call: impl Fn() -> Result<DexExecutionResult>,
+    ) -> Result<DexExecutionResult> {
+        loop {
+            let mut execution = match call()? {
+                DexExecutionResult::Parked(execution) => execution,
+                result => return Ok(result),
+            };
+            let call_again = execution.take_retry_invocation();
+            let result = self.complete_parked_call(execution, depth)?;
+            if !call_again {
+                return Ok(result);
+            }
+        }
     }
 
     // cite: libcore ArrayList.java#ArrayList, add
@@ -281,14 +301,16 @@ impl dyn FrameworkVm + '_ {
         arguments: &[DexValue],
         depth: usize,
     ) -> Result<GuestFlow<DexValue>> {
-        let result = self.dispatch_object_method(
-            receiver,
-            name,
-            proto(parameters, return_type),
-            register_values(parameters, arguments),
-            CONTEXT,
-            depth,
-        )?;
+        let result = self.finished_java_call(depth, || {
+            self.dispatch_object_method(
+                receiver,
+                name,
+                proto(parameters, return_type),
+                register_values(parameters, arguments),
+                CONTEXT,
+                depth,
+            )
+        })?;
         match result {
             DexExecutionResult::Throw(_) => Ok(Err(result)),
             result => self.java_result_value(result, name, return_type).map(Ok),
@@ -312,12 +334,7 @@ impl dyn FrameworkVm + '_ {
                 "{CONTEXT}: {name} threw {}",
                 self.describe_uncaught_throw(&exception)
             ))),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(format!(
-                    "{CONTEXT}: {name} parked the thread"
-                )))
-            }
+            DexExecutionResult::Parked(_) => unreachable!(),
         }
     }
 }

@@ -719,7 +719,7 @@ fn string_init_char_array_range(
     {
         return Ok(None);
     }
-    Ok(Some(DexExecutionResult::Void))
+    Ok(constructed_string(call))
 }
 
 fn string_init_char_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -733,7 +733,15 @@ fn string_init_char_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     {
         return Ok(None);
     }
-    Ok(Some(DexExecutionResult::Void))
+    Ok(constructed_string(call))
+}
+
+// cite: art well_known_classes.cc#StringInitToStringFactory
+fn constructed_string(call: &FrameworkCall<'_>) -> Option<DexExecutionResult> {
+    let text = call.vm().string_text(call.arg(0)?)?;
+    Some(DexExecutionResult::Value(DexValue::String(
+        std::rc::Rc::from(text),
+    )))
 }
 
 fn string_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -946,7 +954,7 @@ fn string_init_high_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     };
     let key = call.value_identity_key(receiver);
     call.text_mut().string_values.insert(key, text);
-    Ok(Some(DexExecutionResult::Void))
+    Ok(constructed_string(call))
 }
 
 // cite: libcore String.java#compareTo
@@ -1113,7 +1121,7 @@ fn string_init_from_bytes(
     };
     let key = call.value_identity_key(receiver);
     call.text_mut().string_values.insert(key, text);
-    Ok(Some(DexExecutionResult::Void))
+    Ok(constructed_string(call))
 }
 
 // cite: libcore String.java#trim

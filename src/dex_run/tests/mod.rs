@@ -45,6 +45,7 @@ mod java_reflection_methods;
 mod java_reflection_proxy;
 mod java_regex_util;
 mod java_sets_collections;
+mod java_streams;
 mod java_string_text;
 mod runtime_core;
 mod sqlite_security;

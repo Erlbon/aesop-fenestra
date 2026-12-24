@@ -13,7 +13,8 @@ use std::time::Duration;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::state::InputStreamState;
+use crate::framework::java::io::streams::byte_array_input_stream;
+use crate::framework::javax::net::ssl::values::read_byte_array;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
@@ -471,11 +472,9 @@ fn get_output_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     if let Some(stream) = call.read_field(connection, &connection_request_stream_field()) {
         return Ok(Some(DexExecutionResult::Value(stream)));
     }
-    let stream = call.alloc_object("Ljava/io/ByteArrayOutputStream;");
-    let key = call.value_identity_key(&stream);
-    call.io_net_mut()
-        .byte_array_output_streams
-        .insert(key, Vec::new());
+    let stream =
+        call.vm()
+            .new_java_object("Ljava/io/ByteArrayOutputStream;", &[], &[], call.depth())?;
     call.write_field(
         connection,
         &connection_request_stream_field(),
@@ -579,12 +578,15 @@ fn ensure_response(
     let Some(DexValue::String(url)) = call.read_field(connection, &connection_url_field()) else {
         return Ok(None);
     };
-    let body = call
-        .read_field(connection, &connection_request_stream_field())
-        .and_then(|stream| {
-            let key = call.value_identity_key(&stream);
-            call.io_net().byte_array_output_streams.get(&key).cloned()
-        });
+    let body = match call.read_field(connection, &connection_request_stream_field()) {
+        Some(stream) => {
+            let bytes =
+                call.vm()
+                    .call_java_method(&stream, "toByteArray", &[], "[B", &[], call.depth())?;
+            read_byte_array(call, &bytes)
+        }
+        None => None,
+    };
     let method = match call.read_field(connection, &connection_request_method_field()) {
         Some(DexValue::String(m)) if !m.is_empty() && !(body.is_some() && &*m == "GET") => {
             m.to_string()
@@ -655,12 +657,7 @@ fn ensure_response(
 
     match response {
         Ok((status_code, bytes)) => {
-            let id = call.vm().alloc_object_id();
-            let stream = DexValue::Reference(Rc::from(format!("Ljava/io/InputStream;:http/{id}")));
-            let key = call.value_identity_key(&stream);
-            call.io_net_mut()
-                .input_stream_values
-                .insert(key, InputStreamState::from_bytes(bytes));
+            let stream = byte_array_input_stream(call, &bytes)?;
             call.write_field(
                 connection,
                 &connection_response_code_field(),

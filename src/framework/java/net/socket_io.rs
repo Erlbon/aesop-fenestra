@@ -6,12 +6,34 @@ use crate::error::Result;
 use crate::framework::javax::net::ssl::handshake::ensure_established;
 use crate::framework::state::{FillStep, InputStreamState, PendingOp, TlsStep};
 use crate::framework::vm::FrameworkVm;
-use crate::framework::FrameworkCall;
+use crate::framework::{FrameworkCall, FrameworkClassSpec};
 
 use super::errors::{self, IO_EXCEPTION, SOCKET_EXCEPTION, SOCKET_TIMEOUT_EXCEPTION};
 use super::host_wait::{current_thread_key, drive, Attempt, Driven};
 
-const BLOCKING_POLL: Duration = Duration::from_millis(2);
+pub(crate) const SOCKET_INPUT_STREAM: &str = "Ljava/net/SocketInputStream;";
+pub(crate) const SOCKET_OUTPUT_STREAM: &str = "Ljava/net/SocketOutputStream;";
+
+// cite: libcore SocketInputStream.java#SocketInputStream
+// cite: libcore SocketOutputStream.java#SocketOutputStream
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    stream_class(SOCKET_INPUT_STREAM, "Ljava/io/FileInputStream;"),
+    stream_class(SOCKET_OUTPUT_STREAM, "Ljava/io/FileOutputStream;"),
+];
+
+const fn stream_class(descriptor: &'static str, superclass: &'static str) -> FrameworkClassSpec {
+    FrameworkClassSpec {
+        descriptor,
+        superclass: Some(superclass),
+        interfaces: &[],
+        modifiers: 0,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    }
+}
 
 type Failure = (&'static str, String);
 
@@ -101,52 +123,6 @@ pub(crate) fn fill_available_now(vm: &dyn FrameworkVm, stream_key: &str) {
         return;
     }
     while io_net.socket_fill_step(stream_key) == FillStep::Progress {}
-}
-
-// cite: libcore PlainSocketImpl.java#read
-pub(crate) fn fill_blocking(
-    vm: &dyn FrameworkVm,
-    stream_key: &str,
-    satisfied: impl Fn(&InputStreamState) -> bool,
-) {
-    if !vm
-        .framework()
-        .io_net
-        .borrow()
-        .socket_input_streams
-        .contains_key(stream_key)
-    {
-        return;
-    }
-    let started = Instant::now();
-    loop {
-        {
-            let mut io_net = vm.framework().io_net.borrow_mut();
-            let timeout_millis = io_net.socket_read_timeout_millis(stream_key);
-            loop {
-                if io_net
-                    .input_stream_values
-                    .get(stream_key)
-                    .map_or(true, &satisfied)
-                {
-                    return;
-                }
-                match io_net.socket_fill_step(stream_key) {
-                    FillStep::Progress => continue,
-                    FillStep::WouldBlock => {
-                        if timeout_millis > 0
-                            && started.elapsed() >= Duration::from_millis(timeout_millis as u64)
-                        {
-                            return;
-                        }
-                        break;
-                    }
-                    FillStep::Eof | FillStep::Closed | FillStep::Error(_) => return,
-                }
-            }
-        }
-        std::thread::sleep(BLOCKING_POLL);
-    }
 }
 
 // cite: libcore Socket.java#getOutputStream
@@ -265,72 +241,4 @@ pub(crate) fn write_all(
         Driven::Ready(Ok(())) => DexExecutionResult::Void,
         Driven::Ready(Err(failure)) => failure_exit(call, failure),
     }))
-}
-
-fn write_tls_blocking(
-    vm: &dyn FrameworkVm,
-    socket_key: &str,
-    bytes: &[u8],
-) -> std::result::Result<(), String> {
-    let mut written = 0;
-    loop {
-        let step = {
-            let mut io_net = vm.framework().io_net.borrow_mut();
-            let Some(session) = io_net.tls_sessions.get_mut(socket_key) else {
-                return Err("Socket closed".to_owned());
-            };
-            if !session.is_established() {
-                return Err("TLS handshake is not complete".to_owned());
-            }
-            session.write_step(bytes, &mut written)
-        };
-        match step {
-            TlsStep::Done => return Ok(()),
-            TlsStep::WouldBlock => std::thread::sleep(BLOCKING_POLL),
-            TlsStep::Eof => return Err("Broken pipe".to_owned()),
-            TlsStep::Error(detail) => return Err(detail),
-        }
-    }
-}
-
-// cite: libcore PlainSocketImpl.java#write
-pub(crate) fn write_all_blocking(
-    vm: &dyn FrameworkVm,
-    output_stream_key: &str,
-    bytes: &[u8],
-) -> Option<std::result::Result<(), String>> {
-    let (stream, socket_key) = {
-        let io_net = vm.framework().io_net.borrow();
-        let socket_key = io_net.socket_output_streams.get(output_stream_key)?;
-        if io_net.socket_is_closed(socket_key) {
-            return Some(Err("Socket closed".to_owned()));
-        }
-        (io_net.sockets.get(socket_key).cloned()?, socket_key.clone())
-    };
-    let mut written = 0;
-    if vm
-        .framework()
-        .io_net
-        .borrow()
-        .tls_sessions
-        .contains_key(&socket_key)
-    {
-        return Some(write_tls_blocking(vm, &socket_key, bytes));
-    }
-    while written < bytes.len() {
-        let step = match stream.lock() {
-            Ok(mut guard) => guard.write(&bytes[written..]),
-            Err(_) => return Some(Err("socket stream lock poisoned".to_owned())),
-        };
-        match step {
-            Ok(0) => return Some(Err("write returned zero bytes".to_owned())),
-            Ok(count) => written += count,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(BLOCKING_POLL)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Some(Err(error.to_string())),
-        }
-    }
-    Some(Ok(()))
 }

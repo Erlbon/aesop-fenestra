@@ -338,6 +338,62 @@ fn builtin_stat_fs_reports_positive_volume_stats_for_a_guest_path() {
     }
 }
 
+// cite: libcore FileWriter.java#FileWriter
+// cite: libcore BufferedReader.java#readLine
+#[test]
+fn text_written_to_a_file_is_read_back_line_by_line() {
+    let fixture = GuestIoFixture::new("text_file");
+    let program = fixture.program();
+    let path = [string_value("/data/user/0/com.example/note.txt")];
+    let writer = construct(
+        &program,
+        "Ljava/io/FileWriter;",
+        &["Ljava/lang/String;"],
+        &path,
+    );
+    let text = string_value("bl\u{e5}b\u{e6}r\r\nto \u{1f600}");
+    call(
+        &program,
+        &writer,
+        "write",
+        &["Ljava/lang/String;"],
+        "V",
+        &[text],
+    );
+    call(&program, &writer, "close", &[], "V", &[]);
+
+    let file_reader = construct(
+        &program,
+        "Ljava/io/FileReader;",
+        &["Ljava/lang/String;"],
+        &path,
+    );
+    let reader = construct(
+        &program,
+        "Ljava/io/BufferedReader;",
+        &["Ljava/io/Reader;"],
+        &[file_reader],
+    );
+    let lines = [(); 3].map(|()| {
+        call(
+            &program,
+            &reader,
+            "readLine",
+            &[],
+            "Ljava/lang/String;",
+            &[],
+        )
+    });
+    assert_eq!(
+        lines,
+        [
+            string_value("bl\u{e5}b\u{e6}r"),
+            string_value("to \u{1f600}"),
+            DexValue::Null
+        ]
+    );
+}
+
 #[test]
 fn builtin_stat_fs_constructor_throws_for_a_path_outside_the_guest_mount() {
     // cite: frameworks-base StatFs.java#StatFs
@@ -1090,492 +1146,6 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
     assert!(source.is_file());
     assert!(!outside.join("moved.txt").exists());
     assert!(!fixture.shared.join("moved.txt").exists());
-}
-
-#[test]
-fn builtin_output_stream_constructors_return_void() {
-    let program = DexProgram::new(Vec::new());
-    let byte_array_output_stream = DexMethodId {
-        class_descriptor: "Ljava/io/ByteArrayOutputStream;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let data_output_stream = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/io/OutputStream;".to_owned()],
-        },
-    };
-
-    let baos = program.allocate_object("Ljava/io/ByteArrayOutputStream;".to_owned());
-    let dos = program.allocate_object("Ljava/io/DataOutputStream;".to_owned());
-    assert_eq!(
-        program.invoke_method(
-            &byte_array_output_stream,
-            Some(&test_invocation(vec![baos.clone()])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&data_output_stream, Some(&test_invocation(vec![dos, baos])),),
-        Some(DexExecutionResult::Void)
-    );
-}
-
-#[test]
-fn builtin_string_writer_buffers_writes_and_appends() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let write_string = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "write".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/String;".to_owned()],
-        },
-    };
-    let write_range = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "write".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VLII".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec![
-                "Ljava/lang/String;".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-            ],
-        },
-    };
-    let append_char = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "append".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LC".to_owned(),
-            return_type: "Ljava/io/StringWriter;".to_owned(),
-            parameters: vec!["C".to_owned()],
-        },
-    };
-    let append_range = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "append".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLII".to_owned(),
-            return_type: "Ljava/io/StringWriter;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/CharSequence;".to_owned(),
-                "I".to_owned(),
-                "I".to_owned(),
-            ],
-        },
-    };
-    let writer_write_char = DexMethodId {
-        class_descriptor: "Ljava/io/Writer;".to_owned(),
-        name: "write".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let writer_append_char = DexMethodId {
-        class_descriptor: "Ljava/io/Writer;".to_owned(),
-        name: "append".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LC".to_owned(),
-            return_type: "Ljava/io/Writer;".to_owned(),
-            parameters: vec!["C".to_owned()],
-        },
-    };
-    let writer_close = DexMethodId {
-        class_descriptor: "Ljava/io/Writer;".to_owned(),
-        name: "close".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let to_string = DexMethodId {
-        class_descriptor: "Ljava/io/StringWriter;".to_owned(),
-        name: "toString".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let writer = DexValue::Object(DexObjectRef {
-        id: 17,
-        class_descriptor: std::rc::Rc::from("Ljava/io/StringWriter;"),
-    });
-
-    assert_eq!(
-        program.invoke_method(&constructor, Some(&test_invocation(vec![writer.clone()]))),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &write_string,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::String(std::rc::Rc::from("alpha"))
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &write_range,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::String(std::rc::Rc::from("abcdef")),
-                DexValue::Int(2),
-                DexValue::Int(3)
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &append_char,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::Int('!' as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(writer.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &append_range,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::String(std::rc::Rc::from("a😀z")),
-                DexValue::Int(1),
-                DexValue::Int(3)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(writer.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &writer_write_char,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::Int('[' as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &writer_append_char,
-            Some(&test_invocation(vec![
-                writer.clone(),
-                DexValue::Int(']' as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(writer.clone()))
-    );
-    assert_eq!(
-        program.invoke_method(&writer_close, Some(&test_invocation(vec![writer.clone()]))),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&to_string, Some(&test_invocation(vec![writer]))),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("alphacde!😀[]")
-        )))
-    );
-}
-
-#[test]
-fn builtin_string_reader_reads_utf16_units_into_char_arrays() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/io/StringReader;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/String;".to_owned()],
-        },
-    };
-    let read_char = DexMethodId {
-        class_descriptor: "Ljava/io/StringReader;".to_owned(),
-        name: "read".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let reader_read_buffer = DexMethodId {
-        class_descriptor: "Ljava/io/Reader;".to_owned(),
-        name: "read".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ILII".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: vec!["[C".to_owned(), "I".to_owned(), "I".to_owned()],
-        },
-    };
-    let close = DexMethodId {
-        class_descriptor: "Ljava/io/Reader;".to_owned(),
-        name: "close".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let reader = DexValue::Object(DexObjectRef {
-        id: 17,
-        class_descriptor: std::rc::Rc::from("Ljava/io/StringReader;"),
-    });
-    let array = program
-        .allocate_array("[C".to_owned(), 4)
-        .expect("char array should allocate");
-    let emoji_units: Vec<u16> = "\u{1f600}".encode_utf16().collect();
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                reader.clone(),
-                DexValue::String(std::rc::Rc::from("a\u{1f600}b"))
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
-        Some(DexExecutionResult::Int('a' as i32))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &reader_read_buffer,
-            Some(&test_invocation(vec![
-                reader.clone(),
-                array.clone(),
-                DexValue::Int(1),
-                DexValue::Int(2)
-            ]))
-        ),
-        Some(DexExecutionResult::Int(2))
-    );
-    assert_eq!(
-        program.fw().read_array_value(&array, 1),
-        Some(DexValue::Int(i32::from(emoji_units[0])))
-    );
-    assert_eq!(
-        program.fw().read_array_value(&array, 2),
-        Some(DexValue::Int(i32::from(emoji_units[1])))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &reader_read_buffer,
-            Some(&test_invocation(vec![
-                reader.clone(),
-                array.clone(),
-                DexValue::Int(0),
-                DexValue::Int(4)
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.fw().read_array_value(&array, 0),
-        Some(DexValue::Int('b' as i32))
-    );
-    assert_eq!(
-        program.invoke_method(&read_char, Some(&test_invocation(vec![reader.clone()]))),
-        Some(DexExecutionResult::Int(-1))
-    );
-    assert_eq!(
-        program.invoke_method(&close, Some(&test_invocation(vec![reader.clone()]))),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&read_char, Some(&test_invocation(vec![reader]))),
-        None
-    );
-}
-
-#[test]
-fn builtin_data_output_stream_int_writes_return_void() {
-    let program = DexProgram::new(Vec::new());
-    let write_byte = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "writeByte".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let write_short = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "writeShort".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let write_int = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "writeInt".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let write_boolean = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "writeBoolean".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VZ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Z".to_owned()],
-        },
-    };
-    let write_utf = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "writeUTF".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/String;".to_owned()],
-        },
-    };
-    let flush = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "flush".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let size = DexMethodId {
-        class_descriptor: "Ljava/io/DataOutputStream;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let int_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("stream")),
-        DexValue::Int(1),
-    ]);
-    let stream_invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("stream"))]);
-    let string_invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("stream")),
-        DexValue::String(std::rc::Rc::from("isCompressed")),
-    ]);
-
-    assert_eq!(
-        program.invoke_method(&write_byte, Some(&int_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&write_short, Some(&int_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&write_int, Some(&int_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&write_boolean, Some(&int_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&write_utf, Some(&string_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&flush, Some(&stream_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    // cite: libcore DataOutputStream.java#size
-    assert_eq!(
-        program.invoke_method(&size, Some(&stream_invocation)),
-        Some(DexExecutionResult::Int(22))
-    );
-}
-
-#[test]
-fn builtin_byte_array_output_stream_to_byte_array_returns_empty_byte_array() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/io/ByteArrayOutputStream;".to_owned(),
-        name: "toByteArray".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "[B".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("stream"))]);
-    let expected = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("[B"),
-    });
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(expected.clone()))
-    );
-    assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&expected)),
-        Some(Vec::new())
-    );
-}
-
-#[test]
-fn builtin_closeable_close_returns_void() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/io/Closeable;".to_owned(),
-        name: "close".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("stream"))]);
-
-    assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Void)
-    );
 }
 
 fn java_io_method(

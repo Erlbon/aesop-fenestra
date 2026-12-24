@@ -872,6 +872,7 @@ fn data_output_stream_serializes_big_endian_bytes_into_byte_array_output_stream(
         Some(&test_invocation(vec![
             dos.clone(),
             DexValue::Long(0x0102_0304_0506_0708),
+            DexValue::Long(0x0102_0304_0506_0708),
         ])),
     );
     program.invoke_method(
@@ -1116,6 +1117,12 @@ fn virtual_proc_cmdline_is_consistent_across_file_input_stream_and_file_reader()
         ),
         Some(DexExecutionResult::Void)
     );
+    let reader = construct(
+        &program,
+        "Ljava/io/BufferedReader;",
+        &["Ljava/io/Reader;"],
+        &[fr],
+    );
     let line = program.invoke_method(
         &contract_method(
             "Ljava/io/BufferedReader;",
@@ -1123,7 +1130,7 @@ fn virtual_proc_cmdline_is_consistent_across_file_input_stream_and_file_reader()
             "Ljava/lang/String;",
             &[],
         ),
-        Some(&test_invocation(vec![fr])),
+        Some(&test_invocation(vec![reader])),
     );
     assert!(matches!(
         line,

@@ -1,7 +1,6 @@
 pub(crate) mod access_controller;
 pub(crate) mod cert;
 pub(crate) mod code_signer;
-pub(crate) mod digest_input_stream;
 pub(crate) mod key_store;
 pub(crate) mod permissions;
 pub(crate) mod secure_random;

@@ -1,17 +1,6 @@
 use crate::capability_fs::MetadataKind;
 use crate::external_storage::ExternalStorageAccess;
 use crate::framework::prelude::*;
-use crate::framework::FrameworkCall;
-
-// cite: libcore ByteArrayInputStream.java#ByteArrayInputStream
-pub(crate) fn byte_array_input_stream(call: &FrameworkCall<'_>, bytes: Vec<u8>) -> DexValue {
-    let stream = call.alloc_object("Ljava/io/ByteArrayInputStream;");
-    let key = call.value_identity_key(&stream);
-    call.io_net_mut()
-        .input_stream_values
-        .insert(key, InputStreamState::from_bytes(bytes));
-    stream
-}
 
 impl dyn FrameworkVm + '_ {
     pub(crate) fn initialize_file_from_parent_and_child(
@@ -335,97 +324,36 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: libcore FileOutputStream.java#write
-    // cite: libcore OutputStream.java#write
-    pub(crate) fn output_stream_write_slice(
+    pub(crate) fn file_output_stream_write(
         &self,
         receiver: &DexValue,
         bytes: &[u8],
     ) -> Option<DexExecutionResult> {
-        let key = map_identity_key(receiver);
-        if let Some(write_result) =
-            crate::framework::java::net::socket_io::write_all_blocking(self, &key, bytes)
+        let DexValue::String(guest_path) =
+            self.read_stored_instance_field(receiver, &file_output_stream_path_field())?
+        else {
+            return None;
+        };
+        let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
         {
-            return Some(match write_result {
-                Ok(()) => DexExecutionResult::Void,
-                Err(detail) => {
-                    let exception = self.allocate_object("Ljava/io/IOException;".to_owned());
-                    self.write_stored_instance_field(
-                        &exception,
-                        &DexFieldId {
-                            class_descriptor: "Ljava/lang/Throwable;".to_owned(),
-                            type_descriptor: "Ljava/lang/String;".to_owned(),
-                            name: "detailMessage".to_owned(),
-                        },
-                        DexValue::String(std::rc::Rc::from(detail)),
-                    );
-                    DexExecutionResult::Throw(exception)
-                }
-            });
-        }
-
-        if let Some(DexValue::String(guest_path)) =
-            self.read_stored_instance_field(receiver, &file_output_stream_path_field())
-        {
-            let path = match self
-                .resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
-            {
-                Ok(path) => path,
-                Err(detail) => {
-                    let exception = self.file_not_found_exception_for_path(&guest_path, &detail);
-                    return Some(DexExecutionResult::Throw(exception));
-                }
-            };
-            let write_result = path
-                .open_append()
-                .and_then(|mut file| std::io::Write::write_all(&mut file, bytes));
-            return Some(match write_result {
-                Ok(()) => DexExecutionResult::Void,
-                Err(error) => {
-                    let exception = self.allocate_object("Ljava/io/IOException;".to_owned());
-                    self.write_stored_instance_field(
-                        &exception,
-                        &DexFieldId {
-                            class_descriptor: "Ljava/lang/Throwable;".to_owned(),
-                            type_descriptor: "Ljava/lang/String;".to_owned(),
-                            name: "detailMessage".to_owned(),
-                        },
-                        DexValue::String(std::rc::Rc::from(error.to_string())),
-                    );
-                    DexExecutionResult::Throw(exception)
-                }
-            });
-        }
-
-        if let Some(out) =
-            self.read_stored_instance_field(receiver, &filter_output_stream_out_field())
-        {
-            if dex_value_is_object_like(&out) {
-                return self.output_stream_write_slice(&out, bytes);
+            Ok(path) => path,
+            Err(detail) => {
+                let exception = self.file_not_found_exception_for_path(&guest_path, &detail);
+                return Some(DexExecutionResult::Throw(exception));
             }
-        }
-
-        // cite: libcore ByteArrayOutputStream.java#write
-        let is_byte_array_out = matches!(
-            receiver,
-            DexValue::Object(object) if object.class_descriptor.as_ref() == "Ljava/io/ByteArrayOutputStream;"
-        ) || self
-            .framework()
-            .io_net
-            .borrow()
-            .byte_array_output_streams
-            .contains_key(&key);
-        if is_byte_array_out {
-            self.framework()
-                .io_net
-                .borrow_mut()
-                .byte_array_output_streams
-                .entry(key)
-                .or_default()
-                .extend_from_slice(bytes);
-            return Some(DexExecutionResult::Void);
-        }
-
-        Some(DexExecutionResult::Void)
+        };
+        let write_result = path
+            .open_append()
+            .and_then(|mut file| std::io::Write::write_all(&mut file, bytes));
+        Some(match write_result {
+            Ok(()) => DexExecutionResult::Void,
+            Err(error) => DexExecutionResult::Throw(self.allocate_generated_exception(
+                DexGeneratedException {
+                    class_descriptor: "Ljava/io/IOException;".to_owned(),
+                    detail_message: Some(error.to_string()),
+                },
+            )),
+        })
     }
 
     // cite: libcore FileDescriptor.java#sync
@@ -446,37 +374,6 @@ impl dyn FrameworkVm + '_ {
                 },
             )),
         }
-    }
-
-    // cite: libcore OutputStream.java#flush
-    pub(crate) fn output_stream_flush(&self, receiver: &DexValue) -> Option<DexExecutionResult> {
-        if let Some(out) =
-            self.read_stored_instance_field(receiver, &filter_output_stream_out_field())
-        {
-            if dex_value_is_object_like(&out) {
-                return self.output_stream_flush(&out);
-            }
-        }
-        Some(DexExecutionResult::Void)
-    }
-
-    // cite: libcore FilterOutputStream.java#out
-    pub(crate) fn output_stream_socket_key(&self, receiver: &DexValue) -> Option<String> {
-        let key = map_identity_key(receiver);
-        if self
-            .framework()
-            .io_net
-            .borrow()
-            .socket_output_streams
-            .contains_key(&key)
-        {
-            return Some(key);
-        }
-        let out = self.read_stored_instance_field(receiver, &filter_output_stream_out_field())?;
-        if dex_value_is_object_like(&out) {
-            return self.output_stream_socket_key(&out);
-        }
-        None
     }
 
     pub(crate) fn file_output_stream_channel(
@@ -706,253 +603,6 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or(0);
 
         Some(millis)
-    }
-
-    pub(crate) fn initialize_file_writer_from_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let guest_path = file_path_from_value(self, &invocation.arguments[1])?;
-        let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
-        {
-            Ok(path) => path,
-            Err(detail) => {
-                let exception = self.file_not_found_exception_for_path(&guest_path, &detail);
-                return Some(DexExecutionResult::Throw(exception));
-            }
-        };
-        // cite: libcore FileWriter.java#FileWriter
-        if let Err(error) = path.open_truncate() {
-            let exception = self.file_not_found_exception_for_io_error(&guest_path, &error);
-            return Some(DexExecutionResult::Throw(exception));
-        }
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &file_writer_path_field(),
-            DexValue::String(std::rc::Rc::from(guest_path)),
-        )
-        .then_some(DexExecutionResult::Void)
-    }
-
-    fn resolve_file_writer_path(&self, value: &DexValue) -> Option<String> {
-        if let Some(DexValue::String(path)) =
-            self.read_stored_instance_field(value, &file_writer_path_field())
-        {
-            return Some(path.to_string());
-        }
-
-        let delegate = self.read_stored_instance_field(value, &reader_delegate_field())?;
-        self.resolve_file_writer_path(&delegate)
-    }
-
-    pub(crate) fn file_writer_write_string(&self, invocation: &DexInvocation) -> Option<()> {
-        let writer = invocation.arguments.first()?;
-        let DexValue::String(text) = invocation.arguments.get(1)? else {
-            return None;
-        };
-        if let Some(stream) = self.resolve_writer_stream(writer) {
-            return matches!(
-                self.output_stream_write_slice(&stream, text.as_bytes()),
-                Some(DexExecutionResult::Void)
-            )
-            .then_some(());
-        }
-        let guest_path = self.resolve_file_writer_path(writer)?;
-        let path = self.resolved_guest_path(&guest_path, ExternalStorageAccess::Write)?;
-
-        use std::io::Write;
-        let mut file = path.open_append().ok()?;
-        file.write_all(text.as_bytes()).ok()?;
-
-        Some(())
-    }
-
-    // cite: libcore OutputStreamWriter.java#write
-    fn resolve_writer_stream(&self, writer: &DexValue) -> Option<DexValue> {
-        if let Some(stream) =
-            self.read_stored_instance_field(writer, &output_stream_writer_out_field())
-        {
-            return Some(stream);
-        }
-        let delegate = self.read_stored_instance_field(writer, &reader_delegate_field())?;
-        self.resolve_writer_stream(&delegate)
-    }
-
-    // cite: libcore FileReader.java#FileReader
-    // cite: libcore FileInputStream.java#FileInputStream
-    pub(crate) fn initialize_file_reader_from_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let guest_path = file_path_from_value(self, &invocation.arguments[1])?;
-        Some(self.initialize_file_reader_for_guest_path(&invocation.arguments[0], &guest_path))
-    }
-
-    // cite: libcore FileReader.java#FileReader
-    pub(crate) fn initialize_file_reader_from_path(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let guest_path = self.string_text(&invocation.arguments[1])?;
-        Some(self.initialize_file_reader_for_guest_path(&invocation.arguments[0], &guest_path))
-    }
-
-    fn initialize_file_reader_for_guest_path(
-        &self,
-        receiver: &DexValue,
-        guest_path: &str,
-    ) -> DexExecutionResult {
-        let bytes = match self.read_guest_file_bytes(guest_path) {
-            Ok(bytes) => bytes,
-            Err(exception) => return DexExecutionResult::Throw(exception),
-        };
-
-        self.framework()
-            .io_net
-            .borrow_mut()
-            .input_stream_values
-            .insert(
-                map_identity_key(receiver),
-                InputStreamState::from_bytes(bytes),
-            );
-
-        DexExecutionResult::Void
-    }
-
-    pub(crate) fn write_reader_delegate(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() < 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &reader_delegate_field(),
-            invocation.arguments[1].clone(),
-        )
-        .then_some(())
-    }
-
-    pub(crate) fn resolve_input_stream_key(&self, value: &DexValue) -> Option<String> {
-        if dex_value_is_object_like(value) {
-            let key = map_identity_key(value);
-            if self
-                .framework()
-                .io_net
-                .borrow()
-                .input_stream_values
-                .contains_key(&key)
-            {
-                return Some(key);
-            }
-        }
-
-        let delegate = self.read_stored_instance_field(value, &reader_delegate_field())?;
-        self.resolve_input_stream_key(&delegate)
-    }
-
-    pub(crate) fn reader_read_line(&self, reader: &DexValue) -> Option<DexValue> {
-        let key = self.resolve_input_stream_key(reader)?;
-        crate::framework::java::net::socket_io::fill_blocking(self, &key, |stream| {
-            stream.bytes[stream.position..].contains(&b'\n')
-        });
-        let mut runtime = self.framework().io_net.borrow_mut();
-        let stream = runtime.input_stream_values.get_mut(&key)?;
-        if stream.position >= stream.bytes.len() {
-            return Some(DexValue::Null);
-        }
-
-        let start = stream.position;
-        let mut end = start;
-        while end < stream.bytes.len() && stream.bytes[end] != b'\n' {
-            end += 1;
-        }
-
-        let mut line_bytes = &stream.bytes[start..end];
-        if line_bytes.last() == Some(&b'\r') {
-            line_bytes = &line_bytes[..line_bytes.len() - 1];
-        }
-        let line = String::from_utf8_lossy(line_bytes).into_owned();
-
-        stream.position = if end < stream.bytes.len() {
-            end + 1
-        } else {
-            end
-        };
-
-        Some(DexValue::String(std::rc::Rc::from(line)))
-    }
-
-    // cite: libcore Reader.java#read
-    // cite: libcore InputStreamReader.java#read
-    pub(crate) fn reader_read_char_buffer(
-        &self,
-        reader: &DexValue,
-        array_arg: &DexValue,
-        offset: i32,
-        length: i32,
-    ) -> Option<i32> {
-        let offset = usize::try_from(offset).ok()?;
-        let length = usize::try_from(length).ok()?;
-        let array_len = self.array_len(array_arg)?;
-        if offset > array_len || length > array_len - offset {
-            return None;
-        }
-        let key = self.resolve_input_stream_key(reader)?;
-        if length > 0 {
-            crate::framework::java::net::socket_io::fill_blocking(self, &key, |stream| {
-                stream.buffered() > 0
-            });
-        }
-        let (units, eof) = {
-            let mut runtime = self.framework().io_net.borrow_mut();
-            let stream = runtime.input_stream_values.get_mut(&key)?;
-            if stream.position >= stream.bytes.len() {
-                (Vec::new(), true)
-            } else if length == 0 {
-                (Vec::new(), false)
-            } else {
-                let remaining = &stream.bytes[stream.position..];
-                let decoded = String::from_utf8_lossy(remaining);
-                let mut units = Vec::new();
-                let mut bytes_consumed = 0usize;
-                for ch in decoded.chars() {
-                    let mut buf = [0u16; 2];
-                    let encoded = ch.encode_utf16(&mut buf);
-                    if units.len() + encoded.len() > length {
-                        break;
-                    }
-                    units.extend_from_slice(encoded);
-                    bytes_consumed += ch.len_utf8();
-                }
-                if bytes_consumed == 0 && !remaining.is_empty() {
-                    bytes_consumed = remaining.len();
-                }
-                stream.position = (stream.position + bytes_consumed).min(stream.bytes.len());
-                (units, false)
-            }
-        };
-        if eof {
-            return Some(-1);
-        }
-        for (idx, unit) in units.iter().enumerate() {
-            if !self.array_set(array_arg, offset + idx, DexValue::Int(i32::from(*unit))) {
-                return None;
-            }
-        }
-        i32::try_from(units.len()).ok()
     }
 
     fn file_not_found_exception_for_io_error(
@@ -1244,30 +894,6 @@ fn file_output_stream_path_field() -> DexFieldId {
     }
 }
 
-pub(crate) fn filter_output_stream_out_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/FilterOutputStream;".to_owned(),
-        type_descriptor: "Ljava/io/OutputStream;".to_owned(),
-        name: "out".to_owned(),
-    }
-}
-
-fn reader_delegate_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/Reader;".to_owned(),
-        type_descriptor: "Ljava/lang/Object;".to_owned(),
-        name: "aesopfenestraDelegate".to_owned(),
-    }
-}
-
-fn file_writer_path_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/FileWriter;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "aesopfenestraPath".to_owned(),
-    }
-}
-
 fn file_input_stream_path_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
@@ -1441,14 +1067,5 @@ impl dyn FrameworkVm + '_ {
             .and_then(|path| path.can_access(write).ok())
             .unwrap_or(false);
         Some(i32::from(allowed))
-    }
-}
-
-// cite: libcore OutputStreamWriter.java#OutputStreamWriter
-pub(crate) fn output_stream_writer_out_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/OutputStreamWriter;".to_owned(),
-        type_descriptor: "Ljava/io/OutputStream;".to_owned(),
-        name: "out".to_owned(),
     }
 }

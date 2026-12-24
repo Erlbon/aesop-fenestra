@@ -8,8 +8,6 @@ use super::ObjectMap;
 pub(crate) struct TextState {
     pub(crate) string_values: ObjectMap<String>,
     pub(crate) string_builder_values: ObjectMap<String>,
-    pub(crate) string_writer_values: HashMap<String, String>,
-    pub(crate) string_reader_values: HashMap<String, StringReaderState>,
     pub(crate) spannable_spans: HashMap<String, Vec<SpannableSpanState>>,
     pub(crate) regex_patterns: HashMap<String, RegexPatternState>,
     pub(crate) regex_matchers: HashMap<String, RegexMatcherState>,
@@ -31,8 +29,6 @@ impl TextState {
         Self {
             string_values: ObjectMap::default(),
             string_builder_values: ObjectMap::default(),
-            string_writer_values: HashMap::new(),
-            string_reader_values: HashMap::new(),
             spannable_spans: HashMap::new(),
             regex_patterns: HashMap::new(),
             regex_matchers: HashMap::new(),
@@ -57,13 +53,6 @@ impl Default for NumberFormatState {
             grouping_used: true,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct StringReaderState {
-    pub(crate) units: Vec<u16>,
-    pub(crate) position: usize,
-    pub(crate) closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

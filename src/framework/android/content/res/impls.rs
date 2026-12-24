@@ -2064,28 +2064,14 @@ impl dyn FrameworkVm + '_ {
         })
     }
 
-    pub(crate) fn open_raw_resource(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn raw_resource_bytes(&self, invocation: &DexInvocation) -> Option<Vec<u8>> {
         if invocation.arguments.len() != 2 {
             return None;
         }
         let DexValue::Int(resource_id) = invocation.arguments[1] else {
             return None;
         };
-
-        let bytes = self.read_raw_resource_bytes(resource_id).ok()?;
-        let id = self.alloc_object_id();
-        let reference = DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/InputStream;:raw/{resource_id}/{id}"
-        )));
-        self.framework()
-            .io_net
-            .borrow_mut()
-            .input_stream_values
-            .insert(
-                map_identity_key(&reference),
-                InputStreamState::from_bytes(bytes),
-            );
-        Some(reference)
+        self.read_raw_resource_bytes(resource_id).ok()
     }
 
     pub(crate) fn read_raw_resource_with_path(
@@ -2144,17 +2130,9 @@ impl dyn FrameworkVm + '_ {
         reference
     }
 
-    pub(crate) fn xml_pull_parser_set_input(&self, invocation: &DexInvocation) -> Option<()> {
-        let parser_key = map_identity_key(invocation.arguments.first()?);
-        let stream_key = map_identity_key(invocation.arguments.get(1)?);
-        let bytes = self
-            .framework()
-            .io_net
-            .borrow()
-            .input_stream_values
-            .get(&stream_key)
-            .map(|stream| stream.bytes[stream.position.min(stream.bytes.len())..].to_vec())?;
-        let events = binary_xml::parse_plain_xml(&bytes).ok()?;
+    pub(crate) fn xml_pull_parser_set_input(&self, parser: &DexValue, bytes: &[u8]) -> Option<()> {
+        let parser_key = map_identity_key(parser);
+        let events = binary_xml::parse_plain_xml(bytes).ok()?;
         self.framework().resources.borrow_mut().xml_parsers.insert(
             parser_key,
             XmlParserState {

@@ -719,14 +719,14 @@ fn builtin_string_constructor_reads_char_array_range() {
                 DexValue::Int(3)
             ]))
         ),
-        Some(DexExecutionResult::Void)
+        Some(DexExecutionResult::Value(string_value("\u{1f600}b")))
     );
     assert_eq!(
         program.invoke_method(
             &full_constructor,
             Some(&test_invocation(vec![full_string.clone(), array.clone()]))
         ),
-        Some(DexExecutionResult::Void)
+        Some(DexExecutionResult::Value(string_value("a\u{1f600}bc")))
     );
     assert_eq!(
         program.invoke_method(&to_string, Some(&test_invocation(vec![string.clone()]))),

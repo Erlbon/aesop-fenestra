@@ -3876,6 +3876,21 @@ impl DexProgram {
         result
     }
 
+    pub(super) fn complete_parked_call(
+        &self,
+        mut execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        let kept = Rc::new(RefCell::new(None));
+        self.append_parked_runtime_action(
+            &mut execution,
+            ParkedRuntimeAction::KeepResult(Rc::clone(&kept)),
+        );
+        self.complete_parked_current_thread(execution, depth)?;
+        let result = kept.borrow_mut().take();
+        result.ok_or_else(|| FenestraError::new("parked Java call ended without a result"))
+    }
+
     fn wait_inside_a_call(
         &self,
         waiting_thread: DexValue,
@@ -4633,6 +4648,19 @@ impl DexProgram {
         invocation_result: DexInvocationResult,
         depth: usize,
     ) -> Result<DexExecutionResult> {
+        if let ParkedRuntimeAction::KeepResult(kept) = action {
+            *kept.borrow_mut() = Some(match invocation_result {
+                DexInvocationResult::Void => DexExecutionResult::Void,
+                DexInvocationResult::Value(value) => DexExecutionResult::Value(value),
+                DexInvocationResult::RawValue(pending) => match pending.as_int() {
+                    Some(value) => DexExecutionResult::Int(value),
+                    None => DexExecutionResult::Value(pending.into_value()?),
+                },
+                DexInvocationResult::Throw(exception) => DexExecutionResult::Throw(exception),
+                DexInvocationResult::Parked(_) => unreachable!(),
+            });
+            return Ok(DexExecutionResult::Void);
+        }
         if let DexInvocationResult::Throw(exception) = invocation_result {
             match action {
                 ParkedRuntimeAction::ContinueClassInitialization(continuation) => {
@@ -4643,15 +4671,12 @@ impl DexProgram {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+                | ParkedRuntimeAction::KeepResult(_) => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.runtime.discard_guest_stream(stream_key);
                 }
             }
             return Ok(DexExecutionResult::Throw(exception));
-        }
-        if let ParkedRuntimeAction::DigestUpdateAfterRead { digest, range } = action {
-            return self.finish_digest_read(digest, range.as_ref(), &invocation_result, depth);
         }
         if let ParkedRuntimeAction::ResumeGuestStreamRead {
             method,
@@ -4719,7 +4744,7 @@ impl DexProgram {
                             method.display_signature()
                         ))
                     }),
-                ParkedRuntimeAction::DigestUpdateAfterRead { .. }
+                ParkedRuntimeAction::KeepResult(_)
                 | ParkedRuntimeAction::ResumeGuestStreamRead { .. } => Err(FenestraError::new(
                     "parked stream read needs the read result",
                 )),
@@ -4741,7 +4766,7 @@ impl DexProgram {
             }
             ParkedRuntimeAction::InvokeExactVoid { .. }
             | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-            | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+            | ParkedRuntimeAction::KeepResult(_) => {}
             ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                 self.runtime.discard_guest_stream(stream_key);
             }
@@ -4773,49 +4798,6 @@ impl DexProgram {
             .unwrap_or_default();
         self.runtime
             .record_guest_stream_read(stream_key, Some(chunk));
-    }
-
-    // cite: libcore DigestInputStream.java#read
-    fn finish_digest_read(
-        &self,
-        digest: &DexValue,
-        range: Option<&(DexValue, DexValue)>,
-        read_result: &DexInvocationResult,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        let count = match read_result {
-            DexInvocationResult::RawValue(pending) => pending.as_int(),
-            _ => None,
-        }
-        .ok_or_else(|| FenestraError::new("parked digest read did not receive an int result"))?;
-        match range {
-            Some((buffer, offset)) if count > 0 => drop(self.dispatch_object_value_method(
-                digest,
-                "update",
-                dex::DexProto {
-                    shorty: "VLII".to_owned(),
-                    return_type: "V".to_owned(),
-                    parameters: vec!["[B".to_owned(), "I".to_owned(), "I".to_owned()],
-                },
-                vec![buffer.clone(), offset.clone(), DexValue::Int(count)],
-                "DigestInputStream.read",
-                depth + 1,
-            )?),
-            None if count != -1 => drop(self.dispatch_object_value_method(
-                digest,
-                "update",
-                dex::DexProto {
-                    shorty: "VB".to_owned(),
-                    return_type: "V".to_owned(),
-                    parameters: vec!["B".to_owned()],
-                },
-                vec![DexValue::Int(i32::from(count as u8 as i8))],
-                "DigestInputStream.read",
-                depth + 1,
-            )?),
-            _ => {}
-        }
-        Ok(DexExecutionResult::Int(count))
     }
 
     fn dispatch_object_void_method(
@@ -5787,10 +5769,6 @@ fn frame_virtual_call_may_dispatch_guest_dex(method: &DexMethodId) -> bool {
             "Ljava/lang/CharSequence;"
                 | "Ljava/lang/Comparable;"
                 | "Ljava/lang/Runnable;"
-                | "Ljava/io/InputStream;"
-                | "Ljava/io/OutputStream;"
-                | "Ljava/io/Reader;"
-                | "Ljava/io/Writer;"
                 | "Landroid/app/Activity;"
         )
 }

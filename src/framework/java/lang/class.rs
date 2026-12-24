@@ -4,7 +4,7 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::class_package_name;
-use crate::framework::java::io::impls::byte_array_input_stream;
+use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::java::lang::reflect_impl as reflection;
 use crate::framework::java::lang::reflect_impl::{APP_CLASS_LOADER, BOOT_CLASS_LOADER};
 use crate::framework::{
@@ -551,12 +551,13 @@ fn open_resource(
     loader: &DexValue,
     name: &str,
 ) -> Result<Option<DexExecutionResult>> {
-    Ok(find_resource(call, loader, name)?.map(|resource| {
-        DexExecutionResult::Value(match resource {
-            Some(bytes) => byte_array_input_stream(call, bytes),
-            None => DexValue::Null,
-        })
-    }))
+    let Some(resource) = find_resource(call, loader, name)? else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(match resource {
+        Some(bytes) => byte_array_input_stream(call, &bytes)?,
+        None => DexValue::Null,
+    })))
 }
 
 fn resource_stream(

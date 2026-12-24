@@ -5,7 +5,8 @@ use zip::ZipArchive;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::io::impls::{byte_array_input_stream, file_path_from_value};
+use crate::framework::java::io::impls::file_path_from_value;
+use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::java::net::errors;
 use crate::framework::java::security::cert::{certificate_array, CERTIFICATE_ARRAY};
@@ -362,8 +363,8 @@ fn archive_get_input_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         )));
     }
     Ok(Some(DexExecutionResult::Value(byte_array_input_stream(
-        call, bytes,
-    ))))
+        call, &bytes,
+    )?)))
 }
 
 fn archive_close(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

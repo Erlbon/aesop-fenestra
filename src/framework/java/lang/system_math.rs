@@ -448,13 +448,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
 
 fn system_out(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(std::rc::Rc::from(
-        "Ljava/io/PrintStream;:System.out",
+        "Lcom/android/internal/os/AndroidPrintStream;:System.out",
     )))
 }
 
 fn system_err(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(std::rc::Rc::from(
-        "Ljava/io/PrintStream;:System.err",
+        "Lcom/android/internal/os/AndroidPrintStream;:System.err",
     )))
 }
 

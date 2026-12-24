@@ -3,36 +3,28 @@ use std::collections::BTreeSet;
 use super::super::*;
 use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
-use crate::dex::DexFile;
-use crate::framework::FrameworkRegistry;
+use crate::dex::{DexClassDef, DexFile};
+use crate::framework::{FrameworkClassSpec, FrameworkRegistry};
 use crate::java_library;
 
-fn defines(library: &DexFile, class_descriptor: &str, method: &DexMethodId) -> bool {
-    library.find_class(class_descriptor).is_some_and(|class| {
-        class
-            .direct_methods
-            .iter()
-            .chain(&class.virtual_methods)
-            .filter_map(|defined| library.method(defined.method_index).ok())
-            .any(|defined| defined.name == method.name && defined.proto == method.proto)
-    })
-}
+const ACC_NATIVE: u32 = 0x100;
 
-fn is_found(library: &DexFile, method: &DexMethodId) -> bool {
-    let proto = method.proto.descriptor();
-    let mut remaining = vec!["Ljava/lang/Object;", method.class_descriptor.as_str()];
+fn is_found(
+    library: &DexFile,
+    class_descriptor: &str,
+    in_library: impl Fn(&DexClassDef) -> bool,
+    in_ours: impl Fn(&FrameworkClassSpec) -> bool,
+) -> bool {
+    let mut remaining = vec!["Ljava/lang/Object;", class_descriptor];
     while let Some(class_descriptor) = remaining.pop() {
         if let Some(class) = library.find_class(class_descriptor) {
-            if defines(library, class_descriptor, method) {
+            if in_library(class) {
                 return true;
             }
             remaining.extend(class.superclass_descriptor.as_deref());
             remaining.extend(class.interface_descriptors.iter().map(String::as_str));
         } else if let Some(class) = FrameworkRegistry::global().class(class_descriptor) {
-            if FrameworkRegistry::global()
-                .method(class_descriptor, &method.name, &proto)
-                .is_some()
-            {
+            if in_ours(class) {
                 return true;
             }
             remaining.extend(class.superclass);
@@ -42,15 +34,80 @@ fn is_found(library: &DexFile, method: &DexMethodId) -> bool {
     false
 }
 
+fn method_is_found(library: &DexFile, method: &DexMethodId) -> bool {
+    let proto = method.proto.descriptor();
+    is_found(
+        library,
+        &method.class_descriptor,
+        |class| {
+            class
+                .direct_methods
+                .iter()
+                .chain(&class.virtual_methods)
+                .filter(|defined| defined.access_flags & ACC_NATIVE == 0)
+                .filter_map(|defined| library.method(defined.method_index).ok())
+                .any(|defined| defined.name == method.name && defined.proto == method.proto)
+        },
+        |class| {
+            class
+                .methods
+                .iter()
+                .any(|spec| spec.name == method.name && spec.proto == proto)
+        },
+    )
+}
+
+fn field_is_found(library: &DexFile, field: &DexFieldId) -> bool {
+    is_found(
+        library,
+        &field.class_descriptor,
+        |class| {
+            class
+                .static_fields
+                .iter()
+                .chain(&class.instance_fields)
+                .filter_map(|defined| library.field(defined.field_index).ok())
+                .any(|defined| {
+                    defined.name == field.name && defined.type_descriptor == field.type_descriptor
+                })
+        },
+        |class| {
+            let ours = class
+                .static_fields
+                .iter()
+                .map(|spec| (spec.name, spec.type_descriptor))
+                .chain(
+                    class
+                        .instance_fields
+                        .iter()
+                        .map(|spec| (spec.name, spec.type_descriptor)),
+                );
+            class.enum_constants.contains(&field.name.as_str())
+                || ours
+                    .into_iter()
+                    .any(|ours| ours == (field.name.as_str(), field.type_descriptor.as_str()))
+        },
+    )
+}
+
 #[test]
-fn every_function_the_library_calls_exists() {
+fn everything_the_library_uses_exists() {
     let library = java_library::dex_file();
-    let missing: BTreeSet<String> = (0..)
+    let methods = (0..)
         .map_while(|index| library.method(index).ok())
         .filter(|method| !method.class_descriptor.starts_with('['))
-        .filter(|method| !is_found(library, method))
-        .map(|method| format!("{} {}", method.class_descriptor, method.display_signature()))
-        .collect();
+        .filter(|method| !method_is_found(library, method))
+        .map(|method| format!("{} {}", method.class_descriptor, method.display_signature()));
+    let fields = (0..)
+        .map_while(|index| library.field(index).ok())
+        .filter(|field| !field_is_found(library, field))
+        .map(|field| {
+            format!(
+                "{} {}:{}",
+                field.class_descriptor, field.name, field.type_descriptor
+            )
+        });
+    let missing: BTreeSet<String> = methods.chain(fields).collect();
     let known: BTreeSet<String> = include_str!("java_library_gaps.txt")
         .lines()
         .map(str::to_owned)

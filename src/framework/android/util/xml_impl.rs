@@ -55,27 +55,8 @@ impl dyn FrameworkVm + '_ {
         reference
     }
 
-    pub(crate) fn sax_parse(&self, invocation: &DexInvocation, depth: usize) -> Result<()> {
-        let stream = invocation
-            .arguments
-            .first()
-            .ok_or_else(|| FenestraError::new("Xml.parse requires an InputStream argument"))?;
-        let handler = invocation
-            .arguments
-            .get(2)
-            .ok_or_else(|| FenestraError::new("Xml.parse requires a ContentHandler argument"))?
-            .clone();
-
-        let stream_key = map_identity_key(stream);
-        let bytes = self
-            .framework()
-            .io_net
-            .borrow()
-            .input_stream_values
-            .get(&stream_key)
-            .map(|stream| stream.bytes[stream.position.min(stream.bytes.len())..].to_vec())
-            .ok_or_else(|| FenestraError::new("Xml.parse stream has no readable bytes"))?;
-        let events = crate::binary_xml::parse_plain_xml(&bytes)?;
+    pub(crate) fn sax_parse(&self, bytes: &[u8], handler: &DexValue, depth: usize) -> Result<()> {
+        let events = crate::binary_xml::parse_plain_xml(bytes)?;
 
         let string_param = || "Ljava/lang/String;".to_owned();
         let void = |parameters: Vec<String>| crate::dex::DexProto {
@@ -85,7 +66,7 @@ impl dyn FrameworkVm + '_ {
         };
 
         self.dispatch_optional_object_void_method(
-            &handler,
+            handler,
             "startDocument",
             void(Vec::new()),
             Vec::new(),
@@ -97,7 +78,7 @@ impl dyn FrameworkVm + '_ {
                 crate::binary_xml::XmlEvent::Start(element) => {
                     let attributes = self.new_sax_attributes(&element.attributes);
                     self.dispatch_optional_object_void_method(
-                        &handler,
+                        handler,
                         "startElement",
                         void(vec![
                             string_param(),
@@ -118,7 +99,7 @@ impl dyn FrameworkVm + '_ {
                 }
                 crate::binary_xml::XmlEvent::End(element) => {
                     self.dispatch_optional_object_void_method(
-                        &handler,
+                        handler,
                         "endElement",
                         void(vec![string_param(), string_param(), string_param()]),
                         vec![
@@ -135,7 +116,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         self.dispatch_optional_object_void_method(
-            &handler,
+            handler,
             "endDocument",
             void(Vec::new()),
             Vec::new(),

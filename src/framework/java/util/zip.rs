@@ -2,8 +2,12 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::map_identity_key;
+use crate::framework::java::io::streams::{
+    close_stream, unencoded_write_byte, unencoded_write_range, write_to_stream,
+};
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::framework::java::net::errors;
+use crate::framework::java_calls::export;
 use crate::framework::state::InflaterState;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
@@ -108,6 +112,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: gzip_output_stream_init,
             },
             MethodSpec {
+                name: "write",
+                proto: "(I)V",
+                handler: unencoded_write_byte,
+            },
+            MethodSpec {
+                name: "write",
+                proto: "([BII)V",
+                handler: unencoded_write_range,
+            },
+            MethodSpec {
                 name: "flush",
                 proto: "()V",
                 handler: gzip_output_stream_flush,
@@ -120,7 +134,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "close",
                 proto: "()V",
-                handler: gzip_output_stream_finish,
+                handler: gzip_output_stream_close,
             },
         ],
     },
@@ -143,7 +157,7 @@ fn gzip_output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     }
     let key = call.value_identity_key(&receiver);
     call.io_net_mut()
-        .byte_array_output_streams
+        .unencoded_stream_bytes
         .insert(key, Vec::new());
     Ok(Some(DexExecutionResult::Void))
 }
@@ -152,12 +166,27 @@ fn gzip_output_stream_flush(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn gzip_output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    match gzip_output_stream_finish(call)? {
+        Some(DexExecutionResult::Void) => {}
+        unfinished => return Ok(unfinished),
+    }
+    let Some(out) = call
+        .arg(0)
+        .and_then(|receiver| call.read_field(receiver, &gzip_out_field()))
+    else {
+        return Ok(None);
+    };
+    export!(close_stream(call, &out));
+    Ok(Some(DexExecutionResult::Void))
+}
+
 fn gzip_output_stream_finish(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
     let key = call.value_identity_key(&receiver);
-    let Some(plain) = call.io_net_mut().byte_array_output_streams.remove(&key) else {
+    let Some(plain) = call.io_net_mut().unencoded_stream_bytes.remove(&key) else {
         return Ok(Some(DexExecutionResult::Void));
     };
     let Some(out) = call.read_field(&receiver, &gzip_out_field()) else {
@@ -166,7 +195,8 @@ fn gzip_output_stream_finish(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     std::io::Write::write_all(&mut encoder, &plain)?;
     let compressed = encoder.finish()?;
-    Ok(call.vm().output_stream_write_slice(&out, &compressed))
+    export!(write_to_stream(call, &out, &compressed));
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn crc_field() -> DexFieldId {

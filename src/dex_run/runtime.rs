@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dex::{DexFieldId, DexMethodId};
-use crate::dex_interpreter::{DexInvocation, DexParkedExecution, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexParkedExecution, DexValue};
 
 pub(in crate::dex_run) use super::vm_heap::*;
 use crate::framework::helpers::map_identity_key;
@@ -1009,7 +1010,7 @@ impl VmState {
                 }
                 ParkedRuntimeAction::InvokeExactVoid { .. }
                 | ParkedRuntimeAction::InvokeBuiltinVoid { .. }
-                | ParkedRuntimeAction::DigestUpdateAfterRead { .. } => {}
+                | ParkedRuntimeAction::KeepResult(_) => {}
                 ParkedRuntimeAction::ResumeGuestStreamRead { stream_key, .. } => {
                     self.guest_stream_drains.remove(&stream_key);
                 }
@@ -1170,10 +1171,7 @@ pub(crate) enum ParkedRuntimeAction {
         method: DexMethodId,
         invocation: DexInvocation,
     },
-    DigestUpdateAfterRead {
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
-    },
+    KeepResult(Rc<RefCell<Option<DexExecutionResult>>>),
     ResumeGuestStreamRead {
         method: DexMethodId,
         invocation: DexInvocation,

@@ -959,19 +959,6 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         );
     }
 
-    fn append_parked_digest_update(
-        &self,
-        execution: &mut crate::dex_interpreter::DexParkedExecution,
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
-    ) {
-        DexProgram::append_parked_runtime_action(
-            self,
-            execution,
-            super::runtime::ParkedRuntimeAction::DigestUpdateAfterRead { digest, range },
-        );
-    }
-
     fn invoke_virtual_to_string(
         &self,
         receiver: &DexValue,
@@ -992,11 +979,16 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(receiver_descriptor, &to_string)?
         else {
-            if let Some((owner, _)) = FrameworkRegistry::global().resolve_method_owner(
-                receiver_descriptor,
-                "toString",
-                "()Ljava/lang/String;",
-            ) {
+            let found = self
+                .nearest_framework_class(receiver_descriptor)
+                .and_then(|class| {
+                    FrameworkRegistry::global().resolve_method_owner(
+                        &class,
+                        "toString",
+                        "()Ljava/lang/String;",
+                    )
+                });
+            if let Some((owner, _)) = found {
                 if owner != "Ljava/lang/Object;" {
                     let method = DexMethodId {
                         class_descriptor: owner.to_owned(),
@@ -1164,6 +1156,14 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         depth: usize,
     ) -> Result<()> {
         DexProgram::complete_parked_current_thread(self, execution, depth)
+    }
+
+    fn complete_parked_call(
+        &self,
+        execution: crate::dex_interpreter::DexParkedExecution,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        DexProgram::complete_parked_call(self, execution, depth)
     }
 
     fn append_parked_invoke_exact_void(

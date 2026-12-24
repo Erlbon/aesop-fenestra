@@ -120,6 +120,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     os::locale_list::CLASSES,
     os::parcel::CLASSES,
     os::power::CLASSES,
+    os::print_stream::CLASSES,
     os::process::CLASSES,
     os::remote_callback_list::CLASSES,
     os::file_observer::CLASSES,
