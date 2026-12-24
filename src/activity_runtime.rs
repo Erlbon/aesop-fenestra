@@ -183,7 +183,7 @@ impl ActivityRuntimeWorker {
         receive_activity_runtime_response(receiver)
     }
 
-    fn pump_ui_thread(
+    pub(crate) fn pump_ui_thread(
         &self,
         width: u32,
         height: u32,

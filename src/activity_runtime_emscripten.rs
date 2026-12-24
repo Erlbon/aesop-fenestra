@@ -38,7 +38,7 @@ impl ActivityRuntimeWorker {
         Ok(self.runtime.activity_start())
     }
 
-    fn pump_ui_thread(
+    pub(crate) fn pump_ui_thread(
         &self,
         width: u32,
         height: u32,

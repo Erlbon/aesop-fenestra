@@ -887,10 +887,74 @@ fn builtin_big_decimal_zero_to_string_returns_zero() {
         ),
         Some(DexExecutionResult::Void)
     );
+    let Some(DexExecutionResult::Throw(exception)) =
+        program.invoke_builtin_method(&divide, Some(&test_invocation(vec![one, three])))
+    else {
+        panic!("1/3 has no exact quotient and should throw");
+    };
     assert_eq!(
-        program.invoke_builtin_method(&divide, Some(&test_invocation(vec![one, three]))),
-        None
+        value_class_descriptor(&exception),
+        Some("Ljava/lang/ArithmeticException;")
     );
+    let divide_to_scale = DexMethodId {
+        class_descriptor: "Ljava/math/BigDecimal;".to_owned(),
+        name: "divide".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLIL".to_owned(),
+            return_type: "Ljava/math/BigDecimal;".to_owned(),
+            parameters: vec![
+                "Ljava/math/BigDecimal;".to_owned(),
+                "I".to_owned(),
+                "Ljava/math/RoundingMode;".to_owned(),
+            ],
+        },
+    };
+    let decimal =
+        |value: &str| DexValue::Reference(format!("Ljava/math/BigDecimal;:{value}").into());
+    let negate = DexMethodId {
+        class_descriptor: "Ljava/math/BigDecimal;".to_owned(),
+        name: "negate".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/math/BigDecimal;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    // cite: libcore BigDecimal.java#negate
+    for (value, expected) in [("5.20", "-5.20"), ("-5", "5"), ("0", "0")] {
+        let Some(DexExecutionResult::Value(negated)) =
+            program.invoke_builtin_method(&negate, Some(&test_invocation(vec![decimal(value)])))
+        else {
+            panic!("negate should return a BigDecimal");
+        };
+        assert_eq!(
+            program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![negated]))),
+            Some(DexExecutionResult::Value(DexValue::String(expected.into())))
+        );
+    }
+    // cite: libcore BigDecimal.java#divide, divideAndRound, commonNeedIncrement
+    for (dividend, divisor, scale, expected) in [
+        ("1", "3", 10, "0.3333333333"),
+        ("-2", "3", 2, "-0.67"),
+        ("1", "8", 2, "0.12"),
+        ("1.23456", "0.5", 3, "2.469"),
+    ] {
+        let Some(DexExecutionResult::Value(quotient)) = program.invoke_builtin_method(
+            &divide_to_scale,
+            Some(&test_invocation(vec![
+                decimal(dividend),
+                decimal(divisor),
+                DexValue::Int(scale),
+                DexValue::Reference("Ljava/math/RoundingMode;.HALF_DOWN".into()),
+            ])),
+        ) else {
+            panic!("{dividend}/{divisor} should return a BigDecimal");
+        };
+        assert_eq!(
+            program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![quotient]))),
+            Some(DexExecutionResult::Value(DexValue::String(expected.into())))
+        );
+    }
     assert_eq!(
         program.invoke_builtin_method(
             &constructor,

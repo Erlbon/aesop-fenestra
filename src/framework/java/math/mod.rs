@@ -87,7 +87,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(D)Ljava/math/BigDecimal;",
                 handler: bd_value_of_double,
             },
-            // cite: libcore BigDecimal.java#setScale, add, subtract, multiply, divide, sqrt, pow, compareTo
+            // cite: libcore BigDecimal.java#setScale, add, subtract, multiply, negate, divide, sqrt, pow, compareTo
             MethodSpec {
                 name: "setScale",
                 proto: "(ILjava/math/RoundingMode;)Ljava/math/BigDecimal;",
@@ -109,8 +109,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: bd_multiply,
             },
             MethodSpec {
+                name: "negate",
+                proto: "()Ljava/math/BigDecimal;",
+                handler: bd_negate,
+            },
+            MethodSpec {
                 name: "divide",
                 proto: "(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;",
+                handler: bd_divide,
+            },
+            MethodSpec {
+                name: "divide",
+                proto: "(Ljava/math/BigDecimal;ILjava/math/RoundingMode;)Ljava/math/BigDecimal;",
                 handler: bd_divide,
             },
             MethodSpec {
@@ -406,6 +416,16 @@ fn bd_multiply(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         .map(DexExecutionResult::Value))
 }
 
+fn bd_negate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .big_decimal_negate(invocation)
+        .map(DexExecutionResult::Value))
+}
+
 fn bd_divide(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -413,7 +433,14 @@ fn bd_divide(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     Ok(call
         .vm()
         .big_decimal_divide(invocation)
-        .map(DexExecutionResult::Value))
+        .map(|quotient| match quotient {
+            Ok(quotient) => DexExecutionResult::Value(quotient),
+            Err(message) => crate::framework::java::net::errors::throw(
+                call,
+                "Ljava/lang/ArithmeticException;",
+                message,
+            ),
+        }))
 }
 
 fn bd_sqrt(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
