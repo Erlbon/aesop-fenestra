@@ -46,6 +46,7 @@ const JDK_CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             type_descriptor: JDK_UNSAFE,
             value: StaticFieldValue::Dynamic(the_jdk_unsafe),
         },
+        StaticFieldSpec::int("ADDRESS_SIZE", 8),
         array_base_offset_of("ARRAY_BOOLEAN_BASE_OFFSET", b'Z'),
         array_base_offset_of("ARRAY_BYTE_BASE_OFFSET", b'B'),
         array_base_offset_of("ARRAY_SHORT_BASE_OFFSET", b'S'),

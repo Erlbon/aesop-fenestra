@@ -66,8 +66,6 @@ use crate::framework::bootstrap::*;
 use crate::framework::constants::*;
 use crate::framework::helpers::*;
 #[cfg(test)]
-use crate::framework::java::lang::primitives_impl::*;
-#[cfg(test)]
 use crate::framework::java::lang::reflect_impl::*;
 #[cfg(test)]
 use crate::framework::java::text::impls::*;
@@ -5117,7 +5115,18 @@ impl DexProgram {
             )));
         }
 
-        let resolved = matches.pop().map(Rc::new);
+        let mut resolved = matches.pop();
+        // cite: art interpreter_common.h#DoCall
+        if let Some(found) = &mut resolved {
+            let registry = crate::framework::FrameworkRegistry::global();
+            if registry
+                .method(&method.class_descriptor, &method.name, &proto_descriptor)
+                .is_some()
+            {
+                found.encoded_method.code_offset = 0;
+            }
+        }
+        let resolved = resolved.map(Rc::new);
         self.caches
             .borrow_mut()
             .exact_methods
@@ -5593,6 +5602,18 @@ fn invoke_uncached_code_from_frame(
         .method_id(handler.current_dex_file_index, invocation.method_index())?;
 
     if crate::framework::method_has_host_observer(&method) {
+        return Ok(None);
+    }
+    let program = handler.program;
+    if program.is_library_class(&method.class_descriptor)
+        && !matches!(
+            program.fast_builtin_for_method(
+                handler.current_dex_file_index,
+                invocation.method_index()
+            )?,
+            fast_builtins::CachedFastBuiltin::None
+        )
+    {
         return Ok(None);
     }
     let allow_guest_virtual_override = invocation.kind() == DexInvokeKind::Interface

@@ -1348,7 +1348,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         include_bytes!("fixtures/jar/entry.jar"),
     )
     .expect("jar fixture");
-    let jar = object_value(2, "Ljava/util/jar/JarFile;");
+    let jar = program.allocate_object_descriptor("Ljava/util/jar/JarFile;");
     let construct = java_io_method(
         "Ljava/util/jar/JarFile;",
         "<init>",
@@ -1378,14 +1378,10 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
         ),
         Some(DexExecutionResult::Void)
     );
-    let missing = program.invoke_method(
-        &get_entry,
-        Some(&test_invocation(vec![
-            jar.clone(),
-            DexValue::String(std::rc::Rc::from("absent.json")),
-        ])),
-    );
-    assert_eq!(missing, Some(DexExecutionResult::Value(DexValue::Null)));
+    let entry_type = "Ljava/util/zip/ZipEntry;";
+    let absent = [string_value("absent.json")];
+    let missing = call(&program, &jar, "getEntry", &[STRING], entry_type, &absent);
+    assert_eq!(missing, DexValue::Null);
     let Some(DexExecutionResult::Value(entry)) = program.invoke_method(
         &get_entry,
         Some(&test_invocation(vec![
@@ -1471,5 +1467,102 @@ fn file_output_stream_opened_by_name_appends_only_when_asked() {
             vec![file_value("/system/lib/../fonts")]
         ),
         string_outcome("/system/fonts")
+    );
+}
+
+// cite: libcore ZipOutputStream.java#putNextEntry, closeEntry, setComment
+// cite: libcore ZipInputStream.java#getNextEntry
+// cite: libcore ZipFile.java#ZipFile, entries, getEntry, getInputStream, getComment
+// cite: libcore GZIPInputStream.java#read
+#[test]
+fn zip_files_are_written_and_read_back() {
+    const ENTRY: &str = "Ljava/util/zip/ZipEntry;";
+    const INPUT: &str = "Ljava/io/InputStream;";
+    const OUTPUT: &str = "Ljava/io/OutputStream;";
+    let fixture = GuestIoFixture::new("zip_files");
+    let program = fixture.program();
+    let files = fixture.private.join("files");
+    fs::create_dir_all(&files).expect("files directory should exist");
+    let path = |name: &str| string_value(&format!("/data/user/0/com.example/files/{name}"));
+    let new = |class: &str, parameters: &[&str], arguments: &[DexValue]| {
+        construct(&program, class, parameters, arguments)
+    };
+    let ask = |receiver: &DexValue, name: &str, result: &str| {
+        call(&program, receiver, name, &[], result, &[])
+    };
+    let read_all = |stream: &DexValue| -> Vec<u8> {
+        let bytes = ask(stream, "readAllBytes", "[B");
+        let values = program.array_to_vec(&bytes).expect("bytes");
+        values
+            .iter()
+            .map(|value| match value {
+                DexValue::Int(byte) => *byte as u8,
+                other => panic!("not a byte: {other}"),
+            })
+            .collect()
+    };
+    let bytes = |bytes: &[u8]| {
+        let values = bytes.iter().map(|byte| DexValue::Int((*byte as i8).into()));
+        program.allocate_filled_array("[B".to_owned(), values.collect())
+    };
+    let long_text = b"pack my box with five dozen jugs ".repeat(3000);
+
+    let file = new("Ljava/io/FileOutputStream;", &[STRING], &[path("made.zip")]);
+    let zip = new("Ljava/util/zip/ZipOutputStream;", &[OUTPUT], &[file]);
+    let comment = [string_value("by hand")];
+    call(&program, &zip, "setComment", &[STRING], "V", &comment);
+    for (name, content) in [("a/", &b""[..]), ("a/long.txt", &long_text)] {
+        let entry = new(ENTRY, &[STRING], &[string_value(name)]);
+        call(&program, &zip, "putNextEntry", &[ENTRY], "V", &[entry]);
+        call(&program, &zip, "write", &["[B"], "V", &[bytes(content)]);
+        ask(&zip, "closeEntry", "V");
+    }
+    ask(&zip, "close", "V");
+    assert!(fs::metadata(files.join("made.zip")).expect("zip").len() < 3000);
+
+    let file = new("Ljava/io/FileInputStream;", &[STRING], &[path("made.zip")]);
+    let stream = new("Ljava/util/zip/ZipInputStream;", &[INPUT], &[file]);
+    let folder = ask(&stream, "getNextEntry", ENTRY);
+    assert_eq!(ask(&folder, "isDirectory", "Z"), DexValue::Int(1));
+    let entry = ask(&stream, "getNextEntry", ENTRY);
+    assert_eq!(text(&program, &entry), "a/long.txt");
+    assert!(read_all(&stream) == long_text);
+    assert_eq!(ask(&stream, "getNextEntry", ENTRY), DexValue::Null);
+
+    let zip = new("Ljava/util/zip/ZipFile;", &[STRING], &[path("made.zip")]);
+    assert_eq!(ask(&zip, "size", "I"), DexValue::Int(2));
+    assert_eq!(ask(&zip, "getComment", STRING), string_value("by hand"));
+    let find = |name: &str| {
+        let name = [string_value(name)];
+        call(&program, &zip, "getEntry", &[STRING], ENTRY, &name)
+    };
+    assert_eq!(ask(&find("a"), "getSize", "J"), DexValue::Long(0));
+    assert_eq!(find("b"), DexValue::Null);
+    let entry = find("a/long.txt");
+    assert_eq!(
+        ask(&entry, "getSize", "J"),
+        DexValue::Long(long_text.len() as i64)
+    );
+    let content = call(&program, &zip, "getInputStream", &[ENTRY], INPUT, &[entry]);
+    assert!(read_all(&content) == long_text);
+    ask(&zip, "close", "V");
+
+    let mut packed = flate2::read::GzEncoder::new(&long_text[..], flate2::Compression::fast());
+    let mut gzip = Vec::new();
+    std::io::Read::read_to_end(&mut packed, &mut gzip).expect("gzip");
+    let source = new("Ljava/io/ByteArrayInputStream;", &["[B"], &[bytes(&gzip)]);
+    let stream = new("Ljava/util/zip/GZIPInputStream;", &[INPUT], &[source]);
+    assert!(read_all(&stream) == long_text);
+
+    fs::write(files.join("broken.zip"), b"not a zip file").expect("broken zip");
+    let broken = program.allocate_object_descriptor("Ljava/util/zip/ZipFile;");
+    assert_eq!(
+        thrown_class(call_library(
+            &program,
+            "Ljava/util/zip/ZipFile;",
+            "<init>(Ljava/lang/String;)V",
+            vec![broken, path("broken.zip")]
+        )),
+        "Ljava/util/zip/ZipException;"
     );
 }

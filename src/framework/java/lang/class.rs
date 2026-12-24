@@ -32,6 +32,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore Class.java#getPrimitiveClass
+            MethodSpec {
+                name: "getPrimitiveClass",
+                proto: "(Ljava/lang/String;)Ljava/lang/Class;",
+                handler: get_primitive_class,
+            },
             // cite: libcore Class.java#forName, newInstance
             MethodSpec {
                 name: "forName",
@@ -1170,4 +1176,26 @@ fn package_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     };
     Ok(reflection::package_get_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn get_primitive_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let name = call.arg(0).and_then(|name| call.vm().string_text(name));
+    let descriptor = name.and_then(|name| {
+        Some(match &*name {
+            "boolean" => "Z",
+            "byte" => "B",
+            "char" => "C",
+            "short" => "S",
+            "int" => "I",
+            "long" => "J",
+            "float" => "F",
+            "double" => "D",
+            "void" => "V",
+            _ => return None,
+        })
+    });
+    Ok(descriptor.map(|descriptor| {
+        let class = format!("Ljava/lang/Class;:{descriptor}");
+        DexExecutionResult::Value(DexValue::Reference(class.into()))
+    }))
 }

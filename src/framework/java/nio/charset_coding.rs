@@ -102,6 +102,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/nio/charset/Charset;",
                 handler: decoder_charset,
             },
+            // cite: libcore CharsetDecoder.java#maxCharsPerByte
+            MethodSpec {
+                name: "maxCharsPerByte",
+                proto: "()F",
+                handler: |_| Ok(Some(DexExecutionResult::Value(DexValue::Float(1.0)))),
+            },
         ],
     },
     FrameworkClassSpec {
@@ -149,6 +155,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "charset",
                 proto: "()Ljava/nio/charset/Charset;",
                 handler: encoder_charset,
+            },
+            MethodSpec {
+                name: "maxBytesPerChar",
+                proto: "()F",
+                handler: encoder_max_bytes_per_char,
             },
         ],
     },
@@ -564,6 +575,23 @@ fn encoder_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     };
     state.byte_order_mark_written = false;
     Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: libcore CharsetEncoder.java#maxBytesPerChar
+fn encoder_max_bytes_per_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    Ok(call.nio().encoders.get(&key).map(|state| {
+        let bytes = match state.charset.as_ref() {
+            "US-ASCII" | "ISO-8859-1" => 1.0,
+            "UTF-16BE" | "UTF-16LE" => 2.0,
+            "UTF-16" => 4.0,
+            _ => 3.0,
+        };
+        DexExecutionResult::Value(DexValue::Float(bytes))
+    }))
 }
 
 fn encoder_charset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

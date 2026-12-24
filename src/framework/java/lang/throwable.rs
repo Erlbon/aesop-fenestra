@@ -316,7 +316,6 @@ const INCOMPATIBLE_CLASS_CHANGE_ERROR: &str = "Ljava/lang/IncompatibleClassChang
 // cite: libcore RuntimeException.java#RuntimeException
 // cite: libcore Error.java#Error
 // cite: libcore IllegalArgumentException.java#IllegalArgumentException
-// cite: libcore NumberFormatException.java#NumberFormatException
 // cite: libcore IllegalStateException.java#IllegalStateException
 // cite: libcore NullPointerException.java#NullPointerException
 // cite: libcore UnsupportedOperationException.java#UnsupportedOperationException
@@ -401,17 +400,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/IllegalArgumentException;",
         superclass: Some("Ljava/lang/RuntimeException;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: THROWABLE_INIT_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/NumberFormatException;",
-        superclass: Some("Ljava/lang/IllegalArgumentException;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
         new_instance: None,

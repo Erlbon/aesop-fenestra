@@ -5,7 +5,6 @@ use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
     primitives_impl as java_primitives, reflect_impl as reflection,
 };
-use crate::framework::java::net::errors::throw;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
     methods, FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, HandlerResult, MethodSpec,
@@ -467,11 +466,6 @@ fn runtime_available_processors(
     Ok(Some(DexExecutionResult::Int(
         java_text::runtime_available_processors(),
     )))
-}
-
-// cite: libcore ArithmeticException.java#ArithmeticException
-pub(super) fn divide_by_zero(call: &FrameworkCall<'_>) -> DexExecutionResult {
-    throw(call, "Ljava/lang/ArithmeticException;", "divide by zero")
 }
 
 fn double(value: f64) -> DexExecutionResult {

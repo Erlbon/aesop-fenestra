@@ -712,14 +712,17 @@ fn a_connection_sends_headers_cookies_and_a_body_and_reads_the_answer() {
     let port = server.local_addr().unwrap().port();
     let served = std::thread::spawn(move || {
         let answers = [
-            "HTTP/1.1 200 Fine\r\nContent-Type: text/plain\r\nset-cookie: id=7\r\n\r\nhello",
-            "HTTP/1.1 404 Gone\r\nContent-Length: 4\r\n\r\nnope",
+            (
+                "\r\n\r\n",
+                "HTTP/1.1 200 Fine\r\nContent-Type: text/plain\r\nset-cookie: id=7\r\n\r\nhello",
+            ),
+            ("a=1", "HTTP/1.1 404 Gone\r\nContent-Length: 4\r\n\r\nnope"),
         ];
-        answers.map(|answer| {
+        answers.map(|(end, answer)| {
             let (mut client, _) = server.accept().unwrap();
             let mut request = Vec::new();
             let mut chunk = [0; 4096];
-            while !request.ends_with(b"\r\n\r\n") && !request.ends_with(b"a=1") {
+            while !request.ends_with(end.as_bytes()) {
                 let count = client.read(&mut chunk).unwrap();
                 request.extend_from_slice(&chunk[..count]);
             }

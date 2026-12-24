@@ -4,12 +4,30 @@ use crate::dex_interpreter::DexValue;
 
 use super::ObjectMap;
 
-pub(crate) struct InflaterState {
-    pub(crate) decompress: flate2::Decompress,
-    pub(crate) input: Vec<u8>,
-    pub(crate) consumed: usize,
-    pub(crate) finished: bool,
-    pub(crate) output_pending: bool,
+pub(crate) struct Inflating {
+    pub(crate) stream: flate2::Decompress,
+    pub(crate) zlib_header: bool,
+    pub(crate) adler: u32,
+}
+
+pub(crate) struct Deflating {
+    pub(crate) stream: flate2::Compress,
+    pub(crate) zlib_header: bool,
+    pub(crate) adler: u32,
+}
+
+pub(crate) struct ZipContents {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) comment: Vec<u8>,
+    pub(crate) members: Vec<ZipMember>,
+    pub(crate) by_name: HashMap<Vec<u8>, usize>,
+}
+
+pub(crate) struct ZipMember {
+    pub(crate) header: usize,
+    pub(crate) data: usize,
+    pub(crate) size: u64,
+    pub(crate) compressed_size: u64,
 }
 
 pub(crate) struct CollectionState {
@@ -18,7 +36,10 @@ pub(crate) struct CollectionState {
     pub(crate) json_array_entries: ObjectMap<Vec<DexValue>>,
     pub(crate) bundle_entries: HashMap<(String, String), DexValue>,
     pub(crate) content_values_entries: HashMap<(String, String), DexValue>,
-    pub(crate) inflaters: HashMap<String, InflaterState>,
+    pub(crate) inflaters: HashMap<i64, Inflating>,
+    pub(crate) deflaters: HashMap<i64, Deflating>,
+    pub(crate) zip_files: HashMap<i64, ZipContents>,
+    pub(crate) zip_entries: HashMap<i64, (i64, usize)>,
     pub(crate) digest_buffers: HashMap<String, Vec<u8>>,
     pub(crate) weak_reference_values: ObjectMap<DexValue>,
     pub(crate) condition_waiters: HashMap<String, Vec<DexValue>>,
@@ -33,6 +54,9 @@ impl CollectionState {
             bundle_entries: HashMap::new(),
             content_values_entries: HashMap::new(),
             inflaters: HashMap::new(),
+            deflaters: HashMap::new(),
+            zip_files: HashMap::new(),
+            zip_entries: HashMap::new(),
             digest_buffers: HashMap::new(),
             weak_reference_values: ObjectMap::default(),
             condition_waiters: HashMap::new(),

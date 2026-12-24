@@ -141,7 +141,13 @@ impl FrameworkRegistry {
                 sun::ALL_CLASS_GROUPS,
             ]);
             registry.add_library_natives(java::io::serialization::NATIVES);
+            registry.add_library_natives(java::lang::primitives::NATIVES);
             registry.add_library_natives(java::lang::system_math::NATIVES);
+            for (class, field) in java::lang::primitives::BOX_VALUES {
+                let key = (*class, field.name, field.type_descriptor);
+                registry.instance_fields.insert(key, *field);
+            }
+            registry.add_library_natives(java::util::zip::NATIVES);
             registry.add_library_natives(org::expat::NATIVES);
             registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
             registry

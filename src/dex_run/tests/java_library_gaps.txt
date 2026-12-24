@@ -1,8 +1,6 @@
 Ljava/io/FileInputStream; <init>(Ljava/io/FileDescriptor;)V
 Ljava/io/FileInputStream; getChannel()Ljava/nio/channels/FileChannel;
 Ljava/io/FileOutputStream; <init>(Ljava/io/FileDescriptor;)V
-Ljava/lang/Float; isFinite(F)Z
-Ljava/lang/Integer; decode(Ljava/lang/String;)Ljava/lang/Integer;
 Ljava/lang/invoke/MethodHandle; asType(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;
 Ljava/lang/invoke/MethodHandle; invokeExact([Ljava/lang/Object;)Ljava/lang/Object;
 Ljava/lang/invoke/MethodHandle; type()Ljava/lang/invoke/MethodType;
@@ -49,9 +47,15 @@ Ljava/text/Collator; getInstance()Ljava/text/Collator;
 Ljava/util/Locale$Builder; addUnicodeLocaleAttribute(Ljava/lang/String;)Ljava/util/Locale$Builder;
 Ljava/util/Locale$Builder; setExtension(CLjava/lang/String;)Ljava/util/Locale$Builder;
 Ljava/util/Locale$Builder; setUnicodeLocaleKeyword(Ljava/lang/String;Ljava/lang/String;)Ljava/util/Locale$Builder;
-Ljava/util/jar/JarEntry; getTime()J
-Ljava/util/jar/JarFile; getManifest()Ljava/util/jar/Manifest;
-Ljava/util/jar/Manifest; getMainAttributes()Ljava/util/jar/Attributes;
+Ljava/util/jar/JarVerifier; isTrustedManifestEntry(Ljava/lang/String;)Z
+Ljava/util/zip/Adler32; updateByteBuffer(IJII)I
+Ljava/util/zip/CRC32; updateByteBuffer0(IJII)I
+Ljava/util/zip/Deflater; setDictionary(J[BII)V
+Ljava/util/zip/Inflater; setDictionary(J[BII)V
+Ljava/util/zip/ZipFile; getFileDescriptor(J)I
+Ljava/util/zip/ZipFile; getZipMessage(J)Ljava/lang/String;
+Ljdk/internal/misc/Unsafe; getByte(J)B
+Ljdk/internal/misc/Unsafe; getInt(J)I
 Llibcore/io/Memory; memmove(Ljava/lang/Object;ILjava/lang/Object;IJ)V
 Llibcore/io/Memory; peekByte(J)B
 Llibcore/io/Memory; peekByteArray(J[BII)V
@@ -82,3 +86,4 @@ Llibcore/net/NetworkSecurityPolicy; isCleartextTrafficPermitted()Z
 Lorg/apache/harmony/xml/ExpatParser; createEntityParser(JLjava/lang/String;)J
 Lsun/nio/ch/ChannelInputStream; read(Ljava/nio/channels/ReadableByteChannel;Ljava/nio/ByteBuffer;Z)I
 Lsun/nio/cs/HistoricallyNamedCharset; historicalName()Ljava/lang/String;
+Lsun/security/util/Debug; println(Ljava/lang/String;)V

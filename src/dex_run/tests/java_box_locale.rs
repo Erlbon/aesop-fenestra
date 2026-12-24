@@ -29,16 +29,15 @@ fn double_and_float_text_follows_the_java_exponent_rules() {
         let builder = program.allocate_object_descriptor("Ljava/lang/StringBuilder;");
         let mut append = vec![builder.clone()];
         append.extend(slots.clone());
-        for (class, signature) in [
-            ("Ljava/lang/Double;", "toString(D)Ljava/lang/String;"),
-            ("Ljava/lang/String;", "valueOf(D)Ljava/lang/String;"),
-        ] {
-            assert_eq!(
-                call_builtin(&program, class, signature, slots.clone()),
-                string_outcome(expected),
-                "{class}"
-            );
-        }
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/String;",
+                "valueOf(D)Ljava/lang/String;",
+                slots
+            ),
+            string_outcome(expected)
+        );
         call_builtin(
             &program,
             "Ljava/lang/StringBuilder;",
@@ -69,158 +68,106 @@ fn double_and_float_text_follows_the_java_exponent_rules() {
         (0x7fc0_0000, "NaN"),
         (0xff80_0000, "-Infinity"),
     ] {
-        for class in ["Ljava/lang/Float;", "Ljava/lang/String;"] {
-            let name = if class.contains("Float") {
-                "toString"
-            } else {
-                "valueOf"
-            };
-            assert_eq!(
-                call_builtin(
-                    &program,
-                    class,
-                    &format!("{name}(F)Ljava/lang/String;"),
-                    vec![DexValue::Float(f32::from_bits(bits))]
-                ),
-                string_outcome(expected)
-            );
-        }
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/String;",
+                "valueOf(F)Ljava/lang/String;",
+                vec![DexValue::Float(f32::from_bits(bits))]
+            ),
+            string_outcome(expected)
+        );
     }
 }
 
-// cite: libcore Integer.java#parseInt, compareUnsigned
-// cite: libcore Long.java#parseLong, decode, divideUnsigned, toHexString
-// cite: libcore NumberFormatException.java#forInputString, forCharSequence
-// cite: libcore Short.java#parseShort
-// cite: libcore Byte.java#parseByte
+// cite: libcore Integer.java#valueOf, decode, compareTo, equals
+// cite: libcore Double.java#parseDouble
+// cite: libcore Float.java#isFinite
+// cite: libcore Boolean.java#compareTo
 #[test]
-fn integer_parsing_and_unsigned_functions_follow_libcore() {
+fn numbers_boxed_by_the_engine_and_by_java_are_the_same_kind() {
     let program = DexProgram::new(Vec::new());
-    let int = |value: i32| Some(DexExecutionResult::Int(value));
-    let long = |value: i64| Some(DexExecutionResult::Value(DexValue::Long(value)));
-    let parse = |class: &str, signature: &str, text: &str, radix: i32| {
-        call_builtin(
-            &program,
-            class,
-            signature,
-            vec![string_value(text), DexValue::Int(radix)],
-        )
-    };
     let integer = "Ljava/lang/Integer;";
-    let long_class = "Ljava/lang/Long;";
-    let parse_int = "parseInt(Ljava/lang/String;I)I";
-    let parse_long = "parseLong(Ljava/lang/String;I)J";
+    let boxed = DexValue::Reference("Ljava/lang/Integer;:16".into());
+    let made = program
+        .fw()
+        .new_java_object(integer, &["I"], &[DexValue::Int(16)], 0)
+        .unwrap();
+    let one = Some(DexExecutionResult::Int(1));
 
-    assert_eq!(parse(integer, parse_int, "-80000000", 16), int(i32::MIN));
-    assert_eq!(parse(integer, parse_int, "+7", 10), int(7));
-    assert_eq!(
-        parse(long_class, parse_long, "-9223372036854775808", 10),
-        long(i64::MIN)
+    let decoded = call_library(
+        &program,
+        integer,
+        "decode(Ljava/lang/String;)Ljava/lang/Integer;",
+        vec![string_value("0x10")],
     );
-    for (outcome, expected) in [
-        (
-            parse(integer, parse_int, "80000000", 16),
-            "For input string: \"80000000\" under radix 16",
-        ),
-        (
-            parse(integer, parse_int, "2147483648", 10),
-            "For input string: \"2147483648\"",
-        ),
-        (parse(integer, parse_int, "", 10), "For input string: \"\""),
-        (
-            parse(long_class, parse_long, "9223372036854775808", 10),
-            "For input string: \"9223372036854775808\"",
-        ),
-        (
-            parse(
-                "Ljava/lang/Byte;",
-                "parseByte(Ljava/lang/String;I)B",
-                "128",
-                10,
+    assert_eq!(decoded, Some(DexExecutionResult::Value(boxed.clone())));
+    for (left, right) in [(&boxed, &made), (&made, &boxed)] {
+        assert_eq!(
+            call(&program, left, "equals", &[OBJECT], "Z", &[right.clone()]),
+            DexValue::Int(1)
+        );
+        assert_eq!(
+            call(
+                &program,
+                left,
+                "compareTo",
+                &[integer],
+                "I",
+                &[right.clone()]
             ),
-            "Value out of range. Value:\"128\" Radix:10",
+            DexValue::Int(0)
+        );
+        assert_eq!(text(&program, left), "16");
+    }
+    assert_eq!(
+        call(
+            &program,
+            &DexValue::Reference("Ljava/lang/Long;:-7".into()),
+            "intValue",
+            &[],
+            "I",
+            &[]
         ),
+        DexValue::Int(-7)
+    );
+    assert_eq!(
+        call(
+            &program,
+            &DexValue::Reference("Ljava/lang/Boolean;:true".into()),
+            "compareTo",
+            &["Ljava/lang/Boolean;"],
+            "I",
+            &[DexValue::Reference("Ljava/lang/Boolean;:false".into())]
+        ),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        call_library(
+            &program,
+            "Ljava/lang/Float;",
+            "isFinite(F)Z",
+            vec![DexValue::Float(1.5)]
+        ),
+        one
+    );
+    for (class, signature) in [
+        ("Ljava/lang/Double;", "parseDouble(Ljava/lang/String;)D"),
+        ("Ljava/lang/Integer;", "parseInt(Ljava/lang/String;)I"),
         (
-            parse(
-                "Ljava/lang/Short;",
-                "parseShort(Ljava/lang/String;I)S",
-                "-32769",
-                10,
-            ),
-            "Value out of range. Value:\"-32769\" Radix:10",
+            "Ljava/lang/Long;",
+            "valueOf(Ljava/lang/String;)Ljava/lang/Long;",
         ),
     ] {
         assert_eq!(
-            thrown_text(&program, outcome),
-            format!("java.lang.NumberFormatException: {expected}")
+            thrown_text(
+                &program,
+                call_library(&program, class, signature, vec![string_value("abc")])
+            ),
+            "java.lang.NumberFormatException: For input string: \"abc\"",
+            "{class}"
         );
     }
-    assert_eq!(
-        call_builtin(
-            &program,
-            long_class,
-            "parseLong(Ljava/lang/CharSequence;III)J",
-            vec![
-                string_value("ab-42cd"),
-                DexValue::Int(2),
-                DexValue::Int(5),
-                DexValue::Int(10)
-            ]
-        ),
-        long(-42)
-    );
-    assert_eq!(
-        call_builtin(
-            &program,
-            long_class,
-            "decode(Ljava/lang/String;)Ljava/lang/Long;",
-            vec![string_value("-0x8000000000000000")]
-        ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/lang/Long;:-9223372036854775808")
-        )))
-    );
-    assert_eq!(
-        call_builtin(
-            &program,
-            long_class,
-            "divideUnsigned(JJ)J",
-            wide_arguments(&[-1, 10])
-        ),
-        long(1_844_674_407_370_955_161)
-    );
-    assert_eq!(
-        call_builtin(
-            &program,
-            long_class,
-            "toHexString(J)Ljava/lang/String;",
-            wide_arguments(&[-2])
-        ),
-        string_outcome("fffffffffffffffe")
-    );
-    let pair = |first: i32, second: i32| vec![DexValue::Int(first), DexValue::Int(second)];
-    assert_eq!(
-        call_builtin(&program, integer, "compareUnsigned(II)I", pair(-1, 1)),
-        int(1)
-    );
-    assert_eq!(
-        call_builtin(
-            &program,
-            "Ljava/lang/Byte;",
-            "compareUnsigned(BB)I",
-            pair(-1, 1)
-        ),
-        int(254)
-    );
-    assert_eq!(
-        call_builtin(
-            &program,
-            integer,
-            "numberOfTrailingZeros(I)I",
-            vec![DexValue::Int(0)]
-        ),
-        int(32)
-    );
 }
 
 // cite: libcore Character.java#digit, isJavaIdentifierStart, isJavaIdentifierPart
@@ -434,54 +381,6 @@ fn builtin_integer_value_of_returns_boxed_integer_reference() {
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("ffffffff")
         )))
-    );
-}
-
-#[test]
-fn builtin_integer_constructor_stores_real_object_value() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/lang/Integer;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let number_int_value = DexMethodId {
-        class_descriptor: "Ljava/lang/Number;".to_owned(),
-        name: "intValue".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let object = DexValue::Object(DexObjectRef {
-        id: 12,
-        class_descriptor: std::rc::Rc::from("Ljava/lang/Integer;"),
-    });
-    let value_field = DexFieldId {
-        class_descriptor: "Ljava/lang/Integer;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "value".to_owned(),
-    };
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![object.clone(), DexValue::Int(42)]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.read_stored_instance_field(&object, &value_field),
-        Some(DexValue::Int(42))
-    );
-    assert_eq!(
-        program.invoke_method(&number_int_value, Some(&test_invocation(vec![object]))),
-        Some(DexExecutionResult::Int(42))
     );
 }
 
@@ -803,49 +702,6 @@ fn builtin_long_value_of_returns_boxed_long_reference() {
 }
 
 #[test]
-fn builtin_long_constructor_stores_object_value() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/lang/Long;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VJ".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let long_value = DexMethodId {
-        class_descriptor: "Ljava/lang/Long;".to_owned(),
-        name: "longValue".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "J".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let boxed = DexValue::Object(DexObjectRef {
-        id: 91,
-        class_descriptor: std::rc::Rc::from("Ljava/lang/Long;"),
-    });
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                boxed.clone(),
-                DexValue::Long(77),
-                DexValue::Long(77)
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(&long_value, Some(&test_invocation(vec![boxed]))),
-        Some(DexExecutionResult::Value(DexValue::Long(77)))
-    );
-}
-
-#[test]
 fn builtin_long_to_string_formats_radix_values() {
     let program = DexProgram::new(Vec::new());
     let decimal = DexMethodId {
@@ -968,57 +824,6 @@ fn builtin_float_value_of_returns_boxed_float_reference() {
 }
 
 #[test]
-fn builtin_float_constructor_stores_real_object_value() {
-    let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/lang/Float;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VF".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["F".to_owned()],
-        },
-    };
-    let number_float_value = DexMethodId {
-        class_descriptor: "Ljava/lang/Number;".to_owned(),
-        name: "floatValue".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "F".to_owned(),
-            return_type: "F".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let object = DexValue::Object(DexObjectRef {
-        id: 12,
-        class_descriptor: std::rc::Rc::from("Ljava/lang/Float;"),
-    });
-    let value_field = DexFieldId {
-        class_descriptor: "Ljava/lang/Float;".to_owned(),
-        type_descriptor: "F".to_owned(),
-        name: "value".to_owned(),
-    };
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                object.clone(),
-                DexValue::Int(1.5_f32.to_bits() as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.read_stored_instance_field(&object, &value_field),
-        Some(DexValue::Float(1.5))
-    );
-    assert_eq!(
-        program.invoke_method(&number_float_value, Some(&test_invocation(vec![object]))),
-        Some(DexExecutionResult::Value(DexValue::Float(1.5)))
-    );
-}
-
-#[test]
 fn builtin_long_get_long_returns_default_for_missing_property() {
     let program = DexProgram::new(Vec::new());
     let get_long = DexMethodId {
@@ -1064,15 +869,6 @@ fn builtin_long_long_value_unboxes_reference() {
         program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Long(1000)))
     );
-}
-
-#[test]
-fn decodes_java_long_property_values() {
-    assert_eq!(decode_java_long("42"), Ok(42));
-    assert_eq!(decode_java_long("0x2a"), Ok(42));
-    assert_eq!(decode_java_long("#2a"), Ok(42));
-    assert_eq!(decode_java_long("052"), Ok(42));
-    assert_eq!(decode_java_long("-42"), Ok(-42));
 }
 
 #[test]
@@ -1554,18 +1350,7 @@ fn numbers_are_read_back_and_their_parts_are_found() {
 #[test]
 fn static_fields_read_by_the_library_exist_with_their_types() {
     let registry = crate::framework::FrameworkRegistry::global();
-    let boxes = [
-        "Boolean",
-        "Byte",
-        "Character",
-        "Double",
-        "Float",
-        "Integer",
-        "Long",
-        "Short",
-        "Void",
-    ];
-    for class in boxes {
+    for class in ["Boolean", "Character", "Void"] {
         assert_eq!(
             registry.static_field_type(&format!("Ljava/lang/{class};"), "TYPE"),
             Some("Ljava/lang/Class;"),

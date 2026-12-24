@@ -272,19 +272,6 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
             parameters: vec!["Ljava/lang/Object;".to_owned()],
         },
     };
-    let integer_constructor = DexMethodId {
-        class_descriptor: "Ljava/lang/Integer;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VI".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["I".to_owned()],
-        },
-    };
-    let integer_object = DexValue::Object(DexObjectRef {
-        id: 21,
-        class_descriptor: std::rc::Rc::from("Ljava/lang/Integer;"),
-    });
 
     assert_eq!(
         program.invoke_method(
@@ -295,58 +282,6 @@ fn builtin_comparable_compare_to_matches_modeled_platform_values() {
             ]))
         ),
         Some(DexExecutionResult::Int(-1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_to,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:12")),
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:3")),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_to,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Float;:80000000")),
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Float;:00000000")),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(-1))
-    );
-
-    assert_eq!(
-        program.invoke_method(
-            &integer_constructor,
-            Some(&test_invocation(vec![
-                integer_object.clone(),
-                DexValue::Int(7),
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_method(
-            &compare_to,
-            Some(&test_invocation(vec![
-                integer_object,
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:7")),
-            ]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-
-    assert_eq!(
-        program.invoke_method(
-            &compare_to,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:1")),
-                DexValue::Reference(std::rc::Rc::from("Ljava/lang/Long;:1")),
-            ]))
-        ),
-        None
     );
 }
 
@@ -3724,10 +3659,7 @@ fn crc32_and_reverse_bytes_follow_libcore() {
     // cite: libcore Integer.java#reverseBytes
     // cite: libcore Long.java#reverseBytes
     let program = DexProgram::new(Vec::new());
-    let crc = DexValue::Object(DexObjectRef {
-        id: 41,
-        class_descriptor: std::rc::Rc::from("Ljava/util/zip/CRC32;"),
-    });
+    let crc = program.allocate_object_descriptor("Ljava/util/zip/CRC32;");
     let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
     let update = test_method("Ljava/util/zip/CRC32;", "update", "V", &["I"]);
     let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
@@ -3781,10 +3713,7 @@ fn crc32_and_reverse_bytes_follow_libcore() {
 fn inflater_decompresses_a_raw_deflate_stream_in_small_output_chunks() {
     // cite: libcore Inflater.java#Inflater, setInput, inflate, finished, needsInput, getRemaining
     let program = DexProgram::new(Vec::new());
-    let inflater = DexValue::Object(DexObjectRef {
-        id: 42,
-        class_descriptor: std::rc::Rc::from("Ljava/util/zip/Inflater;"),
-    });
+    let inflater = program.allocate_object_descriptor("Ljava/util/zip/Inflater;");
     let method = |name: &str, return_type: &str, parameters: &[&str]| {
         test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
     };
@@ -3863,10 +3792,7 @@ fn inflater_loop_over_chunked_input_recovers_every_output_byte() {
     let mut compressed = encoder.finish().expect("deflate finish");
     let deflate_length = compressed.len();
     compressed.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
-    let inflater = DexValue::Object(DexObjectRef {
-        id: 43,
-        class_descriptor: std::rc::Rc::from("Ljava/util/zip/Inflater;"),
-    });
+    let inflater = program.allocate_object_descriptor("Ljava/util/zip/Inflater;");
     let method = |name: &str, return_type: &str, parameters: &[&str]| {
         test_method("Ljava/util/zip/Inflater;", name, return_type, parameters)
     };
@@ -3995,10 +3921,7 @@ fn crc32_update_range_over_chunks_equals_the_one_shot_crc() {
     let data: Vec<u8> = (0..200_000u32)
         .map(|index| (index * 31 % 251) as u8)
         .collect();
-    let crc = DexValue::Object(DexObjectRef {
-        id: 45,
-        class_descriptor: std::rc::Rc::from("Ljava/util/zip/CRC32;"),
-    });
+    let crc = program.allocate_object_descriptor("Ljava/util/zip/CRC32;");
     let init = test_method("Ljava/util/zip/CRC32;", "<init>", "V", &[]);
     let update = test_method("Ljava/util/zip/Checksum;", "update", "V", &["[B", "I", "I"]);
     let get_value = test_method("Ljava/util/zip/CRC32;", "getValue", "J", &[]);
