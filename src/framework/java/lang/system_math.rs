@@ -16,6 +16,7 @@ const PROPERTIES: &str = "Ljava/util/Properties;";
 
 const BOOTSTRAP_PROPERTIES: &[&str] = &[
     "file.separator",
+    "java.home",
     "java.io.tmpdir",
     "java.vm.name",
     "line.separator",

@@ -263,3 +263,100 @@ fn library_classes_reach_our_time_zone_and_number() {
         DexValue::Int(44)
     );
 }
+
+// cite: libcore Logger.java#getLogger, isLoggable, addHandler, warning, fine
+// cite: libcore StreamHandler.java#StreamHandler, flush
+// cite: libcore LogManager.java#readConfiguration
+#[test]
+fn a_logger_writes_to_its_handler_from_the_level_android_sets() {
+    const LOGGER: &str = "Ljava/util/logging/Logger;";
+    const LEVEL: &str = "Ljava/util/logging/Level;";
+    const HANDLER: &str = "Ljava/util/logging/Handler;";
+    let formatter = TestClass {
+        descriptor: "Ltest/MessageOnly;",
+        superclass: "Ljava/util/logging/Formatter;",
+        static_fields: &[],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                name: "format",
+                return_type: "Ljava/lang/String;",
+                parameters: &["Ljava/util/logging/LogRecord;"],
+                constructor: false,
+                registers: 2,
+                code: vec![
+                    Op::InvokeVirtual {
+                        owner: "Ljava/util/logging/LogRecord;",
+                        name: "getMessage",
+                        return_type: "Ljava/lang/String;",
+                        parameters: &[],
+                        registers: &[1],
+                    },
+                    Op::MoveResultObject(1),
+                    Op::ReturnObject(1),
+                ],
+            },
+        ],
+    };
+    let dex_file = crate::dex::parse_dex_file("classes.dex", build_dex(&formatter))
+        .expect("formatter dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let logger = call_static(
+        &program,
+        LOGGER,
+        "getLogger",
+        &[STRING],
+        LOGGER,
+        &[string_value("com.example")],
+    );
+    let loggable = |level: &str| {
+        let level = call_static(
+            &program,
+            LEVEL,
+            "parse",
+            &[STRING],
+            LEVEL,
+            &[string_value(level)],
+        );
+        call(&program, &logger, "isLoggable", &[LEVEL], "Z", &[level])
+    };
+    assert_eq!(loggable("INFO"), DexValue::Int(1));
+    assert_eq!(loggable("FINE"), DexValue::Int(0));
+
+    let output = construct(&program, "Ljava/io/ByteArrayOutputStream;", &[], &[]);
+    let formatter = construct(&program, "Ltest/MessageOnly;", &[], &[]);
+    let handler = construct(
+        &program,
+        "Ljava/util/logging/StreamHandler;",
+        &["Ljava/io/OutputStream;", "Ljava/util/logging/Formatter;"],
+        &[output.clone(), formatter],
+    );
+    call(
+        &program,
+        &logger,
+        "addHandler",
+        &[HANDLER],
+        "V",
+        std::slice::from_ref(&handler),
+    );
+    for (name, message) in [("warning", "disk is full"), ("fine", "step 7")] {
+        call(
+            &program,
+            &logger,
+            name,
+            &[STRING],
+            "V",
+            &[string_value(message)],
+        );
+    }
+    call(&program, &handler, "flush", &[], "V", &[]);
+
+    assert_eq!(text(&program, &output), "disk is full");
+}

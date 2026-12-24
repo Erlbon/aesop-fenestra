@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::util::log_handler::{LOGGING_PROPERTIES, LOGGING_PROPERTIES_NAME};
 use crate::framework::helpers::class_package_name;
 use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::java::lang::reflect_impl as reflection;
@@ -532,7 +533,9 @@ fn find_resource(
     name: &str,
 ) -> Result<Option<Option<Vec<u8>>>> {
     match loader {
-        DexValue::Reference(loader) if loader.as_ref() == BOOT_CLASS_LOADER => Ok(Some(None)),
+        DexValue::Reference(loader) if loader.as_ref() == BOOT_CLASS_LOADER => Ok(Some(
+            (name == LOGGING_PROPERTIES_NAME).then(|| LOGGING_PROPERTIES.to_vec()),
+        )),
         DexValue::Reference(loader) if loader.as_ref() == APP_CLASS_LOADER => {
             let Some(apk) = call.vm().cached_apk() else {
                 return Ok(Some(None));

@@ -155,6 +155,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     util::display_metrics::CLASSES,
     util::float_math::CLASSES,
     util::log::CLASSES,
+    util::log_handler::CLASSES,
     util::lru_cache::CLASSES,
     util::pair::CLASSES,
     util::size::CLASSES,

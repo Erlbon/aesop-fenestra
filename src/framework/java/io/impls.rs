@@ -111,23 +111,9 @@ impl dyn FrameworkVm + '_ {
         }
 
         let path = file_path_from_value(self, &invocation.arguments[0])?;
-        let absolute_path = crate::guest_filesystem::absolute_guest_path(&path);
-        let filesystem = self.guest_filesystem()?;
-        if filesystem
-            .resolve(
-                &absolute_path,
-                ExternalStorageAccess::Read,
-                self.external_storage_policy(),
-            )
-            .is_err()
-        {
-            return Some(DexExecutionResult::Throw(
-                self.allocate_object("Ljava/io/IOException;".to_owned()),
-            ));
-        }
         // cite: libcore File.java#getCanonicalPath
         // cite: libcore canonicalize_md.c#canonicalize, collapse
-        let canonical_path = match crate::guest_filesystem::canonical_guest_path(&absolute_path) {
+        let canonical_path = match crate::guest_filesystem::canonical_guest_path(&path) {
             Ok(path) => path,
             Err(_) => {
                 return Some(DexExecutionResult::Throw(

@@ -1463,4 +1463,13 @@ fn file_output_stream_opened_by_name_appends_only_when_asked() {
         ),
         string_outcome(guest_path)
     );
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/io/File;",
+            "getCanonicalPath()Ljava/lang/String;",
+            vec![file_value("/system/lib/../fonts")]
+        ),
+        string_outcome("/system/fonts")
+    );
 }

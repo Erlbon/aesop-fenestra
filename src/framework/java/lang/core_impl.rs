@@ -109,14 +109,11 @@ impl dyn FrameworkVm + '_ {
     }
 
     pub(crate) fn thread_set_context_class_loader(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
+        if invocation.arguments.len() != 2
+            || !dex_value_is_object_like(&invocation.arguments[0])
+            || !dex_value_is_nullable_object_like(&invocation.arguments[1])
+        {
             return None;
-        }
-
-        match &invocation.arguments[1] {
-            DexValue::Null => {}
-            value if dex_value_is_object_like(value) => {}
-            _ => return None,
         }
 
         self.write_stored_instance_field(
