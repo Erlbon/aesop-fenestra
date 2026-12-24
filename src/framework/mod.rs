@@ -141,6 +141,7 @@ impl FrameworkRegistry {
                 sun::ALL_CLASS_GROUPS,
             ]);
             registry.add_library_natives(java::io::file_system::NATIVES);
+            registry.add_library_natives(java::io::io_bridge::NATIVES);
             registry.add_library_natives(java::io::serialization::NATIVES);
             registry.add_library_natives(java::lang::primitives::NATIVES);
             registry.add_library_natives(java::lang::process::NATIVES);

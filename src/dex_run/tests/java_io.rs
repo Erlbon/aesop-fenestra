@@ -564,18 +564,8 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
     fs::create_dir_all(&directory).expect("public documents directory should exist");
     fs::write(directory.join("readable.txt"), b"readable").expect("public test file should exist");
     let exists = java_io_method("Ljava/io/File;", "exists", "Z", &[]);
-    let input = java_io_method(
-        "Ljava/io/FileInputStream;",
-        "<init>",
-        "V",
-        &["Ljava/io/File;"],
-    );
-    let output = java_io_method(
-        "Ljava/io/FileOutputStream;",
-        "<init>",
-        "V",
-        &["Ljava/io/File;"],
-    );
+    const INPUT: &str = "Ljava/io/FileInputStream;";
+    const OUTPUT: &str = "Ljava/io/FileOutputStream;";
     const READABLE: &str = "/storage/emulated/0/Documents/readable.txt";
     const WRITABLE: &str = "/storage/emulated/0/Documents/writable.txt";
 
@@ -598,25 +588,10 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
         ),
         Some(DexExecutionResult::Int(1))
     );
-    assert_eq!(
-        read_program.invoke_method(
-            &input,
-            Some(&test_invocation(vec![
-                object_value(301, "Ljava/io/FileInputStream;"),
-                file_value(&read_program, READABLE),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
+    assert!(open_stream(&read_program, INPUT, READABLE).is_ok());
     assert!(matches!(
-        read_program.invoke_method(
-            &output,
-            Some(&test_invocation(vec![
-                object_value(302, "Ljava/io/FileOutputStream;"),
-                file_value(&read_program, WRITABLE),
-            ])),
-        ),
-        Some(DexExecutionResult::Throw(_))
+        open_stream(&read_program, OUTPUT, WRITABLE),
+        Err(DexExecutionResult::Throw(_))
     ));
     assert!(!directory.join("writable.txt").exists());
 
@@ -640,25 +615,10 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
         Some(DexExecutionResult::Int(0))
     );
     assert!(matches!(
-        write_program.invoke_method(
-            &input,
-            Some(&test_invocation(vec![
-                object_value(303, "Ljava/io/FileInputStream;"),
-                file_value(&write_program, READABLE),
-            ])),
-        ),
-        Some(DexExecutionResult::Throw(_))
+        open_stream(&write_program, INPUT, READABLE),
+        Err(DexExecutionResult::Throw(_))
     ));
-    assert_eq!(
-        write_program.invoke_method(
-            &output,
-            Some(&test_invocation(vec![
-                object_value(304, "Ljava/io/FileOutputStream;"),
-                file_value(&write_program, WRITABLE),
-            ])),
-        ),
-        Some(DexExecutionResult::Void)
-    );
+    assert!(open_stream(&write_program, OUTPUT, WRITABLE).is_ok());
     assert!(directory.join("writable.txt").is_file());
 }
 
@@ -704,131 +664,70 @@ fn unix_filesystem_check_access_uses_read_and_write_modes() {
 }
 
 #[test]
-fn libcore_file_output_stream_opens_a_guest_file_and_stores_its_guest_path() {
-    let fixture = GuestIoFixture::new("output_stream");
+fn file_streams_write_a_guest_file_and_read_it_back() {
+    let fixture = GuestIoFixture::new("file_streams");
     let program = fixture.program();
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/io/File;".to_owned()],
-        },
-    };
-    let get_channel = DexMethodId {
-        class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
-        name: "getChannel".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/nio/channels/FileChannel;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let lock = DexMethodId {
-        class_descriptor: "Ljava/nio/channels/FileChannel;".to_owned(),
-        name: "lock".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/nio/channels/FileLock;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let close_channel = DexMethodId {
-        class_descriptor: "Ljava/nio/channels/spi/AbstractInterruptibleChannel;".to_owned(),
-        name: "close".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
     let path = fixture.private.join("files/out.db");
     fs::create_dir_all(path.parent().expect("test path should have a parent"))
         .expect("output stream parent should exist");
     let guest_path = "/data/user/0/com.example/files/out.db";
-    let stream = DexValue::Object(DexObjectRef {
-        id: 2,
-        class_descriptor: std::rc::Rc::from("Ljava/io/FileOutputStream;"),
-    });
-    let file = file_value(&program, guest_path);
-    let path_field = DexFieldId {
-        class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "path".to_owned(),
+    const CHANNEL: &str = "Ljava/nio/channels/FileChannel;";
+    let bytes = |bytes: &[u8]| {
+        let values = bytes.iter().map(|byte| DexValue::Int((*byte as i8).into()));
+        program.allocate_filled_array("[B".to_owned(), values.collect())
     };
 
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![stream.clone(), file]))
-        ),
-        Some(DexExecutionResult::Void)
-    );
+    let output = open_stream(&program, "Ljava/io/FileOutputStream;", guest_path)
+        .expect("a file in the app folder opens");
     assert!(path.is_file());
-    assert_eq!(
-        program.read_stored_instance_field(&stream, &path_field),
-        Some(DexValue::String(std::rc::Rc::from(guest_path)))
+    let data = [bytes(b"datastore"), DexValue::Int(0), DexValue::Int(9)];
+    call(&program, &output, "write", &["[B", "I", "I"], "V", &data);
+    let channel = call(&program, &output, "getChannel", &[], CHANNEL, &[]);
+    let lock = call(
+        &program,
+        &channel,
+        "lock",
+        &[],
+        "Ljava/nio/channels/FileLock;",
+        &[],
     );
-    let channel = DexValue::Reference(std::rc::Rc::from(format!(
-        "Ljava/nio/channels/FileChannel;:{guest_path}"
-    )));
+    assert_ne!(lock, DexValue::Null);
+    call(&program, &output, "close", &[], "V", &[]);
+    assert_eq!(fs::read(&path).expect("written file"), b"datastore");
+
+    let input = open_stream(&program, "Ljava/io/FileInputStream;", guest_path)
+        .expect("the file opens for reading");
     assert_eq!(
-        program.invoke_method(&get_channel, Some(&test_invocation(vec![stream]))),
-        Some(DexExecutionResult::Value(channel.clone()))
+        call(&program, &input, "available", &[], "I", &[]),
+        DexValue::Int(9)
     );
-    assert_eq!(
-        program.invoke_method(&lock, Some(&test_invocation(vec![channel.clone()]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from(format!("Ljava/nio/channels/FileLock;:{guest_path}"))
-        )))
-    );
-    assert_eq!(
-        program.invoke_method(&close_channel, Some(&test_invocation(vec![channel]))),
-        Some(DexExecutionResult::Void)
-    );
+    let skipped = call(&program, &input, "skip", &["J"], "J", &[DexValue::Long(4)]);
+    assert_eq!(skipped, DexValue::Long(4));
+    let rest = call(&program, &input, "readAllBytes", &[], "[B", &[]);
+    let rest = program.array_to_vec(&rest).expect("bytes");
+    assert_eq!(rest.len(), 5);
+    call(&program, &input, "close", &[], "V", &[]);
 }
 
 #[test]
-fn libcore_file_input_stream_opens_a_guest_file_and_stores_its_guest_path() {
+fn file_input_stream_reads_from_the_start_of_a_guest_file() {
     let fixture = GuestIoFixture::new("input_stream");
     let program = fixture.program();
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/io/File;".to_owned()],
-        },
-    };
     let path = fixture.private.join("files/preferences.preferences_pb");
     fs::create_dir_all(path.parent().expect("test file should have a parent"))
         .expect("test input stream directory should be created");
     fs::write(&path, b"datastore").expect("test input stream file should be written");
-
-    let stream = DexValue::Object(DexObjectRef {
-        id: 42,
-        class_descriptor: std::rc::Rc::from("Ljava/io/FileInputStream;"),
-    });
     let guest_path = "/data/user/0/com.example/files/preferences.preferences_pb";
-    let file = file_value(&program, guest_path);
-    let path_field = DexFieldId {
-        class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "path".to_owned(),
-    };
 
+    let input = open_stream(&program, "Ljava/io/FileInputStream;", guest_path)
+        .expect("the file opens for reading");
     assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![stream.clone(), file]))
-        ),
-        Some(DexExecutionResult::Void)
+        call(&program, &input, "read", &[], "I", &[]),
+        DexValue::Int(i32::from(b'd'))
     );
     assert_eq!(
-        program.read_stored_instance_field(&stream, &path_field),
-        Some(DexValue::String(std::rc::Rc::from(guest_path)))
+        call(&program, &input, "available", &[], "I", &[]),
+        DexValue::Int(8)
     );
 }
 
@@ -836,30 +735,15 @@ fn libcore_file_input_stream_opens_a_guest_file_and_stores_its_guest_path() {
 fn libcore_file_input_stream_throws_for_a_missing_guest_file() {
     let fixture = GuestIoFixture::new("missing_input");
     let program = fixture.program();
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/io/File;".to_owned()],
-        },
-    };
     let guest_path = "/data/user/0/com.example/files/missing.preferences_pb";
-
-    let stream = DexValue::Object(DexObjectRef {
-        id: 43,
-        class_descriptor: std::rc::Rc::from("Ljava/io/FileInputStream;"),
-    });
-    let file = file_value(&program, guest_path);
     let message_field = DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
         name: "detailMessage".to_owned(),
     };
 
-    let Some(DexExecutionResult::Throw(exception)) =
-        program.invoke_method(&constructor, Some(&test_invocation(vec![stream, file])))
+    let Err(DexExecutionResult::Throw(exception)) =
+        open_stream(&program, "Ljava/io/FileInputStream;", guest_path)
     else {
         panic!("missing file should throw FileNotFoundException");
     };
@@ -943,12 +827,6 @@ fn libcore_file_dot_components_preserve_os_resolution_failures() {
         .expect("regular component should exist");
     let program = fixture.program();
     let delete = java_io_method("Ljava/io/File;", "delete", "Z", &[]);
-    let output = java_io_method(
-        "Ljava/io/FileOutputStream;",
-        "<init>",
-        "V",
-        &["Ljava/io/File;"],
-    );
 
     for path in [
         "/data/user/0/com.example/files/missing/../victim.txt",
@@ -962,14 +840,8 @@ fn libcore_file_dot_components_preserve_os_resolution_failures() {
             Some(DexExecutionResult::Int(0))
         );
         assert!(matches!(
-            program.invoke_method(
-                &output,
-                Some(&test_invocation(vec![
-                    object_value(200, "Ljava/io/FileOutputStream;"),
-                    file_value(&program, path),
-                ])),
-            ),
-            Some(DexExecutionResult::Throw(_))
+            open_stream(&program, "Ljava/io/FileOutputStream;", path),
+            Err(DexExecutionResult::Throw(_))
         ));
         assert_eq!(fs::read(&victim).expect("victim should remain"), b"victim");
     }
@@ -1207,6 +1079,17 @@ fn object_value(id: u64, class_descriptor: &str) -> DexValue {
     })
 }
 
+fn open_stream(
+    program: &DexProgram,
+    class: &str,
+    path: &str,
+) -> std::result::Result<DexValue, DexExecutionResult> {
+    program
+        .fw()
+        .try_new_java_object(class, &["Ljava/io/File;"], &[file_value(program, path)], 0)
+        .expect("no engine error")
+}
+
 struct GuestIoFixture {
     root: PathBuf,
     private: PathBuf,
@@ -1338,26 +1221,20 @@ fn libcore_file_output_stream_append_flag_keeps_or_truncates_existing_content() 
     fs::create_dir_all(&files).expect("files directory should exist");
     fs::write(files.join("kept.txt"), b"abc").expect("existing file");
     fs::write(files.join("cut.txt"), b"abc").expect("existing file");
-    let constructor = java_io_method(
-        "Ljava/io/FileOutputStream;",
-        "<init>",
-        "V",
-        &["Ljava/io/File;", "Z"],
-    );
-    let open = |id: u64, name: &str, append: i32| {
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                object_value(id, "Ljava/io/FileOutputStream;"),
-                file_value(&program, &format!("/data/user/0/com.example/files/{name}")),
-                DexValue::Int(append),
-            ])),
-        )
+    let open = |name: &str, append: i32| {
+        let file = file_value(&program, &format!("/data/user/0/com.example/files/{name}"));
+        let opened = program.fw().try_new_java_object(
+            "Ljava/io/FileOutputStream;",
+            &["Ljava/io/File;", "Z"],
+            &[file, DexValue::Int(append)],
+            0,
+        );
+        assert!(opened.expect("no engine error").is_ok());
     };
 
-    assert_eq!(open(2, "kept.txt", 1), Some(DexExecutionResult::Void));
-    assert_eq!(open(3, "created.txt", 1), Some(DexExecutionResult::Void));
-    assert_eq!(open(4, "cut.txt", 0), Some(DexExecutionResult::Void));
+    open("kept.txt", 1);
+    open("created.txt", 1);
+    open("cut.txt", 0);
     assert_eq!(fs::read(files.join("kept.txt")).expect("kept"), b"abc");
     assert!(files.join("created.txt").is_file());
     assert_eq!(fs::read(files.join("cut.txt")).expect("cut"), b"");
@@ -1438,44 +1315,33 @@ fn file_output_stream_opened_by_name_appends_only_when_asked() {
     fs::create_dir_all(path.parent().expect("test path should have a parent"))
         .expect("output stream parent should exist");
     let guest_path = "/data/user/0/com.example/files/log.txt";
-    for (signature, flags, byte, expected) in [
-        ("<init>(Ljava/lang/String;)V", vec![], b'a', "a"),
-        (
-            "<init>(Ljava/lang/String;Z)V",
-            vec![DexValue::Int(1)],
-            b'b',
-            "ab",
-        ),
-        (
-            "<init>(Ljava/lang/String;Z)V",
-            vec![DexValue::Int(0)],
-            b'c',
-            "c",
-        ),
+    for (parameters, flags, byte, expected) in [
+        (vec![STRING], vec![], b'a', "a"),
+        (vec![STRING, "Z"], vec![DexValue::Int(1)], b'b', "ab"),
+        (vec![STRING, "Z"], vec![DexValue::Int(0)], b'c', "c"),
     ] {
-        let stream = program.allocate_object_descriptor(class);
-        let mut arguments = vec![stream.clone(), string_value(guest_path)];
+        let mut arguments = vec![string_value(guest_path)];
         arguments.extend(flags);
-        let byte = vec![stream, DexValue::Int(i32::from(byte))];
-        for (signature, arguments) in [(signature, arguments), ("write(I)V", byte)] {
-            assert_eq!(
-                call_builtin(&program, class, signature, arguments),
-                Some(DexExecutionResult::Void),
-                "{signature}"
-            );
-        }
+        let stream = construct(&program, class, &parameters, &arguments);
+        call(
+            &program,
+            &stream,
+            "write",
+            &["I"],
+            "V",
+            &[DexValue::Int(i32::from(byte))],
+        );
+        call(&program, &stream, "close", &[], "V", &[]);
         assert_eq!(fs::read_to_string(&path).expect("written file"), expected);
     }
-    let unnamed = call_builtin(
-        &program,
-        class,
-        "<init>(Ljava/lang/String;)V",
-        vec![program.allocate_object_descriptor(class), DexValue::Null],
-    );
-    assert_eq!(
-        thrown_text(&program, unnamed),
-        "java.lang.NullPointerException"
-    );
+    let unnamed = program
+        .fw()
+        .try_new_java_object(class, &[STRING], &[DexValue::Null], 0)
+        .expect("no engine error");
+    let Err(DexExecutionResult::Throw(exception)) = unnamed else {
+        panic!("a null name should throw");
+    };
+    assert!(program.value_matches_type(&exception, "Ljava/lang/NullPointerException;"));
     assert_eq!(
         call_library(
             &program,

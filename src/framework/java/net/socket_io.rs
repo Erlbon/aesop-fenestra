@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
+use crate::framework::java::io::streams::{BUFFERED_INPUT, SOCKET_OUTPUT};
 use crate::framework::javax::net::ssl::handshake::ensure_established;
 use crate::framework::state::{FillStep, InputStreamState, PendingOp, TlsStep};
 use crate::framework::vm::FrameworkVm;
-use crate::framework::{FrameworkCall, FrameworkClassSpec};
+use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec};
 
 use super::errors::{self, IO_EXCEPTION, SOCKET_EXCEPTION, SOCKET_TIMEOUT_EXCEPTION};
 use super::host_wait::{current_thread_key, drive, Attempt, Driven};
@@ -17,11 +18,23 @@ pub(crate) const SOCKET_OUTPUT_STREAM: &str = "Ljava/net/SocketOutputStream;";
 // cite: libcore SocketInputStream.java#SocketInputStream
 // cite: libcore SocketOutputStream.java#SocketOutputStream
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    stream_class(SOCKET_INPUT_STREAM, "Ljava/io/FileInputStream;"),
-    stream_class(SOCKET_OUTPUT_STREAM, "Ljava/io/FileOutputStream;"),
+    stream_class(
+        SOCKET_INPUT_STREAM,
+        "Ljava/io/FileInputStream;",
+        BUFFERED_INPUT,
+    ),
+    stream_class(
+        SOCKET_OUTPUT_STREAM,
+        "Ljava/io/FileOutputStream;",
+        SOCKET_OUTPUT,
+    ),
 ];
 
-const fn stream_class(descriptor: &'static str, superclass: &'static str) -> FrameworkClassSpec {
+const fn stream_class(
+    descriptor: &'static str,
+    superclass: &'static str,
+    methods: &'static [MethodSpec],
+) -> FrameworkClassSpec {
     FrameworkClassSpec {
         descriptor,
         superclass: Some(superclass),
@@ -31,7 +44,7 @@ const fn stream_class(descriptor: &'static str, superclass: &'static str) -> Fra
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        methods,
     }
 }
 

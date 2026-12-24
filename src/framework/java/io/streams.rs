@@ -1,4 +1,4 @@
-use crate::dex::{DexFieldId, DexProto};
+use crate::dex::DexProto;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::{FenestraError, Result};
 use crate::framework::java::net::errors::{self, IO_EXCEPTION};
@@ -12,171 +12,39 @@ use crate::framework::{
 
 const READ_CHUNK: i32 = 8192;
 
-// cite: libcore FileDescriptor.java#FileDescriptor
 // cite: libcore IoUtils.java#closeQuietly, throwInterruptedIoException
-// cite: libcore FileInputStream.java#FileInputStream
-// cite: libcore FileOutputStream.java#FileOutputStream
-pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
-    FrameworkClassSpec {
-        descriptor: "Llibcore/io/IoUtils;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: methods![
-            "closeQuietly" "(Ljava/lang/AutoCloseable;)V" => close_quietly,
-            "throwInterruptedIoException" "()V" => throw_interrupted_io_exception,
-            "setFdOwner" "(Ljava/io/FileDescriptor;Ljava/lang/Object;)V" => |_| Ok(Some(DexExecutionResult::Void)),
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/io/FileDescriptor;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore FileDescriptor.java#FileDescriptor, valid
-            MethodSpec {
-                name: "<init>",
-                proto: "()V",
-                handler: file_descriptor_init,
-            },
-            MethodSpec {
-                name: "valid",
-                proto: "()Z",
-                handler: file_descriptor_valid,
-            },
-            // cite: libcore FileDescriptor.java#sync
-            MethodSpec {
-                name: "sync",
-                proto: "()V",
-                handler: file_descriptor_sync,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/io/FileInputStream;",
-        superclass: Some("Ljava/io/InputStream;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore FileInputStream.java#FileInputStream, read, skip, available, close
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/io/File;)V",
-                handler: file_input_stream_init,
-            },
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;)V",
-                handler: file_input_stream_init,
-            },
-            MethodSpec {
-                name: "read",
-                proto: "()I",
-                handler: file_input_stream_read_byte,
-            },
-            MethodSpec {
-                name: "read",
-                proto: "([B)I",
-                handler: file_input_stream_read_array,
-            },
-            MethodSpec {
-                name: "read",
-                proto: "([BII)I",
-                handler: file_input_stream_read_range,
-            },
-            MethodSpec {
-                name: "skip",
-                proto: "(J)J",
-                handler: file_input_stream_skip,
-            },
-            MethodSpec {
-                name: "available",
-                proto: "()I",
-                handler: file_input_stream_available,
-            },
-            MethodSpec {
-                name: "close",
-                proto: "()V",
-                handler: file_input_stream_close,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/io/FileOutputStream;",
-        superclass: Some("Ljava/io/OutputStream;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore FileOutputStream.java#FileOutputStream, getChannel, getFD, write, close
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/io/File;)V",
-                handler: file_output_stream_init,
-            },
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/io/File;Z)V",
-                handler: file_output_stream_init,
-            },
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;)V",
-                handler: file_output_stream_init_name,
-            },
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;Z)V",
-                handler: file_output_stream_init_name,
-            },
-            MethodSpec {
-                name: "getChannel",
-                proto: "()Ljava/nio/channels/FileChannel;",
-                handler: file_output_stream_get_channel,
-            },
-            MethodSpec {
-                name: "getFD",
-                proto: "()Ljava/io/FileDescriptor;",
-                handler: file_output_stream_get_fd,
-            },
-            MethodSpec {
-                name: "write",
-                proto: "(I)V",
-                handler: file_output_stream_write_byte,
-            },
-            MethodSpec {
-                name: "write",
-                proto: "([B)V",
-                handler: file_output_stream_write_array,
-            },
-            MethodSpec {
-                name: "write",
-                proto: "([BII)V",
-                handler: file_output_stream_write_range,
-            },
-            MethodSpec {
-                name: "close",
-                proto: "()V",
-                handler: file_output_stream_close,
-            },
-        ],
-    },
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
+    descriptor: "Llibcore/io/IoUtils;",
+    superclass: Some("Ljava/lang/Object;"),
+    interfaces: &[],
+    modifiers: ACC_PUBLIC | ACC_FINAL,
+    new_instance: None,
+    enum_constants: &[],
+    static_fields: &[],
+    instance_fields: &[],
+    methods: methods![
+        "closeQuietly" "(Ljava/lang/AutoCloseable;)V" => close_quietly,
+        "throwInterruptedIoException" "()V" => throw_interrupted_io_exception,
+        "setFdOwner" "(Ljava/io/FileDescriptor;Ljava/lang/Object;)V" => |_| Ok(Some(DexExecutionResult::Void)),
+    ],
+}];
+
+// cite: libcore SocketInputStream.java#read, skip, available, close
+pub(crate) const BUFFERED_INPUT: &[MethodSpec] = methods![
+    "read" "()I" => buffered_input_read_byte,
+    "read" "([B)I" => buffered_input_read_array,
+    "read" "([BII)I" => buffered_input_read_range,
+    "skip" "(J)J" => buffered_input_skip,
+    "available" "()I" => buffered_input_available,
+    "close" "()V" => buffered_input_close,
+];
+
+// cite: libcore SocketOutputStream.java#write, close
+pub(crate) const SOCKET_OUTPUT: &[MethodSpec] = methods![
+    "write" "(I)V" => socket_output_write_byte,
+    "write" "([B)V" => socket_output_write_array,
+    "write" "([BII)V" => socket_output_write_range,
+    "close" "()V" => socket_output_close,
 ];
 
 // cite: libcore ByteArrayInputStream.java#ByteArrayInputStream
@@ -362,33 +230,6 @@ fn throw_interrupted_io_exception(call: &mut FrameworkCall<'_>) -> HandlerResult
         .map(|thrown| Some(DexExecutionResult::Throw(thrown)))
 }
 
-fn file_descriptor_init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn file_descriptor_valid(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(1)))
-}
-
-// cite: libcore FileDescriptor.java#sync
-fn file_descriptor_sync(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let fd_key = call.value_identity_key(receiver);
-    let Some(path) = call.resources().writable_fd_paths.get(&fd_key).cloned() else {
-        return Ok(None);
-    };
-    Ok(Some(call.vm().sync_guest_file(&path)))
-}
-
-fn file_input_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call.vm().initialize_file_input_stream_from_file(invocation))
-}
-
 fn read_chunk(
     call: &FrameworkCall<'_>,
     receiver: &DexValue,
@@ -438,7 +279,7 @@ fn read_into(
     })))
 }
 
-fn file_input_stream_read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };
@@ -448,9 +289,7 @@ fn file_input_stream_read_byte(call: &mut FrameworkCall<'_>) -> Result<Option<De
     }))
 }
 
-fn file_input_stream_read_array(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_read_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, buffer]) = call.args() else {
         return Ok(None);
     };
@@ -458,16 +297,14 @@ fn file_input_stream_read_array(
     read_into(call, receiver, buffer, 0, length)
 }
 
-fn file_input_stream_read_range(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_read_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, buffer, DexValue::Int(offset), DexValue::Int(length)]) = call.args() else {
         return Ok(None);
     };
     read_into(call, receiver, buffer, *offset, *length)
 }
 
-fn file_input_stream_skip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_skip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, DexValue::Long(count), ..]) = call.args() else {
         return Ok(None);
     };
@@ -483,7 +320,7 @@ fn file_input_stream_skip(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     }))
 }
 
-fn file_input_stream_available(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_available(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };
@@ -500,7 +337,7 @@ fn file_input_stream_available(call: &mut FrameworkCall<'_>) -> Result<Option<De
     }))
 }
 
-fn file_input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn buffered_input_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };
@@ -513,92 +350,23 @@ fn file_input_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn file_output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .initialize_file_output_stream_from_file(invocation))
-}
-
-// cite: libcore FileOutputStream.java#FileOutputStream
-fn file_output_stream_init_name(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
-    let Some([stream, name, append @ ..]) = call.args() else {
-        return Ok(None);
-    };
-    let Some(name) = call.vm().string_text(name) else {
-        return Ok(Some(DexExecutionResult::Throw(
-            call.alloc_object("Ljava/lang/NullPointerException;"),
-        )));
-    };
-    let append = matches!(append, [DexValue::Int(flag)] if *flag != 0);
-    let path = crate::guest_filesystem::normalize_guest_file_path(&name);
-    Ok(call.vm().open_file_output_stream_at(stream, path, append))
-}
-
-fn file_output_stream_get_channel(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .file_output_stream_channel(invocation)
-        .map(DexExecutionResult::Value))
-}
-
-// cite: libcore FileOutputStream.java#getFD
-fn file_output_stream_get_fd(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let path_field = DexFieldId {
-        class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "path".to_owned(),
-    };
-    let Some(path) = call
-        .read_field(receiver, &path_field)
-        .and_then(|val| call.vm().string_text(&val))
-    else {
-        return Ok(Some(DexExecutionResult::Throw(
-            call.alloc_object(IO_EXCEPTION),
-        )));
-    };
-    let fd = call.alloc_object("Ljava/io/FileDescriptor;");
-    let fd_key = call.value_identity_key(&fd);
-    call.resources_mut().writable_fd_paths.insert(fd_key, path);
-    Ok(Some(DexExecutionResult::Value(fd)))
-}
-
 fn write_bytes(
     call: &FrameworkCall<'_>,
     receiver: &DexValue,
     bytes: &[u8],
 ) -> Result<Option<DexExecutionResult>> {
     let key = call.value_identity_key(receiver);
-    if let Some(result) = socket_io::write_all(call, &key, bytes)? {
-        return Ok(Some(result));
-    }
-    Ok(call.vm().file_output_stream_write(receiver, bytes))
+    socket_io::write_all(call, &key, bytes)
 }
 
-fn file_output_stream_write_byte(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
+fn socket_output_write_byte(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, DexValue::Int(byte)]) = call.args() else {
         return Ok(None);
     };
     write_bytes(call, receiver, &[*byte as u8])
 }
 
-fn file_output_stream_write_array(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
+fn socket_output_write_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, array]) = call.args() else {
         return Ok(None);
     };
@@ -606,9 +374,7 @@ fn file_output_stream_write_array(
     write_range(call, receiver, array, 0, length)
 }
 
-fn file_output_stream_write_range(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
+fn socket_output_write_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, array, DexValue::Int(offset), DexValue::Int(length)]) = call.args() else {
         return Ok(None);
     };
@@ -662,7 +428,7 @@ pub(crate) fn bytes_in_range(
         .map(Ok)
 }
 
-fn file_output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn socket_output_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };

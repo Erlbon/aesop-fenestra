@@ -637,7 +637,7 @@ fn open_file_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call.vm().context_open_file_input(invocation))
+    call.vm().context_open_file_input(invocation, call.depth())
 }
 
 fn get_database_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

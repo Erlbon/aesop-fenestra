@@ -1,6 +1,4 @@
-Ljava/io/FileInputStream; <init>(Ljava/io/FileDescriptor;)V
-Ljava/io/FileInputStream; getChannel()Ljava/nio/channels/FileChannel;
-Ljava/io/FileOutputStream; <init>(Ljava/io/FileDescriptor;)V
+Landroid/system/Os; fcntlInt(Ljava/io/FileDescriptor;II)I
 Ljava/lang/invoke/MethodHandle; asType(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;
 Ljava/lang/invoke/MethodHandle; invokeExact([Ljava/lang/Object;)Ljava/lang/Object;
 Ljava/lang/invoke/MethodHandle; type()Ljava/lang/invoke/MethodType;

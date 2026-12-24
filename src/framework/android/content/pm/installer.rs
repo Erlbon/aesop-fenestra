@@ -413,12 +413,16 @@ fn session_open_write(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         let _ = dir.mkdir_all();
     }
     let staged_path = format!("{session_dir}/{name}");
-    let stream = call.alloc_object("Ljava/io/FileOutputStream;");
-    if let Some(DexExecutionResult::Throw(exception)) =
-        vm.open_file_output_stream_at(&stream, staged_path.clone(), false)
-    {
-        return Ok(Some(DexExecutionResult::Throw(exception)));
-    }
+    let path = DexValue::String(std::rc::Rc::from(staged_path.as_str()));
+    let stream = match vm.try_new_java_object(
+        "Ljava/io/FileOutputStream;",
+        &["Ljava/lang/String;"],
+        &[path],
+        call.depth(),
+    )? {
+        Ok(stream) => stream,
+        Err(thrown) => return Ok(Some(thrown)),
+    };
     if let Some(session) = call.app_mut().installer_sessions.get_mut(&id) {
         session.staged_guest_path = Some(staged_path);
     }

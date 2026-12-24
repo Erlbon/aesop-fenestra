@@ -85,6 +85,24 @@ impl dyn FrameworkVm + '_ {
         Ok(object)
     }
 
+    pub(crate) fn try_new_java_object(
+        &self,
+        class_descriptor: &str,
+        parameters: &[&str],
+        arguments: &[DexValue],
+        depth: usize,
+    ) -> Result<GuestFlow<DexValue>> {
+        self.initialize_java_class(class_descriptor, depth)?;
+        let object = self.allocate_object(class_descriptor.to_owned());
+        let mut values = vec![object.clone()];
+        values.extend(register_values(parameters, arguments));
+        let method = method_id(class_descriptor, "<init>", parameters, "V");
+        Ok(match self.run_java_exact(&method, values, depth)? {
+            thrown @ DexExecutionResult::Throw(_) => Err(thrown),
+            _ => Ok(object),
+        })
+    }
+
     pub(crate) fn construct_java_object(
         &self,
         class_descriptor: &str,
@@ -183,6 +201,17 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<DexValue> {
         let name = format!("{}.{}", method.class_descriptor, method.display_signature());
+        let result = self.run_java_exact(method, arguments, depth)?;
+        self.java_result_value(result, &name, &method.proto.return_type)
+    }
+
+    fn run_java_exact(
+        &self,
+        method: &DexMethodId,
+        arguments: Vec<DexValue>,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        let name = format!("{}.{}", method.class_descriptor, method.display_signature());
         let resolved = self.resolve_exact_method(method)?;
         let invocation = DexInvocation {
             kind: DexInvokeKind::Direct,
@@ -191,7 +220,7 @@ impl dyn FrameworkVm + '_ {
             argument_registers: Default::default(),
             arguments: arguments.into_iter().collect(),
         };
-        let result = self.finished_java_call(depth, || match &resolved {
+        self.finished_java_call(depth, || match &resolved {
             Some(resolved) => {
                 self.execute_method(None, resolved, Some(&invocation.arguments), depth + 1)
             }
@@ -200,8 +229,7 @@ impl dyn FrameworkVm + '_ {
                 .ok_or_else(|| {
                     FenestraError::new(format!("{CONTEXT}: next missing primitive: method {name}"))
                 }),
-        })?;
-        self.java_result_value(result, &name, &method.proto.return_type)
+        })
     }
 
     // cite: libcore LockSupport.java#park, unpark

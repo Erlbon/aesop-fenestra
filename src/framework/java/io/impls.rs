@@ -1,4 +1,5 @@
 use crate::external_storage::ExternalStorageAccess;
+use crate::framework::java::io::io_bridge::{ACCESS_MODE, O_APPEND, O_CREAT, O_TRUNC};
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -31,58 +32,6 @@ impl dyn FrameworkVm + '_ {
             && !from.is_mutation_protected()
             && !to.is_mutation_protected()
             && from.rename_to(&to).is_ok()
-    }
-
-    pub(crate) fn initialize_file_output_stream_from_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if !(2..=3).contains(&invocation.arguments.len())
-            || !dex_value_is_object_like(&invocation.arguments[0])
-        {
-            return None;
-        }
-        let append = matches!(invocation.arguments.get(2), Some(DexValue::Int(flag)) if *flag != 0);
-
-        let guest_path = file_path_from_value(self, &invocation.arguments[1])?;
-        self.open_file_output_stream_at(&invocation.arguments[0], guest_path, append)
-    }
-
-    pub(crate) fn open_file_output_stream_at(
-        &self,
-        stream: &DexValue,
-        guest_path: String,
-        append: bool,
-    ) -> Option<DexExecutionResult> {
-        let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
-        {
-            Ok(path) => path,
-            Err(detail) => {
-                let exception = self.file_not_found_exception_for_path(&guest_path, &detail);
-                return Some(DexExecutionResult::Throw(exception));
-            }
-        };
-        // cite: libcore FileOutputStream.java#FileOutputStream
-        // cite: libcore IoBridge.java#open
-        let opened = if append {
-            path.open_append().or_else(|error| match error.kind() {
-                std::io::ErrorKind::NotFound => path.open_truncate(),
-                _ => Err(error),
-            })
-        } else {
-            path.open_truncate()
-        };
-        if let Err(error) = opened {
-            let exception = self.file_not_found_exception_for_io_error(&guest_path, &error);
-            return Some(DexExecutionResult::Throw(exception));
-        }
-
-        self.write_stored_instance_field(
-            stream,
-            &file_output_stream_path_field(),
-            DexValue::String(std::rc::Rc::from(guest_path)),
-        )
-        .then_some(DexExecutionResult::Void)
     }
 
     pub(crate) fn read_virtual_guest_file(&self, guest_path: &str) -> Option<Vec<u8>> {
@@ -125,11 +74,12 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn open_guest_file(
         &self,
         guest_path: &str,
-        writes: bool,
+        flags: i32,
     ) -> std::result::Result<OpenFile, DexValue> {
         if let Some(bytes) = self.read_virtual_guest_file(guest_path) {
             return Ok(OpenFile::made(bytes));
         }
+        let writes = flags & ACCESS_MODE != 0;
         let access = if writes {
             ExternalStorageAccess::Write
         } else {
@@ -138,10 +88,19 @@ impl dyn FrameworkVm + '_ {
         let path = self
             .resolved_guest_path_result(guest_path, access)
             .map_err(|detail| self.file_not_found_exception_for_path(guest_path, &detail))?;
-        let opened = if writes {
-            path.open_update()
-        } else {
-            path.open_read()
+        if writes && flags & O_CREAT == 0 && path.metadata().is_err() {
+            return Err(
+                self.file_not_found_exception_for_path(guest_path, "No such file or directory")
+            );
+        }
+        let opened = match (writes, flags & O_APPEND != 0, flags & O_TRUNC != 0) {
+            (false, _, _) => path.open_read(),
+            (true, true, _) => path.open_append().or_else(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => path.open_truncate(),
+                _ => Err(error),
+            }),
+            (true, false, true) => path.open_truncate(),
+            (true, false, false) => path.open_update(),
         };
         let file = opened
             .map_err(|error| self.file_not_found_exception_for_io_error(guest_path, &error))?;
@@ -149,113 +108,6 @@ impl dyn FrameworkVm + '_ {
             return Err(self.file_not_found_exception_for_path(guest_path, "Is a directory"));
         }
         Ok(OpenFile::Stored(file))
-    }
-
-    pub(crate) fn initialize_file_input_stream_from_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let guest_path = self
-            .string_text(&invocation.arguments[1])
-            .or_else(|| file_path_from_value(self, &invocation.arguments[1]))?;
-        let bytes = match self.read_guest_file_bytes(&guest_path) {
-            Ok(bytes) => bytes,
-            Err(exception) => return Some(DexExecutionResult::Throw(exception)),
-        };
-
-        self.framework()
-            .io_net
-            .borrow_mut()
-            .input_stream_values
-            .insert(
-                map_identity_key(&invocation.arguments[0]),
-                InputStreamState::from_bytes(bytes),
-            );
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &file_input_stream_path_field(),
-            DexValue::String(std::rc::Rc::from(guest_path)),
-        )
-        .then_some(DexExecutionResult::Void)
-    }
-
-    // cite: libcore FileOutputStream.java#write
-    pub(crate) fn file_output_stream_write(
-        &self,
-        receiver: &DexValue,
-        bytes: &[u8],
-    ) -> Option<DexExecutionResult> {
-        let DexValue::String(guest_path) =
-            self.read_stored_instance_field(receiver, &file_output_stream_path_field())?
-        else {
-            return None;
-        };
-        let path = match self.resolved_guest_path_result(&guest_path, ExternalStorageAccess::Write)
-        {
-            Ok(path) => path,
-            Err(detail) => {
-                let exception = self.file_not_found_exception_for_path(&guest_path, &detail);
-                return Some(DexExecutionResult::Throw(exception));
-            }
-        };
-        let write_result = path
-            .open_append()
-            .and_then(|mut file| std::io::Write::write_all(&mut file, bytes));
-        Some(match write_result {
-            Ok(()) => DexExecutionResult::Void,
-            Err(error) => DexExecutionResult::Throw(self.allocate_generated_exception(
-                DexGeneratedException {
-                    class_descriptor: "Ljava/io/IOException;".to_owned(),
-                    detail_message: Some(error.to_string()),
-                },
-            )),
-        })
-    }
-
-    // cite: libcore FileDescriptor.java#sync
-    pub(crate) fn sync_guest_file(&self, guest_path: &str) -> DexExecutionResult {
-        let synced = self
-            .resolved_guest_path_result(guest_path, ExternalStorageAccess::Write)
-            .and_then(|path| {
-                path.open_append()
-                    .and_then(|file| file.sync_all())
-                    .map_err(|error| error.to_string())
-            });
-        match synced {
-            Ok(()) => DexExecutionResult::Void,
-            Err(detail) => DexExecutionResult::Throw(self.allocate_generated_exception(
-                DexGeneratedException {
-                    class_descriptor: "Ljava/io/SyncFailedException;".to_owned(),
-                    detail_message: Some(detail),
-                },
-            )),
-        }
-    }
-
-    pub(crate) fn file_output_stream_channel(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexValue> {
-        if invocation.arguments.len() != 1 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let DexValue::String(path) = self.read_stored_instance_field(
-            &invocation.arguments[0],
-            &file_output_stream_path_field(),
-        )?
-        else {
-            return None;
-        };
-
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/nio/channels/FileChannel;:{path}"
-        ))))
     }
 
     fn file_not_found_exception_for_io_error(
@@ -459,22 +311,6 @@ fn stat_fs_field(name: &str) -> DexFieldId {
 fn file_path_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/io/File;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "path".to_owned(),
-    }
-}
-
-fn file_output_stream_path_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "path".to_owned(),
-    }
-}
-
-fn file_input_stream_path_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
         name: "path".to_owned(),
     }

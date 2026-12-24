@@ -220,34 +220,37 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn context_open_file_input(
         &self,
         invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
+        depth: usize,
+    ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 2 {
-            return None;
+            return Ok(None);
         }
-        let context = context_receiver(invocation)?;
+        let Some(context) = context_receiver(invocation) else {
+            return Ok(None);
+        };
         let DexValue::String(name) = &invocation.arguments[1] else {
-            return None;
+            return Ok(None);
         };
         if name.contains('/') {
-            return Some(DexExecutionResult::Throw(
-                self.allocate_object("Ljava/lang/IllegalArgumentException;".to_owned()),
-            ));
+            return Ok(Some(DexExecutionResult::Throw(self.allocate_object(
+                "Ljava/lang/IllegalArgumentException;".to_owned(),
+            ))));
         }
-        let directory = self.ensure_context_private_directory(context, "files")?;
-        let stream = self.allocate_object("Ljava/io/FileInputStream;".to_owned());
-        let open_invocation = DexInvocation {
-            arguments: smallvec::smallvec![
-                stream.clone(),
-                DexValue::String(std::rc::Rc::from(format!("{directory}/{name}")))
-            ],
-            ..invocation.clone()
+        let Some(directory) = self.ensure_context_private_directory(context, "files") else {
+            return Ok(None);
         };
-        Some(
-            match self.initialize_file_input_stream_from_file(&open_invocation)? {
-                DexExecutionResult::Void => DexExecutionResult::Value(stream),
-                thrown => thrown,
+        let path = DexValue::String(std::rc::Rc::from(format!("{directory}/{name}")));
+        Ok(Some(
+            match self.try_new_java_object(
+                "Ljava/io/FileInputStream;",
+                &["Ljava/lang/String;"],
+                &[path],
+                depth,
+            )? {
+                Ok(stream) => DexExecutionResult::Value(stream),
+                Err(thrown) => thrown,
             },
-        )
+        ))
     }
 
     pub(crate) fn context_database_path_file(

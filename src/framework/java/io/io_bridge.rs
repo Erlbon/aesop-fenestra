@@ -2,6 +2,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
 use crate::capability_fs::MetadataKind;
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::external_storage::ExternalStorageAccess;
 use crate::framework::java::io::streams::{bytes_in_range, store_bytes};
@@ -18,7 +19,10 @@ const OS: &str = "Llibcore/io/Os;";
 const FILE_DESCRIPTOR: &str = "Ljava/io/FileDescriptor;";
 const IO_EXCEPTION: &str = "Ljava/io/IOException;";
 
-const WRITE_ONLY_OR_BOTH: i32 = 3;
+pub(crate) const ACCESS_MODE: i32 = 3;
+pub(crate) const O_CREAT: i32 = 64;
+pub(crate) const O_TRUNC: i32 = 512;
+pub(crate) const O_APPEND: i32 = 1024;
 const NO_SUCH_FILE: i32 = 2;
 const PERMISSION_DENIED: i32 = 13;
 const BAD_FILE_DESCRIPTOR: i32 = 9;
@@ -96,7 +100,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             on_file(call, 0, "fdatasync", |file| file.sync().map(|()| DexExecutionResult::Void))
         }],
     ),
-    // cite: libcore OsConstants.java#F_OK, R_OK, W_OK, X_OK, O_RDONLY, O_RDWR, O_CREAT, SEEK_SET, SEEK_CUR, errnoName
+    // cite: libcore OsConstants.java#F_DUPFD_CLOEXEC, F_OK, R_OK, W_OK, X_OK, O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, SEEK_SET, SEEK_CUR, errnoName
     plain_class(
         "Landroid/system/OsConstants;",
         ACC_PUBLIC | ACC_FINAL,
@@ -105,9 +109,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             StaticFieldSpec::int("X_OK", 1),
             StaticFieldSpec::int("W_OK", 2),
             StaticFieldSpec::int("R_OK", 4),
+            StaticFieldSpec::int("F_DUPFD_CLOEXEC", 1030),
             StaticFieldSpec::int("O_RDONLY", 0),
+            StaticFieldSpec::int("O_WRONLY", 1),
             StaticFieldSpec::int("O_RDWR", 2),
-            StaticFieldSpec::int("O_CREAT", 64),
+            StaticFieldSpec::int("O_CREAT", O_CREAT),
+            StaticFieldSpec::int("O_TRUNC", O_TRUNC),
+            StaticFieldSpec::int("O_APPEND", O_APPEND),
             StaticFieldSpec::int("SEEK_SET", 0),
             StaticFieldSpec::int("SEEK_CUR", 1),
         ],
@@ -120,9 +128,100 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         &[],
         methods![
             "open" "(Ljava/io/FileDescriptor;Ljava/lang/String;ZZLjava/lang/Object;)Ljava/nio/channels/FileChannel;" => open_channel,
+            "open" "(Ljava/io/FileDescriptor;Ljava/lang/String;ZZZLjava/lang/Object;)Ljava/nio/channels/FileChannel;" => open_channel,
         ],
     ),
 ];
+
+// cite: libcore FileDescriptor.java#sync, isSocket
+// cite: libcore FileInputStream.java#initIDs, skip0, available0
+// cite: libcore FileOutputStream.java#initIDs
+pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
+    (
+        "Ljava/io/FileDescriptor;",
+        methods![
+            "sync" "()V" => sync_descriptor,
+            "isSocket" "(I)Z" => |_| Ok(Some(DexExecutionResult::Int(0))),
+        ],
+    ),
+    (
+        "Ljava/io/FileInputStream;",
+        methods![
+            "initIDs" "()V" => |_| Ok(Some(DexExecutionResult::Void)),
+            "skip0" "(J)J" => skip_stream,
+            "available0" "()I" => available_in_stream,
+        ],
+    ),
+    (
+        "Ljava/io/FileOutputStream;",
+        methods!["initIDs" "()V" => |_| Ok(Some(DexExecutionResult::Void))],
+    ),
+];
+
+fn sync_descriptor(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(descriptor) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(descriptor);
+    let synced = call
+        .resources_mut()
+        .open_files
+        .get_mut(&key)
+        .map(OpenFile::sync);
+    Ok(Some(match synced {
+        Some(Ok(())) => DexExecutionResult::Void,
+        _ => errors::throw(call, "Ljava/io/SyncFailedException;", "sync failed"),
+    }))
+}
+
+fn on_stream_file(
+    call: &mut FrameworkCall<'_>,
+    function: &str,
+    run: impl FnOnce(&mut OpenFile) -> std::io::Result<DexExecutionResult>,
+) -> HandlerResult {
+    let Some(stream) = call.arg(0) else {
+        return Ok(None);
+    };
+    let field = DexFieldId {
+        class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
+        type_descriptor: FILE_DESCRIPTOR.to_owned(),
+        name: "fd".to_owned(),
+    };
+    let Some(descriptor) = call.read_field(stream, &field) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(&descriptor);
+    let outcome = call.resources_mut().open_files.get_mut(&key).map(run);
+    Ok(Some(match outcome {
+        Some(Ok(result)) => result,
+        Some(Err(error)) => failed(call, function, &error),
+        None => not_open(call, function),
+    }))
+}
+
+fn skip_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(DexValue::Long(count)) = call.arg(1) else {
+        return Ok(None);
+    };
+    let count = *count;
+    on_stream_file(call, "lseek", |file| {
+        let start = file.seek(SeekFrom::Current(0))?;
+        let end = file.seek(SeekFrom::Current(count))?;
+        Ok(DexExecutionResult::Value(DexValue::Long(
+            end as i64 - start as i64,
+        )))
+    })
+}
+
+fn available_in_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    on_stream_file(call, "available", |file| {
+        let position = file.seek(SeekFrom::Current(0))?;
+        let remaining = file.length()?.saturating_sub(position);
+        Ok(DexExecutionResult::Int(
+            i32::try_from(remaining).unwrap_or(i32::MAX),
+        ))
+    })
+}
 
 fn error_text(
     call: &mut FrameworkCall<'_>,
@@ -257,8 +356,8 @@ fn open(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(path) = text_of(call, path) else {
         return Ok(None);
     };
-    let writes = flags & WRITE_ONLY_OR_BOTH != 0;
-    let file = match call.vm().open_guest_file(&path, writes) {
+    let writes = flags & ACCESS_MODE != 0;
+    let file = match call.vm().open_guest_file(&path, *flags) {
         Ok(file) => file,
         Err(exception) => return Ok(Some(DexExecutionResult::Throw(exception))),
     };
@@ -418,7 +517,7 @@ impl OpenFile {
     fn length(&mut self) -> std::io::Result<u64> {
         match self {
             Self::Stored(file) => file.metadata().map(|metadata| metadata.len()),
-            Self::Made(_) => Ok(0),
+            Self::Made(content) => Ok(content.get_ref().len() as u64),
         }
     }
 
