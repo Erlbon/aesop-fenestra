@@ -147,6 +147,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/String;",
                 handler: locale_to_language_tag,
             },
+            // cite: libcore Locale.java#getBaseLocale
+            MethodSpec {
+                name: "getBaseLocale",
+                proto: "()Lsun/util/locale/BaseLocale;",
+                handler: locale_get_base_locale,
+            },
             MethodSpec {
                 name: "getDisplayLanguage",
                 proto: "()Ljava/lang/String;",
@@ -826,6 +832,27 @@ fn locale_get_category_default(call: &mut FrameworkCall<'_>) -> Result<Option<De
         )));
     }
     locale_get_default(call)
+}
+
+fn locale_get_base_locale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(locale) = receiver_locale(call) else {
+        return Ok(None);
+    };
+    let text = |part: String| DexValue::String(part.into());
+    let base_locale = call.vm().call_java_static(
+        "Lsun/util/locale/BaseLocale;",
+        "getInstance",
+        &["Ljava/lang/String;"; 4],
+        "Lsun/util/locale/BaseLocale;",
+        &[
+            text(locale.language),
+            text(locale.script),
+            text(locale.region),
+            text(locale.variant),
+        ],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Value(base_locale)))
 }
 
 fn locale_get_variant(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

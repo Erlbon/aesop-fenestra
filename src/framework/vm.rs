@@ -324,6 +324,7 @@ pub(crate) trait FrameworkVm {
     fn installed_packages(&self) -> &[crate::install::InstalledPackageArtifact];
     fn process_uid(&self) -> i32;
     fn target_sdk_version(&self) -> i32;
+    fn first_app_class(&self) -> Option<&str>;
     fn start_package_vm(&self, package_name: &str) -> Result<Option<Rc<dyn FrameworkVm>>>;
     fn shared(&self) -> Option<Rc<dyn FrameworkVm>>;
     fn bootstrap_process_name(&self) -> String;

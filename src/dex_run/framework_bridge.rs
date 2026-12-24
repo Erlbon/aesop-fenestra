@@ -1252,6 +1252,11 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.target_sdk_version
     }
 
+    fn first_app_class(&self) -> Option<&str> {
+        let class = self.dex_files.first()?.classes().first()?;
+        Some(class.descriptor.as_str())
+    }
+
     fn installed_package(
         &self,
         package_name: &str,

@@ -107,6 +107,10 @@ impl DexFile {
             .and_then(|index| u32::try_from(index).ok())
     }
 
+    pub fn classes(&self) -> &[DexClassDef] {
+        &self.classes
+    }
+
     pub fn find_class(&self, descriptor: &str) -> Option<&DexClassDef> {
         self.class_by_descriptor
             .get(descriptor)

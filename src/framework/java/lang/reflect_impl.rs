@@ -250,6 +250,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         is_bootstrap_class_descriptor(descriptor)
+            || crate::java_library::has_class(descriptor)
             || (!bootstrap_only && self.load_class(descriptor).is_some())
     }
 
@@ -261,6 +262,9 @@ impl dyn FrameworkVm + '_ {
             return self.class_descriptor_uses_bootstrap_loader(component);
         }
 
+        if crate::java_library::has_class(descriptor) {
+            return Some(true);
+        }
         if self.load_class(descriptor).is_some() {
             return Some(false);
         }

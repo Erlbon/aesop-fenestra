@@ -22,6 +22,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Object;)V",
                 handler: noop_void,
             },
+            // cite: libcore Reference.java#refersTo
+            MethodSpec {
+                name: "refersTo",
+                proto: "(Ljava/lang/Object;)Z",
+                handler: reference_refers_to,
+            },
             // cite: libcore Reference.java#get, clear
             MethodSpec {
                 name: "get",
@@ -159,6 +165,20 @@ fn reference_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .weak_reference_get(call.invocation())
         .map(DexExecutionResult::Value))
+}
+
+fn reference_refers_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([reference, object]) = call.args() else {
+        return Ok(None);
+    };
+    let collections = call.vm().framework().collections.borrow();
+    let refers = match collections.weak_reference_values.get_value(reference) {
+        None | Some(DexValue::Null | DexValue::Int(0)) => {
+            matches!(object, DexValue::Null | DexValue::Int(0))
+        }
+        Some(referent) => referent == object,
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(refers))))
 }
 
 fn reference_clear(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

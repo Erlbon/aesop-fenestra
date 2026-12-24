@@ -16,14 +16,12 @@ pub(crate) const ILLEGAL_ARGUMENT_EXCEPTION: &str = "Ljava/lang/IllegalArgumentE
 // cite: libcore ConnectException.java#ConnectException
 // cite: libcore NoRouteToHostException.java#NoRouteToHostException
 // cite: libcore UnknownHostException.java#UnknownHostException
-// cite: libcore InterruptedIOException.java#InterruptedIOException
 // cite: libcore SocketTimeoutException.java#SocketTimeoutException
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     exception_class(SOCKET_EXCEPTION, IO_EXCEPTION),
     exception_class(CONNECT_EXCEPTION, SOCKET_EXCEPTION),
     exception_class("Ljava/net/NoRouteToHostException;", SOCKET_EXCEPTION),
     exception_class(UNKNOWN_HOST_EXCEPTION, IO_EXCEPTION),
-    exception_class("Ljava/io/InterruptedIOException;", IO_EXCEPTION),
     exception_class(SOCKET_TIMEOUT_EXCEPTION, "Ljava/io/InterruptedIOException;"),
 ];
 

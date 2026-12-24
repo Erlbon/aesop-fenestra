@@ -1,9 +1,7 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::helpers::abstract_method;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_PUBLIC,
 };
 
 // cite: libcore ThreadLocal.java#ThreadLocal
@@ -59,21 +57,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             name: "<init>",
             proto: "()V",
             handler: void_noop,
-        }],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/Iterable;",
-        superclass: None,
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "iterator",
-            proto: "()Ljava/util/Iterator;",
-            handler: abstract_method,
         }],
     },
 ];

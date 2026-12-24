@@ -11,6 +11,23 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[CLASSES]
 // cite: libcore VMRuntime.java#VMRuntime
 // cite: libcore VMStack.java#VMStack
 const CLASSES: &[FrameworkClassSpec] = &[
+    // cite: libcore Compatibility.java#Compatibility
+    FrameworkClassSpec {
+        descriptor: "Landroid/compat/Compatibility;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        // cite: libcore Compatibility.java#isChangeEnabled
+        methods: &[MethodSpec {
+            name: "isChangeEnabled",
+            proto: "(J)Z",
+            handler: is_change_enabled,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: "Ldalvik/system/VMRuntime;",
         superclass: Some("Ljava/lang/Object;"),
@@ -94,6 +111,18 @@ fn get_closest_user_class_loader(
 
 // cite: libcore VMStack.java#getThreadStackTrace
 // cite: libcore Thread.java#getStackTrace
+fn is_change_enabled(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    // cite: libcore UUID.java#ENABLE_STRICT_VALIDATION
+    const STRICT_UUIDS: i64 = 263_076_149;
+    const ANDROID_14: i32 = 34;
+    Ok(match call.arg(0) {
+        Some(DexValue::Long(STRICT_UUIDS)) => Some(DexExecutionResult::Int(i32::from(
+            call.vm().target_sdk_version() >= ANDROID_14,
+        ))),
+        _ => None,
+    })
+}
+
 fn get_thread_stack_trace(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(call.alloc_filled_array(
         "[Ljava/lang/StackTraceElement;",

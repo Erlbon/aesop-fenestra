@@ -12,6 +12,7 @@ const TIME_ZONE: &str = "Ljava/util/TimeZone;";
 const SIMPLE_TIME_ZONE: &str = "Ljava/util/SimpleTimeZone;";
 const ZONE_INFO: &str = "Llibcore/util/ZoneInfo;";
 const ZONE_ID: &str = "Ljava/time/ZoneId;";
+const SHORT: i32 = 0;
 const YEAR_MILLIS: i64 = 366 * 86_400_000;
 
 // cite: libcore TimeZone.java#getTimeZone, getDefault, getID, getRawOffset, getOffset, getDSTSavings, toZoneId, createGmtOffsetString
@@ -37,6 +38,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getDefault",
                 proto: "()Ljava/util/TimeZone;",
                 handler: get_default,
+            },
+            // cite: libcore TimeZone.java#getDefaultRef, getDisplayName
+            MethodSpec {
+                name: "getDefaultRef",
+                proto: "()Ljava/util/TimeZone;",
+                handler: get_default,
+            },
+            MethodSpec {
+                name: "getDisplayName",
+                proto: "(ZILjava/util/Locale;)Ljava/lang/String;",
+                handler: get_display_name,
             },
             MethodSpec {
                 name: "createGmtOffsetString",
@@ -263,6 +275,43 @@ fn get_dst_savings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         },
         None => Ok(None),
     }
+}
+
+fn get_display_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([zone, DexValue::Int(daylight), DexValue::Int(style), locale]) = call.args() else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let locale = vm.call_java_method(locale, "toString", &[], "Ljava/lang/String;", &[], depth)?;
+    let id = call.read_field(zone, &id_field());
+    let (Some(id), Some(locale)) = (
+        id.and_then(|id| vm.string_text(&id)),
+        vm.string_text(&locale),
+    ) else {
+        return Ok(None);
+    };
+    let kind = 2 * i32::from(*daylight != 0) + i32::from(*style == SHORT);
+    let name = match icu::zone_display_name(&id, kind, &locale) {
+        Some(name) => name,
+        None => {
+            let mut offset = 0;
+            for name in ["getRawOffset", "getDSTSavings"]
+                .iter()
+                .take(1 + usize::from(*daylight != 0))
+            {
+                let DexValue::Int(millis) =
+                    vm.call_java_method(zone, name, &[], "I", &[], depth)?
+                else {
+                    return Ok(None);
+                };
+                offset += millis;
+            }
+            format!("GMT{}", offset_text(offset / 60_000, true))
+        }
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        name.into(),
+    ))))
 }
 
 fn to_zone_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

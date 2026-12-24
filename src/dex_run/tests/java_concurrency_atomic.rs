@@ -1006,14 +1006,31 @@ fn builtin_reference_clear_makes_a_subsequent_get_return_null() {
     assert_eq!(
         program.invoke_method(
             &constructor,
-            Some(&test_invocation(vec![weak_reference.clone(), referent]))
+            Some(&test_invocation(vec![
+                weak_reference.clone(),
+                referent.clone()
+            ]))
         ),
         Some(DexExecutionResult::Void)
     );
+    let refers_to = |object: &DexValue| {
+        call(
+            &program,
+            &weak_reference,
+            "refersTo",
+            &["Ljava/lang/Object;"],
+            "Z",
+            std::slice::from_ref(object),
+        )
+    };
+    assert_eq!(refers_to(&referent), DexValue::Int(1));
+    assert_eq!(refers_to(&DexValue::Null), DexValue::Int(0));
     assert_eq!(
         program.invoke_method(&clear, Some(&test_invocation(vec![weak_reference.clone()]))),
         Some(DexExecutionResult::Void)
     );
+    assert_eq!(refers_to(&referent), DexValue::Int(0));
+    assert_eq!(refers_to(&DexValue::Null), DexValue::Int(1));
     assert_eq!(
         program.invoke_method(
             &weak_reference_get,

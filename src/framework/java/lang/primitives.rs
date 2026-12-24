@@ -32,11 +32,16 @@ const NUMBER_METHODS: &[MethodSpec] = &[
         proto: "()D",
         handler: double_double_value,
     },
-    // cite: libcore Number.java#shortValue
+    // cite: libcore Number.java#byteValue, shortValue
+    MethodSpec {
+        name: "byteValue",
+        proto: "()B",
+        handler: number_byte_value,
+    },
     MethodSpec {
         name: "shortValue",
         proto: "()S",
-        handler: integer_short_value,
+        handler: number_short_value,
     },
 ];
 
@@ -1237,6 +1242,27 @@ fn integer_to_binary_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
     Ok(Some(DexExecutionResult::Value(DexValue::String(
         std::rc::Rc::from(text),
     ))))
+}
+
+fn number_int_value(call: &FrameworkCall<'_>) -> Result<Option<i32>> {
+    let Some(number) = call.arg(0) else {
+        return Ok(None);
+    };
+    match call
+        .vm()
+        .call_java_method(number, "intValue", &[], "I", &[], call.depth())?
+    {
+        DexValue::Int(value) => Ok(Some(value)),
+        _ => Ok(None),
+    }
+}
+
+fn number_byte_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(number_int_value(call)?.map(|value| DexExecutionResult::Int(i32::from(value as i8))))
+}
+
+fn number_short_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(number_int_value(call)?.map(|value| DexExecutionResult::Int(i32::from(value as i16))))
 }
 
 fn integer_int_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

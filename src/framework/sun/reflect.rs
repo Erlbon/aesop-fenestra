@@ -15,7 +15,7 @@ const PROTECTED: i32 = 0x0004;
 // cite: libcore ReflectUtil.java#ReflectUtil
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
-        descriptor: "Lsun/reflect/Reflection;",
+        descriptor: "Ljdk/internal/reflect/Reflection;",
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
@@ -66,8 +66,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
 ];
 
 // cite: libcore Reflection.java#getCallerClass
-fn get_caller_class(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(None)
+fn get_caller_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call.vm().first_app_class().map(|class| {
+        DexExecutionResult::Value(DexValue::Reference(
+            format!("Ljava/lang/Class;:{class}").into(),
+        ))
+    }))
 }
 
 // cite: libcore ReflectUtil.java#checkPackageAccess

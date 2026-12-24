@@ -32,6 +32,7 @@ mod java_core_fdroid_primitives;
 mod java_core_runtime;
 mod java_io;
 mod java_json_collection_extra;
+mod java_library_border;
 mod java_lists;
 mod java_maps;
 mod java_math_util;
