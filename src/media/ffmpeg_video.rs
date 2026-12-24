@@ -361,9 +361,15 @@ impl DecodedVideoFrame {
     ) -> Result<ScalingVideoFrame, MediaError> {
         #[cfg(windows)]
         if self.info.on_chip != 0 {
-            let in_window_pixels =
-                |length: u32| ((length as f32 * pixel_scale).round() as u32).max(1);
-            let size = (in_window_pixels(view.0), in_window_pixels(view.1));
+            let in_window_pixels = |length: u32, video_pixels: u32| {
+                ((length as f32 * pixel_scale).round() as u32)
+                    .min(video_pixels)
+                    .max(1)
+            };
+            let size = (
+                in_window_pixels(view.0, kept.0),
+                in_window_pixels(view.1, kept.1),
+            );
             return ChipPicture::start(&self, kept, size).map(ScalingVideoFrame::OnChip);
         }
         #[cfg(not(windows))]
@@ -603,21 +609,25 @@ mod tests {
     }
 
     #[test]
-    fn picture_on_the_chip_has_the_pixels_the_window_shows_and_software_keeps_the_view() {
+    fn chip_picture_is_the_window_pixels_but_never_more_than_the_video_has() {
         if !VideoCodec::Avc.is_available() {
             return;
         }
-        let frames = decode_fixture(
-            VideoCodec::Avc,
-            include_bytes!("fixtures/red_blue_66x34.h264"),
-        );
-        for frame in frames {
-            let on_chip = frame.info.on_chip != 0;
-            let scaling = frame.start_scaling((66, 34), (33, 17), 1.75).unwrap();
-            let (width, height, rgba) = scaling.finish().unwrap();
-            let expected = if on_chip { (58, 30) } else { (33, 17) };
-            assert_eq!((width, height), expected);
-            assert_eq!(rgba.len(), (width * height * 4) as usize);
+        for (pixel_scale, on_chip_size) in [(1.75, (58, 30)), (4.0, (66, 34))] {
+            let frames = decode_fixture(
+                VideoCodec::Avc,
+                include_bytes!("fixtures/red_blue_66x34.h264"),
+            );
+            for frame in frames {
+                let on_chip = frame.info.on_chip != 0;
+                let scaling = frame
+                    .start_scaling((66, 34), (33, 17), pixel_scale)
+                    .unwrap();
+                let (width, height, rgba) = scaling.finish().unwrap();
+                let expected = if on_chip { on_chip_size } else { (33, 17) };
+                assert_eq!((width, height), expected);
+                assert_eq!(rgba.len(), (width * height * 4) as usize);
+            }
         }
     }
 
