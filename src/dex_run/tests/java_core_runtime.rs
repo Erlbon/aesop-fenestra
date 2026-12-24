@@ -4885,3 +4885,106 @@ fn starting_a_program_fails_as_on_a_phone_that_does_not_have_it() {
         string_value("/system/bin")
     );
 }
+
+// cite: libcore Pattern.java#split, matches, flags
+// cite: libcore String.java#split
+#[test]
+fn text_is_split_at_every_match_as_in_java() {
+    const PATTERN: &str = "Ljava/util/regex/Pattern;";
+    const TEXT: &str = "Ljava/lang/String;";
+    const SEQUENCE: &str = "Ljava/lang/CharSequence;";
+    const TEXTS: &str = "[Ljava/lang/String;";
+    let program = DexProgram::new(Vec::new());
+    for (regex, text, limit, expected) in [
+        ("[,;]+", "a,;b;c,,", 0, "a|b|c"),
+        ("[,;]+", "a,;b;c,,", -1, "a|b|c|"),
+        ("[,;]+", "a,;b;c,,", 2, "a|b;c,,"),
+        ("", "abc", 0, "a|b|c"),
+        ("(?<=,)", "a,b", 0, "a,|b"),
+        (",", "", 0, ""),
+        ("x*y", ",a", 0, ",a"),
+    ] {
+        let limit = DexValue::Int(limit);
+        let compiled = [string_value(regex)];
+        let pattern = call_static(&program, PATTERN, "compile", &[TEXT], PATTERN, &compiled);
+        let arguments = [string_value(text), limit.clone()];
+        let by_pattern = call(
+            &program,
+            &pattern,
+            "split",
+            &[SEQUENCE, "I"],
+            TEXTS,
+            &arguments,
+        );
+        let arguments = [string_value(regex), limit];
+        let by_text = call(
+            &program,
+            &string_value(text),
+            "split",
+            &[TEXT, "I"],
+            TEXTS,
+            &arguments,
+        );
+        for parts in [by_pattern, by_text] {
+            let parts = program.array_to_vec(&parts).expect("an array");
+            let parts: Vec<_> = parts
+                .iter()
+                .map(|part| program.fw().string_text(part).expect("text"))
+                .collect();
+            assert_eq!(parts.join("|"), expected, "{regex} in {text}");
+        }
+    }
+    let arguments = [string_value("[0-9]+"), string_value("2026")];
+    assert_eq!(
+        call_static(
+            &program,
+            PATTERN,
+            "matches",
+            &[TEXT, SEQUENCE],
+            "Z",
+            &arguments
+        ),
+        DexValue::Int(1)
+    );
+}
+
+// cite: libcore Array.java#newInstance, get, setInt, getLong
+// cite: libcore Modifier.java#toString
+#[test]
+fn reflection_reads_and_writes_array_elements() {
+    const ARRAY: &str = "Ljava/lang/reflect/Array;";
+    const OBJECT: &str = "Ljava/lang/Object;";
+    let program = DexProgram::new(Vec::new());
+    let numbers =
+        program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(7), DexValue::Int(8)]);
+    let write = [numbers.clone(), DexValue::Int(1), DexValue::Int(9)];
+    call_library(
+        &program,
+        ARRAY,
+        "setInt(Ljava/lang/Object;II)V",
+        write.to_vec(),
+    );
+    let place = [numbers, DexValue::Int(1)];
+    assert_eq!(
+        call_static(&program, ARRAY, "getLong", &[OBJECT, "I"], "J", &place),
+        DexValue::Long(9)
+    );
+    let boxed = call_static(&program, ARRAY, "get", &[OBJECT, "I"], OBJECT, &place);
+    assert_eq!(
+        call(&program, &boxed, "toString", &[], "Ljava/lang/String;", &[]),
+        string_value("9")
+    );
+    let flags = [DexValue::Int(0x19)];
+    let modifier = "Ljava/lang/reflect/Modifier;";
+    assert_eq!(
+        call_static(
+            &program,
+            modifier,
+            "toString",
+            &["I"],
+            "Ljava/lang/String;",
+            &flags
+        ),
+        string_value("public static final")
+    );
+}

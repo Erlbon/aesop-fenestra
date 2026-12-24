@@ -11,7 +11,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::{utf16_units_before_byte, utf16_units_to_byte_index};
 use crate::framework::java::net::errors;
-use crate::framework::java::text::impls::{cached_regex, regex_replacement};
+use crate::framework::java::text::impls::{cached_regex, regex_replacement, string_regex_split};
 use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::state::{RegexMatchRange, RegexMatcherState, RegexPatternState, RegexSearch};
 use crate::framework::{
@@ -102,6 +102,30 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "matcher",
                 proto: "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;",
                 handler: pattern_matcher,
+            },
+            // cite: libcore Pattern.java#matches, split, flags
+            MethodSpec {
+                name: "matches",
+                proto: "(Ljava/lang/String;Ljava/lang/CharSequence;)Z",
+                handler: pattern_matches,
+            },
+            MethodSpec {
+                name: "split",
+                proto: "(Ljava/lang/CharSequence;)[Ljava/lang/String;",
+                handler: pattern_split,
+            },
+            MethodSpec {
+                name: "split",
+                proto: "(Ljava/lang/CharSequence;I)[Ljava/lang/String;",
+                handler: pattern_split,
+            },
+            MethodSpec {
+                name: "flags",
+                proto: "()I",
+                handler: |call| {
+                    let state = call.arg(0).and_then(|pattern| pattern_state(call, pattern));
+                    Ok(state.map(|state| DexExecutionResult::Int(state.flags)))
+                },
             },
             // cite: libcore Pattern.java#pattern
             MethodSpec {
@@ -375,6 +399,47 @@ fn pattern_source(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .map(|state| DexExecutionResult::Value(DexValue::String(state.source))))
 }
 
+fn pattern_matches(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const PATTERN: &str = "Ljava/util/regex/Pattern;";
+    let Some([regex, input]) = call.args() else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let (regex, input) = (std::slice::from_ref(regex), std::slice::from_ref(input));
+    let types = ["Ljava/lang/String;"];
+    let pattern = vm.call_java_static(PATTERN, "compile", &types, PATTERN, regex, depth)?;
+    let types = ["Ljava/lang/CharSequence;"];
+    let matcher = export!(vm.try_java_method(&pattern, "matcher", &types, MATCHER, input, depth));
+    vm.call_java_method(&matcher, "matches", &[], "Z", &[], depth)
+        .map(|answer| Some(DexExecutionResult::Value(answer)))
+}
+
+fn pattern_split(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([pattern, input, limit @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let limit = match limit {
+        [DexValue::Int(limit)] => *limit,
+        _ => 0,
+    };
+    let Some(state) = pattern_state(call, pattern) else {
+        return Ok(None);
+    };
+    if is_null(input) {
+        return Ok(Some(null_input(call)));
+    }
+    let input = call.vm().string_value_of_object(input, call.depth())?;
+    let parts = string_regex_split(&input, &state.translated, limit).map(|parts| {
+        let parts = parts
+            .iter()
+            .map(|part| DexValue::String(part.as_str().into()));
+        call.vm()
+            .allocate_filled_array("[Ljava/lang/String;".to_owned(), parts.collect())
+    });
+    Ok(parts.map(DexExecutionResult::Value))
+}
+
+// cite: libcore Pattern.java#matcher
 fn pattern_matcher(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([pattern, input]) = call.args() else {
         return Ok(None);

@@ -67,6 +67,7 @@ pub(crate) struct SpannableSpanState {
 pub(crate) struct RegexPatternState {
     pub(crate) source: Rc<str>,
     pub(crate) translated: Rc<str>,
+    pub(crate) flags: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

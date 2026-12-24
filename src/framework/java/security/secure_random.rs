@@ -1,7 +1,10 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::net::errors;
+use crate::framework::java::security::NO_SUCH_ALGORITHM_EXCEPTION;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
+
+const ALGORITHM: &str = "SHA1PRNG";
 
 // cite: libcore SecureRandom.java#SecureRandom, next, nextBytes, setSeed, generateSeed, getSeed
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -14,6 +17,25 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     static_fields: &[],
     instance_fields: &[],
     methods: &[
+        // cite: libcore SecureRandom.java#getInstance, getInstanceStrong, getAlgorithm
+        MethodSpec {
+            name: "getInstance",
+            proto: "(Ljava/lang/String;)Ljava/security/SecureRandom;",
+            handler: get_instance,
+        },
+        MethodSpec {
+            name: "getInstanceStrong",
+            proto: "()Ljava/security/SecureRandom;",
+            handler: |call| new_random(call),
+        },
+        MethodSpec {
+            name: "getAlgorithm",
+            proto: "()Ljava/lang/String;",
+            handler: |_| {
+                let name = DexValue::String(ALGORITHM.into());
+                Ok(Some(DexExecutionResult::Value(name)))
+            },
+        },
         MethodSpec {
             name: "<init>",
             proto: "()V",
@@ -56,6 +78,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
     ],
 }];
+
+fn get_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(name) = call.arg(0).and_then(|name| call.vm().string_text(name)) else {
+        return Ok(None);
+    };
+    if name.eq_ignore_ascii_case(ALGORITHM) {
+        return new_random(call);
+    }
+    let message = format!("{name} SecureRandom not available");
+    Ok(Some(errors::throw(
+        call,
+        NO_SUCH_ALGORITHM_EXCEPTION,
+        &message,
+    )))
+}
+
+fn new_random(call: &FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let class = "Ljava/security/SecureRandom;";
+    let random = call.vm().new_java_object(class, &[], &[], call.depth())?;
+    Ok(Some(DexExecutionResult::Value(random)))
+}
 
 fn fill_secure(bytes: &mut [u8]) -> bool {
     rustls::crypto::ring::default_provider()

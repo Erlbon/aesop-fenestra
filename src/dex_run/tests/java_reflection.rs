@@ -480,13 +480,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
     ) else {
         panic!("Array.newInstance should return an object array");
     };
-    assert_eq!(
-        object_array,
-        DexValue::Object(DexObjectRef {
-            id: 1,
-            class_descriptor: std::rc::Rc::from("[LA0/a;")
-        })
-    );
+    assert_eq!(value_class_descriptor(&object_array), Some("[LA0/a;"));
     assert_eq!(program.fw().array_length(&object_array), Some(2));
     assert_eq!(
         program
@@ -507,13 +501,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
     ) else {
         panic!("Array.newInstance should return a primitive array");
     };
-    assert_eq!(
-        int_array,
-        DexValue::Object(DexObjectRef {
-            id: 2,
-            class_descriptor: std::rc::Rc::from("[I")
-        })
-    );
+    assert_eq!(value_class_descriptor(&int_array), Some("[I"));
     assert_eq!(
         program
             .runtime
@@ -2809,7 +2797,7 @@ fn small_reflection_functions_match_libcore() {
     let program = enum_and_parser_program();
     let array = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(1); 3]);
     let length = |value: DexValue| {
-        call_builtin(
+        call_library(
             &program,
             "Ljava/lang/reflect/Array;",
             "getLength(Ljava/lang/Object;)I",
@@ -2865,7 +2853,7 @@ fn small_reflection_functions_match_libcore() {
     );
     for (modifiers, volatile) in [(0x40, 1), (0x80, 0)] {
         assert_eq!(
-            call_builtin(
+            call_library(
                 &program,
                 "Ljava/lang/reflect/Modifier;",
                 "isVolatile(I)Z",

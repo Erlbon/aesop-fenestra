@@ -288,6 +288,7 @@ impl dyn FrameworkVm + '_ {
             RegexPatternState {
                 source: std::rc::Rc::clone(pattern),
                 translated: std::rc::Rc::from(effective_pattern),
+                flags: 0,
             },
         );
 
@@ -354,6 +355,7 @@ impl dyn FrameworkVm + '_ {
             RegexPatternState {
                 source: std::rc::Rc::clone(pattern),
                 translated: std::rc::Rc::from(effective_pattern),
+                flags,
             },
         );
 
@@ -2579,7 +2581,7 @@ impl dyn FrameworkVm + '_ {
         let parts = if let Some(delimiter) = string_split_literal_delimiter(&pattern) {
             string_fast_split(&value, delimiter, limit)
         } else {
-            string_regex_split(&value, &pattern, limit)?
+            string_regex_split(&value, &translate_java_regex_quoting(&pattern), limit)?
         };
         let values = parts
             .into_iter()
@@ -3526,21 +3528,28 @@ fn string_fast_split(value: &str, delimiter: char, limit: i32) -> Vec<String> {
     parts
 }
 
-fn string_regex_split(value: &str, pattern: &str, limit: i32) -> Option<Vec<String>> {
-    // cite: libcore Pattern.java#split
-    let re = regex::Regex::new(pattern).ok()?;
-    if value.is_empty() {
-        return Some(vec![String::new()]);
+// cite: libcore Pattern.java#split
+pub(crate) fn string_regex_split(value: &str, pattern: &str, limit: i32) -> Option<Vec<String>> {
+    let regex = cached_regex(pattern)?;
+    let mut parts = Vec::new();
+    let mut index = 0;
+    for found in regex.find_iter(value) {
+        let found = found.ok()?;
+        if limit > 0 && parts.len() as i32 == limit - 1 {
+            break;
+        }
+        if found.end() == 0 {
+            continue;
+        }
+        parts.push(value[index..found.start()].to_owned());
+        index = found.end();
     }
-    let mut parts: Vec<String> = if limit > 0 {
-        re.splitn(value, limit as usize)
-            .map(str::to_owned)
-            .collect()
-    } else {
-        re.split(value).map(str::to_owned).collect()
-    };
+    if index == 0 {
+        return Some(vec![value.to_owned()]);
+    }
+    parts.push(value[index..].to_owned());
     if limit == 0 {
-        while parts.last().is_some_and(|s| s.is_empty()) {
+        while parts.last().is_some_and(String::is_empty) {
             parts.pop();
         }
     }

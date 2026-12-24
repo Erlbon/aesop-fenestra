@@ -4,20 +4,10 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::{abstract_method, descriptor_to_java_name};
 use crate::framework::java::lang::reflect_impl as reflection;
-use crate::framework::java::net::errors;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
     ACC_PUBLIC,
 };
-
-const JAVA_ACC_PUBLIC: u32 = 0x0001;
-const JAVA_ACC_PRIVATE: u32 = 0x0002;
-const JAVA_ACC_PROTECTED: u32 = 0x0004;
-const JAVA_ACC_STATIC: u32 = 0x0008;
-const JAVA_ACC_FINAL: u32 = 0x0010;
-const JAVA_ACC_VOLATILE: u32 = 0x0040;
-const JAVA_ACC_TRANSIENT: u32 = 0x0080;
-const JAVA_ACC_ABSTRACT: u32 = 0x0400;
 
 // cite: libcore AnnotatedElement.java#AnnotatedElement
 // cite: libcore GenericDeclaration.java#GenericDeclaration
@@ -27,6 +17,25 @@ const JAVA_ACC_ABSTRACT: u32 = 0x0400;
 // cite: libcore Method.java#Method
 // cite: libcore Constructor.java#Constructor
 // cite: libcore Modifier.java#Modifier
+pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
+    // cite: libcore Array.java#createObjectArray, createMultiArray
+    (
+        "Ljava/lang/reflect/Array;",
+        &[
+            MethodSpec {
+                name: "createObjectArray",
+                proto: "(Ljava/lang/Class;I)Ljava/lang/Object;",
+                handler: array_new_instance,
+            },
+            MethodSpec {
+                name: "createMultiArray",
+                proto: "(Ljava/lang/Class;[I)Ljava/lang/Object;",
+                handler: array_new_instance_dims,
+            },
+        ],
+    ),
+];
+
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     // cite: libcore Annotation.java#annotationType
     FrameworkClassSpec {
@@ -373,93 +382,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "hashCode",
                 proto: "()I",
                 handler: field_hash_code,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/reflect/Array;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore Array.java#getLength
-            MethodSpec {
-                name: "getLength",
-                proto: "(Ljava/lang/Object;)I",
-                handler: array_get_length,
-            },
-            MethodSpec {
-                name: "newInstance",
-                proto: "(Ljava/lang/Class;I)Ljava/lang/Object;",
-                handler: array_new_instance,
-            },
-            // cite: libcore Array.java#newInstance
-            MethodSpec {
-                name: "newInstance",
-                proto: "(Ljava/lang/Class;[I)Ljava/lang/Object;",
-                handler: array_new_instance_dims,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/reflect/Modifier;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore Modifier.java#isInterface, isVolatile, isAbstract, isStatic, isTransient, isFinal, isPrivate, isProtected, isPublic
-            MethodSpec {
-                name: "isInterface",
-                proto: "(I)Z",
-                handler: modifier_is_interface,
-            },
-            MethodSpec {
-                name: "isVolatile",
-                proto: "(I)Z",
-                handler: modifier_is_volatile,
-            },
-            MethodSpec {
-                name: "isAbstract",
-                proto: "(I)Z",
-                handler: modifier_is_abstract,
-            },
-            MethodSpec {
-                name: "isStatic",
-                proto: "(I)Z",
-                handler: modifier_is_static,
-            },
-            MethodSpec {
-                name: "isTransient",
-                proto: "(I)Z",
-                handler: modifier_is_transient,
-            },
-            MethodSpec {
-                name: "isFinal",
-                proto: "(I)Z",
-                handler: modifier_is_final,
-            },
-            MethodSpec {
-                name: "isPrivate",
-                proto: "(I)Z",
-                handler: modifier_is_private,
-            },
-            MethodSpec {
-                name: "isProtected",
-                proto: "(I)Z",
-                handler: modifier_is_protected,
-            },
-            MethodSpec {
-                name: "isPublic",
-                proto: "(I)Z",
-                handler: modifier_is_public,
             },
         ],
     },
@@ -810,32 +732,6 @@ fn field_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     Ok(reflection::reflect_field_hash_code(invocation).map(DexExecutionResult::Int))
 }
 
-// cite: libcore Array.java#getLength, badArray, notAnArray
-fn array_get_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(array) = call.arg(0) else {
-        return Ok(None);
-    };
-    if matches!(array, DexValue::Null | DexValue::Int(0)) {
-        return Ok(Some(errors::throw(
-            call,
-            "Ljava/lang/NullPointerException;",
-            "array == null",
-        )));
-    }
-    if let Some(length) = call.vm().array_length(array) {
-        return Ok(Some(DexExecutionResult::Int(length)));
-    }
-    let class = call
-        .value_class_descriptor(array)
-        .and_then(descriptor_to_java_name)
-        .unwrap_or_default();
-    Ok(Some(errors::throw(
-        call,
-        errors::ILLEGAL_ARGUMENT_EXCEPTION,
-        &format!("Not an array: class {class}"),
-    )))
-}
-
 fn array_new_instance(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -898,49 +794,8 @@ fn array_new_instance_dims(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(alloc_multidim_array(call, &component, &dims).map(DexExecutionResult::Value))
 }
 
-fn modifier_flag(call: &FrameworkCall<'_>, flag: u32) -> Option<DexExecutionResult> {
-    let invocation = call.invocation()?;
-    reflection::modifier_has_flag(invocation, flag).map(DexExecutionResult::Int)
-}
-
-fn modifier_is_volatile(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_VOLATILE))
-}
-
-fn modifier_is_interface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, ACC_INTERFACE))
-}
-
-fn modifier_is_abstract(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_ABSTRACT))
-}
-
-fn modifier_is_static(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_STATIC))
-}
-
-fn modifier_is_transient(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_TRANSIENT))
-}
-
-fn modifier_is_final(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_FINAL))
-}
-
-fn modifier_is_private(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_PRIVATE))
-}
-
-fn modifier_is_protected(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_PROTECTED))
-}
-
 fn record_component_without_record(
     _call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
     Ok(None)
-}
-
-fn modifier_is_public(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(modifier_flag(call, JAVA_ACC_PUBLIC))
 }

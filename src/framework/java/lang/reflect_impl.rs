@@ -3579,20 +3579,6 @@ pub(crate) fn reflect_bootstrap_field(
     })
 }
 
-pub(crate) fn modifier_has_flag(invocation: &DexInvocation, flag: u32) -> Option<i32> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    let DexValue::Int(modifiers) = invocation.arguments[0] else {
-        return None;
-    };
-
-    let flag = i32::try_from(flag).ok()?;
-
-    Some(i32::from((modifiers & flag) != 0))
-}
-
 pub(crate) fn package_get_name(invocation: &DexInvocation) -> Option<String> {
     if invocation.arguments.len() != 1 {
         return None;

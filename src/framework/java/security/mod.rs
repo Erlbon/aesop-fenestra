@@ -99,6 +99,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: md_reset,
             },
+            // cite: libcore MessageDigest.java#isEqual
+            MethodSpec {
+                name: "isEqual",
+                proto: "([B[B)Z",
+                handler: |call| {
+                    let Some([left, right]) = call.args() else {
+                        return Ok(None);
+                    };
+                    let equal = call.vm().array_to_vec(left) == call.vm().array_to_vec(right);
+                    Ok(Some(DexExecutionResult::Int(i32::from(equal))))
+                },
+            },
             MethodSpec {
                 name: "getDigestLength",
                 proto: "()I",
