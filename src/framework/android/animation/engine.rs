@@ -314,6 +314,21 @@ fn notify(
     Ok(())
 }
 
+fn run_action(call: &FrameworkCall<'_>, action: &DexValue) -> Result<()> {
+    call.vm().dispatch_optional_object_void_method(
+        action,
+        "run",
+        DexProto {
+            shorty: "V".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: Vec::new(),
+        },
+        Vec::new(),
+        call.depth(),
+    )?;
+    Ok(())
+}
+
 fn schedule_frame(call: &FrameworkCall<'_>, animator: &DexValue) {
     if with_state(call, animator, |state| {
         std::mem::replace(&mut state.scheduled, true)
@@ -325,12 +340,17 @@ fn schedule_frame(call: &FrameworkCall<'_>, animator: &DexValue) {
 }
 
 fn notify_start(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
-    let listeners = with_state(call, animator, |state| {
-        (!std::mem::replace(&mut state.start_notified, true)).then(|| state.listeners.clone())
+    let started = with_state(call, animator, |state| {
+        (!std::mem::replace(&mut state.start_notified, true))
+            .then(|| (state.start_action.take(), state.listeners.clone()))
     });
-    let Some(listeners) = listeners else {
+    let Some((start_action, listeners)) = started else {
         return Ok(());
     };
+    // cite: frameworks-base ViewPropertyAnimator.java#onAnimationStart, mAnimatorOnStartMap
+    if let Some(action) = start_action {
+        run_action(call, &action)?;
+    }
     notify(
         call,
         &listeners,
@@ -544,17 +564,7 @@ fn finish(call: &FrameworkCall<'_>, animator: &DexValue, cancelled: bool) -> Res
     if let (AnimatorKind::ViewProperty { .. }, Some(action), false) =
         (&state.kind, &state.end_action, cancelled)
     {
-        call.vm().dispatch_optional_object_void_method(
-            action,
-            "run",
-            DexProto {
-                shorty: "V".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: Vec::new(),
-            },
-            Vec::new(),
-            call.depth(),
-        )?;
+        run_action(call, action)?;
     }
     Ok(())
 }

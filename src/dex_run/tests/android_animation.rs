@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::{test_invocation, test_method};
 
 const ANIMATOR: &str = "Landroid/animation/Animator;";
@@ -309,4 +310,100 @@ fn animator_set_runs_its_animators_together_for_its_own_duration() {
     assert_eq!(animated_value(&program, &animator), boxed_float(10.0));
     frame(&program, ANIMATOR, &set, 1100);
     assert_eq!(is_running(&program, &set), DexExecutionResult::Int(0));
+}
+
+// cite: frameworks-base ViewPropertyAnimator.java#withStartAction, onAnimationStart, cancel
+#[test]
+fn view_start_action_runs_once_when_the_start_delay_has_passed() {
+    let action_class = build_dex(&TestClass {
+        descriptor: "Ltest/Action;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[("count", "I")],
+        methods: vec![TestMethod {
+            name: "run",
+            return_type: "V",
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: vec![
+                Op::Sget(0, "count"),
+                Op::AddLit8(0, 0, 1),
+                Op::Sput(0, "count"),
+                Op::ReturnVoid,
+            ],
+        }],
+    });
+    let program = DexProgram::new(vec![
+        crate::dex::parse_dex_file("action.dex", action_class).expect("dex")
+    ]);
+    let runs = || {
+        program.fw().read_static_field(&DexFieldId {
+            class_descriptor: "Ltest/Action;".to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "count".to_owned(),
+        })
+    };
+    let DexExecutionResult::Value(animator) = call(
+        &program,
+        "Landroid/view/View;",
+        "animate",
+        VIEW_ANIMATOR,
+        &[],
+        vec![object(95, "Landroid/view/View;")],
+    ) else {
+        panic!("animate returned no animator");
+    };
+    let set = |name: &str, parameter: &str, values: Vec<DexValue>| {
+        let arguments = [vec![animator.clone()], values].concat();
+        call(
+            &program,
+            VIEW_ANIMATOR,
+            name,
+            VIEW_ANIMATOR,
+            &[parameter],
+            arguments,
+        );
+    };
+    let action = program.allocate_object_descriptor("Ltest/Action;");
+    let with_start_action = || {
+        set(
+            "withStartAction",
+            "Ljava/lang/Runnable;",
+            vec![action.clone()],
+        )
+    };
+    let animate_alpha = |alpha| set("alpha", "F", vec![DexValue::Float(alpha)]);
+
+    set(
+        "setStartDelay",
+        "J",
+        vec![DexValue::Long(100), DexValue::Long(100)],
+    );
+    with_start_action();
+    animate_alpha(0.0);
+    frame(&program, VIEW_ANIMATOR, &animator, 0);
+    frame(&program, VIEW_ANIMATOR, &animator, 50);
+    assert_ne!(runs(), Some(DexValue::Int(1)));
+    frame(&program, VIEW_ANIMATOR, &animator, 100);
+    assert_eq!(runs(), Some(DexValue::Int(1)));
+
+    frame(&program, VIEW_ANIMATOR, &animator, 400);
+    animate_alpha(1.0);
+    frame(&program, VIEW_ANIMATOR, &animator, 500);
+    frame(&program, VIEW_ANIMATOR, &animator, 700);
+    assert_eq!(runs(), Some(DexValue::Int(1)));
+
+    with_start_action();
+    call(
+        &program,
+        VIEW_ANIMATOR,
+        "cancel",
+        "V",
+        &[],
+        vec![animator.clone()],
+    );
+    animate_alpha(0.0);
+    frame(&program, VIEW_ANIMATOR, &animator, 800);
+    frame(&program, VIEW_ANIMATOR, &animator, 1000);
+    assert_eq!(runs(), Some(DexValue::Int(1)));
 }
