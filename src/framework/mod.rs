@@ -143,6 +143,7 @@ impl FrameworkRegistry {
             registry.add_library_natives(java::io::file_system::NATIVES);
             registry.add_library_natives(java::io::serialization::NATIVES);
             registry.add_library_natives(java::lang::primitives::NATIVES);
+            registry.add_library_natives(java::lang::process::NATIVES);
             registry.add_library_natives(java::lang::system_math::NATIVES);
             for (class, field) in java::lang::primitives::BOX_VALUES {
                 let key = (*class, field.name, field.type_descriptor);

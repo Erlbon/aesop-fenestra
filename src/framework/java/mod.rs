@@ -17,6 +17,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     lang::object::CLASSES,
     lang::primitives::CLASSES,
     lang::generic_types::CLASSES,
+    lang::process::CLASSES,
     lang::proxy::CLASSES,
     lang::reference::CLASSES,
     lang::reflect::CLASSES,

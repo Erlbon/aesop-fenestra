@@ -4837,3 +4837,51 @@ fn reflection_checks_answer_like_libcore() {
         .iter()
         .all(|byte| matches!(byte, DexValue::Int(-128..=127))));
 }
+
+// cite: libcore Runtime.java#exec
+// cite: libcore ProcessBuilder.java#start, environment
+// cite: libcore System.java#getenv
+#[test]
+fn starting_a_program_fails_as_on_a_phone_that_does_not_have_it() {
+    const TEXT: &str = "Ljava/lang/String;";
+    let program = DexProgram::new(Vec::new());
+    let runtime = call_static(
+        &program,
+        "Ljava/lang/Runtime;",
+        "getRuntime",
+        &[],
+        "Ljava/lang/Runtime;",
+        &[],
+    );
+    let started = call_library(
+        &program,
+        "Ljava/lang/Runtime;",
+        "exec(Ljava/lang/String;)Ljava/lang/Process;",
+        vec![runtime, string_value("su -c id")],
+    );
+    assert_eq!(
+        thrown_text(&program, started),
+        r#"java.io.IOException: Cannot run program "su": error=2, No such file or directory"#
+    );
+    let variable = |name: &str| {
+        let name = [string_value(name)];
+        call_static(
+            &program,
+            "Ljava/lang/System;",
+            "getenv",
+            &[TEXT],
+            TEXT,
+            &name,
+        )
+    };
+    assert_eq!(variable("ANDROID_ROOT"), string_value("/system"));
+    assert_eq!(variable("SECONDARY_STORAGE"), DexValue::Null);
+    const MAP: &str = "Ljava/util/Map;";
+    const OBJECT: &str = "Ljava/lang/Object;";
+    let all = call_static(&program, "Ljava/lang/System;", "getenv", &[], MAP, &[]);
+    let path = [string_value("PATH")];
+    assert_eq!(
+        call(&program, &all, "get", &[OBJECT], OBJECT, &path),
+        string_value("/system/bin")
+    );
+}

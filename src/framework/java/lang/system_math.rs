@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::process;
 use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
     primitives_impl as java_primitives, reflect_impl as reflection,
@@ -190,6 +191,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/Object;)I",
                 handler: system_identity_hash_code,
             },
+            // cite: libcore System.java#getenv
+            MethodSpec {
+                name: "getenv",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: process::get_variable,
+            },
+            MethodSpec {
+                name: "getenv",
+                proto: "()Ljava/util/Map;",
+                handler: process::get_environment,
+            },
             // cite: libcore System.java#loadLibrary, gc
             MethodSpec {
                 name: "loadLibrary",
@@ -217,6 +229,37 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getRuntime",
                 proto: "()Ljava/lang/Runtime;",
                 handler: runtime_get_runtime,
+            },
+            // cite: libcore Runtime.java#exec
+            MethodSpec {
+                name: "exec",
+                proto: "(Ljava/lang/String;)Ljava/lang/Process;",
+                handler: process::exec,
+            },
+            MethodSpec {
+                name: "exec",
+                proto: "(Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Process;",
+                handler: process::exec,
+            },
+            MethodSpec {
+                name: "exec",
+                proto: "(Ljava/lang/String;[Ljava/lang/String;Ljava/io/File;)Ljava/lang/Process;",
+                handler: process::exec,
+            },
+            MethodSpec {
+                name: "exec",
+                proto: "([Ljava/lang/String;)Ljava/lang/Process;",
+                handler: process::exec,
+            },
+            MethodSpec {
+                name: "exec",
+                proto: "([Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/Process;",
+                handler: process::exec,
+            },
+            MethodSpec {
+                name: "exec",
+                proto: "([Ljava/lang/String;[Ljava/lang/String;Ljava/io/File;)Ljava/lang/Process;",
+                handler: process::exec,
             },
             // cite: libcore Runtime.java#addShutdownHook
             MethodSpec {
