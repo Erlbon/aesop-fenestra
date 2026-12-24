@@ -11,7 +11,7 @@ use crate::framework::{
     StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
 };
 
-mod reflect;
+pub(crate) mod reflect;
 
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] =
     &[CLASSES, JDK_CLASSES, reflect::CLASSES];

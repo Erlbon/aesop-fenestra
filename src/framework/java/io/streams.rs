@@ -5,14 +5,32 @@ use crate::framework::java::net::errors::{self, IO_EXCEPTION};
 use crate::framework::java::net::socket_io;
 use crate::framework::java_calls::{export, GuestFlow};
 use crate::framework::javax::net::ssl::values::byte_array;
-use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
+use crate::framework::sun::reflect::is_subclass_of;
+use crate::framework::{
+    methods, FrameworkCall, FrameworkClassSpec, HandlerResult, MethodSpec, ACC_FINAL, ACC_PUBLIC,
+};
 
 const READ_CHUNK: i32 = 8192;
 
 // cite: libcore FileDescriptor.java#FileDescriptor
+// cite: libcore IoUtils.java#closeQuietly, throwInterruptedIoException
 // cite: libcore FileInputStream.java#FileInputStream
 // cite: libcore FileOutputStream.java#FileOutputStream
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: "Llibcore/io/IoUtils;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: methods![
+            "closeQuietly" "(Ljava/lang/AutoCloseable;)V" => close_quietly,
+            "throwInterruptedIoException" "()V" => throw_interrupted_io_exception,
+        ],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/io/FileDescriptor;",
         superclass: Some("Ljava/lang/Object;"),
@@ -310,6 +328,37 @@ fn array_range(
             call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"),
         )),
     }
+}
+
+fn close_quietly(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(closeable) = call.arg(0) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let is_runtime_exception = |thrown: &DexValue| {
+        call.value_class_descriptor(thrown)
+            .is_some_and(|class| is_subclass_of(vm, class, "Ljava/lang/RuntimeException;"))
+    };
+    if call.value_is_object_like(closeable) {
+        if let Err(DexExecutionResult::Throw(thrown)) =
+            vm.try_java_method(closeable, "close", &[], "V", &[], depth)?
+        {
+            if is_runtime_exception(&thrown) {
+                return Ok(Some(DexExecutionResult::Throw(thrown)));
+            }
+        }
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn throw_interrupted_io_exception(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const THREAD: &str = "Ljava/lang/Thread;";
+    let (vm, depth) = (call.vm(), call.depth());
+    let thread = vm.call_java_static(THREAD, "currentThread", &[], THREAD, &[], depth)?;
+    vm.call_java_method(&thread, "interrupt", &[], "V", &[], depth)?;
+    let class = "Ljava/io/InterruptedIOException;";
+    vm.new_java_object(class, &[], &[], depth)
+        .map(|thrown| Some(DexExecutionResult::Throw(thrown)))
 }
 
 fn file_descriptor_init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

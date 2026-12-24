@@ -1,6 +1,8 @@
 use super::super::*;
 use super::helpers::*;
 
+const STRING_BUILDER: &str = "Ljava/lang/StringBuilder;";
+
 // cite: libcore String.java#compareTo, startsWith, repeat, getBytes, copyValueOf
 #[test]
 fn string_functions_follow_libcore_bounds_and_utf16_order() {
@@ -2438,4 +2440,228 @@ fn builtin_standard_charsets_and_charset_for_name_resolve_utf8() {
         ),
         Some(DexExecutionResult::Int(1))
     );
+}
+
+fn string_builder(program: &DexProgram, text: &str) -> DexValue {
+    construct(program, STRING_BUILDER, &[STRING], &[string_value(text)])
+}
+
+// cite: libcore AbstractStringBuilder.java#insert, delete, indexOf, lastIndexOf, codePointAt
+// cite: libcore String.java#strip, isBlank, lines, codePointBefore, replaceFirst, join
+#[test]
+fn builders_and_strings_edit_and_search_text() {
+    let program = DexProgram::new(Vec::new());
+    let builder = string_builder(&program, "one two one");
+    let edit = |name: &str, types: &[&str], arguments: &[DexValue]| {
+        call(&program, &builder, name, types, STRING_BUILDER, arguments);
+        text(&program, &builder)
+    };
+    let number = DexValue::Int;
+    let characters = program.allocate_filled_array("[C".to_owned(), vec![number(0x78); 2]);
+    assert_eq!(
+        edit("delete", &["I", "I"], &[number(8), number(99)]),
+        "one two "
+    );
+    assert_eq!(
+        edit("insert", &["I", STRING], &[number(4), DexValue::Null]),
+        "one nulltwo "
+    );
+    assert_eq!(
+        edit("insert", &["I", "Z"], &[number(0), number(1)]),
+        "trueone nulltwo "
+    );
+    let pi = DexValue::Long(3.5_f64.to_bits() as i64);
+    assert_eq!(
+        edit("insert", &["I", "D"], &[number(0), pi]),
+        "3.5trueone nulltwo "
+    );
+    assert_eq!(
+        edit("append", &["[C"], &[characters]),
+        "3.5trueone nulltwo xx"
+    );
+    let find = |name: &str, needle: &str| {
+        call(
+            &program,
+            &builder,
+            name,
+            &[STRING],
+            "I",
+            &[string_value(needle)],
+        )
+    };
+    assert_eq!(find("indexOf", "x"), number(19));
+    assert_eq!(find("lastIndexOf", "x"), number(20));
+    assert_eq!(find("indexOf", "y"), number(-1));
+    let delete = test_method(STRING_BUILDER, "delete", STRING_BUILDER, &["I", "I"]);
+    let past_the_end = test_invocation(vec![builder.clone(), number(30), number(31)]);
+    assert_eq!(
+        thrown_class(program.invoke_method(&delete, Some(&past_the_end))),
+        "Ljava/lang/StringIndexOutOfBoundsException;"
+    );
+
+    let smile = string_value("a\u{1f600}\u{2003}");
+    let point =
+        |name: &str, index: i32| call(&program, &smile, name, &["I"], "I", &[number(index)]);
+    assert_eq!(point("codePointBefore", 3), number(0x1f600));
+    assert_eq!(
+        call(&program, &smile, "strip", &[], STRING, &[]),
+        string_value("a\u{1f600}")
+    );
+    let points = call(
+        &program,
+        &smile,
+        "codePoints",
+        &[],
+        "Ljava/util/stream/IntStream;",
+        &[],
+    );
+    assert_eq!(
+        call(&program, &points, "count", &[], "J", &[]),
+        DexValue::Long(3)
+    );
+    let lines = string_value("a\r\nb\n");
+    let lines = call(
+        &program,
+        &lines,
+        "lines",
+        &[],
+        "Ljava/util/stream/Stream;",
+        &[],
+    );
+    assert_eq!(
+        call(&program, &lines, "count", &[], "J", &[]),
+        DexValue::Long(2)
+    );
+    let blank = string_value(" \t");
+    assert_eq!(call(&program, &blank, "isBlank", &[], "Z", &[]), number(1));
+    let names = [string_value("Ada Byron"), DexValue::Null];
+    let names =
+        program.allocate_filled_array("[Ljava/lang/CharSequence;".to_owned(), names.to_vec());
+    let types = ["Ljava/lang/CharSequence;", "[Ljava/lang/CharSequence;"];
+    let joined = call_static(
+        &program,
+        STRING,
+        "join",
+        &types,
+        STRING,
+        &[string_value(", "), names],
+    );
+    assert_eq!(joined, string_value("Ada Byron, null"));
+    let swap = [string_value("(\\w+) (\\w+)"), string_value("$2 \\$ $1")];
+    assert_eq!(
+        call(
+            &program,
+            &joined,
+            "replaceFirst",
+            &[STRING, STRING],
+            STRING,
+            &swap
+        ),
+        string_value("Byron $ Ada, null")
+    );
+}
+
+// cite: libcore Matcher.java#appendReplacement, appendTail, quoteReplacement
+#[test]
+fn a_matcher_rewrites_text_match_by_match() {
+    const PATTERN: &str = "Ljava/util/regex/Pattern;";
+    const MATCHER: &str = "Ljava/util/regex/Matcher;";
+    let program = DexProgram::new(Vec::new());
+    let expression = [string_value("(?<digit>[0-9])0?")];
+    let pattern = call_static(
+        &program,
+        PATTERN,
+        "compile",
+        &[STRING],
+        PATTERN,
+        &expression,
+    );
+    let input = [string_value("å1 b20 c")];
+    let types = ["Ljava/lang/CharSequence;"];
+    let matcher = call(&program, &pattern, "matcher", &types, MATCHER, &input);
+    let builder = string_builder(&program, "");
+    let append = test_method(
+        MATCHER,
+        "appendReplacement",
+        MATCHER,
+        &[STRING_BUILDER, STRING],
+    );
+    let append = |replacement: &str| {
+        let arguments = vec![matcher.clone(), builder.clone(), string_value(replacement)];
+        program.invoke_method(&append, Some(&test_invocation(arguments)))
+    };
+    call(&program, &matcher, "find", &[], "Z", &[]);
+    assert_eq!(
+        append("<$10>"),
+        Some(DexExecutionResult::Value(matcher.clone()))
+    );
+    call(&program, &matcher, "find", &[], "Z", &[]);
+    assert_eq!(
+        append("[${digit}]"),
+        Some(DexExecutionResult::Value(matcher.clone()))
+    );
+    let types = [STRING_BUILDER];
+    let tail = std::slice::from_ref(&builder);
+    call(
+        &program,
+        &matcher,
+        "appendTail",
+        &types,
+        STRING_BUILDER,
+        tail,
+    );
+    assert_eq!(text(&program, &builder), "å<10> b[2] c");
+    call(&program, &matcher, "reset", &[], MATCHER, &[]);
+    call(&program, &matcher, "find", &[], "Z", &[]);
+    assert_eq!(
+        thrown_class(append("$x")),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+    let quoted = [string_value("$1\\")];
+    assert_eq!(
+        call_static(
+            &program,
+            MATCHER,
+            "quoteReplacement",
+            &[STRING],
+            STRING,
+            &quoted
+        ),
+        string_value("\\$1\\\\")
+    );
+}
+
+// cite: libcore Character.java#getType, getNumericValue, getDirectionality, isWhitespace, isSurrogatePair, forDigit
+#[test]
+fn characters_know_their_type_value_and_direction() {
+    let program = DexProgram::new(Vec::new());
+    let about = |name: &str, result: &str, point: i32| {
+        let point = [DexValue::Int(point)];
+        match call_static(
+            &program,
+            "Ljava/lang/Character;",
+            name,
+            &["I"],
+            result,
+            &point,
+        ) {
+            DexValue::Int(answer) => answer,
+            other => panic!("{name} answered {other}"),
+        }
+    };
+    assert_eq!(about("isWhitespace", "Z", 0x1c), 1);
+    assert_eq!(about("isWhitespace", "Z", 0xa0), 0);
+    assert_eq!(about("isWhitespace", "Z", 0x85), 0);
+    assert_eq!(about("toUpperCase", "I", 0x10428), 0x10400);
+    assert_eq!(about("getNumericValue", "I", 'z' as i32), 35);
+    if crate::icu::is_available() {
+        assert_eq!(about("getType", "I", 'A' as i32), 1);
+        assert_eq!(about("getType", "I", 0xe000), 18);
+        assert_eq!(about("getType", "I", 0xd800), 19);
+        assert_eq!(about("getNumericValue", "I", 0x216b), 12);
+        assert_eq!(about("getNumericValue", "I", 0xbd), -2);
+        assert_eq!(about("getDirectionality", "B", 0x5d0), 1);
+        assert_eq!(about("getDirectionality", "B", 0x627), 2);
+        assert_eq!(about("toTitleCase", "I", 0x1c6), 0x1c5);
+    }
 }

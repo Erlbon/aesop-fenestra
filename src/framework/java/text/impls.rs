@@ -2855,39 +2855,6 @@ impl dyn FrameworkVm + '_ {
         Some(builder)
     }
 
-    pub(crate) fn insert_string_builder_char(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexValue> {
-        if invocation.arguments.len() != 3 {
-            return None;
-        }
-
-        let builder = invocation.arguments[0].clone();
-        let DexValue::Int(index) = invocation.arguments[1] else {
-            return None;
-        };
-        let DexValue::Int(value) = invocation.arguments[2] else {
-            return None;
-        };
-        let index = usize::try_from(index).ok()?;
-        let code_unit = u16::try_from(value).ok()?;
-        let mut runtime = self.framework().text.borrow_mut();
-        let text = runtime
-            .string_builder_values
-            .entry_or_default_value(&builder);
-        let mut units: Vec<u16> = text.encode_utf16().collect();
-
-        if index > units.len() {
-            return None;
-        }
-
-        units.insert(index, code_unit);
-        *text = String::from_utf16(&units).ok()?;
-
-        Some(builder)
-    }
-
     pub(crate) fn reverse_string_builder(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;

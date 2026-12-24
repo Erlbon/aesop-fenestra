@@ -356,6 +356,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Ljava/lang/Throwable;)V",
                 handler: system_log,
             },
+            MethodSpec {
+                name: "logI",
+                proto: "(Ljava/lang/String;Ljava/lang/Throwable;)V",
+                handler: system_log,
+            },
             // cite: libcore System.java#getSecurityManager
             MethodSpec {
                 name: "getSecurityManager",

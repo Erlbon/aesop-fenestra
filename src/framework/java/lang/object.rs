@@ -78,6 +78,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: object_notify_all,
             },
+            // cite: libcore Object.java#finalize
+            MethodSpec {
+                name: "finalize",
+                proto: "()V",
+                handler: |_| Ok(Some(DexExecutionResult::Void)),
+            },
             MethodSpec {
                 name: "equals",
                 proto: "(Ljava/lang/Object;)Z",

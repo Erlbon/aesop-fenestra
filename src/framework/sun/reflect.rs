@@ -112,7 +112,7 @@ fn needs_package_access_check(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
 }
 
 // cite: libcore Reflection.java#isSubclassOf
-fn is_subclass_of(vm: &dyn FrameworkVm, class: &str, ancestor: &str) -> bool {
+pub(crate) fn is_subclass_of(vm: &dyn FrameworkVm, class: &str, ancestor: &str) -> bool {
     std::iter::successors(Some(class.to_owned()), |class| {
         vm.superclass_descriptor(class)
     })

@@ -1,4 +1,5 @@
 use super::*;
+use crate::framework::MethodSpec;
 
 // cite: libcore ICU.java#getCldrVersion, getIcuVersion, getUnicodeVersion, getAvailableLocalesNative, getISO3Country, getISO3Language, getScript, getISOLanguagesNative, getISOCountriesNative, getDefaultLocale
 pub(crate) const NATIVES: (&str, &[MethodSpec]) = (

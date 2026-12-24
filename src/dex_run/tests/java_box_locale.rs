@@ -639,21 +639,21 @@ fn builtin_character_code_point_at_reads_char_sequence_utf16_units() {
         Some(DexExecutionResult::Int(0xde00))
     );
     assert_eq!(
-        program.invoke_method(
+        thrown_class(program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("a\u{1f600}b")),
                 DexValue::Int(4),
             ]))
-        ),
-        None
+        )),
+        "Ljava/lang/StringIndexOutOfBoundsException;"
     );
     assert_eq!(
-        program.invoke_method(
+        thrown_class(program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Null, DexValue::Int(0)]))
-        ),
-        None
+        )),
+        "Ljava/lang/NullPointerException;"
     );
 }
 

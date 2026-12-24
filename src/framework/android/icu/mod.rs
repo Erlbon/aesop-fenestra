@@ -7,12 +7,10 @@ use crate::framework::java::lang::throwable::throwable_class;
 use crate::framework::java::net::errors;
 use crate::framework::java::util::misc::{is_region, locale_subtags};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
-    ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, HandlerResult, InstanceFieldSpec, StaticFieldSpec,
+    StaticFieldValue, ACC_ABSTRACT, ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
 };
 use crate::icu;
-
-type HandlerResult = Result<Option<DexExecutionResult>>;
 
 const OBJECT: Option<&str> = Some("Ljava/lang/Object;");
 const DATE_FORMAT_SYMBOLS: &str = "Landroid/icu/text/DateFormatSymbols;";
@@ -51,12 +49,6 @@ macro_rules! class {
             instance_fields: &[],
             methods: $methods,
         }
-    };
-}
-
-macro_rules! methods {
-    ($($name:literal $proto:literal => $handler:expr),* $(,)?) => {
-        &[$(MethodSpec { name: $name, proto: $proto, handler: $handler }),*]
     };
 }
 
@@ -178,7 +170,20 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             "getMinimalDaysInFirstWeek" "()I" => |call| Ok(week_data(call).map(|(_, minimal_days)| DexExecutionResult::Int(minimal_days))),
         ]
     ),
-    class!(WEEK_DATA, ACC_FINAL, &[]),
+    FrameworkClassSpec {
+        descriptor: WEEK_DATA,
+        superclass: OBJECT,
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[
+            week_data_field("firstDayOfWeek"),
+            week_data_field("minimalDaysInFirstWeek"),
+        ],
+        methods: &[],
+    },
     // cite: libcore IcuZoneRulesProvider.java#provideZoneIds, provideVersions, create
     // cite: libcore ZoneName.java#getSystemCanonicalID
     class!(
@@ -528,6 +533,15 @@ fn display_names_key_value(call: &mut FrameworkCall<'_>) -> HandlerResult {
 
 fn week_data(call: &FrameworkCall<'_>) -> Option<(i32, i32)> {
     icu::week_data(&id_of(call, 0)?)
+}
+
+const fn week_data_field(name: &'static str) -> InstanceFieldSpec {
+    InstanceFieldSpec {
+        name,
+        type_descriptor: "I",
+        default: |_, _| Some(DexValue::Int(0)),
+        writable: false,
+    }
 }
 
 fn calendar_week_data(call: &mut FrameworkCall<'_>) -> HandlerResult {

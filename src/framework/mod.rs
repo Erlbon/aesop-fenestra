@@ -96,6 +96,15 @@ pub(crate) struct MethodSpec {
     pub(crate) handler: FrameworkMethodFn,
 }
 
+macro_rules! methods {
+    ($($name:literal $proto:expr => $handler:expr),* $(,)?) => {
+        &[$($crate::framework::MethodSpec { name: $name, proto: $proto, handler: $handler }),*]
+    };
+}
+pub(crate) use methods;
+
+pub(crate) type HandlerResult = Result<Option<DexExecutionResult>>;
+
 #[derive(Clone, Copy)]
 pub(crate) struct FrameworkClassSpec {
     pub(crate) descriptor: &'static str,
@@ -132,6 +141,7 @@ impl FrameworkRegistry {
                 sun::ALL_CLASS_GROUPS,
             ]);
             registry.add_library_natives(java::io::serialization::NATIVES);
+            registry.add_library_natives(org::expat::NATIVES);
             registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
             registry
         })

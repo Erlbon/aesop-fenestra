@@ -196,6 +196,11 @@ const THROWABLE_METHODS: &[MethodSpec] = &[
         handler: throwable_print_stack_trace_to_writer,
     },
     MethodSpec {
+        name: "printStackTrace",
+        proto: "(Ljava/io/PrintStream;)V",
+        handler: throwable_print_stack_trace_to_writer,
+    },
+    MethodSpec {
         name: "<init>",
         proto: "()V",
         handler: void_noop,
@@ -649,6 +654,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         INDEX_INIT_METHODS,
     ),
     throwable_class("Ljava/lang/ThreadDeath;", ERROR, DEFAULT_INIT_METHODS),
+    // cite: libcore NoClassDefFoundError.java#NoClassDefFoundError
+    // cite: libcore UnknownError.java#UnknownError
+    throwable_class(
+        "Ljava/lang/NoClassDefFoundError;",
+        LINKAGE_ERROR,
+        MESSAGE_INIT_METHODS,
+    ),
+    throwable_class(
+        "Ljava/lang/UnknownError;",
+        VIRTUAL_MACHINE_ERROR,
+        MESSAGE_INIT_METHODS,
+    ),
     FrameworkClassSpec {
         descriptor: "Ljava/lang/StackTraceElement;",
         superclass: Some("Ljava/lang/Object;"),

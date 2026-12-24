@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::utf16_string_slice;
 use crate::framework::java::lang::character;
 use crate::framework::java::lang::floating_decimal::{java_double_to_string, java_float_to_string};
 use crate::framework::java::lang::primitives_impl as java_primitives;
@@ -8,8 +9,9 @@ use crate::framework::java::nio::charset_coding;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::java_calls::export;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
-    StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind,
+    HandlerResult, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL,
+    ACC_PUBLIC,
 };
 
 const STRING_METHODS: &[MethodSpec] = &[
@@ -200,13 +202,13 @@ const STRING_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "codePointAt",
         proto: "(I)I",
-        handler: string_code_point_at,
+        handler: character::code_point_at,
     },
     // cite: libcore String.java#codePointCount
     MethodSpec {
         name: "codePointCount",
         proto: "(II)I",
-        handler: string_code_point_count,
+        handler: character::code_point_count,
     },
     MethodSpec {
         name: "isEmpty",
@@ -377,268 +379,190 @@ const STRING_METHODS: &[MethodSpec] = &[
         proto: "(F)Ljava/lang/String;",
         handler: string_value_of_float,
     },
-];
-
-const STRING_BUILDER_METHODS: &[MethodSpec] = &[
+    // cite: libcore String.java#codePointBefore, offsetByCodePoints, chars, codePoints, lines, strip, stripLeading, stripTrailing, isBlank, replaceFirst, join
     MethodSpec {
         name: "<init>",
         proto: "(Ljava/lang/String;)V",
-        handler: sb_init,
+        handler: string_init_copy,
     },
     MethodSpec {
         name: "<init>",
-        proto: "(Ljava/lang/CharSequence;)V",
-        handler: sb_init,
+        proto: "(Ljava/lang/StringBuilder;)V",
+        handler: string_init_copy,
     },
     MethodSpec {
         name: "<init>",
-        proto: "()V",
-        handler: sb_init,
+        proto: "(Ljava/lang/StringBuffer;)V",
+        handler: string_init_copy,
     },
     MethodSpec {
         name: "<init>",
-        proto: "(I)V",
-        handler: sb_init_capacity,
+        proto: "([III)V",
+        handler: string_init_code_points,
     },
     MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/String;)Ljava/lang/StringBuilder;",
-        handler: sb_append,
+        name: "codePointBefore",
+        proto: "(I)I",
+        handler: character::code_point_before,
     },
     MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/Object;)Ljava/lang/StringBuilder;",
-        handler: sb_append,
+        name: "offsetByCodePoints",
+        proto: "(II)I",
+        handler: character::offset_by_code_points,
     },
     MethodSpec {
-        name: "append",
-        proto: "(I)Ljava/lang/StringBuilder;",
-        handler: sb_append,
+        name: "chars",
+        proto: "()Ljava/util/stream/IntStream;",
+        handler: char_stream,
     },
     MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;",
-        handler: sb_append_char_sequence,
+        name: "codePoints",
+        proto: "()Ljava/util/stream/IntStream;",
+        handler: code_point_stream,
     },
     MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;",
-        handler: sb_append_char_sequence,
+        name: "lines",
+        proto: "()Ljava/util/stream/Stream;",
+        handler: string_lines,
     },
     MethodSpec {
-        name: "append",
-        proto: "(F)Ljava/lang/StringBuilder;",
-        handler: sb_append_float,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(J)Ljava/lang/StringBuilder;",
-        handler: sb_append_long,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuilder;",
-        handler: sb_append_char_sequence_range,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(C)Ljava/lang/Appendable;",
-        handler: sb_append_char,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(C)Ljava/lang/StringBuilder;",
-        handler: sb_append_char,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "([CII)Ljava/lang/StringBuilder;",
-        handler: sb_append_char_array_range,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "([C)Ljava/lang/StringBuilder;",
-        handler: sb_append_char_array,
-    },
-    MethodSpec {
-        name: "charAt",
-        proto: "(I)C",
-        handler: super::object::char_sequence_char_at,
-    },
-    // cite: libcore AbstractStringBuilder.java#getChars
-    MethodSpec {
-        name: "getChars",
-        proto: "(II[CI)V",
-        handler: string_get_chars,
-    },
-    MethodSpec {
-        name: "appendCodePoint",
-        proto: "(I)Ljava/lang/StringBuilder;",
-        handler: sb_append_code_point,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Z)Ljava/lang/StringBuilder;",
-        handler: sb_append_boolean,
-    },
-    MethodSpec {
-        name: "insert",
-        proto: "(IC)Ljava/lang/StringBuilder;",
-        handler: sb_insert_char,
-    },
-    MethodSpec {
-        name: "reverse",
-        proto: "()Ljava/lang/StringBuilder;",
-        handler: sb_reverse,
-    },
-    MethodSpec {
-        name: "toString",
+        name: "strip",
         proto: "()Ljava/lang/String;",
-        handler: sb_to_string,
+        handler: |call| {
+            Ok(stripped(call, |text, is_blank| {
+                text.trim_matches(is_blank).to_owned()
+            })
+            .map(string_result))
+        },
     },
     MethodSpec {
-        name: "length",
-        proto: "()I",
-        handler: sb_length,
-    },
-    // cite: libcore AbstractStringBuilder.java#setLength
-    MethodSpec {
-        name: "setLength",
-        proto: "(I)V",
-        handler: sb_set_length,
-    },
-    // cite: libcore AbstractStringBuilder.java#append, deleteCharAt, insert, replace, setCharAt
-    MethodSpec {
-        name: "append",
-        proto: "(D)Ljava/lang/StringBuilder;",
-        handler: sb_append_double,
+        name: "stripLeading",
+        proto: "()Ljava/lang/String;",
+        handler: |call| {
+            Ok(stripped(call, |text, is_blank| {
+                text.trim_start_matches(is_blank).to_owned()
+            })
+            .map(string_result))
+        },
     },
     MethodSpec {
-        name: "deleteCharAt",
-        proto: "(I)Ljava/lang/StringBuilder;",
-        handler: sb_delete_char_at,
+        name: "stripTrailing",
+        proto: "()Ljava/lang/String;",
+        handler: |call| {
+            Ok(stripped(call, |text, is_blank| {
+                text.trim_end_matches(is_blank).to_owned()
+            })
+            .map(string_result))
+        },
     },
     MethodSpec {
-        name: "insert",
-        proto: "(IJ)Ljava/lang/StringBuilder;",
-        handler: sb_insert_long,
+        name: "isBlank",
+        proto: "()Z",
+        handler: string_is_blank,
     },
     MethodSpec {
-        name: "replace",
-        proto: "(IILjava/lang/String;)Ljava/lang/StringBuilder;",
-        handler: sb_replace,
+        name: "replaceFirst",
+        proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        handler: string_replace_first,
     },
     MethodSpec {
-        name: "setCharAt",
-        proto: "(IC)V",
-        handler: sb_set_char_at,
+        name: "join",
+        proto: "(Ljava/lang/CharSequence;[Ljava/lang/CharSequence;)Ljava/lang/String;",
+        handler: string_join_array,
+    },
+    MethodSpec {
+        name: "valueOf",
+        proto: "([C)Ljava/lang/String;",
+        handler: string_value_of_chars,
+    },
+    MethodSpec {
+        name: "valueOf",
+        proto: "([CII)Ljava/lang/String;",
+        handler: string_copy_value_of,
+    },
+    MethodSpec {
+        name: "copyValueOf",
+        proto: "([C)Ljava/lang/String;",
+        handler: string_value_of_chars,
+    },
+    MethodSpec {
+        name: "compareTo",
+        proto: "(Ljava/lang/Object;)I",
+        handler: string_compare_to,
     },
 ];
 
-const STRING_BUFFER_METHODS: &[MethodSpec] = &[
-    // cite: libcore AbstractStringBuilder.java#append
-    MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/CharSequence;II)Ljava/lang/StringBuffer;",
-        handler: sb_append_char_sequence_range,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "([CII)Ljava/lang/StringBuffer;",
-        handler: sb_append_char_array_range,
-    },
-    // cite: libcore AbstractStringBuilder.java#substring
-    MethodSpec {
-        name: "substring",
-        proto: "(II)Ljava/lang/String;",
-        handler: sb_substring,
-    },
-    MethodSpec {
-        name: "substring",
-        proto: "(I)Ljava/lang/String;",
-        handler: sb_substring,
-    },
-    MethodSpec {
-        name: "<init>",
-        proto: "(Ljava/lang/String;)V",
-        handler: sb_init,
-    },
-    MethodSpec {
-        name: "<init>",
-        proto: "(Ljava/lang/CharSequence;)V",
-        handler: sb_init,
-    },
-    MethodSpec {
-        name: "<init>",
-        proto: "()V",
-        handler: sb_init,
-    },
-    MethodSpec {
-        name: "<init>",
-        proto: "(I)V",
-        handler: sb_init_capacity,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/String;)Ljava/lang/StringBuffer;",
-        handler: sb_append,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/Object;)Ljava/lang/StringBuffer;",
-        handler: sb_append,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(I)Ljava/lang/StringBuffer;",
-        handler: sb_append,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Ljava/lang/CharSequence;)Ljava/lang/StringBuffer;",
-        handler: sb_append_char_sequence,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(F)Ljava/lang/StringBuffer;",
-        handler: sb_append_float,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(J)Ljava/lang/StringBuffer;",
-        handler: sb_append_long,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(C)Ljava/lang/StringBuffer;",
-        handler: sb_append_char,
-    },
-    MethodSpec {
-        name: "append",
-        proto: "(Z)Ljava/lang/StringBuffer;",
-        handler: sb_append_boolean,
-    },
-    MethodSpec {
-        name: "reverse",
-        proto: "()Ljava/lang/StringBuffer;",
-        handler: sb_reverse,
-    },
-    MethodSpec {
-        name: "toString",
-        proto: "()Ljava/lang/String;",
-        handler: sb_to_string,
-    },
-    MethodSpec {
-        name: "length",
-        proto: "()I",
-        handler: sb_length,
-    },
-    MethodSpec {
-        name: "setLength",
-        proto: "(I)V",
-        handler: sb_set_length,
-    },
-];
+// cite: libcore AbstractStringBuilder.java#append, appendCodePoint, delete, deleteCharAt, replace, insert, indexOf, lastIndexOf, reverse, length, capacity, ensureCapacity, trimToSize, setLength, charAt, codePointAt, codePointBefore, codePointCount, offsetByCodePoints, getChars, setCharAt, subSequence, substring, chars, codePoints
+macro_rules! builder_methods {
+    ($class:literal) => {
+        methods![
+            "<init>" "()V" => sb_init,
+            "<init>" "(I)V" => sb_init_capacity,
+            "<init>" "(Ljava/lang/String;)V" => sb_init,
+            "<init>" "(Ljava/lang/CharSequence;)V" => sb_init,
+            "append" concat!("(Ljava/lang/Object;)", $class) => sb_append,
+            "append" concat!("(Ljava/lang/String;)", $class) => sb_append,
+            "append" concat!("(Ljava/lang/StringBuffer;)", $class) => sb_append_char_sequence,
+            "append" concat!("(Ljava/lang/CharSequence;)", $class) => sb_append_char_sequence,
+            "append" concat!("(Ljava/lang/CharSequence;II)", $class) => sb_append_char_sequence_range,
+            "append" concat!("([C)", $class) => sb_append_char_array,
+            "append" concat!("([CII)", $class) => sb_append_char_array_range,
+            "append" concat!("(Z)", $class) => sb_append_boolean,
+            "append" concat!("(C)", $class) => sb_append_char,
+            "append" concat!("(I)", $class) => sb_append,
+            "append" concat!("(J)", $class) => sb_append_long,
+            "append" concat!("(F)", $class) => sb_append_float,
+            "append" concat!("(D)", $class) => sb_append_double,
+            "append" "(C)Ljava/lang/Appendable;" => sb_append_char,
+            "append" "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;" => sb_append_char_sequence,
+            "append" "(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;" => sb_append_char_sequence_range,
+            "appendCodePoint" concat!("(I)", $class) => sb_append_code_point,
+            "insert" concat!("(ILjava/lang/Object;)", $class) => sb_insert_object,
+            "insert" concat!("(ILjava/lang/String;)", $class) => sb_insert_object,
+            "insert" concat!("(ILjava/lang/CharSequence;)", $class) => sb_insert_object,
+            "insert" concat!("(ILjava/lang/CharSequence;II)", $class) => sb_insert_range,
+            "insert" concat!("(I[C)", $class) => sb_insert_chars,
+            "insert" concat!("(I[CII)", $class) => sb_insert_chars,
+            "insert" concat!("(IZ)", $class) => sb_insert_boolean,
+            "insert" concat!("(IC)", $class) => sb_insert_char,
+            "insert" concat!("(II)", $class) => sb_insert_int,
+            "insert" concat!("(IJ)", $class) => sb_insert_long,
+            "insert" concat!("(IF)", $class) => sb_insert_float,
+            "insert" concat!("(ID)", $class) => sb_insert_double,
+            "delete" concat!("(II)", $class) => sb_delete,
+            "deleteCharAt" concat!("(I)", $class) => sb_delete_char_at,
+            "replace" concat!("(IILjava/lang/String;)", $class) => sb_replace,
+            "reverse" concat!("()", $class) => sb_reverse,
+            "indexOf" "(Ljava/lang/String;)I" => sb_index_of,
+            "indexOf" "(Ljava/lang/String;I)I" => sb_index_of,
+            "lastIndexOf" "(Ljava/lang/String;)I" => sb_last_index_of,
+            "lastIndexOf" "(Ljava/lang/String;I)I" => sb_last_index_of,
+            "toString" "()Ljava/lang/String;" => sb_to_string,
+            "length" "()I" => sb_length,
+            "capacity" "()I" => sb_length,
+            "ensureCapacity" "(I)V" => |_| Ok(Some(DexExecutionResult::Void)),
+            "trimToSize" "()V" => |_| Ok(Some(DexExecutionResult::Void)),
+            "setLength" "(I)V" => sb_set_length,
+            "charAt" "(I)C" => super::object::char_sequence_char_at,
+            "setCharAt" "(IC)V" => sb_set_char_at,
+            "codePointAt" "(I)I" => character::code_point_at,
+            "codePointBefore" "(I)I" => character::code_point_before,
+            "codePointCount" "(II)I" => character::code_point_count,
+            "offsetByCodePoints" "(II)I" => character::offset_by_code_points,
+            "getChars" "(II[CI)V" => string_get_chars,
+            "subSequence" "(II)Ljava/lang/CharSequence;" => sb_substring,
+            "substring" "(II)Ljava/lang/String;" => sb_substring,
+            "substring" "(I)Ljava/lang/String;" => sb_substring,
+            "chars" "()Ljava/util/stream/IntStream;" => char_stream,
+            "codePoints" "()Ljava/util/stream/IntStream;" => code_point_stream,
+            "compareTo" concat!("(", $class, ")I") => sb_compare_to,
+            "compareTo" "(Ljava/lang/Object;)I" => sb_compare_to,
+        ]
+    };
+}
+
+const STRING_BUILDER_METHODS: &[MethodSpec] = builder_methods!("Ljava/lang/StringBuilder;");
+const STRING_BUFFER_METHODS: &[MethodSpec] = builder_methods!("Ljava/lang/StringBuffer;");
 
 // cite: libcore AbstractStringBuilder.java#AbstractStringBuilder
 // cite: libcore String.java#String, StringFactory
@@ -1546,35 +1470,6 @@ fn string_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .map(DexExecutionResult::Int))
 }
 
-// cite: libcore String.java#codePointAt
-fn string_code_point_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .character_code_point_at_char_sequence(invocation)
-        .map(DexExecutionResult::Int))
-}
-
-fn string_code_point_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let (Some(value), Some(DexValue::Int(begin)), Some(DexValue::Int(end))) =
-        (call.arg(0), call.arg(1), call.arg(2))
-    else {
-        return Ok(None);
-    };
-    let (Ok(begin), Ok(end)) = (usize::try_from(*begin), usize::try_from(*end)) else {
-        return Ok(None);
-    };
-    let Some(text) = call.vm().string_text(value) else {
-        return Ok(None);
-    };
-    let units: Vec<u16> = text.encode_utf16().collect();
-    Ok(units.get(begin..end).map(|range| {
-        DexExecutionResult::Int(char::decode_utf16(range.iter().copied()).count() as i32)
-    }))
-}
-
 fn string_is_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -1850,8 +1745,11 @@ fn sb_delete_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
 
 // cite: libcore AbstractStringBuilder.java#insert
 // cite: libcore String.java#checkOffset
-fn sb_insert_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([receiver, DexValue::Int(offset), DexValue::Long(value), _]) = call.args() else {
+fn insert_units(
+    call: &FrameworkCall<'_>,
+    inserted: impl IntoIterator<Item = u16>,
+) -> HandlerResult {
+    let (Some(receiver), Some(DexValue::Int(offset))) = (call.arg(0), call.arg(1)) else {
         return Ok(None);
     };
     builder_result(edit_string_builder(call, receiver, |units| {
@@ -1860,9 +1758,334 @@ fn sb_insert_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
             .ok()
             .filter(|index| *index <= length)
             .ok_or_else(|| format!("offset {offset},length {length}"))?;
-        units.splice(index..index, value.to_string().encode_utf16());
+        units.splice(index..index, inserted);
         Ok(())
     }))
+}
+
+fn sb_insert_object(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(value) = call.arg(2) else {
+        return Ok(None);
+    };
+    let text = call.vm().string_value_of_object(value, call.depth() + 1)?;
+    insert_units(call, text.encode_utf16())
+}
+
+fn sb_insert_range(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([_, _, value, DexValue::Int(start), DexValue::Int(end)]) = call.args() else {
+        return Ok(None);
+    };
+    let text = call.vm().string_value_of_object(value, call.depth() + 1)?;
+    match utf16_string_slice(&text, *start, *end) {
+        Some(text) => insert_units(call, text.encode_utf16()),
+        None => Ok(Some(throw(
+            call,
+            "Ljava/lang/IndexOutOfBoundsException;",
+            &format!(
+                "start {start}, end {end}, length {}",
+                text.encode_utf16().count()
+            ),
+        ))),
+    }
+}
+
+fn sb_insert_chars(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([_, _, array, range @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let (offset, count) = match range {
+        [offset, count] => (offset.clone(), count.clone()),
+        _ => {
+            let length = call.vm().array_length(array).unwrap_or_default();
+            (DexValue::Int(0), DexValue::Int(length))
+        }
+    };
+    match call.vm().char_array_string(array, offset, count) {
+        Some(text) => insert_units(call, text.encode_utf16()),
+        None => Ok(None),
+    }
+}
+
+fn sb_insert_boolean(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2) {
+        Some(DexValue::Int(0)) => insert_units(call, "false".encode_utf16()),
+        Some(DexValue::Int(_)) => insert_units(call, "true".encode_utf16()),
+        _ => Ok(None),
+    }
+}
+
+fn sb_insert_char(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2) {
+        Some(DexValue::Int(unit)) => insert_units(call, [*unit as u16]),
+        _ => Ok(None),
+    }
+}
+
+fn sb_insert_int(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2) {
+        Some(DexValue::Int(value)) => insert_units(call, value.to_string().encode_utf16()),
+        _ => Ok(None),
+    }
+}
+
+fn sb_insert_long(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2) {
+        Some(DexValue::Long(value)) => insert_units(call, value.to_string().encode_utf16()),
+        _ => Ok(None),
+    }
+}
+
+fn sb_insert_float(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2).and_then(java_primitives::read_float_argument) {
+        Some(value) => insert_units(call, java_float_to_string(value).encode_utf16()),
+        None => Ok(None),
+    }
+}
+
+fn sb_insert_double(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(2) {
+        Some(DexValue::Long(bits)) => {
+            let text = java_double_to_string(f64::from_bits(*bits as u64));
+            insert_units(call, text.encode_utf16())
+        }
+        _ => Ok(None),
+    }
+}
+
+// cite: libcore AbstractStringBuilder.java#delete, checkRangeSIOOBE
+fn sb_delete(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([receiver, DexValue::Int(start), DexValue::Int(end)]) = call.args() else {
+        return Ok(None);
+    };
+    builder_result(edit_string_builder(call, receiver, |units| {
+        let length = units.len();
+        let end = (*end).min(length as i32);
+        if *start < 0 || *start > end {
+            return Err(format!("start {start}, end {end}, length {length}"));
+        }
+        units.drain(*start as usize..end as usize);
+        Ok(())
+    }))
+}
+
+// cite: libcore String.java#indexOf, lastIndexOf
+fn builder_and_needle(call: &FrameworkCall<'_>) -> Option<(Vec<u16>, Vec<u16>)> {
+    let units = |index| {
+        let text = call.char_sequence_text(call.arg(index)?)?;
+        Some(text.encode_utf16().collect::<Vec<u16>>())
+    };
+    units(0).zip(units(1))
+}
+
+fn sb_index_of(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some((units, needle)) = builder_and_needle(call) else {
+        return Ok(None);
+    };
+    let from = match call.arg(2) {
+        Some(DexValue::Int(from)) => (*from).max(0) as usize,
+        _ => 0,
+    };
+    let last = units.len().checked_sub(needle.len());
+    let found = last.and_then(|last| {
+        let from = from.min(units.len());
+        (from..=last).find(|&start| units[start..].starts_with(&needle))
+    });
+    Ok(Some(DexExecutionResult::Int(
+        found.map_or(-1, |start| start as i32),
+    )))
+}
+
+fn sb_last_index_of(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some((units, needle)) = builder_and_needle(call) else {
+        return Ok(None);
+    };
+    let from = match call.arg(2) {
+        Some(DexValue::Int(from)) => usize::try_from(*from).ok(),
+        _ => Some(units.len()),
+    };
+    let last = units.len().checked_sub(needle.len());
+    let found = from.zip(last).and_then(|(from, last)| {
+        (0..=from.min(last))
+            .rev()
+            .find(|&start| units[start..].starts_with(&needle))
+    });
+    Ok(Some(DexExecutionResult::Int(
+        found.map_or(-1, |start| start as i32),
+    )))
+}
+
+fn sb_compare_to(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some((left, right)) = builder_and_needle(call) else {
+        return Ok(None);
+    };
+    let difference = left.iter().zip(&right).find(|(left, right)| left != right);
+    Ok(Some(DexExecutionResult::Int(match difference {
+        Some((left, right)) => i32::from(*left) - i32::from(*right),
+        None => left.len() as i32 - right.len() as i32,
+    })))
+}
+
+// cite: libcore String.java#chars, codePoints
+fn int_stream(call: &FrameworkCall<'_>, values: Vec<DexValue>) -> HandlerResult {
+    const INT_STREAM: &str = "Ljava/util/stream/IntStream;";
+    let values = [call.alloc_filled_array("[I", values)];
+    let (vm, depth) = (call.vm(), call.depth());
+    vm.call_java_static(INT_STREAM, "of", &["[I"], INT_STREAM, &values, depth)
+        .map(|stream| Some(DexExecutionResult::Value(stream)))
+}
+
+fn char_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(text) = call.arg(0).and_then(|text| call.char_sequence_text(text)) else {
+        return Ok(None);
+    };
+    let units = text.encode_utf16().map(|unit| DexValue::Int(unit.into()));
+    int_stream(call, units.collect())
+}
+
+fn code_point_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(text) = call.arg(0).and_then(|text| call.char_sequence_text(text)) else {
+        return Ok(None);
+    };
+    let points = text
+        .chars()
+        .map(|character| DexValue::Int(character as i32));
+    int_stream(call, points.collect())
+}
+
+// cite: libcore String.java#lines
+fn string_lines(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const STREAM: &str = "Ljava/util/stream/Stream;";
+    let Some(text) = call.arg(0).and_then(|text| call.vm().string_text(text)) else {
+        return Ok(None);
+    };
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines = text.lines().map(|line| DexValue::String(line.into()));
+    let lines = [call.alloc_filled_array("[Ljava/lang/String;", lines.collect())];
+    let (vm, depth) = (call.vm(), call.depth());
+    let types = ["[Ljava/lang/Object;"];
+    vm.call_java_static(
+        "Ljava/util/Arrays;",
+        "stream",
+        &types,
+        STREAM,
+        &lines,
+        depth,
+    )
+    .map(|stream| Some(DexExecutionResult::Value(stream)))
+}
+
+// cite: libcore String.java#strip, stripLeading, stripTrailing, isBlank
+fn stripped(
+    call: &FrameworkCall<'_>,
+    strip: impl Fn(&str, fn(char) -> bool) -> String,
+) -> Option<String> {
+    let text = call.vm().string_text(call.arg(0)?)?;
+    Some(strip(&text, |character| {
+        character::is_whitespace(character as i32)
+    }))
+}
+
+fn string_is_blank(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let rest = stripped(call, |text, is_blank| {
+        text.trim_start_matches(is_blank).to_owned()
+    });
+    Ok(rest.map(|rest| DexExecutionResult::Int(rest.is_empty().into())))
+}
+
+// cite: libcore String.java#join
+fn string_join_array(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([delimiter, items]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(delimiter), Some(items)) = (
+        call.char_sequence_text(delimiter),
+        call.vm().array_to_vec(items),
+    ) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let depth = call.depth() + 1;
+    let texts: Result<Vec<String>> = items
+        .iter()
+        .map(|item| call.vm().string_value_of_object(item, depth))
+        .collect();
+    Ok(Some(string_result(texts?.join(&delimiter))))
+}
+
+// cite: libcore String.java#valueOf, copyValueOf
+fn string_value_of_chars(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(array) = call.arg(0) else {
+        return Ok(None);
+    };
+    let Some(length) = call.vm().array_length(array) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let text = call
+        .vm()
+        .char_array_string(array, DexValue::Int(0), DexValue::Int(length));
+    Ok(text.map(string_result))
+}
+
+// cite: libcore String.java#replaceFirst
+fn string_replace_first(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const STRING: &str = "Ljava/lang/String;";
+    const PATTERN: &str = "Ljava/util/regex/Pattern;";
+    const MATCHER: &str = "Ljava/util/regex/Matcher;";
+    let Some([text, pattern, replacement]) = call.args() else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let pattern = std::slice::from_ref(pattern);
+    let pattern = vm.call_java_static(PATTERN, "compile", &[STRING], PATTERN, pattern, depth)?;
+    let types = ["Ljava/lang/CharSequence;"];
+    let text = std::slice::from_ref(text);
+    let matcher = vm.call_java_method(&pattern, "matcher", &types, MATCHER, text, depth)?;
+    let replacement = std::slice::from_ref(replacement);
+    let replaced = export!(vm.try_java_method(
+        &matcher,
+        "replaceFirst",
+        &[STRING],
+        STRING,
+        replacement,
+        depth
+    ));
+    Ok(Some(DexExecutionResult::Value(replaced)))
+}
+
+// cite: libcore String.java#String
+fn string_init_copy(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    match call.arg(1) {
+        Some(DexValue::Null) => Ok(Some(null_pointer_error(call))),
+        Some(text) => Ok(call.char_sequence_text(text).map(string_result)),
+        None => Ok(None),
+    }
+}
+
+fn string_init_code_points(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([_, points, DexValue::Int(offset), DexValue::Int(count)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(points) = call.vm().array_to_vec(points) else {
+        return Ok(Some(null_pointer_error(call)));
+    };
+    let range = *offset as usize..(*offset + *count) as usize;
+    let Some(points) = points.get(range.clone()).filter(|_| *offset >= 0) else {
+        let message = format!("offset {offset}, count {count}, length {}", points.len());
+        return Ok(Some(string_index_error(call, &message)));
+    };
+    let mut text = String::new();
+    for point in points {
+        let DexValue::Int(point) = point else {
+            return Ok(None);
+        };
+        match char::from_u32(*point as u32) {
+            Some(character) => text.push(character),
+            None => {
+                let class = "Ljava/lang/IllegalArgumentException;";
+                return Ok(Some(throw(call, class, &point.to_string())));
+            }
+        }
+    }
+    Ok(Some(string_result(text)))
 }
 
 // cite: libcore AbstractStringBuilder.java#replace, checkRangeSIOOBE
@@ -2002,16 +2225,6 @@ fn sb_append_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     Ok(call
         .vm()
         .append_string_builder_boolean(invocation)
-        .map(DexExecutionResult::Value))
-}
-
-fn sb_insert_char(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .insert_string_builder_char(invocation)
         .map(DexExecutionResult::Value))
 }
 

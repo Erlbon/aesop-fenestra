@@ -88,6 +88,7 @@ pub(crate) struct RegexMatcherState {
     pub(crate) last_groups: Vec<Option<RegexMatchRange>>,
     pub(crate) last_search: Option<(usize, RegexSearch)>,
     pub(crate) next_search: Option<usize>,
+    pub(crate) append_position: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

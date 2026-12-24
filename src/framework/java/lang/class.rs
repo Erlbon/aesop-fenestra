@@ -9,8 +9,8 @@ use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::java::lang::reflect_impl as reflection;
 use crate::framework::java::lang::reflect_impl::{APP_CLASS_LOADER, BOOT_CLASS_LOADER};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, FrameworkRegistry, MethodSpec,
-    ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, FrameworkRegistry,
+    MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
 // cite: libcore Class.java#Class
@@ -364,6 +364,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: class_loader_get_resource,
             },
             MethodSpec {
+                name: "getResources",
+                proto: "(Ljava/lang/String;)Ljava/util/Enumeration;",
+                handler: class_loader_get_resources,
+            },
+            MethodSpec {
                 name: "getResourceAsStream",
                 proto: "(Ljava/lang/String;)Ljava/io/InputStream;",
                 handler: class_loader_get_resource_as_stream,
@@ -401,13 +406,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "getName",
-            proto: "()Ljava/lang/String;",
-            handler: package_get_name,
-        }],
+        methods: methods![
+            "getName" "()Ljava/lang/String;" => package_get_name,
+            // cite: libcore Package.java#getSpecificationTitle, getSpecificationVersion, getSpecificationVendor, getImplementationTitle, getImplementationVersion, getImplementationVendor
+            "getSpecificationTitle" "()Ljava/lang/String;" => return_null,
+            "getSpecificationVersion" "()Ljava/lang/String;" => return_null,
+            "getSpecificationVendor" "()Ljava/lang/String;" => return_null,
+            "getImplementationTitle" "()Ljava/lang/String;" => return_null,
+            "getImplementationVersion" "()Ljava/lang/String;" => return_null,
+            "getImplementationVendor" "()Ljava/lang/String;" => return_null,
+        ],
     },
 ];
+
+fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
@@ -595,6 +609,30 @@ fn class_loader_get_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
         return Ok(None);
     };
     resource_url(call, loader, name)
+}
+
+// cite: libcore ClassLoader.java#getResources
+fn class_loader_get_resources(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const COLLECTIONS: &str = "Ljava/util/Collections;";
+    const ENUMERATION: &str = "Ljava/util/Enumeration;";
+    let Some([loader, name]) = call.args() else {
+        return Ok(None);
+    };
+    match resource_url(call, loader, name)? {
+        Some(DexExecutionResult::Value(DexValue::Null)) => {
+            let (vm, depth) = (call.vm(), call.depth());
+            vm.call_java_static(
+                COLLECTIONS,
+                "emptyEnumeration",
+                &[],
+                ENUMERATION,
+                &[],
+                depth,
+            )
+            .map(|none| Some(DexExecutionResult::Value(none)))
+        }
+        thrown_or_missing => Ok(thrown_or_missing),
+    }
 }
 
 // cite: libcore ClassLoader.java#getResourceAsStream

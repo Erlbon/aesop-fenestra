@@ -2113,38 +2113,6 @@ impl dyn FrameworkVm + '_ {
         Ok(apk.read_required_file(&resource.path)?.to_vec())
     }
 
-    pub(crate) fn xml_new_pull_parser(&self) -> DexValue {
-        let id = self.alloc_object_id();
-        let reference = DexValue::Reference(std::rc::Rc::from(format!(
-            "Lorg/xmlpull/v1/XmlPullParser;:parser/{id}"
-        )));
-        self.framework().resources.borrow_mut().xml_parsers.insert(
-            map_identity_key(&reference),
-            XmlParserState {
-                resource_id: 0,
-                events: Vec::new(),
-                position: XmlParserPosition::StartDocument,
-                closed: false,
-            },
-        );
-        reference
-    }
-
-    pub(crate) fn xml_pull_parser_set_input(&self, parser: &DexValue, bytes: &[u8]) -> Option<()> {
-        let parser_key = map_identity_key(parser);
-        let events = binary_xml::parse_plain_xml(bytes).ok()?;
-        self.framework().resources.borrow_mut().xml_parsers.insert(
-            parser_key,
-            XmlParserState {
-                resource_id: 0,
-                events,
-                position: XmlParserPosition::StartDocument,
-                closed: false,
-            },
-        );
-        Some(())
-    }
-
     pub(crate) fn record_menu_inflate(&self, invocation: &DexInvocation) -> Result<()> {
         if invocation.arguments.len() != 3 {
             return Err(FenestraError::new(format!(

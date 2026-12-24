@@ -12,12 +12,14 @@ use crate::error::Result;
 use crate::framework::helpers::{utf16_units_before_byte, utf16_units_to_byte_index};
 use crate::framework::java::net::errors;
 use crate::framework::java::text::impls::{cached_regex, regex_replacement};
+use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::state::{RegexMatchRange, RegexMatcherState, RegexPatternState, RegexSearch};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
-    ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, HandlerResult, MethodSpec, ACC_ABSTRACT, ACC_FINAL,
+    ACC_INTERFACE, ACC_PUBLIC,
 };
 
+const MATCHER: &str = "Ljava/util/regex/Matcher;";
 const IMMUTABLE_MATCH_RESULT: &str = "Ljava/util/regex/Matcher$ImmutableMatchResult;";
 const INDEX_OUT_OF_BOUNDS_EXCEPTION: &str = "Ljava/lang/IndexOutOfBoundsException;";
 
@@ -234,6 +236,37 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",
                 handler: matcher_replace_all,
             },
+            // cite: libcore Matcher.java#appendReplacement, appendTail, replaceFirst, quoteReplacement
+            MethodSpec {
+                name: "appendReplacement",
+                proto: "(Ljava/lang/StringBuffer;Ljava/lang/String;)Ljava/util/regex/Matcher;",
+                handler: matcher_append_replacement,
+            },
+            MethodSpec {
+                name: "appendReplacement",
+                proto: "(Ljava/lang/StringBuilder;Ljava/lang/String;)Ljava/util/regex/Matcher;",
+                handler: matcher_append_replacement,
+            },
+            MethodSpec {
+                name: "appendTail",
+                proto: "(Ljava/lang/StringBuffer;)Ljava/lang/StringBuffer;",
+                handler: matcher_append_tail,
+            },
+            MethodSpec {
+                name: "appendTail",
+                proto: "(Ljava/lang/StringBuilder;)Ljava/lang/StringBuilder;",
+                handler: matcher_append_tail,
+            },
+            MethodSpec {
+                name: "replaceFirst",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: matcher_replace_first,
+            },
+            MethodSpec {
+                name: "quoteReplacement",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: matcher_quote_replacement,
+            },
             // cite: libcore Matcher.java#reset, groupCount, regionStart, regionEnd, hasTransparentBounds, hasAnchoringBounds
             MethodSpec {
                 name: "reset",
@@ -367,6 +400,7 @@ fn pattern_matcher(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
             last_groups: Vec::new(),
             last_search: None,
             next_search: Some(0),
+            append_position: 0,
         },
     );
     Ok(Some(DexExecutionResult::Value(matcher)))
@@ -662,6 +696,7 @@ fn matcher_find_from(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
             return Some(None);
         };
         state.region = (0, state.input.len());
+        state.append_position = 0;
         state.restart();
         state.search(start, RegexSearch::Find).map(Some)
     });
@@ -727,6 +762,7 @@ fn matcher_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     Ok(change_matcher(call, |state| {
         state.region = (0, input.len());
         state.input = Rc::from(input);
+        state.append_position = 0;
         state.restart();
     }))
 }
@@ -734,6 +770,7 @@ fn matcher_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
 fn matcher_reset_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(change_matcher(call, |state| {
         state.region = (0, state.input.len());
+        state.append_position = 0;
         state.restart();
     }))
 }
@@ -954,4 +991,160 @@ fn matcher_replace_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(replaced
         .flatten()
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn matcher_answer(call: &FrameworkCall<'_>, name: &str) -> Result<GuestFlow<i32>> {
+    let (vm, depth) = (call.vm(), call.depth());
+    let Some(matcher) = call.arg(0) else {
+        return Ok(Ok(0));
+    };
+    Ok(Ok(
+        match guest!(vm.try_java_method(matcher, name, &[], "I", &[], depth)) {
+            DexValue::Int(answer) => answer,
+            _ => 0,
+        },
+    ))
+}
+
+// cite: libcore Matcher.java#appendEvaluated, group
+fn evaluated_replacement(
+    call: &FrameworkCall<'_>,
+    matcher: &DexValue,
+    replacement: &str,
+) -> Result<GuestFlow<String>> {
+    let (vm, depth) = (call.vm(), call.depth());
+    let wrong = |message: &str| {
+        Ok(Err(errors::throw(
+            call,
+            errors::ILLEGAL_ARGUMENT_EXCEPTION,
+            message,
+        )))
+    };
+    let group_count = guest!(matcher_answer(call, "groupCount"));
+    let mut result = String::new();
+    let mut characters = replacement.chars().peekable();
+    while let Some(character) = characters.next() {
+        let (types, group) = match character {
+            '\\' => {
+                let Some(literal) = characters.next() else {
+                    return wrong("character to be escaped is missing");
+                };
+                result.push(literal);
+                continue;
+            }
+            '$' if characters.next_if_eq(&'{').is_some() => {
+                let name: String =
+                    std::iter::from_fn(|| characters.next_if(char::is_ascii_alphanumeric))
+                        .collect();
+                if name.is_empty() || characters.next() != Some('}') {
+                    return wrong("named capturing group is missing trailing '}'");
+                }
+                (["Ljava/lang/String;"], DexValue::String(name.into()))
+            }
+            '$' => {
+                let Some(mut group) = characters.next().and_then(|digit| digit.to_digit(10)) else {
+                    return wrong("Illegal group reference");
+                };
+                while let Some(longer) = characters
+                    .peek()
+                    .and_then(|digit| digit.to_digit(10))
+                    .map(|digit| group * 10 + digit)
+                    .filter(|longer| *longer <= group_count as u32)
+                {
+                    group = longer;
+                    characters.next();
+                }
+                (["I"], DexValue::Int(group as i32))
+            }
+            literal => {
+                result.push(literal);
+                continue;
+            }
+        };
+        let text = "Ljava/lang/String;";
+        let found = guest!(vm.try_java_method(matcher, "group", &types, text, &[group], depth));
+        result.push_str(&vm.string_text(&found).unwrap_or_default());
+    }
+    Ok(Ok(result))
+}
+
+// cite: libcore Matcher.java#appendReplacement, appendTail
+fn unappended_input(
+    call: &FrameworkCall<'_>,
+    matcher: &DexValue,
+    until: Option<i32>,
+    next: Option<i32>,
+) -> Option<String> {
+    let mut state = call.text_mut();
+    let matcher = state
+        .regex_matchers
+        .get_mut(&call.value_identity_key(matcher))?;
+    let input: Vec<u16> = matcher.input.encode_utf16().collect();
+    let until = until.map_or(input.len(), |until| until as usize);
+    let text = String::from_utf16_lossy(input.get(matcher.append_position..until)?);
+    if let Some(next) = next {
+        matcher.append_position = next as usize;
+    }
+    Some(text)
+}
+
+fn matcher_append_replacement(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([matcher, builder, replacement]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(replacement) = call.vm().string_text(replacement) else {
+        return Ok(None);
+    };
+    let start = export!(matcher_answer(call, "start"));
+    let end = export!(matcher_answer(call, "end"));
+    let replacement = export!(evaluated_replacement(call, matcher, &replacement));
+    let Some(before) = unappended_input(call, matcher, Some(start), Some(end)) else {
+        return Ok(None);
+    };
+    let appended = call
+        .vm()
+        .append_string_builder_text(builder.clone(), &(before + &replacement));
+    Ok(appended.map(|_| DexExecutionResult::Value(matcher.clone())))
+}
+
+fn matcher_append_tail(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([matcher, builder]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(unappended_input(call, matcher, None, None)
+        .and_then(|rest| call.vm().append_string_builder_text(builder.clone(), &rest))
+        .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Matcher.java#replaceFirst
+fn matcher_replace_first(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([matcher, replacement]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(replacement) = call.vm().string_text(replacement) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    vm.call_java_method(matcher, "reset", &[], MATCHER, &[], depth)?;
+    let mut result = String::new();
+    if vm.call_java_method(matcher, "find", &[], "Z", &[], depth)? != DexValue::Int(0) {
+        let start = export!(matcher_answer(call, "start"));
+        let end = export!(matcher_answer(call, "end"));
+        let replacement = export!(evaluated_replacement(call, matcher, &replacement));
+        let Some(before) = unappended_input(call, matcher, Some(start), Some(end)) else {
+            return Ok(None);
+        };
+        result = before + &replacement;
+    }
+    Ok(unappended_input(call, matcher, None, None)
+        .map(|rest| DexExecutionResult::Value(DexValue::String((result + &rest).into()))))
+}
+
+// cite: libcore Matcher.java#quoteReplacement
+fn matcher_quote_replacement(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let text = call.arg(0).and_then(|text| call.vm().string_text(text));
+    Ok(text.map(|text| {
+        let quoted = text.replace('\\', "\\\\").replace('$', "\\$");
+        DexExecutionResult::Value(DexValue::String(quoted.into()))
+    }))
 }

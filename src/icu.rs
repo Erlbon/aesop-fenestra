@@ -105,6 +105,11 @@ icu_functions! {
     uloc_getISOCountries: fn() -> *const *const c_char;
     uloc_getISO3Language: fn(*const c_char) -> *const c_char;
     uloc_getISO3Country: fn(*const c_char) -> *const c_char;
+    u_charType: fn(i32) -> i8;
+    u_charDirection: fn(i32) -> i32;
+    u_getNumericValue: fn(i32) -> f64;
+    u_isMirrored: fn(i32) -> i8;
+    u_totitle: fn(i32) -> i32;
     u_getVersion: fn(*mut u8);
     u_getUnicodeVersion: fn(*mut u8);
     ulocdata_getCLDRVersion: fn(*mut u8, *mut Status);
@@ -478,6 +483,26 @@ pub(crate) fn add_likely_subtags(locale: &str) -> Option<String> {
         )
     };
     (status <= 0).then(|| String::from_utf8_lossy(&buffer[..length as usize]).into_owned())
+}
+
+pub(crate) fn char_type(code_point: i32) -> Option<i32> {
+    functions().map(|functions| unsafe { (functions.u_charType)(code_point) }.into())
+}
+
+pub(crate) fn char_direction(code_point: i32) -> Option<i32> {
+    functions().map(|functions| unsafe { (functions.u_charDirection)(code_point) })
+}
+
+pub(crate) fn numeric_value(code_point: i32) -> Option<f64> {
+    functions().map(|functions| unsafe { (functions.u_getNumericValue)(code_point) })
+}
+
+pub(crate) fn is_mirrored(code_point: i32) -> Option<i32> {
+    functions().map(|functions| unsafe { (functions.u_isMirrored)(code_point) }.into())
+}
+
+pub(crate) fn title_case(code_point: i32) -> Option<i32> {
+    functions().map(|functions| unsafe { (functions.u_totitle)(code_point) })
 }
 
 pub(crate) fn legacy_type(keyword: &str, value: &str) -> Option<String> {

@@ -274,27 +274,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getEventType",
                 proto: "()I",
-                handler: crate::framework::org::xmlpull::get_event_type,
+                handler: xml_parser_get_event_type,
             },
             MethodSpec {
                 name: "next",
                 proto: "()I",
-                handler: crate::framework::org::xmlpull::next,
+                handler: xml_parser_next,
             },
             MethodSpec {
                 name: "getName",
                 proto: "()Ljava/lang/String;",
-                handler: crate::framework::org::xmlpull::get_name,
+                handler: xml_parser_get_name,
             },
             MethodSpec {
                 name: "getDepth",
                 proto: "()I",
-                handler: crate::framework::org::xmlpull::get_depth,
+                handler: xml_parser_get_depth,
             },
             MethodSpec {
                 name: "getAttributeValue",
                 proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                handler: crate::framework::org::xmlpull::get_attribute_value,
+                handler: xml_parser_get_attribute_value,
             },
         ],
     },
@@ -702,4 +702,56 @@ fn xml_parser_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         .vm()
         .xml_resource_parser_close(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn xml_parser_get_event_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .xml_pull_parser_event_type(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn xml_parser_next(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .xml_pull_parser_next(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn xml_parser_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .xml_pull_parser_name(invocation)
+        .map(DexExecutionResult::Value))
+}
+
+fn xml_parser_get_depth(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .xml_pull_parser_depth(invocation)
+        .map(DexExecutionResult::Int))
+}
+
+fn xml_parser_get_attribute_value(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .xml_pull_parser_attribute_value(invocation)
+        .map(DexExecutionResult::Value))
 }
