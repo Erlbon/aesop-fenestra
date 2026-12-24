@@ -4,8 +4,8 @@ Aesop Fenestra runs the plain Java of an app (`java.lang`, `java.util`, `java.io
 
 - **Source of the library:** Android's `libcore` at tag `android-14.0.0_r11` (AOSP, `platform/libcore`), with our changes. All of it is in `src/`.
 - **What the engine uses:** `classes.dex`. The engine builds it in with `include_bytes!` (`src/java_library.rs`). There is no separate file beside the program and no environment variable.
-- **`classes.txt`:** the 2,371 classes that go into `classes.dex`, one per line. D8 adds 425 helper classes of its own (`D8$$SyntheticClass`), so the file holds 2,796 classes.
-- **`src/`:** 1,752 Java files, one per class, in the folders of their packages. 1,078 of them are the source of the classes in `classes.txt`. The other 674 are only read by the compiler to know the types the first ones use; their classes do not go into the file.
+- **`classes.txt`:** the 2,372 classes that go into `classes.dex`, one per line. D8 adds 425 helper classes of its own (`D8$$SyntheticClass`), so the file holds 2,797 classes.
+- **`src/`:** 1,752 Java files, one per class, in the folders of their packages. 1,079 of them are the source of the classes in `classes.txt`. The other 673 are only read by the compiler to know the types the first ones use; their classes do not go into the file.
 
 ## How to build `classes.dex`
 

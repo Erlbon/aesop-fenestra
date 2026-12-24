@@ -2039,6 +2039,7 @@ libcore/icu/TimeZoneNames
 libcore/internal/StringPool
 libcore/io/IoTracker$Mode
 libcore/io/IoTracker
+libcore/io/Memory
 libcore/net/NetworkSecurityPolicy$DefaultNetworkSecurityPolicy
 libcore/net/NetworkSecurityPolicy
 libcore/net/http/HttpDate$1
@@ -2366,7 +2367,6 @@ sun/util/logging/PlatformLogger$JavaLoggerProxy
 sun/util/logging/PlatformLogger$Level
 sun/util/logging/PlatformLogger$LoggerProxy
 sun/util/logging/PlatformLogger
-
 android/icu/text/CollationElementIterator
 android/icu/text/CollationKey
 android/icu/text/Collator

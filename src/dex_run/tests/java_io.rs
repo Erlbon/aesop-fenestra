@@ -1728,7 +1728,15 @@ fn corner(name: &str) -> String {
     .expect("guest filesystem program should initialize");
     fs::create_dir_all(fixture.private.join("files")).expect("files directory should exist");
     let folder = [string_value("/data/user/0/com.example/files")];
-    let needs_folder = !["objects", "record", "dictionary", "checksum", "patterns"].contains(&name);
+    let needs_folder = ![
+        "memory",
+        "objects",
+        "record",
+        "dictionary",
+        "checksum",
+        "patterns",
+    ]
+    .contains(&name);
     let (parameters, arguments): (&[&str], &[DexValue]) = if needs_folder {
         (&[STRING], &folder)
     } else {
@@ -1750,6 +1758,16 @@ fn corner(name: &str) -> String {
 #[test]
 fn ordinary_objects_are_written_to_a_stream_and_read_back() {
     assert_eq!(corner("objects"), "5 lamp read 3 true 2 true text 12 2");
+}
+
+// cite: libcore Memory.java#peekLong
+#[test]
+fn raw_memory_functions_are_there_and_say_that_they_cannot_work() {
+    assert_eq!(
+        corner("memory"),
+        "peekLong java.lang.UnsupportedOperationException: libcore.io.Memory.peekLongNative: \
+         no raw memory addresses in this engine"
+    );
 }
 
 // cite: libcore ObjectInputStream.java#readRecord

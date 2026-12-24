@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousFileChannel;
 import java.nio.channels.CompletionHandler;
@@ -97,6 +99,15 @@ public final class LibraryCorners {
                 + " " + Point.class.getRecordComponents()[4].getAccessor().getName()
                 + " " + LibraryCorners.class.getDeclaredMethod("sum", long.class, int.class, double.class)
                         .invoke(null, 5L, 2, 1.5);
+    }
+
+    static String memory() throws Exception {
+        Method peek = Class.forName("libcore.io.Memory").getMethod("peekLong", long.class, boolean.class);
+        try {
+            return "read " + peek.invoke(null, 4096L, false);
+        } catch (InvocationTargetException error) {
+            return peek.getName() + " " + error.getCause();
+        }
     }
 
     static String dictionary() throws Exception {
