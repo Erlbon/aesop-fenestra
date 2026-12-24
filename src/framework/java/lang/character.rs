@@ -82,6 +82,16 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         proto: "(C)Z",
         handler: character_is_space_char,
     },
+    MethodSpec {
+        name: "isISOControl",
+        proto: "(C)Z",
+        handler: character_is_iso_control,
+    },
+    MethodSpec {
+        name: "isISOControl",
+        proto: "(I)Z",
+        handler: character_is_iso_control,
+    },
 ];
 
 const BOXED_PREFIX: &str = "Ljava/lang/Character;:";
@@ -129,6 +139,15 @@ fn character_is_letter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let is_letter = scalar_value(code_point)
         .is_some_and(|character| matches_category(letter_regex(), character));
     Ok(Some(DexExecutionResult::Int(i32::from(is_letter))))
+}
+
+// cite: libcore Character.java#isISOControl
+fn character_is_iso_control(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(code_point) = single_int_argument(call) else {
+        return Ok(None);
+    };
+    let is_control = matches!(code_point, 0..=0x1f | 0x7f..=0x9f);
+    Ok(Some(DexExecutionResult::Int(i32::from(is_control))))
 }
 
 // cite: libcore Character.java#isDigit
