@@ -5119,9 +5119,10 @@ impl DexProgram {
         // cite: art interpreter_common.h#DoCall
         if let Some(found) = &mut resolved {
             let registry = crate::framework::FrameworkRegistry::global();
-            if registry
-                .method(&method.class_descriptor, &method.name, &proto_descriptor)
-                .is_some()
+            if self.is_library_class(&method.class_descriptor)
+                && registry
+                    .method(&method.class_descriptor, &method.name, &proto_descriptor)
+                    .is_some()
             {
                 found.encoded_method.code_offset = 0;
             }
