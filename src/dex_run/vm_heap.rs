@@ -4,13 +4,17 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexObjectRef, DexValue, ObjectClassView};
 
+use crate::collection_check::{assert_not_collected, record_collected};
+use crate::dex_interpreter::numbers_in_interned_text;
 use crate::framework::helpers::map_identity_key;
+use crate::framework::reachability::{numbers_in_text, Holds, Marks, Pass};
 
 pub(crate) use crate::vm_abi::{
-    JitArrayHeader, JitFieldCacheSlot, JitHeapView, JitInvokeCacheSlot, JitInvokeCacheTarget,
-    JitObjectHeader, ARRAY_KIND_INT, ARRAY_KIND_LONG, ARRAY_KIND_OBJECT, DIRECT_INVOKE_MAX_ARGS,
-    INVOKE_CACHE_DIRECT, INVOKE_CACHE_EMPTY, INVOKE_CACHE_FAST_BUILTIN, INVOKE_CACHE_NOOP_VOID,
-    INVOKE_CACHE_NULL_ASSERT,
+    object_generation, object_number, object_slot, JitArrayHeader, JitFieldCacheSlot, JitHeapView,
+    JitInvokeCacheSlot, JitInvokeCacheTarget, JitObjectHeader, ARRAY_KIND_INT, ARRAY_KIND_LONG,
+    ARRAY_KIND_OBJECT, DIRECT_INVOKE_MAX_ARGS, INVOKE_CACHE_DIRECT, INVOKE_CACHE_EMPTY,
+    INVOKE_CACHE_FAST_BUILTIN, INVOKE_CACHE_NOOP_VOID, INVOKE_CACHE_NULL_ASSERT,
+    VACANT_SLOT_GENERATION,
 };
 
 pub(in crate::dex_run) const FIELD_TAG_UNSET: u8 = 0;
@@ -24,6 +28,45 @@ pub(in crate::dex_run) const FIELD_TAG_OBJECT: u8 = 7;
 pub(in crate::dex_run) const FIELD_TAG_BOXED_OBJECT: u8 = 8;
 pub(in crate::dex_run) const FIELD_TAG_BOXED_STRING: u8 = 9;
 pub(in crate::dex_run) const FIELD_TAG_BOXED_REFERENCE: u8 = 10;
+
+pub(in crate::dex_run) const OBJECT_BYTES: usize = size_of::<Option<ObjectData>>()
+    + size_of::<u32>()
+    + size_of::<JitObjectHeader>()
+    + size_of::<Option<Rc<str>>>()
+    + size_of::<Option<RuntimeArray>>()
+    + size_of::<JitArrayHeader>();
+const FIELD_BYTES: usize = size_of::<u8>() + size_of::<u64>();
+
+fn held_in_slots(tags: &[u8], words: &[u64], boxed: &[Option<Rc<str>>], numbers: &mut Vec<u64>) {
+    for (index, tag) in tags.iter().enumerate() {
+        match *tag {
+            FIELD_TAG_OBJECT | FIELD_TAG_BOXED_OBJECT => numbers.push(words[index]),
+            FIELD_TAG_STRING | FIELD_TAG_REFERENCE => {
+                numbers_in_interned_text(words[index], numbers);
+            }
+            FIELD_TAG_BOXED_STRING | FIELD_TAG_BOXED_REFERENCE => {
+                if let Some(Some(text)) = boxed.get(index) {
+                    numbers_in_text(text, numbers);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Holds for RuntimeArray {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Int(_) | Self::Long(_) => {}
+            Self::Object {
+                tags,
+                words,
+                boxed,
+                object_classes: _,
+            } => held_in_slots(tags, words, boxed, numbers),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum RuntimeArray {
@@ -815,10 +858,25 @@ impl ArrayStore {
         self.allocated_bytes
     }
 
+    pub(in crate::dex_run) fn held_by(&self, number: u64, numbers: &mut Vec<u64>) {
+        if let Some(Some(array)) = self.objects.get(object_slot(number)) {
+            array.held(numbers);
+        }
+    }
+
+    pub(in crate::dex_run) fn visit(&mut self, pass: &mut Pass<'_>) {
+        pass.owned(&mut self.references);
+    }
+
+    pub(in crate::dex_run) fn release_slot(&mut self, slot: usize) {
+        if let Some(array) = self.objects.get_mut(slot).and_then(Option::take) {
+            self.allocated_bytes -= array.byte_len();
+            self.headers[slot] = JitArrayHeader::default();
+        }
+    }
+
     pub(in crate::dex_run) fn insert_object(&mut self, id: u64, mut array: RuntimeArray) {
-        let Ok(index) = usize::try_from(id) else {
-            return;
-        };
+        let index = object_slot(id);
         array.attach_object_classes(self.object_class_view);
         let mut grew = false;
         if index >= self.objects.len() {
@@ -863,13 +921,16 @@ impl ArrayStore {
 
     #[inline]
     pub(in crate::dex_run) fn get_by_id(&self, id: u64) -> Option<&RuntimeArray> {
-        let index = usize::try_from(id).ok()?;
-        self.objects.get(index)?.as_ref()
+        let array = self.objects.get(object_slot(id)).and_then(Option::as_ref);
+        if array.is_none() {
+            assert_not_collected(id);
+        }
+        array
     }
 
     #[inline]
     pub(in crate::dex_run) fn get_by_id_mut(&mut self, id: u64) -> Option<&mut RuntimeArray> {
-        let index = usize::try_from(id).ok()?;
+        let index = object_slot(id);
         self.objects.get_mut(index)?.as_mut()
     }
 
@@ -908,11 +969,12 @@ impl ArrayStore {
 
     pub(in crate::dex_run) fn find_matching_key(
         &self,
+        instance_fields: &InstanceFieldStore,
         mut matches: impl FnMut(&str) -> bool,
     ) -> Option<&RuntimeArray> {
-        for (id, entry) in self.objects.iter().enumerate() {
+        for (slot, entry) in self.objects.iter().enumerate() {
             if let Some(array) = entry {
-                let key = format!("object:{id}");
+                let key = format!("object:{}", instance_fields.object_number_at(slot));
                 if matches(&key) {
                     return Some(array);
                 }
@@ -953,9 +1015,7 @@ impl ArrayStore {
         index: usize,
         value: DexValue,
     ) -> bool {
-        let Ok(slot_idx) = usize::try_from(id) else {
-            return false;
-        };
+        let slot_idx = object_slot(id);
         let Some(Some(array)) = self.objects.get_mut(slot_idx) else {
             return false;
         };
@@ -1046,12 +1106,14 @@ impl ArrayStore {
 #[derive(Debug)]
 pub(crate) struct InstanceFieldStore {
     objects: Vec<Option<ObjectData>>,
+    generations: Vec<u32>,
     headers: Vec<JitObjectHeader>,
     object_classes: Vec<Option<Rc<str>>>,
     object_class_view: *mut ObjectClassView,
     class_indices: crate::fxhash::FxHashMap<String, u32>,
     defined_class_layouts: crate::fxhash::FxHashSet<String>,
     layouts: Vec<FieldLayout>,
+    allocated_bytes: usize,
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     jit_heap_view: *mut JitHeapView,
 }
@@ -1060,12 +1122,14 @@ impl Default for InstanceFieldStore {
     fn default() -> Self {
         Self {
             objects: Vec::new(),
+            generations: Vec::new(),
             headers: Vec::new(),
             object_classes: Vec::new(),
             object_class_view: std::ptr::null_mut(),
             class_indices: crate::fxhash::FxHashMap::default(),
             defined_class_layouts: crate::fxhash::FxHashSet::default(),
             layouts: Vec::new(),
+            allocated_bytes: 0,
             #[cfg(all(feature = "jit", not(target_family = "wasm")))]
             jit_heap_view: std::ptr::null_mut(),
         }
@@ -1098,6 +1162,16 @@ impl FieldLayout {
 struct ObjectData {
     class_descriptor: Option<Rc<str>>,
     storage: FieldStorage,
+}
+
+impl ObjectData {
+    fn byte_len(&self) -> usize {
+        OBJECT_BYTES
+            + match &self.storage {
+                FieldStorage::Slots { words, .. } => words.len() * FIELD_BYTES,
+                FieldStorage::Map(_) => 0,
+            }
+    }
 }
 
 #[derive(Debug)]
@@ -1138,7 +1212,7 @@ fn decode_slot_value(
         )),
         FIELD_TAG_BOXED_REFERENCE => Some(DexValue::Reference(boxed.get(slot)?.as_ref()?.clone())),
         FIELD_TAG_OBJECT => {
-            let class_descriptor = object_classes.get(word as usize)?.as_ref()?.clone();
+            let class_descriptor = object_classes.get(object_slot(word))?.as_ref()?.clone();
             Some(DexValue::Object(DexObjectRef {
                 id: word,
                 class_descriptor,
@@ -1421,6 +1495,10 @@ pub(in crate::dex_run) fn parse_owner(key: &str) -> Option<Result<u64, &str>> {
 }
 
 impl ReferenceFieldStore {
+    pub(in crate::dex_run) fn visit(&mut self, pass: &mut Pass<'_>) {
+        pass.owned(&mut self.fields);
+    }
+
     pub(in crate::dex_run) fn reference_field(
         &self,
         reference: &str,
@@ -1504,8 +1582,93 @@ impl InstanceFieldStore {
         slot
     }
 
+    #[inline]
+    fn occupied_slot(&self, id: u64) -> Option<usize> {
+        let slot = object_slot(id);
+        if *self.generations.get(slot)? == object_generation(id) {
+            Some(slot)
+        } else {
+            assert_not_collected(id);
+            None
+        }
+    }
+
+    #[inline]
     fn object_data(&self, id: u64) -> Option<&ObjectData> {
-        self.objects.get(id as usize)?.as_ref()
+        self.objects.get(self.occupied_slot(id)?)?.as_ref()
+    }
+
+    pub(in crate::dex_run) fn allocated_bytes(&self) -> usize {
+        self.allocated_bytes
+    }
+
+    pub(in crate::dex_run) fn slot_count(&self) -> usize {
+        self.objects.len()
+    }
+
+    pub(in crate::dex_run) fn is_occupied(&self, number: u64) -> bool {
+        let slot = object_slot(number);
+        self.generations.get(slot) == Some(&object_generation(number))
+            && self.objects[slot].is_some()
+    }
+
+    pub(in crate::dex_run) fn object_count(&self) -> usize {
+        self.objects.iter().flatten().count()
+    }
+
+    pub(in crate::dex_run) fn held_by(&self, number: u64, numbers: &mut Vec<u64>) {
+        match self.object_data(number).map(|data| &data.storage) {
+            Some(FieldStorage::Slots {
+                layout: _,
+                tags,
+                words,
+                boxed,
+            }) => held_in_slots(tags, words, boxed, numbers),
+            Some(FieldStorage::Map(fields)) => {
+                fields.values().for_each(|value| value.held(numbers));
+            }
+            None => {}
+        }
+    }
+
+    pub(in crate::dex_run) fn release_unmarked(&mut self, marks: &Marks) -> Vec<u32> {
+        let mut vacated = Vec::new();
+        self.allocated_bytes = 0;
+        for slot in 0..self.objects.len() {
+            let number = self.object_number_at(slot);
+            let Some(data) = &self.objects[slot] else {
+                continue;
+            };
+            if marks.contains(number) {
+                self.allocated_bytes += data.byte_len();
+                continue;
+            }
+            self.objects[slot] = None;
+            let class_descriptor = self.object_classes[slot].take();
+            if crate::collection_check::enabled() {
+                record_collected(number, class_descriptor);
+            }
+            self.generations[slot] = VACANT_SLOT_GENERATION;
+            self.headers[slot] = JitObjectHeader::default();
+            vacated.push(slot as u32);
+        }
+        vacated
+    }
+
+    pub(in crate::dex_run) fn object_number_at(&self, slot: usize) -> u64 {
+        let generation = self.generations.get(slot).copied().unwrap_or(0);
+        object_number(generation, slot as u32)
+    }
+
+    fn grow_to_slot(&mut self, slot: usize) -> bool {
+        if slot < self.objects.len() {
+            return false;
+        }
+        self.objects.resize_with(slot + 1, || None);
+        self.generations.resize(slot + 1, 0);
+        self.headers.resize(slot + 1, JitObjectHeader::default());
+        self.object_classes.resize_with(slot + 1, || None);
+        true
     }
 
     #[inline]
@@ -1601,14 +1764,9 @@ impl InstanceFieldStore {
     ) -> Rc<str> {
         let class_rc = Rc::clone(&self.layouts[layout as usize].class_descriptor);
         let layout_slots = self.layouts[layout as usize].signatures.len();
-        let index = id as usize;
-        let mut grew = false;
-        if self.objects.len() <= index {
-            self.objects.resize_with(index + 1, || None);
-            self.headers.resize(index + 1, JitObjectHeader::default());
-            self.object_classes.resize_with(index + 1, || None);
-            grew = true;
-        }
+        let index = object_slot(id);
+        let grew = self.grow_to_slot(index);
+        self.generations[index] = object_generation(id);
         self.object_classes[index] = Some(Rc::clone(&class_rc));
         match &mut self.objects[index] {
             Some(data) => {
@@ -1636,6 +1794,7 @@ impl InstanceFieldStore {
                 } else {
                     Vec::new()
                 };
+                self.allocated_bytes += OBJECT_BYTES + words.len() * FIELD_BYTES;
                 self.headers[index] = slot_header(layout, &mut tags, &mut words);
                 *slot = Some(ObjectData {
                     class_descriptor: Some(Rc::clone(&class_rc)),
@@ -1731,7 +1890,9 @@ impl InstanceFieldStore {
         slot: u16,
         value: DexValue,
     ) {
-        let index = id as usize;
+        let Some(index) = self.occupied_slot(id) else {
+            return;
+        };
         let Some(Some(data)) = self.objects.get_mut(index) else {
             return;
         };
@@ -1776,7 +1937,9 @@ impl InstanceFieldStore {
         slot: u16,
         value: DexValue,
     ) -> bool {
-        let index = id as usize;
+        let Some(index) = self.occupied_slot(id) else {
+            return false;
+        };
         let Some(Some(data)) = self.objects.get_mut(index) else {
             return false;
         };
@@ -1817,7 +1980,9 @@ impl InstanceFieldStore {
         tag: u8,
         word: u64,
     ) -> bool {
-        let index = id as usize;
+        let Some(index) = self.occupied_slot(id) else {
+            return false;
+        };
         let Some(Some(data)) = self.objects.get_mut(index) else {
             return false;
         };
@@ -1906,13 +2071,10 @@ impl InstanceFieldStore {
         value: DexValue,
         ic: &mut Option<(u32, u16)>,
     ) {
-        let index = id as usize;
-        let mut grew = false;
-        if self.objects.len() <= index {
-            self.objects.resize_with(index + 1, || None);
-            self.headers.resize(index + 1, JitObjectHeader::default());
-            self.object_classes.resize_with(index + 1, || None);
-            grew = true;
+        let index = object_slot(id);
+        let grew = self.grow_to_slot(index);
+        if self.occupied_slot(id).is_none() {
+            return;
         }
         let assigned = match &self.objects[index] {
             Some(ObjectData {
@@ -1993,7 +2155,9 @@ impl InstanceFieldStore {
         slot: u16,
         value: DexValue,
     ) -> bool {
-        let index = id as usize;
+        let Some(index) = self.occupied_slot(id) else {
+            return false;
+        };
         let layout_slots = match self.objects.get(index).and_then(Option::as_ref) {
             Some(ObjectData {
                 storage: FieldStorage::Slots { layout, .. },
@@ -2047,7 +2211,8 @@ impl InstanceFieldStore {
         id: u64,
         field_signature: &str,
     ) -> Option<DexValue> {
-        let data = self.objects.get_mut(id as usize)?.as_mut()?;
+        let index = self.occupied_slot(id)?;
+        let data = self.objects.get_mut(index)?.as_mut()?;
         match &mut data.storage {
             FieldStorage::Slots {
                 layout,
@@ -2069,7 +2234,10 @@ impl InstanceFieldStore {
     }
 
     pub(in crate::dex_run) fn reset_object_fields(&mut self, id: u64) {
-        let Some(Some(data)) = self.objects.get_mut(id as usize) else {
+        let Some(index) = self.occupied_slot(id) else {
+            return;
+        };
+        let Some(Some(data)) = self.objects.get_mut(index) else {
             return;
         };
         match &mut data.storage {
@@ -2093,10 +2261,10 @@ impl InstanceFieldStore {
         self.objects
             .iter()
             .enumerate()
-            .filter_map(move |(id, entry)| {
+            .filter_map(move |(slot, entry)| {
                 let data = entry.as_ref()?;
                 Some((
-                    OwnerRef::Object(id as u64),
+                    OwnerRef::Object(self.object_number_at(slot)),
                     FieldsView::object(data, layouts, object_classes),
                 ))
             })
@@ -2121,7 +2289,7 @@ impl InstanceFieldStore {
         self.objects
             .iter()
             .enumerate()
-            .filter_map(move |(id, entry)| {
+            .filter_map(move |(slot, entry)| {
                 let data = entry.as_ref()?;
                 let matches = match &data.storage {
                     FieldStorage::Slots { layout, .. } => matching_layouts.contains(layout),
@@ -2131,7 +2299,7 @@ impl InstanceFieldStore {
                 };
                 matches.then(|| {
                     (
-                        OwnerRef::Object(id as u64),
+                        OwnerRef::Object(self.object_number_at(slot)),
                         FieldsView::object(data, layouts, object_classes),
                     )
                 })
@@ -2154,6 +2322,13 @@ pub(crate) struct StaticFieldStore {
 }
 
 impl StaticFieldStore {
+    // cite: art class_linker.cc#VisitClassRoots
+    pub(in crate::dex_run) fn visit(&mut self, pass: &mut Pass<'_>) {
+        for class in self.classes.values() {
+            pass.roots(&class.values);
+        }
+    }
+
     pub(in crate::dex_run) fn class_layout_defined(&self, class_descriptor: &str) -> bool {
         self.classes
             .get(class_descriptor)

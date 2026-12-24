@@ -21,8 +21,14 @@ pub(crate) fn normalize_class_name(class_name: &str) -> String {
 
 pub(crate) fn instance_field_owner_key(value: &DexValue) -> Option<String> {
     match value {
-        DexValue::Object(value) => Some(format!("object:{}", value.id)),
-        DexValue::Reference(value) => Some(format!("reference:{value}")),
+        DexValue::Object(value) => {
+            crate::collection_check::assert_not_collected(value.id);
+            Some(format!("object:{}", value.id))
+        }
+        DexValue::Reference(value) => {
+            crate::framework::reachability::assert_names_not_collected(value);
+            Some(format!("reference:{value}"))
+        }
         DexValue::Uninitialized
         | DexValue::Null
         | DexValue::Int(_)
@@ -34,8 +40,14 @@ pub(crate) fn instance_field_owner_key(value: &DexValue) -> Option<String> {
 
 pub(crate) fn map_identity_key(value: &DexValue) -> String {
     match value {
-        DexValue::Object(value) => format!("object:{}", value.id),
-        DexValue::Reference(value) => format!("reference:{value}"),
+        DexValue::Object(value) => {
+            crate::collection_check::assert_not_collected(value.id);
+            format!("object:{}", value.id)
+        }
+        DexValue::Reference(value) => {
+            crate::framework::reachability::assert_names_not_collected(value);
+            format!("reference:{value}")
+        }
         DexValue::Null => "null".to_owned(),
         DexValue::Int(value) => format!("int:{value}"),
         DexValue::Long(value) => format!("long:{value}"),

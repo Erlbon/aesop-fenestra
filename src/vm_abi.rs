@@ -2,6 +2,26 @@ use std::rc::Rc;
 
 pub const DIRECT_CALL_MAX_REGS: u16 = 80;
 
+pub(crate) const OBJECT_SLOT_BITS: u32 = 32;
+pub(crate) const OBJECT_SLOT_MASK: u64 = (1 << OBJECT_SLOT_BITS) - 1;
+pub(crate) const VACANT_SLOT_GENERATION: u32 = u32::MAX;
+pub(crate) const FIRST_NAME_NUMBER: u64 = 5_000_000_000_000_000_000;
+
+#[inline]
+pub(crate) const fn object_slot(id: u64) -> usize {
+    (id & OBJECT_SLOT_MASK) as usize
+}
+
+#[inline]
+pub(crate) const fn object_generation(id: u64) -> u32 {
+    (id >> OBJECT_SLOT_BITS) as u32
+}
+
+#[inline]
+pub(crate) const fn object_number(generation: u32, slot: u32) -> u64 {
+    ((generation as u64) << OBJECT_SLOT_BITS) | slot as u64
+}
+
 pub(crate) const ARRAY_KIND_NONE: u8 = 0;
 pub(crate) const ARRAY_KIND_INT: u8 = 1;
 pub(crate) const ARRAY_KIND_LONG: u8 = 2;

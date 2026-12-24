@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -79,5 +80,33 @@ impl AnimationState {
         Self {
             animators: HashMap::new(),
         }
+    }
+}
+
+impl Holds for AnimatorKind {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Value => {}
+            Self::Set { children } => children.held(numbers),
+            Self::Object {
+                target,
+                property: _,
+            } => target.held(numbers),
+            Self::ViewProperty { view, targets: _ } => view.held(numbers),
+        }
+    }
+}
+
+holds!(AnimatorState {
+    kind, interpolator, listeners, update_listeners, start_action, end_action;
+    values, is_int, colors, start_delay_millis, repeat_count, repeat_mode, start_nanos, running,
+    scheduled, start_notified, fraction,
+});
+
+impl AnimationState {
+    // cite: frameworks-base AnimationHandler.java#mAnimationCallbacks, addAnimationFrameCallback
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self { animators } = self;
+        pass.owned_unless(animators, |animator| animator.running || animator.scheduled);
     }
 }

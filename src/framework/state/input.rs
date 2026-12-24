@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -244,5 +245,77 @@ impl InputState {
         self.captured_window_key = None;
         self.captured_window_origin = (0, 0);
         self.captured_root_view = None;
+    }
+}
+
+holds!(GestureDetectorData {
+    listener, double_tap_listener, context_click_listener, down_event;
+    longpress_enabled, down_x, down_y, last_x, last_y, down_time, in_tap_region,
+    always_in_tap_region, in_long_press, is_double_tapping, last_up_time, last_down_x,
+    last_down_y, velocity_samples,
+});
+holds!(ScaleGestureDetectorData {
+    listener;
+    in_progress, quick_scale_enabled, focus_x, focus_y, curr_span, prev_span, curr_span_x,
+    curr_span_y, prev_span_x, prev_span_y, curr_time, prev_time,
+});
+holds!(KeyDispatcherStateData { down_target; down_key_code, active_long_presses });
+holds!(BaseInputConnectionData {
+    target_view;
+    full_editor, batch_edit_nesting, composing_start, composing_end,
+});
+holds!(ImeState {
+    served_view, active_connection;
+    soft_input_visible, selection_start, selection_end, candidates_start, candidates_end,
+});
+
+impl InputState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            active_pointers: _,
+            gesture_down_time: _,
+            captured_window_id: _,
+            captured_window_key,
+            captured_window_origin: _,
+            captured_root_view,
+            hover_window_id: _,
+            hover_window_key,
+            active_cursor: _,
+            motion_events,
+            velocity_trackers,
+            gesture_detectors,
+            scale_gesture_detectors,
+            scrollers,
+            view_scroll_offsets,
+            key_events,
+            key_dispatcher_states,
+            input_connections,
+            ime,
+            clipboard:
+                ClipboardState {
+                    primary_clip: _,
+                    clips,
+                    clip_items,
+                    clip_descriptions,
+                    listeners,
+                },
+        } = self;
+        pass.roots(captured_window_key);
+        pass.roots(captured_root_view);
+        pass.roots(hover_window_key);
+        pass.owned_plain_objects(motion_events);
+        pass.owned_plain_objects(velocity_trackers);
+        pass.owned_objects(gesture_detectors);
+        pass.owned_objects(scale_gesture_detectors);
+        pass.owned_plain_objects(scrollers);
+        pass.owned_plain_objects(view_scroll_offsets);
+        pass.owned_plain_objects(key_events);
+        pass.owned_objects(key_dispatcher_states);
+        pass.owned_objects(input_connections);
+        pass.roots(ime);
+        pass.owned_plain_objects(clips);
+        pass.owned_plain_objects(clip_items);
+        pass.owned_plain_objects(clip_descriptions);
+        pass.roots(listeners);
     }
 }

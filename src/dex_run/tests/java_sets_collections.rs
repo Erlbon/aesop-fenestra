@@ -1062,7 +1062,9 @@ fn builtin_collection_add_feeds_set_iteration() {
     let abstract_add_invocation =
         test_invocation(vec![abstract_set.clone(), abstract_value.clone()]);
     let abstract_set_invocation = test_invocation(vec![abstract_set]);
-    let iterator = DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;:iterator:1"));
+    let iterator = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/Iterator;:iterator:5000000000000000000",
+    ));
     let iterator_invocation = test_invocation(vec![iterator.clone()]);
     let copy_on_write_set = DexValue::Object(DexObjectRef {
         id: 42,
@@ -1072,8 +1074,9 @@ fn builtin_collection_add_feeds_set_iteration() {
     let copy_on_write_add_invocation =
         test_invocation(vec![copy_on_write_set.clone(), copy_on_write_value.clone()]);
     let copy_on_write_set_invocation = test_invocation(vec![copy_on_write_set.clone()]);
-    let copy_on_write_iterator =
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;:iterator:2"));
+    let copy_on_write_iterator = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/Iterator;:iterator:5000000000000000001",
+    ));
     let copy_on_write_iterator_invocation = test_invocation(vec![copy_on_write_iterator.clone()]);
 
     assert_eq!(
@@ -1199,7 +1202,9 @@ fn builtin_tree_set_constructor_stores_comparator_and_feeds_set_iteration() {
         class_descriptor: std::rc::Rc::from("Lcom/example/Comparator;"),
     });
     let value = DexValue::String(std::rc::Rc::from("node"));
-    let iterator = DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;:iterator:1"));
+    let iterator = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/Iterator;:iterator:5000000000000000000",
+    ));
 
     assert_eq!(
         program.invoke_builtin_method(

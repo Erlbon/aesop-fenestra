@@ -117,7 +117,7 @@ fn format_object_id_key(id: u64, buf: &mut [u8; 32]) -> &str {
 fn fast_object_layout(program: &DexProgram, obj_id: u64) -> Option<u32> {
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     {
-        let idx = usize::try_from(obj_id).ok()?;
+        let idx = object_slot(obj_id);
         let view = unsafe { &*program.jit_heap_view.get() };
         if idx < view.objects_len {
             let layout = unsafe { (*view.objects_ptr.add(idx)).layout };

@@ -33,6 +33,7 @@ use crate::trace;
 
 mod bootstrap_fields;
 mod builtins;
+mod collector;
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]
 mod dex3oat_bridge;
 mod fast_builtins;
@@ -546,6 +547,7 @@ impl DexActivityRuntime {
 
     pub fn finish_driven_frame(&self) {
         self.program.runtime.finish_driven_frame();
+        self.program.collect_garbage_if_due();
     }
 
     pub fn wants_frames(&self) -> bool {

@@ -379,7 +379,9 @@ fn builtin_tab_layout_remove_all_tabs_returns_void() {
     assert_eq!(
         program.invoke_builtin_method(&new_tab, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Lcom/google/android/material/tabs/TabLayout$Tab;:1")
+            std::rc::Rc::from(
+                "Lcom/google/android/material/tabs/TabLayout$Tab;:5000000000000000000"
+            )
         )))
     );
     assert_eq!(

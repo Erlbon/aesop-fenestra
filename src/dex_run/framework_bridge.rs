@@ -118,14 +118,15 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     }
 
     fn next_object_id_peek(&self) -> u64 {
-        self.runtime.heap.borrow().next_object_id
+        self.runtime.heap.borrow().numbers.peek_object()
+    }
+
+    fn collect_garbage_if_due(&self) {
+        DexProgram::collect_garbage_if_due(self);
     }
 
     fn alloc_object_id(&self) -> u64 {
-        let mut heap = self.runtime.heap.borrow_mut();
-        let id = heap.next_object_id;
-        heap.next_object_id += 1;
-        id
+        self.runtime.heap.borrow_mut().numbers.take_name()
     }
 
     fn allocate_object(&self, class_descriptor: String) -> DexValue {
@@ -663,11 +664,9 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         predicate: &dyn Fn(&str) -> bool,
         index: usize,
     ) -> Option<DexValue> {
-        self.runtime
-            .heap
-            .borrow()
-            .array_entries
-            .find_matching_key(predicate)?
+        let heap = self.runtime.heap.borrow();
+        heap.array_entries
+            .find_matching_key(&heap.instance_fields, predicate)?
             .get_value(index)
     }
 

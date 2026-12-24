@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::time::Instant;
 
 use crate::dex_interpreter::DexValue;
@@ -21,5 +22,18 @@ pub(crate) struct JobsState {
 impl JobsState {
     pub(crate) fn new() -> Self {
         Self { jobs: Vec::new() }
+    }
+}
+
+holds!(ScheduledJob {
+    info, running;
+    job_id, namespace, service_class, window_start, retry_not_before, failure_count,
+    missing_state_reported,
+});
+
+impl JobsState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self { jobs } = self;
+        pass.roots(jobs);
     }
 }

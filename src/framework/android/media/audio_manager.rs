@@ -265,7 +265,7 @@ fn abandon_audio_focus(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 }
 
 fn generate_audio_session_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(i32::try_from(call.vm().alloc_object_id())
-        .ok()
-        .map(DexExecutionResult::Int))
+    Ok(Some(DexExecutionResult::Int(
+        call.audio_mut().take_audio_session_id(),
+    )))
 }

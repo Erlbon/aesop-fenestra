@@ -24,6 +24,7 @@ mod window;
 use std::cell::RefCell;
 
 use crate::dex_interpreter::DexValue;
+use crate::framework::reachability::Pass;
 
 pub(crate) use animation::*;
 pub(crate) use app::*;
@@ -69,6 +70,51 @@ pub(crate) struct FrameworkState {
     pub(crate) parcel: RefCell<ParcelState>,
     pub(crate) proxy: RefCell<ProxyState>,
     pub(crate) message_pool: RefCell<Vec<DexValue>>,
+}
+
+impl FrameworkState {
+    pub(crate) fn visit(&self, pass: &mut Pass<'_>) {
+        let Self {
+            text,
+            animation,
+            collections,
+            graphics,
+            view,
+            app,
+            window,
+            input,
+            resources,
+            storage,
+            sqlite_sessions: _,
+            io_net,
+            connectivity,
+            jobs,
+            nio,
+            gles,
+            audio,
+            parcel,
+            proxy: _,
+            message_pool,
+        } = self;
+        text.borrow_mut().visit(pass);
+        animation.borrow_mut().visit(pass);
+        collections.borrow_mut().visit(pass);
+        graphics.borrow_mut().visit(pass);
+        view.borrow_mut().visit(pass);
+        app.borrow_mut().visit(pass);
+        window.borrow_mut().visit(pass);
+        input.borrow_mut().visit(pass);
+        resources.borrow_mut().visit(pass);
+        storage.borrow_mut().visit(pass);
+        io_net.borrow_mut().visit(pass);
+        connectivity.borrow_mut().visit(pass);
+        jobs.borrow_mut().visit(pass);
+        nio.borrow_mut().visit(pass);
+        gles.borrow_mut().visit(pass);
+        audio.borrow_mut().visit(pass);
+        parcel.borrow_mut().visit(pass);
+        pass.roots(&*message_pool.borrow());
+    }
 }
 
 impl FrameworkState {

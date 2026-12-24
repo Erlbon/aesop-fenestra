@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, holds_nothing, Pass};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -246,5 +247,53 @@ impl InputStreamState {
         self.bytes.drain(..self.position);
         self.mark = self.mark.saturating_sub(self.position);
         self.position = 0;
+    }
+}
+
+holds_nothing!(HttpExchange);
+holds!(SslContextState { trust_manager; protocol, initialized });
+holds!(SocketOptions {
+    input_stream_ref, output_stream_ref;
+    so_timeout_millis, tcp_no_delay, connected, closed, input_shutdown, output_shutdown, remote,
+    local,
+});
+
+impl IoNetState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            input_stream_values,
+            byte_array_output_streams,
+            json_readers,
+            sax_attributes,
+            server_sockets,
+            sockets,
+            socket_options,
+            socket_input_streams,
+            socket_output_streams,
+            pending_ops,
+            pending_values,
+            tls_sessions,
+            ssl_contexts,
+            key_stores,
+            trust_anchors,
+            http_exchanges,
+            network_security: _,
+        } = self;
+        pass.owned_plain(input_stream_values);
+        pass.owned_plain(byte_array_output_streams);
+        pass.owned_plain(json_readers);
+        pass.owned_plain(sax_attributes);
+        pass.owned_plain(server_sockets);
+        pass.owned_plain(sockets);
+        pass.owned(socket_options);
+        pass.owned(socket_input_streams);
+        pass.owned(socket_output_streams);
+        pass.owned_plain(pending_ops);
+        pass.owned(pending_values);
+        pass.owned(tls_sessions);
+        pass.owned(ssl_contexts);
+        pass.owned_plain(key_stores);
+        pass.owned_plain(trust_anchors);
+        pass.owned(http_exchanges);
     }
 }

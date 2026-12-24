@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::collections::{HashMap, HashSet};
 
 use crate::dex_interpreter::DexValue;
@@ -135,5 +136,79 @@ impl ViewState {
         let request = self.traversal_request;
         self.traversal_request = TraversalRequest::default();
         (request.layout_requested || request.draw_requested).then_some(request)
+    }
+}
+
+holds!(AdapterItemClick { list_view; position, adapter_view_id });
+holds!(DexRuntimeViewRoot { view_key; class_descriptor });
+
+impl ViewState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            view_measure_caches,
+            relative_layout_rules,
+            view_tags,
+            view_click_listeners,
+            view_text_watchers,
+            view_attach_state_listeners,
+            view_layout_change_listeners,
+            view_tree_global_layout_listeners,
+            view_tree_draw_listeners,
+            view_tree_pre_draw_listeners,
+            view_tree_scroll_changed_listeners,
+            view_tree_window_focus_change_listeners,
+            view_tree_touch_mode_change_listeners,
+            view_declared_on_click_handlers,
+            view_group_children,
+            view_parents,
+            adapter_bound_view,
+            adapter_rows: _,
+            adapter_item_clicks,
+            next_adapter_item_click_id: _,
+            adapter_item_click_listeners,
+            adapter_item_long_click_listeners,
+            dynamic_view_click_targets,
+            focused_view,
+            back_invoked_callbacks,
+            accessibility_state_change_listeners,
+            accessibility_touch_exploration_state_change_listeners,
+            runtime_view_roots,
+            layout_managed_views,
+            traversal_request: _,
+            window_visible_frame: _,
+            inflated_view_children,
+            inflated_layout_roots: _,
+            next_layout_instance_id: _,
+            layout_root_descriptors: _,
+            view_lookup_ids: _,
+        } = self;
+        pass.owned_plain_objects(view_measure_caches);
+        pass.owned_plain(relative_layout_rules);
+        pass.owned(view_tags);
+        pass.owned(view_click_listeners);
+        pass.owned(view_text_watchers);
+        pass.owned(view_attach_state_listeners);
+        pass.owned(view_layout_change_listeners);
+        pass.owned(view_tree_global_layout_listeners);
+        pass.owned(view_tree_draw_listeners);
+        pass.owned(view_tree_pre_draw_listeners);
+        pass.owned(view_tree_scroll_changed_listeners);
+        pass.owned(view_tree_window_focus_change_listeners);
+        pass.owned(view_tree_touch_mode_change_listeners);
+        pass.owned_plain(view_declared_on_click_handlers);
+        pass.owned_objects(view_group_children);
+        pass.owned_objects(view_parents);
+        pass.owned(adapter_bound_view);
+        pass.weak(adapter_item_clicks, |click| &click.list_view);
+        pass.owned(adapter_item_click_listeners);
+        pass.owned(adapter_item_long_click_listeners);
+        pass.weak(dynamic_view_click_targets, |view| view);
+        pass.roots(focused_view);
+        pass.owned(back_invoked_callbacks);
+        pass.owned(accessibility_state_change_listeners);
+        pass.owned(accessibility_touch_exploration_state_change_listeners);
+        pass.roots(runtime_view_roots);
+        pass.roots(layout_managed_views);
+        pass.owned(inflated_view_children);
     }
 }

@@ -11,6 +11,7 @@ pub(crate) mod model;
 pub(crate) mod org;
 pub(crate) mod pre_dispatch;
 pub(crate) mod prelude;
+pub(crate) mod reachability;
 pub(crate) mod state;
 pub(crate) mod sun;
 pub(crate) mod vm;

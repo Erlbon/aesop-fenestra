@@ -715,8 +715,12 @@ fn builtin_map_entry_set_iterates_stored_entries() {
     let set = DexValue::Reference(std::rc::Rc::from(
         "Ljava/util/Set;:mapEntrySet:reference:map",
     ));
-    let iterator = DexValue::Reference(std::rc::Rc::from("Ljava/util/Iterator;:iterator:1"));
-    let entry = DexValue::Reference(std::rc::Rc::from("Ljava/util/Map$Entry;:iterator:1:0"));
+    let iterator = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/Iterator;:iterator:5000000000000000000",
+    ));
+    let entry = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/util/Map$Entry;:iterator:5000000000000000000:0",
+    ));
     let set_iterator_invocation = test_invocation(vec![set.clone()]);
     let iterator_invocation = test_invocation(vec![iterator.clone()]);
     let entry_invocation = test_invocation(vec![entry.clone()]);

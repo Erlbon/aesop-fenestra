@@ -69,6 +69,7 @@ pub(crate) trait FrameworkVm {
 
     fn next_object_id_peek(&self) -> u64;
     fn alloc_object_id(&self) -> u64;
+    fn collect_garbage_if_due(&self);
     fn allocate_object(&self, class_descriptor: String) -> DexValue;
     fn allocate_array(&self, class_descriptor: String, size: i32) -> Option<DexValue>;
     fn allocated_array_bytes(&self) -> usize;

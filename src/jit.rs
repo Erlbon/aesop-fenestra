@@ -12,7 +12,7 @@ pub use crate::vm_abi::DIRECT_CALL_MAX_REGS;
 use crate::vm_abi::{
     JitArrayHeader, JitFieldCacheSlot, JitHeapView, JitInvokeCacheSlot, JitInvokeCacheTarget,
     JitObjectHeader, ResumePoint, ARRAY_KIND_INT, ARRAY_KIND_LONG, ARRAY_KIND_NONE,
-    ARRAY_KIND_OBJECT,
+    ARRAY_KIND_OBJECT, OBJECT_SLOT_MASK,
 };
 
 // cite: art dex_instruction_list.h#DEX_INSTRUCTION_LIST
@@ -3375,6 +3375,7 @@ impl BlobCompiler {
         let arg0_off = fb.ins().ishl_imm(arg0, 3);
         let robj_addr = fb.ins().iadd(words_ptr, arg0_off);
         let obj_id = fb.ins().load(ptr, MemFlags::trusted(), robj_addr, 0);
+        let obj_slot = fb.ins().band_imm(obj_id, OBJECT_SLOT_MASK as i64);
         let objects_len = fb.ins().load(
             ptr,
             MemFlags::trusted(),
@@ -3382,7 +3383,9 @@ impl BlobCompiler {
             std::mem::offset_of!(JitHeapView, objects_len) as i32,
         );
         let is_obj = fb.ins().icmp_imm(IntCC::Equal, rtag, REG_TAG_OBJECT);
-        let in_objs = fb.ins().icmp(IntCC::UnsignedLessThan, obj_id, objects_len);
+        let in_objs = fb
+            .ins()
+            .icmp(IntCC::UnsignedLessThan, obj_slot, objects_len);
         let pre_ok = fb.ins().band(is_obj, in_objs);
         fb.ins().brif(pre_ok, b_virt_layout, &[], slow_invoke, &[]);
 
@@ -3396,7 +3399,7 @@ impl BlobCompiler {
         );
         let hdr_off = fb
             .ins()
-            .imul_imm(obj_id, std::mem::size_of::<JitObjectHeader>() as i64);
+            .imul_imm(obj_slot, std::mem::size_of::<JitObjectHeader>() as i64);
         let hdr_ptr = fb.ins().iadd(objects_ptr, hdr_off);
         let hdr_layout = fb.ins().load(
             types::I32,
@@ -3821,7 +3824,7 @@ impl Drop for BackgroundObjectCompiler {
 }
 
 const AOT_CACHE_MAGIC: &[u8; 4] = b"WJTA";
-const AOT_CACHE_VERSION: u32 = 10;
+const AOT_CACHE_VERSION: u32 = 11;
 
 fn aot_arch_tag() -> u32 {
     if cfg!(target_arch = "x86_64") {
@@ -5181,12 +5184,15 @@ fn build_object_function_ir(
             let obj_id = fb
                 .ins()
                 .load(ptr, MemFlags::trusted(), words_ptr, i32::from(obj_reg) * 8);
+            let obj_slot = fb.ins().band_imm(obj_id, OBJECT_SLOT_MASK as i64);
             let is_obj = fb.ins().icmp_imm(IntCC::Equal, obj_tag, REG_TAG_OBJECT);
-            let in_objs = fb.ins().icmp(IntCC::UnsignedLessThan, obj_id, objects_len);
+            let in_objs = fb
+                .ins()
+                .icmp(IntCC::UnsignedLessThan, obj_slot, objects_len);
             let valid = fb.ins().band(is_obj, in_objs);
             let hdr_off = fb
                 .ins()
-                .imul_imm(obj_id, std::mem::size_of::<JitObjectHeader>() as i64);
+                .imul_imm(obj_slot, std::mem::size_of::<JitObjectHeader>() as i64);
             let hdr_ptr = fb.ins().iadd(objects_ptr, hdr_off);
             hdr_cache.insert(obj_reg, (valid, hdr_ptr));
             (valid, hdr_ptr)
@@ -5556,6 +5562,7 @@ fn build_object_function_ir(
                     let obj_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*obj) * 8);
+                    let obj_slot = fb.ins().band_imm(obj_id, OBJECT_SLOT_MASK as i64);
                     let ords_ptr = fb.ins().load(
                         ptr,
                         MemFlags::trusted(),
@@ -5569,7 +5576,7 @@ fn build_object_function_ir(
                         std::mem::offset_of!(JitHeapView, enum_ordinals_len) as i32,
                     );
                     let is_obj = fb.ins().icmp_imm(IntCC::Equal, obj_tag, REG_TAG_OBJECT);
-                    let in_ords = fb.ins().icmp(IntCC::UnsignedLessThan, obj_id, ords_len);
+                    let in_ords = fb.ins().icmp(IntCC::UnsignedLessThan, obj_slot, ords_len);
                     let pre_ok = fb.ins().band(is_obj, in_ords);
                     let b_load = fb.create_block();
                     let b_slow = fb.create_block();
@@ -5580,7 +5587,7 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_load);
                     fb.seal_block(b_load);
-                    let ord_off = fb.ins().ishl_imm(obj_id, 2);
+                    let ord_off = fb.ins().ishl_imm(obj_slot, 2);
                     let ord_addr = fb.ins().iadd(ords_ptr, ord_off);
                     let ord = fb.ins().load(types::I32, MemFlags::trusted(), ord_addr, 0);
                     let ord_ok = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, ord, 0);
@@ -5644,9 +5651,11 @@ fn build_object_function_ir(
                     let a_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*a) * 8);
+                    let a_slot = fb.ins().band_imm(a_id, OBJECT_SLOT_MASK as i64);
                     let b_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*b) * 8);
+                    let b_slot = fb.ins().band_imm(b_id, OBJECT_SLOT_MASK as i64);
                     let (objects_ptr, objects_len) =
                         load_objects_view(&mut fb, heap_ptr, &mut bb_objects_view);
                     let ords_ptr = fb.ins().load(
@@ -5663,10 +5672,10 @@ fn build_object_function_ir(
                     );
                     let a_obj = fb.ins().icmp_imm(IntCC::Equal, a_tag, REG_TAG_OBJECT);
                     let b_obj = fb.ins().icmp_imm(IntCC::Equal, b_tag, REG_TAG_OBJECT);
-                    let a_in_obj = fb.ins().icmp(IntCC::UnsignedLessThan, a_id, objects_len);
-                    let b_in_obj = fb.ins().icmp(IntCC::UnsignedLessThan, b_id, objects_len);
-                    let a_in_ord = fb.ins().icmp(IntCC::UnsignedLessThan, a_id, ords_len);
-                    let b_in_ord = fb.ins().icmp(IntCC::UnsignedLessThan, b_id, ords_len);
+                    let a_in_obj = fb.ins().icmp(IntCC::UnsignedLessThan, a_slot, objects_len);
+                    let b_in_obj = fb.ins().icmp(IntCC::UnsignedLessThan, b_slot, objects_len);
+                    let a_in_ord = fb.ins().icmp(IntCC::UnsignedLessThan, a_slot, ords_len);
+                    let b_in_ord = fb.ins().icmp(IntCC::UnsignedLessThan, b_slot, ords_len);
                     let p0 = fb.ins().band(a_obj, b_obj);
                     let p1 = fb.ins().band(a_in_obj, b_in_obj);
                     let p2 = fb.ins().band(a_in_ord, b_in_ord);
@@ -5682,7 +5691,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_check);
                     let a_hoff = fb
                         .ins()
-                        .imul_imm(a_id, std::mem::size_of::<JitObjectHeader>() as i64);
+                        .imul_imm(a_slot, std::mem::size_of::<JitObjectHeader>() as i64);
                     let a_hptr = fb.ins().iadd(objects_ptr, a_hoff);
                     let a_layout = fb.ins().load(
                         types::I32,
@@ -5692,7 +5701,7 @@ fn build_object_function_ir(
                     );
                     let b_hoff = fb
                         .ins()
-                        .imul_imm(b_id, std::mem::size_of::<JitObjectHeader>() as i64);
+                        .imul_imm(b_slot, std::mem::size_of::<JitObjectHeader>() as i64);
                     let b_hptr = fb.ins().iadd(objects_ptr, b_hoff);
                     let b_layout = fb.ins().load(
                         types::I32,
@@ -5700,10 +5709,10 @@ fn build_object_function_ir(
                         b_hptr,
                         std::mem::offset_of!(JitObjectHeader, layout) as i32,
                     );
-                    let a_ooff = fb.ins().ishl_imm(a_id, 2);
+                    let a_ooff = fb.ins().ishl_imm(a_slot, 2);
                     let a_oaddr = fb.ins().iadd(ords_ptr, a_ooff);
                     let a_ord = fb.ins().load(types::I32, MemFlags::trusted(), a_oaddr, 0);
-                    let b_ooff = fb.ins().ishl_imm(b_id, 2);
+                    let b_ooff = fb.ins().ishl_imm(b_slot, 2);
                     let b_oaddr = fb.ins().iadd(ords_ptr, b_ooff);
                     let b_ord = fb.ins().load(types::I32, MemFlags::trusted(), b_oaddr, 0);
                     let same_cls = fb.ins().icmp(IntCC::Equal, a_layout, b_layout);
@@ -6224,8 +6233,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -6237,7 +6247,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -6374,8 +6384,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -6387,7 +6398,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -6487,8 +6498,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -6500,7 +6512,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -6600,8 +6612,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -6613,7 +6626,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -7032,8 +7045,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -7045,7 +7059,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -7109,8 +7123,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -7122,7 +7137,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let arr_len = fb.ins().load(
                         types::I32,
@@ -7306,8 +7321,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -7319,7 +7335,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -7400,8 +7416,9 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let pre_ok = fb.ins().band(arr_ok, in_arrs);
                     let slow_block = fb.create_block();
                     fb.set_cold_block(slow_block);
@@ -7413,7 +7430,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -7493,11 +7510,12 @@ fn build_object_function_ir(
                     let arr_id =
                         fb.ins()
                             .load(ptr, MemFlags::trusted(), words_ptr, i32::from(*array) * 8);
+                    let arr_slot = fb.ins().band_imm(arr_id, OBJECT_SLOT_MASK as i64);
                     let src_tag =
                         fb.ins()
                             .load(types::I8, MemFlags::trusted(), tags_ptr, i32::from(*src));
                     let arr_ok = fb.ins().icmp_imm(IntCC::Equal, arr_tag, REG_TAG_OBJECT);
-                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_id, arrays_len);
+                    let in_arrs = fb.ins().icmp(IntCC::UnsignedLessThan, arr_slot, arrays_len);
                     let shifted_src = fb.ins().iadd_imm(src_tag, -1);
                     let src_unboxed =
                         fb.ins()
@@ -7514,7 +7532,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(arr_id, std::mem::size_of::<JitArrayHeader>() as i64);
+                        .imul_imm(arr_slot, std::mem::size_of::<JitArrayHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(arrays_ptr, hdr_off);
                     let kind = fb.ins().load(
                         types::I8,
@@ -7636,7 +7654,10 @@ fn build_object_function_ir(
                         words_ptr,
                         i32::from(*value_reg) * 8,
                     );
-                    let in_objs = fb.ins().icmp(IntCC::UnsignedLessThan, obj_id, objects_len);
+                    let obj_slot = fb.ins().band_imm(obj_id, OBJECT_SLOT_MASK as i64);
+                    let in_objs = fb
+                        .ins()
+                        .icmp(IntCC::UnsignedLessThan, obj_slot, objects_len);
                     let pre_ok = fb.ins().band(is_obj, in_objs);
                     let b_hdr = fb.create_block();
                     fb.ins().brif(pre_ok, b_hdr, &[], slow_block, &[]);
@@ -7645,7 +7666,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(obj_id, std::mem::size_of::<JitObjectHeader>() as i64);
+                        .imul_imm(obj_slot, std::mem::size_of::<JitObjectHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(objects_ptr, hdr_off);
                     let hdr_layout = fb.ins().load(
                         types::I32,
@@ -8060,14 +8081,23 @@ fn build_object_function_ir(
 
                     fb.switch_to_block(b_fast);
                     fb.seal_block(b_fast);
-                    let cached_val = fb.ins().load(
+                    let cached_low = fb.ins().load(
                         types::I32,
                         MemFlags::trusted(),
                         field_caches_ptr,
                         cache_off + (std::mem::offset_of!(JitFieldCacheSlot, slot) as i32),
                     );
+                    let cached_high = fb.ins().load(
+                        types::I32,
+                        MemFlags::trusted(),
+                        field_caches_ptr,
+                        cache_off + (std::mem::offset_of!(JitFieldCacheSlot, slot2) as i32),
+                    );
                     let tag_i8 = fb.ins().ireduce(types::I8, cached_tag);
-                    let wide = fb.ins().uextend(types::I64, cached_val);
+                    let low = fb.ins().uextend(types::I64, cached_low);
+                    let high = fb.ins().uextend(types::I64, cached_high);
+                    let high = fb.ins().ishl_imm(high, 32);
+                    let wide = fb.ins().bor(low, high);
                     fb.ins()
                         .store(MemFlags::trusted(), tag_i8, tags_ptr, i32::from(*dst));
                     fb.ins()
@@ -8317,7 +8347,10 @@ fn build_object_function_ir(
                         words_ptr,
                         i32::from(*value_reg) * 8,
                     );
-                    let in_objs = fb.ins().icmp(IntCC::UnsignedLessThan, obj_id, objects_len);
+                    let obj_slot = fb.ins().band_imm(obj_id, OBJECT_SLOT_MASK as i64);
+                    let in_objs = fb
+                        .ins()
+                        .icmp(IntCC::UnsignedLessThan, obj_slot, objects_len);
                     let pre_ok = fb.ins().band(is_obj, in_objs);
                     let b_hdr = fb.create_block();
                     fb.ins().brif(pre_ok, b_hdr, &[], slow_block, &[]);
@@ -8326,7 +8359,7 @@ fn build_object_function_ir(
                     fb.seal_block(b_hdr);
                     let hdr_off = fb
                         .ins()
-                        .imul_imm(obj_id, std::mem::size_of::<JitObjectHeader>() as i64);
+                        .imul_imm(obj_slot, std::mem::size_of::<JitObjectHeader>() as i64);
                     let hdr_ptr = fb.ins().iadd(objects_ptr, hdr_off);
                     let hdr_layout = fb.ins().load(
                         types::I32,

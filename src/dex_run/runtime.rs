@@ -8,10 +8,79 @@ use crate::dex_interpreter::{DexInvocation, DexParkedExecution, DexValue};
 pub(in crate::dex_run) use super::vm_heap::*;
 use crate::framework::android::view::choreographer::VsyncCallbackFrame;
 use crate::framework::helpers::map_identity_key;
+use crate::framework::reachability::{holds, Holds, Marks, Pass};
 pub(crate) use crate::framework::state::*;
 
+pub(crate) struct ObjectNumbers {
+    generation: u32,
+    next_slot: u32,
+    vacant_slots: Vec<u32>,
+    next_name: u64,
+    names_since_collection: usize,
+    checked_names: Vec<u64>,
+}
+
+impl ObjectNumbers {
+    fn new() -> Self {
+        let generation = crate::collection_check::first_generation();
+        Self {
+            generation,
+            next_slot: 1,
+            vacant_slots: Vec::new(),
+            next_name: crate::vm_abi::FIRST_NAME_NUMBER + object_number(generation, 0),
+            names_since_collection: 0,
+            checked_names: Vec::new(),
+        }
+    }
+
+    pub(in crate::dex_run) fn peek_object(&self) -> u64 {
+        let slot = self.vacant_slots.last().copied().unwrap_or(self.next_slot);
+        object_number(self.generation, slot)
+    }
+
+    pub(in crate::dex_run) fn take_object(&mut self) -> u64 {
+        let number = self.peek_object();
+        if self.vacant_slots.pop().is_none() {
+            self.next_slot = self.next_slot.checked_add(1).expect("object table is full");
+        }
+        number
+    }
+
+    pub(in crate::dex_run) fn take_name(&mut self) -> u64 {
+        let number = self.next_name;
+        self.next_name += 1;
+        self.names_since_collection += 1;
+        if crate::collection_check::enabled() {
+            self.checked_names.push(number);
+        }
+        number
+    }
+
+    fn record_unmarked_names(&mut self, marks: &Marks) {
+        self.checked_names.retain(|number| {
+            let marked = marks.contains(*number);
+            if !marked {
+                crate::collection_check::record_collected(*number, None);
+            }
+            marked
+        });
+    }
+
+    fn reuse_slots(&mut self, vacated: Vec<u32>) {
+        self.names_since_collection = 0;
+        if vacated.is_empty() || crate::collection_check::enabled() {
+            return;
+        }
+        self.vacant_slots.extend(vacated);
+        self.vacant_slots
+            .sort_unstable_by(|left, right| right.cmp(left));
+        self.generation += 1;
+    }
+}
+
 pub(crate) struct VmHeap {
-    pub(crate) next_object_id: u64,
+    pub(in crate::dex_run) numbers: ObjectNumbers,
+    pub(in crate::dex_run) collect_at_bytes: usize,
     pub(crate) instance_fields: InstanceFieldStore,
     pub(crate) reference_fields: ReferenceFieldStore,
     pub(crate) static_fields: StaticFieldStore,
@@ -28,7 +97,8 @@ pub(crate) struct VmHeap {
 impl VmHeap {
     pub(in crate::dex_run) fn new() -> Self {
         Self {
-            next_object_id: 1,
+            numbers: ObjectNumbers::new(),
+            collect_at_bytes: super::collector::next_collection_bytes(0),
             instance_fields: InstanceFieldStore::default(),
             reference_fields: ReferenceFieldStore::default(),
             static_fields: StaticFieldStore::default(),
@@ -41,6 +111,63 @@ impl VmHeap {
             unsafe_field_offsets: HashMap::new(),
             annotation_elements: HashMap::new(),
         }
+    }
+
+    pub(in crate::dex_run) fn used_bytes(&self) -> usize {
+        self.instance_fields.allocated_bytes()
+            + self.array_entries.allocated_bytes()
+            + self.numbers.names_since_collection * OBJECT_BYTES
+    }
+
+    pub(in crate::dex_run) fn is_current(&self, number: u64) -> bool {
+        number >= crate::vm_abi::FIRST_NAME_NUMBER || self.instance_fields.is_occupied(number)
+    }
+
+    pub(in crate::dex_run) fn held_by(&self, number: u64, numbers: &mut Vec<u64>) {
+        if number < crate::vm_abi::FIRST_NAME_NUMBER {
+            self.instance_fields.held_by(number, numbers);
+            self.array_entries.held_by(number, numbers);
+        }
+    }
+
+    pub(in crate::dex_run) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            numbers: _,
+            collect_at_bytes: _,
+            instance_fields: _,
+            reference_fields,
+            static_fields,
+            array_entries,
+            enum_values,
+            enum_ordinals: _,
+            #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+                jit_heap_view: _,
+            bootstrap_field_owners,
+            unsafe_field_offsets: _,
+            annotation_elements,
+        } = self;
+        reference_fields.visit(pass);
+        static_fields.visit(pass);
+        array_entries.visit(pass);
+        pass.owned_plain(enum_values);
+        pass.owned(bootstrap_field_owners);
+        pass.owned(annotation_elements);
+    }
+
+    // cite: art mark_sweep.cc#Sweep, SweepLargeObjects
+    pub(in crate::dex_run) fn release_unmarked(&mut self, marks: &Marks) -> usize {
+        let vacated = self.instance_fields.release_unmarked(marks);
+        for slot in &vacated {
+            let slot = *slot as usize;
+            self.array_entries.release_slot(slot);
+            if let Some(ordinal) = self.enum_ordinals.get_mut(slot) {
+                *ordinal = -1;
+            }
+        }
+        let freed = vacated.len();
+        self.numbers.record_unmarked_names(marks);
+        self.numbers.reuse_slots(vacated);
+        freed
     }
 
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
@@ -61,7 +188,7 @@ impl VmHeap {
 
     // cite: libcore Enum.java#ordinal
     pub(in crate::dex_run) fn set_enum_ordinal(&mut self, object_id: u64, ordinal: i32) {
-        let idx = object_id as usize;
+        let idx = object_slot(object_id);
         if idx >= self.enum_ordinals.len() {
             self.enum_ordinals.resize(idx + 1, -1);
         }
@@ -73,7 +200,7 @@ impl VmHeap {
     #[inline]
     pub(in crate::dex_run) fn enum_ordinal_by_id(&self, object_id: u64) -> Option<i32> {
         self.enum_ordinals
-            .get(object_id as usize)
+            .get(object_slot(object_id))
             .copied()
             .filter(|&ordinal| ordinal >= 0)
     }
@@ -191,7 +318,127 @@ pub(crate) struct VmState {
     pub(crate) thread_resumes: Vec<ThreadResume>,
 }
 
+holds!(ClassInitializationWaiter { thread, execution; });
+holds!(ThreadResume { thread, execution; });
+holds!(HandlerPost {
+    handler_key, runnable;
+    delay_millis, due_time_millis, sequence, at_front,
+});
+holds!(ChoreographerFrameCallback { callback; due_time_millis, sequence });
+holds!(ChoreographerRunnableCallback {
+    action, token;
+    callback_type, due_time_millis, sequence,
+});
+holds!(BootstrapFieldOwner { value; class_descriptor });
+
+impl Holds for MainThreadTask {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::LaunchActivity {
+                class_descriptor: _,
+                launch_intent,
+            } => launch_intent.held(numbers),
+            Self::InvalidateOptionsMenu { activity } => activity.held(numbers),
+            Self::StartThread { thread } => thread.held(numbers),
+            Self::Broadcast { intent } => intent.held(numbers),
+        }
+    }
+}
+
+impl Holds for ParkedRuntimeAction {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::ContinueClassInitialization(_) | Self::FinishClassInitialization(_) => {}
+            Self::InvokeExactVoid {
+                method: _,
+                arguments,
+            } => arguments.held(numbers),
+            Self::InvokeBuiltinVoid {
+                method: _,
+                invocation,
+            } => invocation.arguments.as_slice().held(numbers),
+            Self::DigestUpdateAfterRead { digest, range } => {
+                digest.held(numbers);
+                range.held(numbers);
+            }
+            Self::ResumeGuestStreamRead {
+                method: _,
+                invocation,
+                stream_key,
+                buffer,
+            } => {
+                invocation.arguments.as_slice().held(numbers);
+                stream_key.held(numbers);
+                buffer.held(numbers);
+            }
+            Self::CompleteFutureTask {
+                receiver,
+                fixed_result,
+            } => {
+                receiver.held(numbers);
+                fixed_result.held(numbers);
+            }
+            Self::ReportFutureTask { receiver } => receiver.held(numbers),
+        }
+    }
+}
+
 impl VmState {
+    // cite: art thread.cc#VisitRoots
+    // cite: frameworks-base MessageQueue.java#mMessages
+    // cite: frameworks-base Choreographer.java#mCallbackQueues
+    pub(in crate::dex_run) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            initialized_classes: _,
+            initializing_classes,
+            class_initialization_waiters,
+            current_guest_thread,
+            boot_wall_clock_millis: _,
+            main_thread_uptime_millis: _,
+            next_frame_time_nanos: _,
+            frame_time_taken_since_drive: _,
+            traversal_dispatched_since_drive: _,
+            frame_interval_nanos: _,
+            next_main_thread_sequence: _,
+            main_thread_tasks,
+            handler_loopers,
+            handler_posts,
+            choreographer_frame_callbacks,
+            choreographer_vsync_callbacks,
+            frame_waited_behind_messages: _,
+            vsync_callback_frame: _,
+            choreographer_delayed_frame_callbacks,
+            choreographer_runnable_callbacks,
+            parked_threads,
+            next_parked_runtime_action_id: _,
+            parked_runtime_actions,
+            guest_stream_drains,
+            thread_park_permits,
+            parked_thread_values,
+            parked_thread_deadlines,
+            thread_resumes,
+        } = self;
+        pass.roots(initializing_classes);
+        pass.roots(class_initialization_waiters);
+        pass.roots(current_guest_thread);
+        pass.roots(main_thread_tasks);
+        pass.owned(handler_loopers);
+        pass.roots(handler_posts);
+        pass.roots(choreographer_frame_callbacks);
+        pass.roots(choreographer_vsync_callbacks);
+        pass.roots(choreographer_delayed_frame_callbacks);
+        pass.roots(choreographer_runnable_callbacks);
+        pass.roots(parked_threads);
+        for action in parked_runtime_actions.values() {
+            pass.roots(action);
+        }
+        pass.owned_plain(guest_stream_drains);
+        pass.owned_keys(thread_park_permits);
+        pass.roots(parked_thread_values);
+        pass.owned_plain(parked_thread_deadlines);
+        pass.roots(thread_resumes);
+    }
+
     pub(in crate::dex_run) fn new() -> Self {
         Self {
             initialized_classes: HashSet::new(),

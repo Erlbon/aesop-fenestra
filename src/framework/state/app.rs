@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Holds, Pass};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::dex_interpreter::DexValue;
@@ -399,4 +400,222 @@ pub(crate) struct SavedActivityChrome {
     pub(crate) action_bar_home_as_up: bool,
     pub(crate) options_menu: Vec<RuntimeMenuItem>,
     pub(crate) inflated_preferences: Vec<InflatedPreference>,
+}
+
+holds!(RegisteredReceiver { receiver_key, receiver, filter_key; });
+holds!(RemoteCallbackListEntry { callbacks, active_broadcast; killed });
+holds!(PendingIntentRecord { instance, intent, options; flags });
+holds!(RuntimeService { instance, binder; started, last_start_id });
+holds!(ManagedFragment { key, value, view; state, added, container_id, tag, replace_container });
+holds!(FragmentTransactionDraft { manager_key, ops; back_stack_name, committed });
+holds!(FragmentTransactionRecord { ops; back_stack_name, back_stack_id });
+holds!(FragmentBackStackOpUndo {
+    added_fragment_key, removed_fragment_keys, previous_children;
+    container_id,
+});
+holds!(FragmentBackStackEntry { ops; id, name });
+holds!(FragmentManagerState {
+    fragments, pending_actions, back_stack, back_stack_listeners;
+    cur_state, next_back_stack_id, executing_actions,
+});
+holds!(RuntimeMenu { items; resource_id });
+holds!(RuntimeMenuItem {
+    on_click;
+    item_id, title, enabled, visible, icon_resource, show_as_action,
+});
+holds!(RuntimeMenuOverlay {
+    popup_key, list_view, items, menu_item_click_listener;
+    anchor_view_id,
+});
+holds!(RuntimeMenuOverlayItem { on_click; item_id, title, enabled, position });
+holds!(RuntimeDialogOverlay {
+    dialog_key, items, buttons;
+    title, content_layouts, input_value,
+});
+holds!(RuntimeDialogItem { action; text, enabled, selected });
+holds!(RuntimeDialogButton { action; text, enabled });
+holds!(RuntimeActivity {
+    receiver, saved_chrome, result_target, result_intent, adapter_item_clicks_snapshot,
+    content_view_children_snapshot, fragment_manager, support_fragment_manager,
+    attached_fragment_managers;
+    class_descriptor, method_signature, result, object_start, content_layout_start,
+    inflated_layout_start, initial_inflated_layout_end, dialog_content_layout_start,
+    runtime_view_root_start, layout_managed_view_start, view_lookup_start, result_code,
+    adapter_rows_snapshot, fragment_state, needs_recreate,
+});
+holds!(SavedActivityChrome {
+    action_bar_nav_click, options_menu;
+    action_bar_title, action_bar_nav_icon, action_bar_present, action_bar_home_as_up,
+    inflated_preferences,
+});
+
+impl Holds for RemoteViewAction {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::SetTextViewText(_, value)
+            | Self::SetChronometer(_, _, value, _)
+            | Self::SetImageViewBitmap(_, value)
+            | Self::SetOnClickPendingIntent(_, value)
+            | Self::SetContentDescription(_, value)
+            | Self::SetString(_, _, value)
+            | Self::SetCharSequence(_, _, value) => value.held(numbers),
+            Self::SetImageViewResource(..)
+            | Self::SetViewVisibility(..)
+            | Self::SetTextColor(..)
+            | Self::SetInt(..)
+            | Self::SetBoolean(..) => {}
+        }
+    }
+}
+
+impl Holds for FragmentOp {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Add {
+                fragment,
+                container_id: _,
+                tag: _,
+            }
+            | Self::Replace {
+                fragment,
+                container_id: _,
+                tag: _,
+            }
+            | Self::Remove { fragment } => fragment.held(numbers),
+        }
+    }
+}
+
+impl Holds for PendingFragmentAction {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Commit(record) => record.held(numbers),
+            Self::PopBackStack {
+                name: _,
+                id: _,
+                flags: _,
+            } => {}
+        }
+    }
+}
+
+impl Holds for RuntimeDialogItemAction {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::None => {}
+            Self::ListPreferenceValue {
+                preference_key,
+                value: _,
+            } => preference_key.held(numbers),
+            Self::DialogInterfaceClick {
+                dialog,
+                listener,
+                which: _,
+            } => {
+                dialog.held(numbers);
+                listener.held(numbers);
+            }
+            Self::SpinnerSelection {
+                spinner,
+                position: _,
+            } => spinner.held(numbers),
+        }
+    }
+}
+
+impl Holds for RuntimeDialogButtonAction {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Dismiss => {}
+            Self::CommitEditTextPreference { preference_key } => preference_key.held(numbers),
+            Self::DialogInterfaceClick {
+                dialog,
+                listener,
+                which: _,
+            } => {
+                dialog.held(numbers);
+                listener.held(numbers);
+            }
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            activity_stack,
+            finished_object_ranges: _,
+            activity_receiver,
+            application_instance,
+            activity_lifecycle_callbacks,
+            component_callbacks,
+            intent_filter_actions,
+            intent_filter_data_schemes,
+            registered_receivers,
+            installer_sessions: _,
+            session_installed_packages: _,
+            next_installer_session_id: _,
+            system_properties: _,
+            fragment_managers,
+            open_fragment_transactions,
+            content_layouts: _,
+            inflated_layouts: _,
+            dialog_content_layouts: _,
+            decor_action_bar: _,
+            action_bar_title: _,
+            action_bar_nav_icon: _,
+            action_bar_nav_click,
+            action_bar_overflow_open: _,
+            action_bar_present: _,
+            action_bar_home_as_up: _,
+            options_menu,
+            menus,
+            active_menu_overlays,
+            active_dialog_overlays,
+            inflated_preferences: _,
+            host_actions: _,
+            services,
+            service_bindings,
+            package_vms: _,
+            remote_service_bindings,
+            next_service_start_id: _,
+            notification_channels,
+            notifications,
+            pending_intents,
+            remote_views_actions,
+            executor_workers,
+            busy_executor_workers,
+            shutdown_executors,
+            remote_callback_lists,
+            component_enabled_settings: _,
+        } = self;
+        pass.roots(activity_stack);
+        pass.roots(activity_receiver);
+        pass.roots(application_instance);
+        pass.owned(activity_lifecycle_callbacks);
+        pass.owned(component_callbacks);
+        pass.owned_plain(intent_filter_actions);
+        pass.owned_plain(intent_filter_data_schemes);
+        pass.roots(registered_receivers);
+        pass.owned(fragment_managers);
+        pass.owned(open_fragment_transactions);
+        pass.roots(action_bar_nav_click);
+        pass.roots(options_menu);
+        pass.owned(menus);
+        pass.roots(active_menu_overlays);
+        pass.roots(active_dialog_overlays);
+        pass.roots(services);
+        pass.roots(service_bindings);
+        pass.roots(remote_service_bindings);
+        pass.roots(notification_channels);
+        pass.roots(notifications);
+        for record in pending_intents.values() {
+            pass.roots(record);
+        }
+        pass.owned(remote_views_actions);
+        pass.owned(executor_workers);
+        pass.owned_keys(busy_executor_workers);
+        pass.owned_keys(shutdown_executors);
+        pass.owned(remote_callback_lists);
+    }
 }

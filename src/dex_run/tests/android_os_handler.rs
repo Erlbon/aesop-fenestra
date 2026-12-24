@@ -237,7 +237,7 @@ fn dispatched_and_removed_messages_are_reused_without_their_old_contents() {
             vec![handler.clone(), DexValue::Int(what)],
         )
     };
-    let next_object_id = || program.runtime.heap.borrow().next_object_id;
+    let next_object_id = || program.runtime.heap.borrow().numbers.peek_object();
     let before = next_object_id();
     for _ in 0..100 {
         call("sendEmptyMessage", "Z", 1);

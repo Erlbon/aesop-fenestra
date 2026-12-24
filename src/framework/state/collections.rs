@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, holds_nothing, Holds, Pass};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -118,5 +119,82 @@ impl CollectionState {
             condition_waiters: HashMap::new(),
             stream_entries: ObjectMap::default(),
         }
+    }
+}
+
+holds!(StreamPipelineShared { source, consumed_or_closed; });
+holds!(StreamStageState { shared, ops; linked });
+holds!(RuntimeSubList { parent_key; from_index, to_index });
+holds_nothing!(Rc<Cell<bool>>);
+
+impl Holds for StreamSource {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        let Self::ArraySlice {
+            array,
+            start: _,
+            end: _,
+        } = self;
+        array.held(numbers);
+    }
+}
+
+impl Holds for StreamStageOp {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Map(function) | Self::Filter(function) => function.held(numbers),
+        }
+    }
+}
+
+impl CollectionState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            map_entries,
+            map_entry_objects,
+            list_entries,
+            list_sub_lists,
+            tree_set_comparators,
+            iterator_entries,
+            iterator_positions,
+            iterator_sources,
+            iterator_last_returned_indices,
+            sparse_array_entries,
+            long_sparse_array_entries,
+            json_entries,
+            bundle_entries,
+            content_values_entries,
+            random_seeds,
+            inflaters,
+            digest_buffers,
+            atomic_boolean_values,
+            atomic_integer_values,
+            atomic_reference_values,
+            weak_reference_values,
+            condition_waiters,
+            stream_entries,
+        } = self;
+        pass.owned_objects(map_entries);
+        pass.owned(map_entry_objects);
+        pass.owned_objects(list_entries);
+        pass.owned_objects(list_sub_lists);
+        pass.owned(tree_set_comparators);
+        pass.owned(iterator_entries);
+        pass.owned_plain(iterator_positions);
+        pass.owned(iterator_sources);
+        pass.owned_plain(iterator_last_returned_indices);
+        pass.owned_objects(sparse_array_entries);
+        pass.owned_objects(long_sparse_array_entries);
+        pass.owned(json_entries);
+        pass.owned(bundle_entries);
+        pass.owned(content_values_entries);
+        pass.owned_plain(random_seeds);
+        pass.owned_plain(inflaters);
+        pass.owned_plain(digest_buffers);
+        pass.owned_plain_objects(atomic_boolean_values);
+        pass.owned_plain_objects(atomic_integer_values);
+        pass.owned_objects(atomic_reference_values);
+        pass.weak_references(weak_reference_values);
+        pass.owned(condition_waiters);
+        pass.owned_objects(stream_entries);
     }
 }

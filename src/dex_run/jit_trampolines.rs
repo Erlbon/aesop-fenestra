@@ -1120,31 +1120,26 @@ pub(super) fn jit_seed_static_final_cache(
         return;
     }
     match value {
-        DexValue::Null => jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_NULL), 0),
+        DexValue::Null => jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_NULL), 0),
         DexValue::Int(v) => {
             jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_INT), *v as u32)
         }
         DexValue::Float(v) => {
             jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_FLOAT), v.to_bits())
         }
-        DexValue::Object(obj) if obj.id <= u64::from(u32::MAX) => {
-            jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_OBJECT), obj.id as u32)
+        DexValue::Object(obj) => {
+            jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_OBJECT), obj.id)
         }
         DexValue::String(s) => {
             let handle = dex_interpreter::intern_str(s);
-            if handle != 0 && handle <= u64::from(u32::MAX) {
-                jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_STRING), handle as u32);
+            if handle != 0 {
+                jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_STRING), handle);
             }
         }
         DexValue::Reference(r) => {
             let handle = dex_interpreter::intern_str(r);
-            if handle != 0 && handle <= u64::from(u32::MAX) {
-                jit_update_field_cache_u32(
-                    env,
-                    site,
-                    u32::from(FIELD_TAG_REFERENCE),
-                    handle as u32,
-                );
+            if handle != 0 {
+                jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_REFERENCE), handle);
             }
         }
         DexValue::Long(v) => {
@@ -2391,13 +2386,14 @@ pub(super) extern "C" fn jit_rt_invoke(
                             Some(unsafe { &*(primary.target as *const JitInvokeCache) })
                         } else {
                             invoke.argument_registers.first().and_then(|&arg0| {
-                                let obj_id = env.frame.read_registered_object_id(arg0)? as usize;
+                                let obj_slot =
+                                    object_slot(env.frame.read_registered_object_id(arg0)?);
                                 let view = unsafe { &*program.jit_heap_view.get() };
-                                if obj_id >= view.objects_len {
+                                if obj_slot >= view.objects_len {
                                     return None;
                                 }
                                 let actual_layout =
-                                    unsafe { (*view.objects_ptr.add(obj_id)).layout };
+                                    unsafe { (*view.objects_ptr.add(obj_slot)).layout };
                                 if actual_layout == primary.expected_layout {
                                     return Some(unsafe {
                                         &*(primary.target as *const JitInvokeCache)

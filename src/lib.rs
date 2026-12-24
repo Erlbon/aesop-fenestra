@@ -28,6 +28,7 @@ mod capability_sqlite;
 #[path = "capability_sqlite_windows.rs"]
 mod capability_sqlite;
 mod cli;
+mod collection_check;
 mod config;
 mod dex;
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]

@@ -25,6 +25,7 @@ mod androidx_lifecycle_work;
 mod androidx_runtime_widget;
 mod bootstrap_fields;
 mod class_new_instance_contract;
+mod collector;
 mod content_storage_smoke;
 mod coroutine_contract;
 mod gles2_nio_contract;

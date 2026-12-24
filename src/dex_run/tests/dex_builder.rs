@@ -14,6 +14,7 @@ pub(super) enum Op {
     AddLit8(u8, u8, i8),
     InvokeDirectSuperInit(u8),
     Const4(u8, i8),
+    ConstWide16(u8, i16),
     ConstString(u8, &'static str),
     InvokeVirtual {
         owner: &'static str,
@@ -160,6 +161,10 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
         }
         Op::Const4(register, literal) => {
             out.push((u16::from(*literal as u8 & 0x0f) << 12) | (u16::from(*register) << 8) | 0x12);
+        }
+        Op::ConstWide16(register, literal) => {
+            out.push((u16::from(*register) << 8) | 0x16);
+            out.push(*literal as u16);
         }
         Op::ConstString(register, text) => {
             let index = refs

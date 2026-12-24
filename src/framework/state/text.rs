@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -102,4 +103,44 @@ pub(crate) struct RegexMatchRange {
 pub(crate) struct MathContextRuntimeValue {
     pub(crate) precision: i32,
     pub(crate) rounding_mode: String,
+}
+
+holds!(HtmlConverterState { builder, tag_handler, reader; flags, newline_margins });
+holds!(SpannableSpanState { value; start, end, flags });
+holds!(RegexMatcherState {
+    pattern;
+    input, search_start, last_groups, region, anchoring_bounds, transparent_bounds,
+});
+
+impl TextState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            string_values,
+            string_builder_values,
+            formatter_outputs,
+            string_writer_values,
+            string_reader_values,
+            spannable_spans,
+            regex_patterns,
+            regex_matchers,
+            number_format_values,
+            big_decimal_values,
+            big_integer_values,
+            math_context_values,
+            html_converters,
+        } = self;
+        pass.owned_plain_objects(string_values);
+        pass.owned_plain_objects(string_builder_values);
+        pass.owned_objects(formatter_outputs);
+        pass.owned_plain(string_writer_values);
+        pass.owned_plain(string_reader_values);
+        pass.owned(spannable_spans);
+        pass.owned_plain(regex_patterns);
+        pass.owned(regex_matchers);
+        pass.owned_plain(number_format_values);
+        pass.owned_plain(big_decimal_values);
+        pass.owned_plain(big_integer_values);
+        pass.owned_plain(math_context_values);
+        pass.owned(html_converters);
+    }
 }
