@@ -550,89 +550,72 @@ fn dex_string_builder_and_buffer_append_object_use_the_text_of_the_object() {
     }
 }
 
+// cite: libcore String.java#format
+// cite: libcore Formatter.java#parse, print, leadingSign, printString
 #[test]
-fn builtin_string_format_formats_object_array_arguments() {
+fn string_format_writes_every_kind_of_argument() {
     let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "format".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/String;".to_owned(),
-                "[Ljava/lang/Object;".to_owned(),
-            ],
-        },
+    let boxed = |class: &str, value: &str| {
+        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/{class};:{value}")))
     };
-    let method_with_locale = DexMethodId {
-        class_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "format".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLLL".to_owned(),
-            return_type: "Ljava/lang/String;".to_owned(),
-            parameters: vec![
-                "Ljava/util/Locale;".to_owned(),
-                "Ljava/lang/String;".to_owned(),
-                "[Ljava/lang/Object;".to_owned(),
-            ],
-        },
+    let float = |value: f64| boxed("Double", &format!("{:x}", value.to_bits()));
+    let time = DexValue::Long(1_700_000_000_000);
+    let date = construct(&program, "Ljava/util/Date;", &["J"], &[time]);
+    let parameters = ["Ljava/util/Locale;", STRING, "[Ljava/lang/Object;"];
+    let format = |locale: &str, format: &str, values: Vec<DexValue>| {
+        let locale = DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
+        let values = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), values);
+        let arguments = [locale, string_value(format), values];
+        match call_static(&program, STRING, "format", &parameters, STRING, &arguments) {
+            DexValue::String(text) => text.to_string(),
+            other => panic!("format returned {other}"),
+        }
     };
-    let unicode_args = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::Reference(std::rc::Rc::from(
-            "Ljava/lang/Integer;:10",
-        ))],
-    );
-    let mixed_args = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![
-            DexValue::String(std::rc::Rc::from("value")),
-            DexValue::Int(7),
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:15")),
-        ],
+    for (pattern, value, expected) in [
+        ("\\u%04x%%%n", boxed("Integer", "10"), "\\u000a%\n"),
+        ("[%-10s]", string_value("left"), "[left      ]"),
+        ("[%10S]", string_value("right"), "[     RIGHT]"),
+        ("%.2s", string_value("cut"), "cu"),
+        ("%,d", boxed("Long", "-1234567"), "-1,234,567"),
+        ("%+05d", boxed("Integer", "42"), "+0042"),
+        ("%(d", boxed("Integer", "-42"), "(42)"),
+        ("%02x", boxed("Byte", "-126"), "82"),
+        ("%x", boxed("Short", "-2"), "fffe"),
+        ("%x", boxed("Integer", "-126"), "ffffff82"),
+        ("%X", boxed("Long", "-1"), "FFFFFFFFFFFFFFFF"),
+        ("%o", boxed("Integer", "8"), "10"),
+        ("%c", boxed("Character", "65"), "A"),
+        ("%b", boxed("Boolean", "true"), "true"),
+        ("%b", DexValue::Null, "false"),
+        ("%s", DexValue::Null, "null"),
+        ("%.2f", float(2.675), "2.68"),
+        ("%,.1f", float(12345.678), "12,345.7"),
+        ("%08.3f", float(-3.5), "-003.500"),
+        ("%f", float(f64::NAN), "NaN"),
+        ("%.3e", float(12345.678), "1.235e+04"),
+        ("%g", float(0.0001), "0.000100000"),
+        ("%a", float(1.0), "0x1.0p0"),
+        ("%tY", date, "2023"),
+    ] {
+        assert_eq!(format("en-US", pattern, vec![value]), expected, "{pattern}");
+    }
+    let both = vec![string_value("first"), string_value("second")];
+    assert_eq!(format("en-US", "%2$s %1$s %<s", both), "second first first");
+    assert_eq!(
+        format("nb-NO", "%,.2f", vec![float(1234.5)]),
+        "1\u{a0}234,50"
     );
 
-    assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![
-                DexValue::String(std::rc::Rc::from("\\u%04x")),
-                unicode_args
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("\\u000a")
-        )))
+    let missing = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), Vec::new());
+    let outcome = call_builtin(
+        &program,
+        STRING,
+        "format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",
+        vec![string_value("%d"), missing],
     );
     assert_eq!(
-        program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![
-                DexValue::String(std::rc::Rc::from("%s-%d-%04X")),
-                mixed_args
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("value-7-000F")
-        )))
-    );
-    let locale_args = program.allocate_filled_array(
-        "[Ljava/lang/Object;".to_owned(),
-        vec![DexValue::Int(3), DexValue::Int(4)],
-    );
-    assert_eq!(
-        program.invoke_method(
-            &method_with_locale,
-            Some(&test_invocation(vec![
-                DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US")),
-                DexValue::String(std::rc::Rc::from("%02d:%02d")),
-                locale_args,
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("03:04")
-        )))
+        thrown_class(outcome),
+        "Ljava/util/MissingFormatArgumentException;"
     );
 }
 

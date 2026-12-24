@@ -11,7 +11,8 @@ pub(crate) struct TextState {
     pub(crate) spannable_spans: HashMap<String, Vec<SpannableSpanState>>,
     pub(crate) regex_patterns: HashMap<String, RegexPatternState>,
     pub(crate) regex_matchers: HashMap<String, RegexMatcherState>,
-    pub(crate) number_format_values: HashMap<String, NumberFormatState>,
+    pub(crate) number_symbols: ObjectMap<NumberSymbols>,
+    pub(crate) number_formats: ObjectMap<NumberFormatState>,
     pub(crate) html_converters: HashMap<String, HtmlConverterState>,
 }
 
@@ -32,27 +33,24 @@ impl TextState {
             spannable_spans: HashMap::new(),
             regex_patterns: HashMap::new(),
             regex_matchers: HashMap::new(),
-            number_format_values: HashMap::new(),
+            number_symbols: ObjectMap::default(),
+            number_formats: ObjectMap::default(),
             html_converters: HashMap::new(),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct NumberFormatState {
-    pub(crate) minimum_fraction_digits: u32,
-    pub(crate) maximum_fraction_digits: u32,
-    pub(crate) grouping_used: bool,
+#[derive(Clone)]
+pub(crate) struct NumberSymbols {
+    pub(crate) locale: DexValue,
+    pub(crate) currency: Option<DexValue>,
+    pub(crate) values: Vec<String>,
 }
 
-impl Default for NumberFormatState {
-    fn default() -> Self {
-        Self {
-            minimum_fraction_digits: 0,
-            maximum_fraction_digits: 3,
-            grouping_used: true,
-        }
-    }
+pub(crate) struct NumberFormatState {
+    pub(crate) format: crate::icu::NumberFormat,
+    pub(crate) symbols: NumberSymbols,
+    pub(crate) parses_big_decimals: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

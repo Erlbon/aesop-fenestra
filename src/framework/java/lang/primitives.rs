@@ -107,11 +107,16 @@ const SHORT_METHODS: &[MethodSpec] = &[
         proto: "(S)S",
         handler: short_reverse_bytes,
     },
-    // cite: libcore Short.java#valueOf, compare, compareUnsigned, parseShort
+    // cite: libcore Short.java#valueOf, shortValue, compare, compareUnsigned, parseShort
     MethodSpec {
         name: "valueOf",
         proto: "(S)Ljava/lang/Short;",
         handler: short_value_of,
+    },
+    MethodSpec {
+        name: "shortValue",
+        proto: "()S",
+        handler: short_short_value,
     },
     MethodSpec {
         name: "compare",
@@ -368,6 +373,12 @@ const LONG_METHODS: &[MethodSpec] = &[
         proto: "(J)Ljava/lang/String;",
         handler: long_to_hex_string,
     },
+    // cite: libcore Long.java#toOctalString
+    MethodSpec {
+        name: "toOctalString",
+        proto: "(J)Ljava/lang/String;",
+        handler: long_to_octal_string,
+    },
     MethodSpec {
         name: "longValue",
         proto: "()J",
@@ -541,6 +552,27 @@ const DOUBLE_METHODS: &[MethodSpec] = &[
         name: "isInfinite",
         proto: "(D)Z",
         handler: double_is_infinite,
+    },
+    // cite: libcore Double.java#isFinite, isNaN, isInfinite, toHexString
+    MethodSpec {
+        name: "isFinite",
+        proto: "(D)Z",
+        handler: |call| Ok(double_argument(call).map(|value| truth(value.is_finite()))),
+    },
+    MethodSpec {
+        name: "isNaN",
+        proto: "()Z",
+        handler: |call| Ok(double_receiver(call).map(|value| truth(value.is_nan()))),
+    },
+    MethodSpec {
+        name: "isInfinite",
+        proto: "()Z",
+        handler: |call| Ok(double_receiver(call).map(|value| truth(value.is_infinite()))),
+    },
+    MethodSpec {
+        name: "toHexString",
+        proto: "(D)Ljava/lang/String;",
+        handler: double_to_hex_string,
     },
     MethodSpec {
         name: "longBitsToDouble",
@@ -1130,6 +1162,16 @@ fn long_reverse_bytes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
 }
 
 // cite: libcore Byte.java#byteValue
+fn short_short_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Reference(reference)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(reference
+        .strip_prefix("Ljava/lang/Short;:")
+        .and_then(|text| text.parse::<i16>().ok())
+        .map(|value| DexExecutionResult::Int(value.into())))
+}
+
 fn byte_byte_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(DexValue::Reference(reference)) = call.arg(0) else {
         return Ok(None);
@@ -1452,6 +1494,15 @@ fn long_sum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
 }
 
 // cite: libcore Long.java#toHexString
+fn long_to_octal_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Long(value)) = call.arg(0) else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        format!("{value:o}").into(),
+    ))))
+}
+
 fn long_to_hex_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(DexValue::Long(value)) = call.arg(0) else {
         return Ok(None);
@@ -1705,6 +1756,46 @@ fn double_compare(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
         .map(|(first, second)| {
             DexExecutionResult::Int(java_primitives::compare_java_double_values(first, second))
         }))
+}
+
+fn truth(value: bool) -> DexExecutionResult {
+    DexExecutionResult::Int(value.into())
+}
+
+fn double_receiver(call: &FrameworkCall<'_>) -> Option<f64> {
+    let bits = call.vm().double_double_value(call.invocation()?)?;
+    Some(f64::from_bits(bits as u64))
+}
+
+// cite: libcore Double.java#toHexString
+fn double_to_hex_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(value) = double_argument(call) else {
+        return Ok(None);
+    };
+    if !value.is_finite() {
+        return double_to_string(call);
+    }
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    let value = value.abs();
+    let text = if value == 0.0 {
+        format!("{sign}0x0.0p0")
+    } else {
+        let is_subnormal = value < f64::MIN_POSITIVE;
+        let fraction = format!("{:013x}", value.to_bits() & ((1 << 52) - 1));
+        let fraction = match fraction.trim_end_matches('0') {
+            "" => "0",
+            digits => digits,
+        };
+        let exponent = if is_subnormal {
+            -1022
+        } else {
+            java_primitives::binary_exponent(value)
+        };
+        format!("{sign}0x{}.{fraction}p{exponent}", i32::from(!is_subnormal))
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        text.into(),
+    ))))
 }
 
 fn double_argument(call: &FrameworkCall<'_>) -> Option<f64> {

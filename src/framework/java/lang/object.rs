@@ -581,7 +581,9 @@ fn char_sequence_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .map(DexExecutionResult::Int))
 }
 
-fn char_sequence_char_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(super) fn char_sequence_char_at(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     // cite: libcore CharSequence.java#charAt
     let Some(invocation) = call.invocation() else {
         return Ok(None);

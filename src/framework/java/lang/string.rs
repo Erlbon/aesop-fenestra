@@ -456,6 +456,16 @@ const STRING_BUILDER_METHODS: &[MethodSpec] = &[
         handler: sb_append_char_array_range,
     },
     MethodSpec {
+        name: "append",
+        proto: "([C)Ljava/lang/StringBuilder;",
+        handler: sb_append_char_array,
+    },
+    MethodSpec {
+        name: "charAt",
+        proto: "(I)C",
+        handler: super::object::char_sequence_char_at,
+    },
+    MethodSpec {
         name: "appendCodePoint",
         proto: "(I)Ljava/lang/StringBuilder;",
         handler: sb_append_code_point,
@@ -530,6 +540,12 @@ const STRING_BUFFER_METHODS: &[MethodSpec] = &[
         name: "append",
         proto: "([CII)Ljava/lang/StringBuffer;",
         handler: sb_append_char_array_range,
+    },
+    // cite: libcore AbstractStringBuilder.java#substring
+    MethodSpec {
+        name: "substring",
+        proto: "(II)Ljava/lang/String;",
+        handler: sb_substring,
     },
     MethodSpec {
         name: "<init>",
@@ -814,13 +830,17 @@ fn string_value_of_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
 }
 
 fn string_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
+    let (locale, format, arguments) = match call.args() {
+        Some([format, arguments]) => (None, format, arguments),
+        Some([locale, format, arguments]) => (Some(locale), format, arguments),
+        _ => return Ok(None),
     };
-    Ok(call
+    let formatted = call
         .vm()
-        .string_format(invocation, call.depth() + 1)?
-        .map(|value| DexExecutionResult::Value(DexValue::String(std::rc::Rc::from(value)))))
+        .format_java_string(locale, format, arguments, call.depth())?;
+    Ok(Some(
+        formatted.map_or_else(|thrown| thrown, DexExecutionResult::Value),
+    ))
 }
 
 fn string_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1912,6 +1932,42 @@ fn sb_append_char_array_range(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         .vm()
         .append_string_builder_char_array_range(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn sb_append_char_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, array]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    let Some(length) = vm.array_length(array) else {
+        return Ok(None);
+    };
+    Ok(vm
+        .char_array_string(array, DexValue::Int(0), DexValue::Int(length))
+        .and_then(|text| vm.append_string_builder_text(builder.clone(), &text))
+        .map(DexExecutionResult::Value))
+}
+
+fn sb_substring(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, DexValue::Int(start), DexValue::Int(end)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(text) = call.vm().char_sequence_text(builder) else {
+        return Ok(None);
+    };
+    let length = text.encode_utf16().count();
+    Ok(Some(
+        crate::framework::helpers::utf16_string_slice(&text, *start, *end).map_or_else(
+            || {
+                throw(
+                    call,
+                    "Ljava/lang/StringIndexOutOfBoundsException;",
+                    &format!("start {start}, end {end}, length {length}"),
+                )
+            },
+            |text| DexExecutionResult::Value(DexValue::String(text.into())),
+        ),
+    ))
 }
 
 fn sb_append_code_point(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

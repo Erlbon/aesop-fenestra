@@ -120,7 +120,7 @@ impl FrameworkRegistry {
     pub(crate) fn global() -> &'static Self {
         static REGISTRY: OnceLock<FrameworkRegistry> = OnceLock::new();
         REGISTRY.get_or_init(|| {
-            Self::build_from_packages(&[
+            let mut registry = Self::build_from_packages(&[
                 android::ALL_CLASS_GROUPS,
                 androidx::ALL_CLASS_GROUPS,
                 dalvik::ALL_CLASS_GROUPS,
@@ -130,8 +130,22 @@ impl FrameworkRegistry {
                 libcore_math::ALL_CLASS_GROUPS,
                 org::ALL_CLASS_GROUPS,
                 sun::ALL_CLASS_GROUPS,
-            ])
+            ]);
+            registry.add_library_natives(java::io::serialization::NATIVES);
+            registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
+            registry
         })
+    }
+
+    fn add_library_natives(&mut self, natives: &[(&'static str, &'static [MethodSpec])]) {
+        for (class_descriptor, methods) in natives {
+            for method in *methods {
+                self.methods.insert(
+                    (class_descriptor, method.name, method.proto),
+                    method.handler,
+                );
+            }
+        }
     }
 
     pub(crate) fn build_from_packages(packages: &[&[&'static [FrameworkClassSpec]]]) -> Self {

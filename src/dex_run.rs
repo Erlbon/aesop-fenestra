@@ -2997,7 +2997,32 @@ impl DexProgram {
         }
 
         if resolved.encoded_method.code_offset == 0 {
-            if let Some(result) = self.invoke_builtin_method(&resolved.method, None) {
+            let invocation = DexInvocation {
+                kind: DexInvokeKind::Direct,
+                range: false,
+                method_index: 0,
+                argument_registers: Default::default(),
+                arguments: initial_arguments
+                    .unwrap_or_default()
+                    .iter()
+                    .cloned()
+                    .collect(),
+            };
+            let result = self
+                .invoke_registered_framework_method(
+                    &resolved.method,
+                    Some(&invocation),
+                    depth,
+                    None,
+                )?
+                .or_else(|| {
+                    self.invoke_third_party_runtime_builtin_hinted(
+                        None,
+                        &resolved.method,
+                        Some(&invocation),
+                    )
+                });
+            if let Some(result) = result {
                 trace_method_result(depth, resolved, &result);
                 return Ok(result);
             }

@@ -1,5 +1,13 @@
+mod currencies;
+mod locales;
+mod numbers;
+
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
+
+pub(crate) use currencies::*;
+pub(crate) use locales::*;
+pub(crate) use numbers::*;
 
 type Status = i32;
 type Handle = *mut c_void;
@@ -13,6 +21,7 @@ const TRANSITION_NEXT: i32 = 0;
 const ATTRIBUTE_FIRST_DAY_OF_WEEK: i32 = 1;
 const ATTRIBUTE_MINIMAL_DAYS_IN_FIRST_WEEK: i32 = 2;
 const TEXT_CAPACITY: usize = 512;
+const BUFFER_OVERFLOW: Status = 15;
 
 macro_rules! icu_functions {
     ($($name:ident: fn($($argument:ty),*) $(-> $result:ty)?;)*) => {
@@ -58,11 +67,45 @@ icu_functions! {
     udatpg_open: fn(*const c_char, *mut Status) -> Handle;
     udatpg_close: fn(Handle);
     udatpg_getAppendItemName: fn(Handle, i32, *mut i32) -> *const u16;
+    udatpg_getBestPattern: fn(Handle, *const u16, i32, *mut u16, i32, *mut Status) -> i32;
     uloc_addLikelySubtags: fn(*const c_char, *mut c_char, i32, *mut Status) -> i32;
     uloc_toLegacyType: fn(*const c_char, *const c_char) -> *const c_char;
     uldn_open: fn(*const c_char, i32, *mut Status) -> Handle;
     uldn_close: fn(Handle);
     uldn_keyValueDisplayName: fn(Handle, *const c_char, *const c_char, *mut u16, i32, *mut Status) -> i32;
+    unum_open: fn(i32, *const u16, i32, *const c_char, *mut c_void, *mut Status) -> Handle;
+    unum_clone: fn(Handle, *mut Status) -> Handle;
+    unum_close: fn(Handle);
+    unum_getAttribute: fn(Handle, i32) -> i32;
+    unum_setAttribute: fn(Handle, i32, i32);
+    unum_getDoubleAttribute: fn(Handle, i32) -> f64;
+    unum_getTextAttribute: fn(Handle, i32, *mut u16, i32, *mut Status) -> i32;
+    unum_setTextAttribute: fn(Handle, i32, *const u16, i32, *mut Status);
+    unum_getSymbol: fn(Handle, i32, *mut u16, i32, *mut Status) -> i32;
+    unum_setSymbol: fn(Handle, i32, *const u16, i32, *mut Status);
+    unum_toPattern: fn(Handle, i8, *mut u16, i32, *mut Status) -> i32;
+    unum_applyPattern: fn(Handle, i8, *const u16, i32, *mut c_void, *mut Status);
+    unum_formatDecimal: fn(Handle, *const c_char, i32, *mut u16, i32, *mut FieldPosition, *mut Status) -> i32;
+    unum_parseDecimal: fn(Handle, *const u16, i32, *mut i32, *mut c_char, i32, *mut Status) -> i32;
+    unum_parseDouble: fn(Handle, *const u16, i32, *mut i32, *mut Status) -> f64;
+    unumsys_open: fn(*const c_char, *mut Status) -> Handle;
+    unumsys_close: fn(Handle);
+    unumsys_isAlgorithmic: fn(Handle) -> i8;
+    unumsys_getRadix: fn(Handle) -> i32;
+    ucurr_forLocale: fn(*const c_char, *mut u16, i32, *mut Status) -> i32;
+    ucurr_openISOCurrencies: fn(u32, *mut Status) -> Handle;
+    ucurr_getName: fn(*const u16, *const c_char, i32, *mut i8, *mut i32, *mut Status) -> *const u16;
+    ucurr_getDefaultFractionDigits: fn(*const u16, *mut Status) -> i32;
+    ucurr_getNumericCode: fn(*const u16) -> i32;
+    uloc_countAvailable: fn() -> i32;
+    uloc_getAvailable: fn(i32) -> *const c_char;
+    uloc_getISOLanguages: fn() -> *const *const c_char;
+    uloc_getISOCountries: fn() -> *const *const c_char;
+    uloc_getISO3Language: fn(*const c_char) -> *const c_char;
+    uloc_getISO3Country: fn(*const c_char) -> *const c_char;
+    u_getVersion: fn(*mut u8);
+    u_getUnicodeVersion: fn(*mut u8);
+    ulocdata_getCLDRVersion: fn(*mut u8, *mut Status);
 }
 
 #[cfg(windows)]
@@ -97,15 +140,40 @@ fn functions() -> Option<&'static Functions> {
     FUNCTIONS.get_or_init(Functions::load).as_ref()
 }
 
+pub(crate) fn is_available() -> bool {
+    functions().is_some()
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-fn text(fill: impl FnOnce(*mut u16, i32, *mut Status) -> i32) -> Option<String> {
+fn text(mut fill: impl FnMut(*mut u16, i32, *mut Status) -> i32) -> Option<String> {
     let mut buffer = [0u16; TEXT_CAPACITY];
     let mut status = 0;
     let length = fill(buffer.as_mut_ptr(), TEXT_CAPACITY as i32, &mut status);
+    if status != BUFFER_OVERFLOW {
+        return (status <= 0).then(|| String::from_utf16_lossy(&buffer[..length as usize]));
+    }
+    let mut buffer = vec![0u16; length as usize + 1];
+    let mut status = 0;
+    fill(buffer.as_mut_ptr(), length + 1, &mut status);
     (status <= 0).then(|| String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+fn texts(
+    list: &Object,
+    next: unsafe extern "C" fn(Handle, *mut i32, *mut Status) -> *const c_char,
+) -> Option<Vec<String>> {
+    let mut result = Vec::new();
+    loop {
+        let mut status = 0;
+        let text = unsafe { next(list.handle, std::ptr::null_mut(), &mut status) };
+        if text.is_null() {
+            return Some(result);
+        }
+        result.push(unsafe { CStr::from_ptr(text) }.to_str().ok()?.to_owned());
+    }
 }
 
 struct Object {
@@ -173,15 +241,7 @@ pub(crate) fn zone_ids() -> Option<Vec<String>> {
     let ids = Object::open(functions.uenum_close, |status| unsafe {
         (functions.ucal_openTimeZoneIDEnumeration)(0, std::ptr::null(), std::ptr::null(), status)
     })?;
-    let mut result = Vec::new();
-    loop {
-        let mut status = 0;
-        let id = unsafe { (functions.uenum_next)(ids.handle, std::ptr::null_mut(), &mut status) };
-        if id.is_null() {
-            return Some(result);
-        }
-        result.push(unsafe { CStr::from_ptr(id) }.to_str().ok()?.to_owned());
-    }
+    texts(&ids, functions.uenum_next)
 }
 
 pub(crate) fn zone_data_version() -> Option<String> {
@@ -340,12 +400,32 @@ pub(crate) fn format_date(
     })
 }
 
+fn pattern_generator(functions: &Functions, locale: &str) -> Option<Object> {
+    let locale = CString::new(locale).ok()?;
+    Object::open(functions.udatpg_close, |status| unsafe {
+        (functions.udatpg_open)(locale.as_ptr(), status)
+    })
+}
+
+pub(crate) fn best_date_time_pattern(locale: &str, skeleton: &str) -> Option<String> {
+    let functions = functions()?;
+    let generator = pattern_generator(functions, locale)?;
+    let skeleton = wide(skeleton);
+    text(|buffer, capacity, status| unsafe {
+        (functions.udatpg_getBestPattern)(
+            generator.handle,
+            skeleton.as_ptr(),
+            -1,
+            buffer,
+            capacity,
+            status,
+        )
+    })
+}
+
 pub(crate) fn field_name(locale: &str, field: i32) -> Option<String> {
     let functions = functions()?;
-    let locale = CString::new(locale).ok()?;
-    let generator = Object::open(functions.udatpg_close, |status| unsafe {
-        (functions.udatpg_open)(locale.as_ptr(), status)
-    })?;
+    let generator = pattern_generator(functions, locale)?;
     let mut length = 0;
     let name =
         unsafe { (functions.udatpg_getAppendItemName)(generator.handle, field, &mut length) };

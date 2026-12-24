@@ -4,7 +4,6 @@ pub(crate) mod date_utils;
 pub(crate) mod formatter;
 pub(crate) mod html;
 pub(crate) mod html_converter;
-pub(crate) mod icu;
 pub(crate) mod layout;
 pub(crate) mod method;
 pub(crate) mod spannable_string;

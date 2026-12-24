@@ -9,7 +9,6 @@ use crate::framework::{
 };
 
 // cite: libcore Locale.java#Locale, ROOT, US, UK, ENGLISH, CANADA, CANADA_FRENCH, FRANCE, GERMAN
-// cite: libcore Currency.java#Currency
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/util/Locale;",
@@ -180,18 +179,119 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
-    FrameworkClassSpec {
-        descriptor: "Ljava/util/Currency;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/io/Serializable;"],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[],
-    },
 ];
+
+// cite: libcore Locale.java#Builder, setLanguage, setScript, setRegion, setVariant, build
+// cite: libcore LanguageTag.java#isLanguage, isScript, isVariant
+pub(crate) const BUILDER_CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
+    descriptor: "Ljava/util/Locale$Builder;",
+    superclass: Some("Ljava/lang/Object;"),
+    interfaces: &[],
+    modifiers: ACC_PUBLIC | ACC_FINAL,
+    new_instance: None,
+    enum_constants: &[],
+    static_fields: &[],
+    instance_fields: &[],
+    methods: &[
+        MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: |_| Ok(Some(DexExecutionResult::Void)),
+        },
+        MethodSpec {
+            name: "setLanguage",
+            proto: "(Ljava/lang/String;)Ljava/util/Locale$Builder;",
+            handler: |call| {
+                set_builder_part(call, "language", |text| {
+                    (2..=8).contains(&text.len()) && is_alphabetic(text)
+                })
+            },
+        },
+        MethodSpec {
+            name: "setScript",
+            proto: "(Ljava/lang/String;)Ljava/util/Locale$Builder;",
+            handler: |call| {
+                set_builder_part(call, "script", |text| {
+                    text.len() == 4 && is_alphabetic(text)
+                })
+            },
+        },
+        MethodSpec {
+            name: "setRegion",
+            proto: "(Ljava/lang/String;)Ljava/util/Locale$Builder;",
+            handler: |call| set_builder_part(call, "country", is_region),
+        },
+        MethodSpec {
+            name: "setVariant",
+            proto: "(Ljava/lang/String;)Ljava/util/Locale$Builder;",
+            handler: |call| {
+                set_builder_part(call, "variant", |text| {
+                    text.split(['-', '_']).all(is_variant)
+                })
+            },
+        },
+        MethodSpec {
+            name: "build",
+            proto: "()Ljava/util/Locale;",
+            handler: locale_builder_build,
+        },
+    ],
+}];
+
+fn is_alphabetic(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_alphabetic())
+}
+
+// cite: libcore LanguageTag.java#isRegion
+pub(crate) fn is_region(text: &str) -> bool {
+    (text.len() == 2 && is_alphabetic(text))
+        || (text.len() == 3 && text.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn is_variant(text: &str) -> bool {
+    (5..=8).contains(&text.len()) || (text.len() == 4 && text.as_bytes()[0].is_ascii_digit())
+}
+
+fn set_builder_part(
+    call: &FrameworkCall<'_>,
+    name: &str,
+    is_well_formed: fn(&str) -> bool,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, value]) = call.args() else {
+        return Ok(None);
+    };
+    let text = call.vm().string_text(value).unwrap_or_default();
+    if !text.is_empty() && !is_well_formed(&text) {
+        return Ok(Some(errors::throw(
+            call,
+            "Ljava/util/IllformedLocaleException;",
+            &format!("Ill-formed {name}: {text}"),
+        )));
+    }
+    let text = DexValue::String(text.into());
+    call.write_field(builder, &locale_text_field(name), text);
+    Ok(Some(DexExecutionResult::Value(builder.clone())))
+}
+
+fn locale_builder_build(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(builder) = call.arg(0) else {
+        return Ok(None);
+    };
+    let [language, script, country, variant] =
+        ["language", "script", "country", "variant"].map(|name| {
+            call.read_field(builder, &locale_text_field(name))
+                .and_then(|text| call.vm().string_text(&text))
+                .unwrap_or_default()
+        });
+    let locale = call.alloc_object("Ljava/util/Locale;");
+    let parts = [language, script, country, variant].map(|part| DexValue::String(part.into()));
+    let [language, script, country, variant] = &parts;
+    Ok(Some(store_locale(
+        call,
+        &locale,
+        [language, script, country, variant],
+    )))
+}
 
 fn locale_root(_ctx: &FrameworkFieldContext<'_>) -> Option<DexValue> {
     Some(DexValue::Reference(std::rc::Rc::from(
@@ -303,34 +403,23 @@ impl LocaleParts {
 
     // cite: libcore LanguageTag.java#parseLanguage, parseExtlangs, parseScript, parseRegion, parseVariants, parseExtensions
     fn from_tag(tag: &str) -> Self {
-        let alphabetic = |part: &str| part.bytes().all(|byte| byte.is_ascii_alphabetic());
         let mut parts = tag.split(['-', '_']).peekable();
         let mut language = parts
-            .next_if(|part| (2..=8).contains(&part.len()) && alphabetic(part))
+            .next_if(|part| (2..=8).contains(&part.len()) && is_alphabetic(part))
             .filter(|part| *part != "und")
             .unwrap_or("");
-        if let Some(extended) = parts.next_if(|part| part.len() == 3 && alphabetic(part)) {
+        if let Some(extended) = parts.next_if(|part| part.len() == 3 && is_alphabetic(part)) {
             language = extended;
         }
         if language.is_empty() {
             parts.next_if_eq(&"");
         }
         let script = parts
-            .next_if(|part| part.len() == 4 && alphabetic(part))
+            .next_if(|part| part.len() == 4 && is_alphabetic(part))
             .unwrap_or("");
-        let region = parts
-            .next_if(|part| {
-                (part.len() == 2 && alphabetic(part))
-                    || (part.len() == 3 && part.bytes().all(|byte| byte.is_ascii_digit()))
-            })
-            .unwrap_or("");
-        let variants: Vec<&str> = std::iter::from_fn(|| {
-            parts.next_if(|part| {
-                (5..=8).contains(&part.len())
-                    || (part.len() == 4 && part.as_bytes()[0].is_ascii_digit())
-            })
-        })
-        .collect();
+        let region = parts.next_if(|part| is_region(part)).unwrap_or("");
+        let variants: Vec<&str> =
+            std::iter::from_fn(|| parts.next_if(|part| is_variant(part))).collect();
         let mut locale = Self::new(language, script, region, &variants.join("_"));
         if parts.peek().is_some_and(|part| part.len() == 1) {
             locale.extensions = parts.collect::<Vec<_>>().join("-").to_ascii_lowercase();
@@ -434,23 +523,6 @@ pub(crate) fn locale_subtags(
     locale: &DexValue,
 ) -> Option<(String, String, String)> {
     locale_parts(call, locale).map(|locale| (locale.language, locale.script, locale.region))
-}
-
-// cite: libcore DecimalFormatSymbols.java#initialize
-pub(crate) fn locale_writes_numbers_in_english(
-    call: &FrameworkCall<'_>,
-    locale: &DexValue,
-) -> bool {
-    locale_parts(call, locale).is_some_and(|locale| {
-        locale.extensions.is_empty()
-            && (locale.language.is_empty()
-                || (locale.language == "en"
-                    && locale.variant.is_empty()
-                    && !matches!(
-                        locale.region.as_str(),
-                        "AT" | "BE" | "CH" | "DE" | "DK" | "FI" | "NL" | "SE" | "SI" | "ZA"
-                    )))
-    })
 }
 
 fn store_locale(

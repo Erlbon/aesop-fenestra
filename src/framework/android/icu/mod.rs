@@ -3,7 +3,9 @@ mod zone_rules;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::java::util::misc::locale_subtags;
+use crate::framework::java::lang::throwable::throwable_class;
+use crate::framework::java::net::errors;
+use crate::framework::java::util::misc::{is_region, locale_subtags};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
     ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
@@ -23,6 +25,8 @@ const PATTERN_GENERATOR: &str = "Landroid/icu/text/DateTimePatternGenerator;";
 const CALENDAR: &str = "Landroid/icu/util/Calendar;";
 const WEEK_DATA: &str = "Landroid/icu/util/Calendar$WeekData;";
 const ULOCALE: &str = "Landroid/icu/util/ULocale;";
+const ULOCALE_BUILDER: &str = "Landroid/icu/util/ULocale$Builder;";
+const TIME_ZONE_FORMAT: &str = "Landroid/icu/text/TimeZoneFormat;";
 const STANDALONE: i32 = 1;
 const JANUARY_FIRST_2000: i64 = 946_728_000_000;
 const JULY_FIRST_2000: i64 = 962_452_800_000;
@@ -54,6 +58,10 @@ macro_rules! methods {
     };
 }
 
+pub(crate) mod currency;
+pub(crate) mod library_natives;
+pub(crate) mod numbers;
+
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     // cite: libcore CalendarDataUtility.java#getDateFormatSymbols
     class!(
@@ -62,8 +70,42 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods![
             "forLocale" "(Ljava/util/Locale;)Landroid/icu/util/ULocale;" => |call| from_locale(call, ULOCALE),
             "setKeywordValue" "(Ljava/lang/String;Ljava/lang/String;)Landroid/icu/util/ULocale;" => ulocale_set_keyword,
+            "<init>" "(Ljava/lang/String;)V" => ulocale_init,
             "addLikelySubtags" "(Landroid/icu/util/ULocale;)Landroid/icu/util/ULocale;" => ulocale_add_likely_subtags,
             "getCountry" "()Ljava/lang/String;" => ulocale_country,
+            "getName" "()Ljava/lang/String;" => |call| Ok(id_of(call, 0).map(text)),
+            "toLocale" "()Ljava/util/Locale;" => ulocale_to_locale,
+            "toLegacyType" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => ulocale_legacy_type,
+        ]
+    ),
+    // cite: libcore ICU.java#getCurrencyCode
+    class!(
+        ULOCALE_BUILDER,
+        ACC_FINAL,
+        methods![
+            "<init>" "()V" => |_| Ok(Some(DexExecutionResult::Void)),
+            "setRegion" "(Ljava/lang/String;)Landroid/icu/util/ULocale$Builder;" => ulocale_builder_set_region,
+            "build" "()Landroid/icu/util/ULocale;" => |call| from_ulocale(call, ULOCALE),
+        ]
+    ),
+    throwable_class(
+        "Landroid/icu/util/IllformedLocaleException;",
+        "Ljava/lang/RuntimeException;",
+        &[],
+    ),
+    // cite: libcore ICU.java#setDefaultLocale
+    class!(
+        "Lcom/android/icu/util/LocaleNative;",
+        0,
+        methods!["setDefault" "(Ljava/lang/String;)V" => |_| Ok(Some(DexExecutionResult::Void))]
+    ),
+    // cite: libcore ICU.java#getGMTZeroFormatString
+    class!(
+        TIME_ZONE_FORMAT,
+        0,
+        methods![
+            "getInstance" "(Ljava/util/Locale;)Landroid/icu/text/TimeZoneFormat;" => |call| from_locale(call, TIME_ZONE_FORMAT),
+            "getGMTZeroFormat" "()Ljava/lang/String;" => zone_format_gmt_zero,
         ]
     ),
     // cite: libcore CalendarDataUtility.java#getNames
@@ -102,24 +144,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             "getDateTimePattern" "(II)Ljava/lang/String;" => calendar_date_time_pattern,
         ]
     ),
-    // cite: libcore ICU.java#getExtendedCalendar, transformIcuDateTimePattern_forJavaTime, getGMTZeroFormatString, convertToTzId
-    class!(
-        "Llibcore/icu/ICU;",
-        ACC_FINAL,
-        methods![
-            "getExtendedCalendar" "(Ljava/util/Locale;Ljava/lang/String;)Lcom/android/icu/util/ExtendedCalendar;" => icu_extended_calendar,
-            "transformIcuDateTimePattern_forJavaTime" "(Ljava/lang/String;)Ljava/lang/String;" => icu_transform_pattern,
-            "getGMTZeroFormatString" "(Ljava/util/Locale;)Ljava/lang/String;" => icu_gmt_zero_format,
-            "convertToTzId" "(Ljava/lang/String;)Ljava/lang/String;" => icu_convert_to_zone_id,
-        ]
-    ),
     // cite: libcore ChronoField.java#getDisplayName
+    // cite: libcore ICU.java#getBestDateTimePattern
     class!(
         PATTERN_GENERATOR,
         0,
         methods![
             "getInstance" "(Landroid/icu/util/ULocale;)Landroid/icu/text/DateTimePatternGenerator;" => |call| from_ulocale(call, PATTERN_GENERATOR),
+            "getInstance" "(Ljava/util/Locale;)Landroid/icu/text/DateTimePatternGenerator;" => |call| from_locale(call, PATTERN_GENERATOR),
             "getAppendItemName" "(I)Ljava/lang/String;" => generator_append_item_name,
+            "getBestPattern" "(Ljava/lang/String;)Ljava/lang/String;" => generator_best_pattern,
         ]
     ),
     // cite: libcore DateTimeFormatterBuilder.java#getChronologyName
@@ -255,7 +289,11 @@ fn id_of(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
 }
 
 fn locale_id(call: &FrameworkCall<'_>, index: usize) -> Option<String> {
-    let (language, script, region) = locale_subtags(call, call.arg(index)?)?;
+    locale_id_of(call, call.arg(index)?)
+}
+
+fn locale_id_of(call: &FrameworkCall<'_>, locale: &DexValue) -> Option<String> {
+    let (language, script, region) = locale_subtags(call, locale)?;
     let mut id = language;
     for part in [script, region] {
         if !part.is_empty() {
@@ -297,6 +335,56 @@ fn ulocale_set_keyword(call: &mut FrameworkCall<'_>) -> HandlerResult {
         ULOCALE,
         &with_keyword(&id, key, value),
     )))
+}
+
+fn ulocale_init(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(receiver), Some(id)) = (call.arg(0), string_arg(call, 1)) else {
+        return Ok(None);
+    };
+    let id = id.replace('-', "_");
+    call.write_field(receiver, &id_field(), DexValue::String(id.into()));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn ulocale_to_locale(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(id) = id_of(call, 0) else {
+        return Ok(None);
+    };
+    call.vm()
+        .call_java_static(
+            "Llibcore/icu/ICU;",
+            "localeFromIcuLocaleId",
+            &["Ljava/lang/String;"],
+            "Ljava/util/Locale;",
+            &[DexValue::String(id.into())],
+            call.depth(),
+        )
+        .map(|locale| Some(DexExecutionResult::Value(locale)))
+}
+
+fn ulocale_legacy_type(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(keyword), Some(value)) = (string_arg(call, 0), string_arg(call, 1)) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        icu::legacy_type(keyword, value).map_or(DexExecutionResult::Value(DexValue::Null), text),
+    ))
+}
+
+fn ulocale_builder_set_region(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(builder), Some(region)) = (call.arg(0), string_arg(call, 1)) else {
+        return Ok(None);
+    };
+    if !is_region(region) {
+        return Ok(Some(errors::throw(
+            call,
+            "Landroid/icu/util/IllformedLocaleException;",
+            &format!("Ill-formed region: {region}"),
+        )));
+    }
+    let id = format!("_{}", region.to_ascii_uppercase());
+    call.write_field(builder, &id_field(), DexValue::String(id.into()));
+    Ok(Some(DexExecutionResult::Value(builder.clone())))
 }
 
 fn ulocale_add_likely_subtags(call: &mut FrameworkCall<'_>) -> HandlerResult {
@@ -389,58 +477,17 @@ fn calendar_date_time_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
     Ok(icu::date_time_pattern(&id, date_style, time_style).map(text))
 }
 
-fn icu_extended_calendar(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let (Some(id), Some(calendar)) = (locale_id(call, 0), string_arg(call, 1)) else {
-        return Ok(None);
-    };
-    let id = with_keyword(&id, "calendar", calendar);
-    Ok(Some(new_with_id(call, EXTENDED_CALENDAR, &id)))
-}
-
-// cite: libcore ICU.java#transformIcuDateTimePattern, removeBFromDateTimePattern
-fn transform_pattern(pattern: &str) -> String {
-    let is_day_period = |character: char| matches!(character, 'B' | 'b');
-    if !pattern.contains(is_day_period) {
-        return pattern.to_owned();
-    }
-    if !pattern.contains('H') {
-        return if pattern.contains('h') {
-            pattern.replace(is_day_period, "a")
-        } else {
-            pattern.to_owned()
-        };
-    }
-    let mut result = String::with_capacity(pattern.len());
-    let mut previous = ' ';
-    for current in pattern.chars() {
-        if !is_day_period(current) && !(current == ' ' && is_day_period(previous)) {
-            result.push(current);
-        }
-        previous = current;
-    }
-    if result.ends_with(' ') {
-        result.pop();
-    }
-    result
-}
-
-fn icu_transform_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    Ok(string_arg(call, 0).map(|pattern| text(transform_pattern(pattern))))
-}
-
-fn icu_gmt_zero_format(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    Ok(locale_id(call, 0)
+fn zone_format_gmt_zero(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    Ok(id_of(call, 0)
         .and_then(|id| icu::format_date(&id, "GMT", "OOOO", JANUARY_FIRST_2000))
         .map(text))
 }
 
-fn icu_convert_to_zone_id(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    let zone_id = string_arg(call, 0).and_then(|short_id| {
-        icu::legacy_type("tz", short_id).filter(|zone_id| *zone_id != short_id.to_lowercase())
-    });
-    Ok(Some(
-        zone_id.map_or(DexExecutionResult::Value(DexValue::Null), text),
-    ))
+fn generator_best_pattern(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(id), Some(skeleton)) = (id_of(call, 0), string_arg(call, 1)) else {
+        return Ok(None);
+    };
+    Ok(icu::best_date_time_pattern(&id, skeleton).map(text))
 }
 
 fn generator_append_item_name(call: &mut FrameworkCall<'_>) -> HandlerResult {
@@ -566,18 +613,6 @@ fn zone_names_display_name(call: &mut FrameworkCall<'_>) -> HandlerResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // cite: libcore ICU.java#transformIcuDateTimePattern, removeBFromDateTimePattern
-    #[test]
-    fn day_period_letters_are_removed_with_24_hours_and_become_am_pm_with_12() {
-        assert_eq!(
-            transform_pattern("dd-MM-yy B HH:mm:ss"),
-            "dd-MM-yy HH:mm:ss"
-        );
-        assert_eq!(transform_pattern("H:mm B"), "H:mm");
-        assert_eq!(transform_pattern("h:mm B"), "h:mm a");
-        assert_eq!(transform_pattern("d. MMM y"), "d. MMM y");
-    }
 
     #[test]
     fn windows_icu_gives_norwegian_months_and_week_rules() {

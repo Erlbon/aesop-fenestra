@@ -4,6 +4,7 @@ use regex::Regex;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::net::errors;
 use crate::framework::{FrameworkCall, MethodSpec};
 
 pub(crate) const METHODS: &[MethodSpec] = &[
@@ -52,6 +53,31 @@ pub(crate) const METHODS: &[MethodSpec] = &[
         name: "charCount",
         proto: "(I)I",
         handler: character_char_count,
+    },
+    // cite: libcore Character.java#isValidCodePoint, toChars, toString
+    MethodSpec {
+        name: "isValidCodePoint",
+        proto: "(I)Z",
+        handler: |call| {
+            Ok(single_int_argument(call).map(|code_point| {
+                DexExecutionResult::Int((0..=0x10_ffff).contains(&code_point).into())
+            }))
+        },
+    },
+    MethodSpec {
+        name: "toChars",
+        proto: "(I)[C",
+        handler: character_to_chars,
+    },
+    MethodSpec {
+        name: "toString",
+        proto: "(C)Ljava/lang/String;",
+        handler: |call| {
+            Ok(single_int_argument(call).map(|unit| {
+                let text = String::from_utf16_lossy(&[unit as u16]);
+                DexExecutionResult::Value(DexValue::String(text.into()))
+            }))
+        },
     },
     MethodSpec {
         name: "isLetter",
@@ -363,6 +389,32 @@ fn character_code_point_at(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         .vm()
         .character_code_point_at_char_sequence(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn character_to_chars(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(code_point) = single_int_argument(call) else {
+        return Ok(None);
+    };
+    let units = match code_point {
+        0..=0xffff => vec![DexValue::Int(code_point)],
+        0x1_0000..=0x10_ffff => {
+            let offset = code_point - 0x1_0000;
+            vec![
+                DexValue::Int(0xd800 + (offset >> 10)),
+                DexValue::Int(0xdc00 + (offset & 0x3ff)),
+            ]
+        }
+        _ => {
+            return Ok(Some(errors::throw(
+                call,
+                errors::ILLEGAL_ARGUMENT_EXCEPTION,
+                &format!("Not a valid Unicode code point: 0x{code_point:X}"),
+            )))
+        }
+    };
+    Ok(Some(DexExecutionResult::Value(
+        call.vm().allocate_filled_array("[C".to_owned(), units),
+    )))
 }
 
 fn character_char_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

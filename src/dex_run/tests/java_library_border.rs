@@ -4,7 +4,7 @@ use super::super::*;
 use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 use crate::dex::{DexClassDef, DexFile};
-use crate::framework::{FrameworkClassSpec, FrameworkRegistry};
+use crate::framework::{FrameworkClassSpec, FrameworkRegistry, ACC_ABSTRACT};
 use crate::java_library;
 
 const ACC_NATIVE: u32 = 0x100;
@@ -28,7 +28,9 @@ fn is_found(
                 return true;
             }
             remaining.extend(class.superclass);
-            remaining.extend(class.interfaces);
+            if class.modifiers & ACC_ABSTRACT != 0 {
+                remaining.extend(class.interfaces);
+            }
         }
     }
     false
@@ -44,7 +46,12 @@ fn method_is_found(library: &DexFile, method: &DexMethodId) -> bool {
                 .direct_methods
                 .iter()
                 .chain(&class.virtual_methods)
-                .filter(|defined| defined.access_flags & ACC_NATIVE == 0)
+                .filter(|defined| {
+                    defined.access_flags & ACC_NATIVE == 0
+                        || FrameworkRegistry::global()
+                            .method(&class.descriptor, &method.name, &proto)
+                            .is_some()
+                })
                 .filter_map(|defined| library.method(defined.method_index).ok())
                 .any(|defined| defined.name == method.name && defined.proto == method.proto)
         },

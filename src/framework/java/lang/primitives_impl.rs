@@ -1388,6 +1388,57 @@ pub(crate) fn math_pow_double(invocation: &DexInvocation) -> Option<i64> {
     Some(value.to_bits() as i64)
 }
 
+// cite: libcore Math.java#getExponent
+pub(crate) fn binary_exponent(value: f64) -> i32 {
+    ((value.to_bits() >> 52) & 0x7ff) as i32 - 1023
+}
+
+// cite: libcore Math.java#scalb
+pub(crate) fn math_scalb_double(invocation: &DexInvocation) -> Option<i64> {
+    let [low, high, DexValue::Int(scale)] = invocation.arguments.as_slice() else {
+        return None;
+    };
+    let mut value = read_wide_double(low, high)?;
+    let mut scale = (*scale).clamp(-2099, 2099);
+    while scale != 0 {
+        let step = scale.clamp(-512, 512);
+        value *= f64::from_bits(((step + 1023) as u64) << 52);
+        scale -= step;
+    }
+    Some(value.to_bits() as i64)
+}
+
+// cite: libcore Math.java#IEEEremainder
+pub(crate) fn math_ieee_remainder(invocation: &DexInvocation) -> Option<i64> {
+    let (dividend, divisor) = double_pair_arguments(invocation)?;
+    let size = divisor.abs();
+    let mut rest = if size <= f64::MAX / 2.0 {
+        dividend % (size + size)
+    } else {
+        dividend
+    }
+    .abs();
+    if size < 2f64.powi(-1021) {
+        if rest + rest > size {
+            rest -= size;
+            if rest + rest >= size {
+                rest -= size;
+            }
+        }
+    } else if rest > 0.5 * size {
+        rest -= size;
+        if rest >= 0.5 * size {
+            rest -= size;
+        }
+    }
+    let value = if dividend.is_sign_negative() {
+        -rest
+    } else {
+        rest
+    };
+    Some(value.to_bits() as i64)
+}
+
 pub(crate) fn math_hypot_double(invocation: &DexInvocation) -> Option<i64> {
     let (left, right) = double_pair_arguments(invocation)?;
     let value = left.hypot(right);

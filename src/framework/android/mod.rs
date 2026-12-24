@@ -27,6 +27,8 @@ use super::FrameworkClassSpec;
 pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     accounts::CLASSES,
     icu::CLASSES,
+    icu::currency::CLASSES,
+    icu::numbers::CLASSES,
     animation::CLASSES,
     app::action_bar::CLASSES,
     app::activity::CLASSES,
@@ -139,7 +141,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     text::formatter::CLASSES,
     text::html::CLASSES,
     text::html_converter::CLASSES,
-    text::icu::CLASSES,
     text::text_utils::CLASSES,
     text::text_watcher::CLASSES,
     text::text_direction::CLASSES,

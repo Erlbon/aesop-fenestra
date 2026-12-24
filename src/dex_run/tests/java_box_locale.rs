@@ -1166,34 +1166,6 @@ fn builtin_locale_get_display_language_returns_bootstrap_language() {
     );
 }
 
-#[test]
-fn string_format_hex_masks_negative_values_to_the_argument_width() {
-    // cite: libcore Formatter.java#print
-    use crate::framework::java::text::impls::format_java_string;
-    let byte = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Byte;:-126"));
-    let short = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Short;:-2"));
-    assert_eq!(format_java_string("%02x", &[byte]).as_deref(), Some("82"));
-    assert_eq!(format_java_string("%x", &[short]).as_deref(), Some("fffe"));
-    assert_eq!(
-        format_java_string("%x", &[DexValue::Int(-126)]).as_deref(),
-        Some("ffffff82")
-    );
-    assert_eq!(
-        format_java_string("%X", &[DexValue::Long(-1)]).as_deref(),
-        Some("FFFFFFFFFFFFFFFF")
-    );
-}
-
-// cite: libcore Formatter.java#Flags, leadingSign
-#[test]
-fn string_format_plus_flag_signs_non_negative_integers() {
-    let arguments = [DexValue::Int(4), DexValue::Int(-2), DexValue::Int(0)];
-    assert_eq!(
-        crate::framework::java::text::impls::format_java_string("%+d %+d %+d", &arguments),
-        Some("+4 -2 +0".to_owned())
-    );
-}
-
 // cite: art interpreter_common.h#FindMethodToCall
 // cite: libcore SecureRandom.java#SecureRandom
 #[test]
@@ -1349,120 +1321,233 @@ fn locales_answer_like_the_reference_library() {
     );
 }
 
-// cite: libcore DecimalFormatSymbols.java#getInstance, getZeroDigit, getMinusSign, getInfinity, getNaN
-// cite: libcore DecimalFormat.java#getPositivePrefix, getNegativePrefix
-// cite: libcore ParsePosition.java#ParsePosition, getErrorIndex
-// cite: libcore FieldPosition.java#setBeginIndex, getEndIndex
-// cite: libcore ParseException.java#ParseException, getErrorOffset
-#[test]
-fn text_helpers_answer_like_libcore() {
-    let program = DexProgram::new(Vec::new());
+fn locale_value(tag: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{tag}")))
+}
+
+fn number_format(program: &DexProgram, factory: &str, locale: &str) -> DexValue {
+    call_static(
+        program,
+        "Ljava/text/NumberFormat;",
+        factory,
+        &["Ljava/util/Locale;"],
+        "Ljava/text/NumberFormat;",
+        &[locale_value(locale)],
+    )
+}
+
+fn decimal_format(program: &DexProgram, pattern: &str) -> DexValue {
     let symbols_class = "Ljava/text/DecimalFormatSymbols;";
-    let symbols = |locale: &str| {
-        let locale = DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
-        call_builtin(
+    let locale = "Ljava/util/Locale;";
+    let symbols = construct(program, symbols_class, &[locale], &[locale_value("en-US")]);
+    let arguments = [string_value(pattern), symbols];
+    let format = "Ljava/text/DecimalFormat;";
+    construct(program, format, &[STRING, symbols_class], &arguments)
+}
+
+fn formatted(program: &DexProgram, format: &DexValue, number: f64) -> String {
+    let number = [DexValue::Long(number.to_bits() as i64)];
+    match call(program, format, "format", &["D"], STRING, &number) {
+        DexValue::String(text) => text.to_string(),
+        other => panic!("format returned {other}"),
+    }
+}
+
+// cite: libcore NumberFormat.java#getNumberInstance, getCurrencyInstance, getPercentInstance, getIntegerInstance, format
+// cite: libcore DecimalFormat.java#format, applyPattern, setRoundingMode, setMaximumFractionDigits, setCurrency, equals, clone
+#[test]
+fn numbers_are_written_the_way_of_the_locale_and_the_pattern() {
+    let program = DexProgram::new(Vec::new());
+    for (factory, locale, expected) in [
+        ("getNumberInstance", "en-US", "-1,234.568"),
+        ("getNumberInstance", "nb-NO", "\u{2212}1\u{a0}234,568"),
+        ("getNumberInstance", "de-DE", "-1.234,568"),
+        ("getIntegerInstance", "en-US", "-1,235"),
+        ("getCurrencyInstance", "en-US", "-$1,234.57"),
+        ("getPercentInstance", "en-US", "-123,457%"),
+    ] {
+        let format = number_format(&program, factory, locale);
+        assert_eq!(formatted(&program, &format, -1234.5678), expected);
+    }
+    for (pattern, number, expected) in [
+        ("0.00", 0.125, "0.12"),
+        ("#.##", 2.0, "2"),
+        ("#,##0.00;(#,##0.00)", -1234.5, "(1,234.50)"),
+        ("0.###E0", 12345.0, "1.234E4"),
+        ("00.0 'kg'", 7.25, "07.2 kg"),
+        ("0", f64::NAN, "NaN"),
+        ("0", f64::NEG_INFINITY, "-\u{221e}"),
+        ("0.0", -0.0, "-0.0"),
+    ] {
+        let format = decimal_format(&program, pattern);
+        assert_eq!(formatted(&program, &format, number), expected, "{pattern}");
+    }
+
+    let format = decimal_format(&program, "0.0");
+    let copy = call(&program, &format, "clone", &[], "Ljava/lang/Object;", &[]);
+    let is_equal = |other: &DexValue| {
+        let other = std::slice::from_ref(other);
+        call(
             &program,
-            symbols_class,
-            "getInstance(Ljava/util/Locale;)Ljava/text/DecimalFormatSymbols;",
-            vec![locale],
+            &format,
+            "equals",
+            &["Ljava/lang/Object;"],
+            "Z",
+            other,
         )
     };
-    let Some(DexExecutionResult::Value(english)) = symbols("en-GB") else {
-        panic!("English symbols are known");
-    };
-    for (signature, character) in [("getZeroDigit()C", '0'), ("getMinusSign()C", '-')] {
-        assert_eq!(
-            call_builtin(&program, symbols_class, signature, vec![english.clone()]),
-            Some(DexExecutionResult::Int(character as i32))
-        );
-    }
-    for (signature, text) in [
-        ("getInfinity()Ljava/lang/String;", "\u{221e}"),
-        ("getNaN()Ljava/lang/String;", "NaN"),
-    ] {
-        assert_eq!(
-            call_builtin(&program, symbols_class, signature, vec![english.clone()]),
-            string_outcome(text)
-        );
-    }
-    assert_eq!(symbols("de-DE"), None);
-
-    let Some(DexExecutionResult::Value(format)) = call_builtin(
+    assert_eq!(is_equal(&copy), DexValue::Int(1));
+    let digits = [DexValue::Int(3)];
+    call(
         &program,
-        "Ljava/text/NumberFormat;",
-        "getNumberInstance(Ljava/util/Locale;)Ljava/text/NumberFormat;",
-        vec![DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/Locale;:US",
-        ))],
-    ) else {
-        panic!("a number format");
-    };
-    assert_eq!(
-        value_class_descriptor(&format),
-        Some("Ljava/text/DecimalFormat;")
+        &copy,
+        "setMaximumFractionDigits",
+        &["I"],
+        "V",
+        &digits,
     );
-    for (signature, affix) in [
-        ("getPositivePrefix()Ljava/lang/String;", ""),
-        ("getNegativePrefix()Ljava/lang/String;", "-"),
-        ("getNegativeSuffix()Ljava/lang/String;", ""),
-    ] {
-        assert_eq!(
-            call_builtin(
-                &program,
-                "Ljava/text/DecimalFormat;",
-                signature,
-                vec![format.clone()]
-            ),
-            string_outcome(affix)
-        );
-    }
+    let rounding = "Ljava/math/RoundingMode;";
+    let up = program
+        .fw()
+        .java_static_field(rounding, "UP", rounding, 0)
+        .unwrap();
+    call(&program, &copy, "setRoundingMode", &[rounding], "V", &[up]);
+    assert_eq!(is_equal(&copy), DexValue::Int(0));
+    assert_eq!(formatted(&program, &copy, 1.00001), "1.001");
+    assert_eq!(formatted(&program, &format, 1.00001), "1.0");
 
-    let position_class = "Ljava/text/ParsePosition;";
-    let position = program.allocate_object_descriptor(position_class);
-    let ask = |class: &str, signature: &str, arguments: Vec<DexValue>| {
-        call_builtin(&program, class, signature, arguments)
+    let code = [string_value("NOK")];
+    let currency = "Ljava/util/Currency;";
+    let krone = call_static(
+        &program,
+        currency,
+        "getInstance",
+        &[STRING],
+        currency,
+        &code,
+    );
+    let format = number_format(&program, "getCurrencyInstance", "en-US");
+    call(&program, &format, "setCurrency", &[currency], "V", &[krone]);
+    assert_eq!(formatted(&program, &format, 12.5), "NOK12.50");
+
+    let malformed = call_library(
+        &program,
+        "Ljava/text/DecimalFormat;",
+        "applyPattern(Ljava/lang/String;)V",
+        vec![format, string_value("0.0.0")],
+    );
+    assert_eq!(
+        thrown_class(malformed),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+}
+
+// cite: libcore NumberFormat.java#parse
+// cite: libcore DecimalFormat.java#parse, format, formatToCharacterIterator
+// cite: libcore FieldPosition.java#getBeginIndex, getEndIndex
+#[test]
+fn numbers_are_read_back_and_their_parts_are_found() {
+    let program = DexProgram::new(Vec::new());
+    let parse = |format: &DexValue, source: &str| {
+        let source = [string_value(source)];
+        let parsed = program
+            .fw()
+            .try_java_method(format, "parse", &[STRING], "Ljava/lang/Number;", &source, 0)
+            .unwrap();
+        parsed.map(|number| {
+            let class = value_class_descriptor(&number).unwrap().to_owned();
+            (class, text(&program, &number))
+        })
     };
-    ask(
-        position_class,
-        "<init>(I)V",
-        vec![position.clone(), DexValue::Int(4)],
-    );
-    for (signature, value) in [("getIndex()I", 4), ("getErrorIndex()I", -1)] {
-        assert_eq!(
-            ask(position_class, signature, vec![position.clone()]),
-            Some(DexExecutionResult::Int(value))
-        );
+    let read = |class: &str, text: &str| (format!("Ljava/lang/{class};"), text.to_owned());
+    let norwegian = number_format(&program, "getNumberInstance", "nb-NO");
+    let parsed = parse(&norwegian, "1\u{a0}234,5 kr").unwrap();
+    assert_eq!(parsed, read("Double", "1234.5"));
+    let american = decimal_format(&program, "#,##0.###");
+    for (source, class, expected) in [
+        ("1,234", "Long", "1234"),
+        ("-0", "Double", "-0.0"),
+        ("0.5x", "Double", "0.5"),
+    ] {
+        assert_eq!(parse(&american, source).unwrap(), read(class, expected));
     }
-    let field_class = "Ljava/text/FieldPosition;";
-    let field = program.allocate_object_descriptor(field_class);
-    ask(
-        field_class,
-        "setEndIndex(I)V",
-        vec![field.clone(), DexValue::Int(9)],
-    );
-    for (signature, value) in [("getBeginIndex()I", 0), ("getEndIndex()I", 9)] {
-        assert_eq!(
-            ask(field_class, signature, vec![field.clone()]),
-            Some(DexExecutionResult::Int(value))
-        );
-    }
-    let exception = program.allocate_object_descriptor("Ljava/text/ParseException;");
-    ask(
-        "Ljava/text/ParseException;",
-        "<init>(Ljava/lang/String;I)V",
-        vec![exception.clone(), string_value("bad"), DexValue::Int(3)],
-    );
     assert_eq!(
-        ask(
-            "Ljava/text/ParseException;",
-            "getErrorOffset()I",
-            vec![exception.clone()]
-        ),
-        Some(DexExecutionResult::Int(3))
+        thrown_class(parse(&american, "abc").err()),
+        "Ljava/text/ParseException;"
     );
+    call(
+        &program,
+        &american,
+        "setParseBigDecimal",
+        &["Z"],
+        "V",
+        &[DexValue::Int(1)],
+    );
+    let digits = "12345678901234567890.123456789";
+    let parsed = parse(&american, digits).unwrap();
+    assert_eq!(parsed, (BIG_DECIMAL.to_owned(), digits.to_owned()));
+
+    let buffer = construct(
+        &program,
+        "Ljava/lang/StringBuffer;",
+        &[STRING],
+        &strings(&["= "]),
+    );
+    let field_position = "Ljava/text/FieldPosition;";
+    let position = construct(&program, field_position, &["I"], &[DexValue::Int(1)]);
+    let mut arguments = vec![number(&program, BIG_DECIMAL, "1234.25"), buffer.clone()];
+    arguments.push(position.clone());
+    let parameters = [
+        "Ljava/lang/Object;",
+        "Ljava/lang/StringBuffer;",
+        field_position,
+    ];
+    let buffer_class = "Ljava/lang/StringBuffer;";
+    call(
+        &program,
+        &american,
+        "format",
+        &parameters,
+        buffer_class,
+        &arguments,
+    );
+    assert_eq!(text(&program, &buffer), "= 1,234.25");
+    let bounds =
+        ["getBeginIndex", "getEndIndex"].map(|name| call(&program, &position, name, &[], "I", &[]));
+    assert_eq!(bounds, [DexValue::Int(8), DexValue::Int(10)]);
+
+    let iterator_class = "Ljava/text/AttributedCharacterIterator;";
+    let iterator = call(
+        &program,
+        &american,
+        "formatToCharacterIterator",
+        &["Ljava/lang/Object;"],
+        iterator_class,
+        &arguments[..1],
+    );
+    let keys = call(
+        &program,
+        &iterator,
+        "getAllAttributeKeys",
+        &[],
+        "Ljava/util/Set;",
+        &[],
+    );
+    let mut names: Vec<String> = contents(&program, &keys)
+        .iter()
+        .map(|key| text(&program, key))
+        .collect();
+    names.sort();
+    let field = |name: &str| format!("java.text.NumberFormat$Field({name})");
     assert_eq!(
-        program.fw().string_value_of_object(&exception, 0).unwrap(),
-        "java.text.ParseException: bad"
+        names,
+        [
+            "decimal separator",
+            "fraction",
+            "grouping separator",
+            "integer"
+        ]
+        .map(field)
     );
 }
 

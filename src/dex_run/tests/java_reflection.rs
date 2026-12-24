@@ -2596,9 +2596,9 @@ fn enum_and_parser_program() -> DexProgram {
         1,
         vec![
             Op::InvokeStatic {
-                owner: "Ljava/text/DecimalFormatSymbols;",
-                name: "getAvailableLocales",
-                return_type: "[Ljava/util/Locale;",
+                owner: "Ljava/math/RoundingMode;",
+                name: "values",
+                return_type: "[Ljava/math/RoundingMode;",
                 parameters: &[],
                 registers: &[],
             },

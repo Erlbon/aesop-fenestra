@@ -3814,7 +3814,7 @@ impl dyn FrameworkVm + '_ {
         &self,
         invocation: &DexInvocation,
         depth: usize,
-    ) -> Result<Option<DexValue>> {
+    ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 3 {
             return Ok(None);
         }
@@ -3830,14 +3830,13 @@ impl dyn FrameworkVm + '_ {
                 .collect(),
             arguments: invocation.arguments[..2].iter().cloned().collect(),
         };
-        let Some(DexValue::String(raw)) = self.context_string_resource(&lookup)? else {
+        let Some(raw) = self.context_string_resource(&lookup)? else {
             return Ok(None);
         };
-        let args = self
-            .format_arguments(&invocation.arguments[2], depth)?
-            .unwrap_or_default();
-        let formatted = format_java_string(&raw, &args).unwrap_or_else(|| raw.to_string());
-        Ok(Some(DexValue::String(std::rc::Rc::from(formatted))))
+        let formatted = self.format_java_string(None, &raw, &invocation.arguments[2], depth)?;
+        Ok(Some(
+            formatted.map_or_else(|thrown| thrown, DexExecutionResult::Value),
+        ))
     }
 
     fn styleable_entries(&self, styleable: &DexValue) -> Option<Vec<DexValue>> {

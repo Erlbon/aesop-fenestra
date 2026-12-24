@@ -1,5 +1,5 @@
 use crate::dex::DexFieldId;
-use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
@@ -212,6 +212,35 @@ const MATH_METHODS: &[MethodSpec] = &[
         name: "ulp",
         proto: "(D)D",
         handler: math_ulp_double,
+    },
+    // cite: libcore Math.java#getExponent, nextUp, nextDown, scalb, IEEEremainder
+    MethodSpec {
+        name: "getExponent",
+        proto: "(D)I",
+        handler: |call| {
+            Ok(double_argument(call)
+                .map(|value| DexExecutionResult::Int(java_primitives::binary_exponent(value))))
+        },
+    },
+    MethodSpec {
+        name: "nextUp",
+        proto: "(D)D",
+        handler: |call| Ok(double_argument(call).map(|value| double(value.next_up()))),
+    },
+    MethodSpec {
+        name: "nextDown",
+        proto: "(D)D",
+        handler: |call| Ok(double_argument(call).map(|value| double(value.next_down()))),
+    },
+    MethodSpec {
+        name: "scalb",
+        proto: "(DI)D",
+        handler: |call| Ok(double_bits(call, java_primitives::math_scalb_double)),
+    },
+    MethodSpec {
+        name: "IEEEremainder",
+        proto: "(DD)D",
+        handler: |call| Ok(double_bits(call, java_primitives::math_ieee_remainder)),
     },
     MethodSpec {
         name: "sqrt",
@@ -976,6 +1005,21 @@ fn math_log10_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     };
     Ok(java_primitives::math_log10_double(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
+}
+
+fn double_argument(call: &FrameworkCall<'_>) -> Option<f64> {
+    java_primitives::single_double_argument(call.invocation()?)
+}
+
+fn double(value: f64) -> DexExecutionResult {
+    DexExecutionResult::Value(DexValue::Long(value.to_bits() as i64))
+}
+
+fn double_bits(
+    call: &FrameworkCall<'_>,
+    compute: fn(&DexInvocation) -> Option<i64>,
+) -> Option<DexExecutionResult> {
+    compute(call.invocation()?).map(|bits| DexExecutionResult::Value(DexValue::Long(bits)))
 }
 
 fn math_ulp_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

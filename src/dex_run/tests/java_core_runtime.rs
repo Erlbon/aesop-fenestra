@@ -2778,53 +2778,6 @@ fn builtin_double_to_raw_long_bits_preserves_ieee_payload() {
 }
 
 #[test]
-fn builtin_decimal_format_symbols_return_root_separators() {
-    let program = DexProgram::new(Vec::new());
-    let get_instance = DexMethodId {
-        class_descriptor: "Ljava/text/DecimalFormatSymbols;".to_owned(),
-        name: "getInstance".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/text/DecimalFormatSymbols;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let decimal_separator = DexMethodId {
-        class_descriptor: "Ljava/text/DecimalFormatSymbols;".to_owned(),
-        name: "getDecimalSeparator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "C".to_owned(),
-            return_type: "C".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let grouping_separator = DexMethodId {
-        class_descriptor: "Ljava/text/DecimalFormatSymbols;".to_owned(),
-        name: "getGroupingSeparator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "C".to_owned(),
-            return_type: "C".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let symbols = DexValue::Reference(std::rc::Rc::from("Ljava/text/DecimalFormatSymbols;:root"));
-    let symbols_invocation = test_invocation(vec![symbols.clone()]);
-
-    assert_eq!(
-        program.invoke_method(&get_instance, None),
-        Some(DexExecutionResult::Value(symbols))
-    );
-    assert_eq!(
-        program.invoke_method(&decimal_separator, Some(&symbols_invocation)),
-        Some(DexExecutionResult::Int('.' as i32))
-    );
-    assert_eq!(
-        program.invoke_method(&grouping_separator, Some(&symbols_invocation)),
-        Some(DexExecutionResult::Int(',' as i32))
-    );
-}
-
-#[test]
 fn builtin_system_clock_methods_return_runtime_uptime() {
     let program = DexProgram::new(Vec::new());
     program.runtime.vm.borrow_mut().main_thread_uptime_millis = 456;

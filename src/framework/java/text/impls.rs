@@ -1,3 +1,4 @@
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
 
 // cite: libcore Pattern.java#compile
@@ -2588,44 +2589,32 @@ impl dyn FrameworkVm + '_ {
         Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), values))
     }
 
-    pub(crate) fn string_format(
+    // cite: libcore String.java#format
+    pub(crate) fn format_java_string(
         &self,
-        invocation: &DexInvocation,
+        locale: Option<&DexValue>,
+        format: &DexValue,
+        arguments: &DexValue,
         depth: usize,
-    ) -> Result<Option<String>> {
-        let (format, argument_array) = match invocation.arguments.as_slice() {
-            [DexValue::String(format), arguments] => (format, arguments),
-            [locale, DexValue::String(format), arguments] => {
-                match locale {
-                    DexValue::Null => {}
-                    value if dex_value_is_object_like(value) => {}
-                    _ => return Ok(None),
-                }
-                (format, arguments)
+    ) -> Result<GuestFlow<DexValue>> {
+        const FORMATTER: &str = "Ljava/util/Formatter;";
+        const STRING: &str = "Ljava/lang/String;";
+        let formatter = match locale {
+            Some(locale) => {
+                let locale = std::slice::from_ref(locale);
+                self.new_java_object(FORMATTER, &["Ljava/util/Locale;"], locale, depth)?
             }
-            _ => return Ok(None),
+            None => self.new_java_object(FORMATTER, &[], &[], depth)?,
         };
-        let values = self.format_arguments(argument_array, depth)?;
-
-        Ok(values.and_then(|values| format_java_string(format, &values)))
-    }
-
-    // cite: libcore Formatter.java#printString
-    pub(crate) fn format_arguments(
-        &self,
-        array: &DexValue,
-        depth: usize,
-    ) -> Result<Option<Vec<DexValue>>> {
-        let Some(mut values) = self.array_to_vec(array) else {
-            return Ok(None);
-        };
-        for value in &mut values {
-            if dex_value_is_object_like(value) && format_string_argument(value).is_none() {
-                let text = self.string_value_of_object(value, depth)?;
-                *value = DexValue::String(std::rc::Rc::from(text));
-            }
-        }
-        Ok(Some(values))
+        guest!(self.try_java_method(
+            &formatter,
+            "format",
+            &[STRING, "[Ljava/lang/Object;"],
+            FORMATTER,
+            &[format.clone(), arguments.clone()],
+            depth,
+        ));
+        self.try_java_method(&formatter, "toString", &[], STRING, &[], depth)
     }
 
     pub(crate) fn initialize_string_builder(&self, invocation: &DexInvocation) -> Option<()> {
@@ -3043,188 +3032,6 @@ impl dyn FrameworkVm + '_ {
             DexValue::Float(value) => Some(java_float_to_string(*value)),
             DexValue::Uninitialized => None,
         }
-    }
-}
-
-// cite: libcore Formatter.java#parse
-pub(crate) fn format_java_string(format: &str, arguments: &[DexValue]) -> Option<String> {
-    let mut result = String::new();
-    let mut chars = format.chars().peekable();
-    let mut argument_index = 0usize;
-
-    while let Some(character) = chars.next() {
-        if character != '%' {
-            result.push(character);
-            continue;
-        }
-
-        if chars.peek() == Some(&'%') {
-            chars.next();
-            result.push('%');
-            continue;
-        }
-
-        // cite: libcore Formatter.java#Flags, leadingSign
-        let plus_sign = chars.next_if_eq(&'+').is_some();
-        let mut leading_zero = false;
-        let mut first_number = 0usize;
-        let mut saw_first_digits = false;
-        if chars.peek() == Some(&'0') {
-            chars.next();
-            leading_zero = true;
-            saw_first_digits = true;
-        }
-        while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-            chars.next();
-            saw_first_digits = true;
-            first_number = first_number.checked_mul(10)?.checked_add(digit as usize)?;
-        }
-
-        let (explicit_index, mut zero_pad, mut width) =
-            if saw_first_digits && !leading_zero && chars.peek() == Some(&'$') {
-                chars.next();
-                (Some(first_number.checked_sub(1)?), false, 0usize)
-            } else {
-                (None, leading_zero, first_number)
-            };
-
-        if explicit_index.is_some() {
-            if chars.peek() == Some(&'0') {
-                chars.next();
-                zero_pad = true;
-            }
-            while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-                chars.next();
-                width = width.checked_mul(10)?.checked_add(digit as usize)?;
-            }
-        }
-
-        let mut precision: Option<usize> = None;
-        if chars.peek() == Some(&'.') {
-            chars.next();
-            let mut prec_value = 0usize;
-            let mut saw_prec_digits = false;
-            while let Some(digit) = chars.peek().and_then(|value| value.to_digit(10)) {
-                chars.next();
-                saw_prec_digits = true;
-                prec_value = prec_value.checked_mul(10)?.checked_add(digit as usize)?;
-            }
-            if !saw_prec_digits {
-                return None;
-            }
-            precision = Some(prec_value);
-        }
-
-        // cite: libcore Formatter.java#FormatSpecifier, checkFloat
-        let conversion = chars.next()?;
-        let argument = match explicit_index {
-            Some(index) => arguments.get(index)?,
-            None => {
-                let value = arguments.get(argument_index)?;
-                argument_index += 1;
-                value
-            }
-        };
-        let formatted = match conversion {
-            's' => format_string_argument(argument)?,
-            'S' => format_string_argument(argument)?.to_uppercase(),
-            'd' => {
-                let value = format_integer_argument(argument)?;
-                if plus_sign && value >= 0 {
-                    format!("+{value}")
-                } else {
-                    value.to_string()
-                }
-            }
-            'x' => format!("{:x}", unsigned_integer_argument(argument)?),
-            'X' => format!("{:X}", unsigned_integer_argument(argument)?),
-            'f' => {
-                let value = format_float_argument(argument)?;
-                let digits = precision.unwrap_or(6);
-                if value.is_nan() {
-                    "NaN".to_owned()
-                } else if value.is_infinite() {
-                    if value.is_sign_negative() {
-                        "-Infinity".to_owned()
-                    } else {
-                        "Infinity".to_owned()
-                    }
-                } else {
-                    format!("{value:.digits$}")
-                }
-            }
-            _ => return None,
-        };
-        if plus_sign && conversion != 'd' {
-            return None;
-        }
-
-        if width > formatted.chars().count() {
-            let padding = width - formatted.chars().count();
-            let padding_character = if zero_pad { '0' } else { ' ' };
-            result.extend(std::iter::repeat(padding_character).take(padding));
-        }
-        result.push_str(&formatted);
-    }
-
-    Some(result)
-}
-
-pub(crate) fn format_string_argument(value: &DexValue) -> Option<String> {
-    match value {
-        DexValue::String(value) => Some(value.clone().to_string()),
-        DexValue::Null => Some("null".to_owned()),
-        DexValue::Int(value) => Some(value.to_string()),
-        DexValue::Long(value) => Some(value.to_string()),
-        DexValue::Float(value) => Some(java_float_to_string(*value)),
-        DexValue::Reference(reference) => boxed_reference_display_value(reference),
-        DexValue::Object(_) | DexValue::Uninitialized => None,
-    }
-}
-
-// cite: libcore Formatter.java#print
-fn unsigned_integer_argument(value: &DexValue) -> Option<u64> {
-    let signed = format_integer_argument(value)?;
-    let bits = match value {
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Byte;:") => 8,
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Short;:") => 16,
-        DexValue::Reference(reference) if reference.starts_with("Ljava/lang/Long;:") => 64,
-        DexValue::Long(_) => 64,
-        _ => 32,
-    };
-    if bits == 64 {
-        Some(signed as u64)
-    } else {
-        Some(signed as u64 & ((1u64 << bits) - 1))
-    }
-}
-
-pub(crate) fn format_integer_argument(value: &DexValue) -> Option<i64> {
-    match value {
-        DexValue::Int(value) => Some(i64::from(*value)),
-        DexValue::Long(value) => Some(*value),
-        DexValue::Reference(reference) => boxed_integer_reference_value(reference),
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Float(_)
-        | DexValue::String(_)
-        | DexValue::Object(_) => None,
-    }
-}
-
-// cite: libcore Formatter.java#checkFloat
-pub(crate) fn format_float_argument(value: &DexValue) -> Option<f64> {
-    match value {
-        DexValue::Float(value) => Some(f64::from(*value)),
-        DexValue::Long(bits) => Some(f64::from_bits(*bits as u64)),
-        DexValue::Reference(reference) => boxed_double_reference_value(reference)
-            .map(|bits| f64::from_bits(bits as u64))
-            .or_else(|| boxed_float_reference_value(reference).map(f64::from)),
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Int(_)
-        | DexValue::String(_)
-        | DexValue::Object(_) => None,
     }
 }
 

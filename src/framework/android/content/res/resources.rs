@@ -479,7 +479,7 @@ fn get_formatted_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .vm()
         .context_formatted_string_resource(invocation, call.depth() + 1)
     {
-        Ok(Some(value)) => Ok(Some(DexExecutionResult::Value(value))),
+        Ok(Some(result)) => Ok(Some(result)),
         Ok(None) => Ok(Some(DexExecutionResult::Throw(
             call.vm()
                 .resource_not_found_for_request(invocation, "string"),
