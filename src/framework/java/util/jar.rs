@@ -537,7 +537,7 @@ fn jar_entry_get_code_signers(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
     let signers = chains
         .iter()
         .map(|chain| new_code_signer(call, chain))
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(Some(DexExecutionResult::Value(
         call.vm()
             .allocate_filled_array(CODE_SIGNER_ARRAY.to_owned(), signers),

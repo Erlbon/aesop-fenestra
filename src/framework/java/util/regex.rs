@@ -265,7 +265,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: matcher_has_anchoring_bounds,
             },
-            // cite: libcore Matcher.java#group(String), start(String), end(String)
+            // cite: libcore Matcher.java#group, start, end
             MethodSpec {
                 name: "group",
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",

@@ -233,13 +233,11 @@ fn builtin_bundle_stores_keys_and_values() {
     };
     assert_eq!(
         program
-            .runtime
-            .framework
-            .collections
-            .borrow()
-            .list_entries
-            .get(&map_identity_key(&set)),
-        Some(&vec![key.clone()])
+            .fw()
+            .java_collection_values(&set, 0)
+            .unwrap()
+            .unwrap(),
+        vec![key.clone()]
     );
 
     assert_eq!(

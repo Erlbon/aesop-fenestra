@@ -882,7 +882,7 @@ fn matcher_reads_tokens_from_a_buffer_the_way_scanner_does() {
     );
 }
 
-// cite: libcore Matcher.java#replaceAll, reset, groupCount, regionEnd, group(String), start(String)
+// cite: libcore Matcher.java#replaceAll, reset, groupCount, regionEnd, group, start
 #[test]
 fn matcher_replace_all_resets_first_and_leaves_the_matcher_exhausted() {
     let program = DexProgram::new(Vec::new());

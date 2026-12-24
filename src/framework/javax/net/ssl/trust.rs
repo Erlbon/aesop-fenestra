@@ -235,10 +235,7 @@ fn extensions_check_server_trusted(
     let Some(certificates) = call.vm().array_to_vec(chain_value) else {
         return Ok(None);
     };
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, certificates);
+    let list = call.vm().new_array_list(certificates, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

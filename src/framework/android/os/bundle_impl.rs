@@ -344,9 +344,13 @@ impl dyn FrameworkVm + '_ {
         )
     }
 
-    pub(crate) fn bundle_key_set(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn bundle_key_set(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
         if invocation.arguments.len() != 1 {
-            return None;
+            return Ok(None);
         }
 
         let bundle_key = map_identity_key(&invocation.arguments[0]);
@@ -359,15 +363,9 @@ impl dyn FrameworkVm + '_ {
             .filter(|(entry_bundle_key, _)| entry_bundle_key == &bundle_key)
             .map(|(_, entry_key)| DexValue::String(std::rc::Rc::from(entry_key.clone())))
             .collect::<Vec<_>>();
-        let set = self.allocate_object("Ljava/util/Set;".to_owned());
 
-        self.framework()
-            .collections
-            .borrow_mut()
-            .list_entries
-            .insert(map_identity_key(&set), keys);
-
-        Some(set)
+        self.new_java_collection("Ljava/util/HashSet;", keys, depth)
+            .map(Some)
     }
 
     pub(crate) fn bundle_get_object_entry(&self, invocation: &DexInvocation) -> Option<DexValue> {

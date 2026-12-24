@@ -10,7 +10,7 @@ use crate::framework::android::content::intent::{put_int_extra_value, put_string
 use crate::framework::android::view::impls::helpers::{
     intent_action_field, intent_data_uri_field, uri_string_field,
 };
-use crate::framework::state::{InstallerSession, EMPTY_LIST_REFERENCE};
+use crate::framework::state::InstallerSession;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
     StaticFieldSpec, StaticFieldValue, ACC_FINAL, ACC_PUBLIC, ACC_STATIC,
@@ -361,10 +361,16 @@ fn open_session(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
 }
 
 // cite: frameworks-base PackageInstaller.java#getMySessions
-fn get_my_sessions(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(EMPTY_LIST_REFERENCE),
-    ))))
+fn get_my_sessions(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let list = call.vm().call_java_static(
+        "Ljava/util/Collections;",
+        "emptyList",
+        &[],
+        "Ljava/util/List;",
+        &[],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Value(list)))
 }
 
 fn session_id(call: &FrameworkCall<'_>) -> Option<i32> {

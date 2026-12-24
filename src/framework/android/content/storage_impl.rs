@@ -4,6 +4,7 @@ use std::fs;
 #[cfg(test)]
 use std::path::{Path, PathBuf};
 
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
 
 const SHARED_PREFERENCES_STORE_FILE: &str = "shared_prefs/store.tsv";
@@ -270,9 +271,13 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn shared_preferences_get_string_set(
         &self,
         invocation: &DexInvocation,
-    ) -> Option<DexValue> {
-        let key =
-            self.shared_preferences_entry_key(&invocation.arguments[0], &invocation.arguments[1])?;
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        let Some(key) =
+            self.shared_preferences_entry_key(&invocation.arguments[0], &invocation.arguments[1])
+        else {
+            return Ok(None);
+        };
         let stored = self
             .framework()
             .storage
@@ -281,46 +286,46 @@ impl dyn FrameworkVm + '_ {
             .get(&key)
             .cloned();
         match stored {
-            None | Some(DexValue::Null) => invocation.arguments.get(2).cloned(),
-            Some(value) => Some(self.new_string_set(stored_string_set(&value)?)),
+            None | Some(DexValue::Null) => Ok(invocation.arguments.get(2).cloned()),
+            Some(value) => match stored_string_set(&value) {
+                Some(elements) => self.new_string_set(elements, depth).map(Some),
+                None => Ok(None),
+            },
         }
     }
 
-    pub(crate) fn new_string_set(&self, elements: Vec<String>) -> DexValue {
-        let set = self.allocate_object("Ljava/util/HashSet;".to_owned());
+    pub(crate) fn new_string_set(&self, elements: Vec<String>, depth: usize) -> Result<DexValue> {
         let values = elements
             .into_iter()
             .map(|element| DexValue::String(element.into()))
             .collect();
-        self.framework()
-            .collections
-            .borrow_mut()
-            .list_entries
-            .insert(map_identity_key(&set), values);
-        set
+        self.new_java_collection("Ljava/util/HashSet;", values, depth)
     }
 
     // cite: frameworks-base SharedPreferencesImpl.java#putStringSet
     pub(crate) fn shared_preferences_editor_put_string_set(
         &self,
         invocation: &DexInvocation,
-    ) -> Result<Option<DexValue>> {
+        depth: usize,
+    ) -> Result<GuestFlow<Option<DexValue>>> {
         let Some(set) = invocation.arguments.get(2) else {
-            return Ok(None);
+            return Ok(Ok(None));
         };
         let value = if matches!(set, DexValue::Null) {
             DexValue::Null
         } else {
             let mut encoded = Vec::new();
-            for element in self.collection_values_by_contract(set, 0)? {
+            for element in guest!(self.java_collection_values(set, depth)) {
                 let Some(text) = self.string_text(&element) else {
-                    return Ok(None);
+                    return Ok(Ok(None));
                 };
                 encoded.push(encode_hex(&text));
             }
             DexValue::Reference(format!("{STRING_SET_PREFIX}{}", encoded.join(",")).into())
         };
-        Ok(self.write_shared_preferences_editor_value(invocation, value))
+        Ok(Ok(
+            self.write_shared_preferences_editor_value(invocation, value)
+        ))
     }
 
     pub(crate) fn shared_preferences_get_int(&self, invocation: &DexInvocation) -> Option<i32> {

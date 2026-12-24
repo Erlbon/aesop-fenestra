@@ -2697,7 +2697,7 @@ fn enum_constants_come_from_the_dex_values_method_and_from_our_enums() {
             "ordinal()I",
             vec![states[5].clone()]
         ),
-        Some(DexExecutionResult::Value(DexValue::Int(5)))
+        Some(DexExecutionResult::Int(5))
     );
     assert_eq!(constants("Ljava/lang/String;"), None);
 

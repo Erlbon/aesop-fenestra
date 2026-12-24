@@ -2589,8 +2589,14 @@ fn snapshots_androidx_preference_tree_in_order() {
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let category = program.allocate_object("Landroidx/preference/PreferenceCategory;".to_owned());
     let preference = program.allocate_object("Landroidx/preference/Preference;".to_owned());
-    let root_children = program.allocate_object("Ljava/util/ArrayList;".to_owned());
-    let category_children = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    let root_children = program
+        .fw()
+        .new_array_list(vec![category.clone()], 0)
+        .unwrap();
+    let category_children = program
+        .fw()
+        .new_array_list(vec![preference.clone()], 0)
+        .unwrap();
 
     assert!(program.write_stored_instance_field(&root, &children_field, root_children.clone(),));
     assert!(program.write_stored_instance_field(
@@ -2618,26 +2624,8 @@ fn snapshots_androidx_preference_tree_in_order() {
         &key_field,
         DexValue::String(std::rc::Rc::from("com.example.LANGUAGE")),
     ));
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&root_children), vec![category.clone()]);
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(
-            map_identity_key(&category_children),
-            vec![preference.clone()],
-        );
-
     assert_eq!(
-        program.fw().preference_snapshot(),
+        program.fw().preference_snapshot().unwrap(),
         vec![
             DexPreferenceSnapshot {
                 runtime_key: map_identity_key(&category),
@@ -2688,7 +2676,10 @@ fn snapshots_two_state_preference_checked_state() {
     };
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let toggle = program.allocate_object("Landroidx/preference/TwoStatePreference;".to_owned());
-    let root_children = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    let root_children = program
+        .fw()
+        .new_array_list(vec![toggle.clone()], 0)
+        .unwrap();
 
     assert!(program.write_stored_instance_field(&root, &children_field, root_children.clone()));
     assert!(program.write_stored_instance_field(
@@ -2704,16 +2695,8 @@ fn snapshots_two_state_preference_checked_state() {
             "Landroid/graphics/drawable/Drawable;:resource:2131230888"
         )),
     ));
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&root_children), vec![toggle.clone()]);
-
     assert_eq!(
-        program.fw().preference_snapshot(),
+        program.fw().preference_snapshot().unwrap(),
         vec![DexPreferenceSnapshot {
             runtime_key: map_identity_key(&toggle),
             key: None,
@@ -2757,7 +2740,10 @@ fn snapshots_list_preference_entries_and_values() {
     };
     let root = program.allocate_object("Landroidx/preference/PreferenceScreen;".to_owned());
     let preference = program.allocate_object("Landroidx/preference/ListPreference;".to_owned());
-    let root_children = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    let root_children = program
+        .fw()
+        .new_array_list(vec![preference.clone()], 0)
+        .unwrap();
     let entries = program.allocate_filled_array(
         "[Ljava/lang/CharSequence;".to_owned(),
         vec![
@@ -2786,16 +2772,8 @@ fn snapshots_list_preference_entries_and_values() {
         &value_field,
         DexValue::String(std::rc::Rc::from("50")),
     ));
-    program
-        .runtime
-        .framework
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert(map_identity_key(&root_children), vec![preference.clone()]);
-
     assert_eq!(
-        program.fw().preference_snapshot(),
+        program.fw().preference_snapshot().unwrap(),
         vec![DexPreferenceSnapshot {
             runtime_key: map_identity_key(&preference),
             key: None,

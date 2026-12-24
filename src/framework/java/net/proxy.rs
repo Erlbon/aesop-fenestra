@@ -153,6 +153,6 @@ fn selector_select(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
             "uri == null",
         )));
     }
-    let proxies = array_list(call, vec![DexValue::Reference(Rc::from(NO_PROXY))]);
+    let proxies = array_list(call, vec![DexValue::Reference(Rc::from(NO_PROXY))])?;
     Ok(Some(DexExecutionResult::Value(proxies)))
 }

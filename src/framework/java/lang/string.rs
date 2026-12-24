@@ -6,6 +6,7 @@ use crate::framework::java::lang::primitives_impl as java_primitives;
 use crate::framework::java::net::errors::throw;
 use crate::framework::java::nio::charset_coding;
 use crate::framework::java::text::impls as java_text;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind, MethodSpec,
     StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
@@ -1234,13 +1235,36 @@ fn string_join_iterable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         return Ok(None);
     }
     let delimiter = call.char_sequence_text(&args[0]).unwrap_or_default();
-    let key = call.value_identity_key(&args[1]);
-    let items = call
-        .collections()
-        .list_entries
-        .get(&key)
-        .cloned()
-        .unwrap_or_default();
+    if matches!(args[1], DexValue::Null) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    let depth = call.depth();
+    let vm = call.vm();
+    let iterator = export!(vm.try_java_method(
+        &args[1],
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
+        depth
+    ));
+    let mut items = Vec::new();
+    loop {
+        let has_next = export!(vm.try_java_method(&iterator, "hasNext", &[], "Z", &[], depth));
+        if !matches!(has_next, DexValue::Int(value) if value != 0) {
+            break;
+        }
+        items.push(export!(vm.try_java_method(
+            &iterator,
+            "next",
+            &[],
+            "Ljava/lang/Object;",
+            &[],
+            depth
+        )));
+    }
     let parts: Vec<String> = items
         .iter()
         .map(|item| match item {

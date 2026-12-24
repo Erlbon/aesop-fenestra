@@ -476,7 +476,7 @@ impl DexActivityRuntime {
         self.program.fw().dialog_content_layouts()
     }
 
-    pub fn preference_snapshot(&self) -> Vec<DexPreferenceSnapshot> {
+    pub fn preference_snapshot(&self) -> Result<Vec<DexPreferenceSnapshot>> {
         self.program.fw().preference_snapshot()
     }
 

@@ -3,6 +3,29 @@ use crate::framework::prelude::*;
 use crate::framework::vm::ClassInitializationResult;
 
 const CONTEXT: &str = "Java library call";
+const OBJECT: &str = "Ljava/lang/Object;";
+
+pub(crate) type GuestFlow<T> = std::result::Result<T, DexExecutionResult>;
+
+macro_rules! guest {
+    ($expression:expr) => {
+        match $expression? {
+            Ok(value) => value,
+            Err(thrown) => return Ok(Err(thrown)),
+        }
+    };
+}
+pub(crate) use guest;
+
+macro_rules! export {
+    ($expression:expr) => {
+        match $expression? {
+            Ok(value) => value,
+            Err(thrown) => return Ok(Some(thrown)),
+        }
+    };
+}
+pub(crate) use export;
 
 fn method_id(
     class_descriptor: &str,
@@ -153,6 +176,106 @@ impl dyn FrameworkVm + '_ {
                 "{CONTEXT}: next missing primitive: method {name}"
             )));
         };
+        self.java_result_value(result, &name)
+    }
+
+    // cite: libcore ArrayList.java#ArrayList, add
+    pub(crate) fn new_array_list(&self, values: Vec<DexValue>, depth: usize) -> Result<DexValue> {
+        self.new_java_collection("Ljava/util/ArrayList;", values, depth)
+    }
+
+    // cite: libcore Collection.java#add
+    pub(crate) fn new_java_collection(
+        &self,
+        class_descriptor: &str,
+        values: Vec<DexValue>,
+        depth: usize,
+    ) -> Result<DexValue> {
+        let collection = self.new_java_object(class_descriptor, &[], &[], depth)?;
+        for value in values {
+            self.call_java_method(&collection, "add", &[OBJECT], "Z", &[value], depth)?;
+        }
+        Ok(collection)
+    }
+
+    // cite: libcore Map.java#put
+    pub(crate) fn new_java_map(
+        &self,
+        class_descriptor: &str,
+        pairs: Vec<(DexValue, DexValue)>,
+        depth: usize,
+    ) -> Result<DexValue> {
+        let map = self.new_java_object(class_descriptor, &[], &[], depth)?;
+        for (key, value) in pairs {
+            let pair = [key, value];
+            self.call_java_method(&map, "put", &[OBJECT, OBJECT], OBJECT, &pair, depth)?;
+        }
+        Ok(map)
+    }
+
+    // cite: libcore Collection.java#toArray
+    pub(crate) fn java_collection_values(
+        &self,
+        collection: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<Vec<DexValue>>> {
+        let array = guest!(self.try_java_method(
+            collection,
+            "toArray",
+            &[],
+            "[Ljava/lang/Object;",
+            &[],
+            depth
+        ));
+        self.array_to_vec(&array).map(Ok).ok_or_else(|| {
+            FenestraError::new(format!(
+                "{CONTEXT}: toArray returned {array:?}, not an array"
+            ))
+        })
+    }
+
+    // cite: libcore Map.java#entrySet, Entry, getKey, getValue
+    pub(crate) fn java_map_pairs(
+        &self,
+        map: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<Vec<(DexValue, DexValue)>>> {
+        let set = guest!(self.try_java_method(map, "entrySet", &[], "Ljava/util/Set;", &[], depth));
+        let entries = guest!(self.java_collection_values(&set, depth));
+        let mut pairs = Vec::with_capacity(entries.len());
+        for entry in entries {
+            pairs.push((
+                guest!(self.try_java_method(&entry, "getKey", &[], OBJECT, &[], depth)),
+                guest!(self.try_java_method(&entry, "getValue", &[], OBJECT, &[], depth)),
+            ));
+        }
+        Ok(Ok(pairs))
+    }
+
+    pub(crate) fn try_java_method(
+        &self,
+        receiver: &DexValue,
+        name: &str,
+        parameters: &[&str],
+        return_type: &str,
+        arguments: &[DexValue],
+        depth: usize,
+    ) -> Result<GuestFlow<DexValue>> {
+        let result = self.dispatch_object_method(
+            receiver,
+            name,
+            proto(parameters, return_type),
+            arguments.to_vec(),
+            CONTEXT,
+            depth,
+        )?;
+        match result {
+            DexExecutionResult::Throw(_) => Ok(Err(result)),
+            result => self.java_result_value(result, name).map(Ok),
+        }
+    }
+
+    fn java_result_value(&self, result: DexExecutionResult, name: &str) -> Result<DexValue> {
         match result {
             DexExecutionResult::Value(value) => Ok(value),
             DexExecutionResult::Int(value) => Ok(DexValue::Int(value)),

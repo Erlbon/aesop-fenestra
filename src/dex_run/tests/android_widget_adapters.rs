@@ -1174,7 +1174,7 @@ fn array_adapter_and_abs_list_view_single_and_multiple_choice_modes() {
     };
     assert_eq!(
         program.invoke_method(&get_count, Some(&test_invocation(vec![adapter.clone()]))),
-        Some(DexExecutionResult::Int(3))
+        Some(DexExecutionResult::Value(DexValue::Int(3)))
     );
     let get_item = DexMethodId {
         class_descriptor: "Landroid/widget/ArrayAdapter;".to_owned(),

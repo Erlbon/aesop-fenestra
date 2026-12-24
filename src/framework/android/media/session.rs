@@ -2037,11 +2037,7 @@ fn playback_state_get_custom_actions(
         return Ok(None);
     };
     let actions = read_playback_state(call, receiver).custom_actions;
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    let list_key = call.value_identity_key(&list);
-    call.collections_mut()
-        .list_entries
-        .insert(list_key, actions);
+    let list = call.vm().new_array_list(actions, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

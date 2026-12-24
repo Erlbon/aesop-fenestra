@@ -1,3 +1,4 @@
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -27,29 +28,19 @@ impl dyn FrameworkVm + '_ {
         &self,
         object: &DexValue,
         map: &DexValue,
-    ) -> Option<()> {
-        let entries: Vec<(DexValue, DexValue)> = self
-            .framework()
-            .collections
-            .borrow()
-            .map_entries
-            .get_value(map)?
-            .iter()
-            .map(|(_, (key, value))| (key.clone(), value.clone()))
-            .collect();
+        depth: usize,
+    ) -> Result<GuestFlow<Option<()>>> {
+        let entries = guest!(self.java_map_pairs(map, depth));
         let object_key = map_identity_key(object);
         for (key, value) in entries {
-            let key = self.string_text(&key)?;
-            let is_map = self
-                .framework()
-                .collections
-                .borrow()
-                .map_entries
-                .get_value(&value)
-                .is_some();
-            let value = if is_map {
+            let Some(key) = self.string_text(&key) else {
+                return Ok(Ok(None));
+            };
+            let value = if self.value_matches_type(&value, "Ljava/util/Map;") {
                 let nested = self.allocate_object("Lorg/json/JSONObject;".to_owned());
-                self.initialize_json_object_from_map(&nested, &value)?;
+                if guest!(self.initialize_json_object_from_map(&nested, &value, depth)).is_none() {
+                    return Ok(Ok(None));
+                }
                 nested
             } else {
                 value
@@ -60,7 +51,7 @@ impl dyn FrameworkVm + '_ {
                 .json_entries
                 .insert((object_key.clone(), key.to_string()), value);
         }
-        Some(())
+        Ok(Ok(Some(())))
     }
 
     pub(crate) fn write_json_object_long(&self, invocation: &DexInvocation) -> Option<DexValue> {
@@ -215,28 +206,29 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
-    pub(crate) fn init_json_array_from_collection(&self, invocation: &DexInvocation) -> Option<()> {
+    pub(crate) fn init_json_array_from_collection(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<GuestFlow<Option<()>>> {
         if invocation.arguments.len() != 2 {
-            return None;
+            return Ok(Ok(None));
         }
 
         let array_key = map_identity_key(&invocation.arguments[0]);
-        let collection_key = map_identity_key(&invocation.arguments[1]);
-        let values = self
-            .framework()
-            .collections
-            .borrow()
-            .list_entries
-            .get(&collection_key)
-            .cloned()
-            .unwrap_or_default();
+        let collection = &invocation.arguments[1];
+        let values = if matches!(collection, DexValue::Null | DexValue::Int(0)) {
+            Vec::new()
+        } else {
+            guest!(self.java_collection_values(collection, depth))
+        };
         self.framework()
             .collections
             .borrow_mut()
-            .list_entries
+            .json_array_entries
             .insert(array_key, values);
 
-        Some(())
+        Ok(Ok(Some(())))
     }
 
     pub(crate) fn init_json_array_from_string(&self, invocation: &DexInvocation) -> Option<()> {
@@ -255,7 +247,7 @@ impl dyn FrameworkVm + '_ {
         self.framework()
             .collections
             .borrow_mut()
-            .list_entries
+            .json_array_entries
             .insert(array_key, values);
 
         Some(())
@@ -316,7 +308,7 @@ impl dyn FrameworkVm + '_ {
         self.framework()
             .collections
             .borrow()
-            .list_entries
+            .json_array_entries
             .get(&array_key)?
             .get(index)
             .cloned()
@@ -344,7 +336,7 @@ impl dyn FrameworkVm + '_ {
             .framework()
             .collections
             .borrow()
-            .list_entries
+            .json_array_entries
             .get(&array_key)
         {
             Some(values) => {
@@ -369,7 +361,7 @@ impl dyn FrameworkVm + '_ {
                 self.framework()
                     .collections
                     .borrow_mut()
-                    .list_entries
+                    .json_array_entries
                     .insert(map_identity_key(&array), values);
                 Some(array)
             }
@@ -461,7 +453,7 @@ impl dyn FrameworkVm + '_ {
         self.framework()
             .collections
             .borrow_mut()
-            .list_entries
+            .json_array_entries
             .entry(array_key)
             .or_default()
             .push(value);
@@ -479,7 +471,7 @@ impl dyn FrameworkVm + '_ {
             .framework()
             .collections
             .borrow()
-            .list_entries
+            .json_array_entries
             .get(&array_key)
             .map(|values| values.len())
             .unwrap_or(0);
@@ -509,7 +501,7 @@ impl dyn FrameworkVm + '_ {
             .framework()
             .collections
             .borrow()
-            .list_entries
+            .json_array_entries
             .get(array_key)
             .cloned()
             .unwrap_or_default();

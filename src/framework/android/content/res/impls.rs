@@ -2221,7 +2221,7 @@ impl dyn FrameworkVm + '_ {
             };
             menu.items.clone()
         };
-        let item_values = self.menu_item_values_for_menu(&menu_key);
+        let item_values = self.menu_item_values_for_menu(&menu_key, 0)?;
 
         for (item_value, parsed_item) in item_values.into_iter().zip(parsed_items) {
             self.write_menu_item_bootstrap_fields(&item_value, &parsed_item);
@@ -2279,23 +2279,27 @@ impl dyn FrameworkVm + '_ {
         Ok(apk.read_xml_events(&resource.path)?.to_vec())
     }
 
-    pub(crate) fn menu_item_values_for_menu(&self, menu_key: &str) -> Vec<DexValue> {
-        let collections = self.framework().collections.borrow();
+    pub(crate) fn menu_item_values_for_menu(
+        &self,
+        menu_key: &str,
+        depth: usize,
+    ) -> Result<Vec<DexValue>> {
         let mut candidate_lists = Vec::new();
 
         if let Some(fields) = self.raw_fields_of_owner(menu_key) {
             for (_field, value) in fields {
-                let list_key = map_identity_key(&value);
-                if let Some(values) = collections.list_entries.get(&list_key) {
-                    candidate_lists.push(values.clone());
+                if self.value_matches_type(&value, "Ljava/util/List;") {
+                    candidate_lists.push(self.java_collection_values(&value, depth)?.map_err(
+                        |thrown| FenestraError::new(format!("menu item list {thrown}")),
+                    )?);
                 }
             }
         }
 
-        candidate_lists
+        Ok(candidate_lists
             .into_iter()
             .max_by_key(Vec::len)
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
     pub(crate) fn write_menu_item_bootstrap_fields(

@@ -1,10 +1,13 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, MethodSpec,
     ACC_ABSTRACT, ACC_PUBLIC,
 };
+
+const OBJECT: &str = "Ljava/lang/Object;";
 
 // cite: frameworks-base Observable.java#Observable, mObservers, registerObserver, unregisterObserver, unregisterAll
 // cite: frameworks-base ContentObserver.java#ContentObserver
@@ -99,22 +102,16 @@ fn observers_field() -> DexFieldId {
     }
 }
 
-fn ensure_observers_list(call: &mut FrameworkCall<'_>, receiver: &DexValue) -> DexValue {
+fn ensure_observers_list(call: &mut FrameworkCall<'_>, receiver: &DexValue) -> Result<DexValue> {
     let base_field = observers_field();
     if let Some(existing) = call.read_field(receiver, &base_field) {
         if !matches!(existing, DexValue::Null) {
-            return existing;
+            return Ok(existing);
         }
     }
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.vm()
-        .framework()
-        .collections
-        .borrow_mut()
-        .list_entries
-        .insert_value(&list, Vec::new());
+    let list = call.vm().new_array_list(Vec::new(), call.depth())?;
     call.write_field(receiver, &base_field, list.clone());
-    list
+    Ok(list)
 }
 
 fn default_null_field(_ctx: &FrameworkFieldContext<'_>, _receiver: &DexValue) -> Option<DexValue> {
@@ -126,7 +123,7 @@ fn observable_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let _ = ensure_observers_list(call, &receiver);
+    ensure_observers_list(call, &receiver)?;
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -144,32 +141,24 @@ fn observable_register_observer(
     }
     let receiver = receiver.clone();
     let observer = observer.clone();
-    let list = ensure_observers_list(call, &receiver);
-    let snapshot = call
-        .vm()
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&list)
-        .cloned()
-        .unwrap_or_default();
+    let list = ensure_observers_list(call, &receiver)?;
     let depth = call.depth();
-    for existing in &snapshot {
-        if call
-            .vm()
-            .runtime_values_equal(existing, &observer, depth + 1, true)?
-        {
-            return Ok(Some(DexExecutionResult::Throw(
-                call.alloc_object("Ljava/lang/IllegalStateException;"),
-            )));
-        }
+    let contains = export!(call.vm().try_java_method(
+        &list,
+        "contains",
+        &[OBJECT],
+        "Z",
+        &[observer.clone()],
+        depth
+    ));
+    if matches!(contains, DexValue::Int(value) if value != 0) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalStateException;"),
+        )));
     }
-    let mut collections = call.vm().framework().collections.borrow_mut();
-    let entries = collections
-        .list_entries
-        .entry_or_insert_value(&list, Vec::new());
-    entries.push(observer);
+    export!(call
+        .vm()
+        .try_java_method(&list, "add", &[OBJECT], "Z", &[observer], depth));
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -187,38 +176,20 @@ fn observable_unregister_observer(
     }
     let receiver = receiver.clone();
     let observer = observer.clone();
-    let list = ensure_observers_list(call, &receiver);
-    let snapshot = call
-        .vm()
-        .framework()
-        .collections
-        .borrow()
-        .list_entries
-        .get_value(&list)
-        .cloned()
-        .unwrap_or_default();
+    let list = ensure_observers_list(call, &receiver)?;
     let depth = call.depth();
-    let mut found_pos = None;
-    for (idx, existing) in snapshot.iter().enumerate() {
-        if call
+    let index =
+        export!(call
             .vm()
-            .runtime_values_equal(existing, &observer, depth + 1, true)?
-        {
-            found_pos = Some(idx);
-            break;
-        }
-    }
-    let Some(pos) = found_pos else {
+            .try_java_method(&list, "indexOf", &[OBJECT], "I", &[observer], depth));
+    if matches!(index, DexValue::Int(-1)) {
         return Ok(Some(DexExecutionResult::Throw(
             call.alloc_object("Ljava/lang/IllegalStateException;"),
         )));
-    };
-    let mut collections = call.vm().framework().collections.borrow_mut();
-    if let Some(entries) = collections.list_entries.get_value_mut(&list) {
-        if pos < entries.len() {
-            entries.remove(pos);
-        }
     }
+    export!(call
+        .vm()
+        .try_java_method(&list, "remove", &["I"], OBJECT, &[index], depth));
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -227,17 +198,10 @@ fn observable_unregister_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let list = ensure_observers_list(call, &receiver);
-    if let Some(entries) = call
+    let list = ensure_observers_list(call, &receiver)?;
+    export!(call
         .vm()
-        .framework()
-        .collections
-        .borrow_mut()
-        .list_entries
-        .get_value_mut(&list)
-    {
-        entries.clear();
-    }
+        .try_java_method(&list, "clear", &[], "V", &[], call.depth()));
     Ok(Some(DexExecutionResult::Void))
 }
 

@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
@@ -64,9 +65,17 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
+fn locales_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/os/LocaleList;".to_owned(),
+        type_descriptor: "[Ljava/util/Locale;".to_owned(),
+        name: "mLocales".to_owned(),
+    }
+}
+
 fn parsed_locales(call: &FrameworkCall<'_>) -> Option<Vec<DexValue>> {
-    let key = call.value_identity_key(call.arg(0)?);
-    call.collections().list_entries.get(&key).cloned()
+    let array = call.read_field(call.arg(0)?, &locales_field())?;
+    call.vm().array_to_vec(&array)
 }
 
 // cite: frameworks-base LocaleList.java#isEmpty
@@ -92,9 +101,8 @@ fn for_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .map(|tag| DexValue::Reference(Rc::from(format!("Ljava/util/Locale;:{tag}"))))
         .collect();
     let list = call.alloc_object("Landroid/os/LocaleList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, locales);
+    let array = call.alloc_filled_array("[Ljava/util/Locale;", locales);
+    call.write_field(&list, &locales_field(), array);
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

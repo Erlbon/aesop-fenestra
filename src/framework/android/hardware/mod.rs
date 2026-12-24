@@ -256,8 +256,6 @@ fn get_sensor_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     let Some(DexValue::Int(sensor_type)) = call.arg(1) else {
         return Ok(None);
     };
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    let list_key = call.value_identity_key(&list);
     let entries = if *sensor_type == -1 {
         vec![
             allocate_sensor(call, 1),
@@ -267,9 +265,7 @@ fn get_sensor_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     } else {
         vec![allocate_sensor(call, *sensor_type)]
     };
-    call.collections_mut()
-        .list_entries
-        .insert(list_key, entries);
+    let list = call.vm().new_array_list(entries, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

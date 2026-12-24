@@ -270,7 +270,7 @@ fn certificate_get_subject_alternative_names(
             "Ljava/lang/Integer;:{}",
             name.type_code()
         )));
-        entries.push(array_list(call, vec![code, string_value(name.text())]));
+        entries.push(array_list(call, vec![code, string_value(name.text())])?);
     }
-    Ok(Some(DexExecutionResult::Value(array_list(call, entries))))
+    Ok(Some(DexExecutionResult::Value(array_list(call, entries)?)))
 }

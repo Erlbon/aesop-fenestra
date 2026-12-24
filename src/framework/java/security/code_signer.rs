@@ -78,17 +78,17 @@ fn certificates_field() -> crate::dex::DexFieldId {
     field(CERT_PATH_IMPL, "certificates", "Ljava/util/List;")
 }
 
-pub(crate) fn new_code_signer(call: &FrameworkCall<'_>, chain: &[Vec<u8>]) -> DexValue {
+pub(crate) fn new_code_signer(call: &FrameworkCall<'_>, chain: &[Vec<u8>]) -> Result<DexValue> {
     let certificates = chain.iter().map(|der| new_certificate(call, der)).collect();
     let cert_path = call.alloc_object(CERT_PATH_IMPL);
     call.write_field(
         &cert_path,
         &certificates_field(),
-        array_list(call, certificates),
+        array_list(call, certificates)?,
     );
     let signer = call.alloc_object(CODE_SIGNER);
     call.write_field(&signer, &signer_cert_path_field(), cert_path);
-    signer
+    Ok(signer)
 }
 
 fn code_signer_get_signer_cert_path(
