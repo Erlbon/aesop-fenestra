@@ -50,6 +50,10 @@ LEGAL_FILENAMES = {
     "LICENSE",
 }
 
+VENDORED_DIRECTORIES = {
+    "java-library",
+}
+
 @dataclass(frozen=True)
 class Violation:
     path: Path
@@ -767,7 +771,10 @@ def collect_repository_files(repository_root: Path) -> list[Path]:
     for encoded in result.stdout.split(b"\0"):
         if not encoded:
             continue
-        path = repository_root / os.fsdecode(encoded)
+        relative = os.fsdecode(encoded)
+        if relative.split("/", 1)[0] in VENDORED_DIRECTORIES:
+            continue
+        path = repository_root / relative
         if path.is_file():
             files.append(path)
     return sorted(files)

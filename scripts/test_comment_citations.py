@@ -308,6 +308,25 @@ def test_repository_file_selection_and_data_exemptions(work: Path, reference: Pa
     violations, _ = checker.scan_repository(repository, reference)
     require(not violations, f"valid kotlin/properties failed: {reasons(violations)}")
 
+    write(repository / "java-library" / "src" / "Vendored.java", "/** Android's own comment. */\nclass Vendored {}\n")
+    write(repository / "java-library" / "NOTICE", "Android notice\n")
+    git(repository, "add", "java-library")
+    files = {path.relative_to(repository) for path in checker.collect_repository_files(repository)}
+    require(
+        not any(path.parts[0] == "java-library" for path in files),
+        "vendored java-library files were selected",
+    )
+    violations, _ = checker.scan_repository(repository, reference)
+    require(not violations, f"vendored java-library was checked: {reasons(violations)}")
+
+    write(repository / "src" / "Ours.java", "/** Our own comment. */\nclass Ours {}\n")
+    git(repository, "add", "src")
+    violations, _ = checker.scan_repository(repository, reference)
+    require(
+        "block comments are not allowed" in reasons(violations),
+        "a block comment outside java-library passed",
+    )
+
     write(repository / "unknown.swift", "let value = 1\n")
     git(repository, "add", "unknown.swift")
     violations, _ = checker.scan_repository(repository, reference)
