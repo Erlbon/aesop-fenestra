@@ -98,16 +98,31 @@ struct CertificateFields {
     public_key: Vec<u8>,
 }
 
+pub(crate) struct VerifiedEntry {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) chains: Vec<CertificateChain>,
+}
+
+pub(crate) fn verify_entry(archive: &[u8], entry_name: &str) -> Result<JarVerification, String> {
+    Ok(match read_verified_entry(archive, entry_name)? {
+        Some(entry) => JarVerification::Signed(entry.chains),
+        None => JarVerification::Unsigned,
+    })
+}
+
 // cite: libcore StrictJarVerifier.java#verify, verifyCertificate, readCertificates
 // cite: libcore JarFile.java#getInputStream
-pub(crate) fn verify_entry(archive: &[u8], entry_name: &str) -> Result<JarVerification, String> {
+pub(crate) fn read_verified_entry(
+    archive: &[u8],
+    entry_name: &str,
+) -> Result<Option<VerifiedEntry>, String> {
     let mut zip = ZipArchive::new(Cursor::new(archive)).map_err(|error| error.to_string())?;
     let Some(manifest) = read_member(&mut zip, MANIFEST_PATH)? else {
-        return Ok(JarVerification::Unsigned);
+        return Ok(None);
     };
     let blocks = signature_block_names(&zip);
     if blocks.is_empty() {
-        return Ok(JarVerification::Unsigned);
+        return Ok(None);
     }
     let manifest_sections = parse_sections(&manifest);
     let Some(entry_section) = manifest_sections
@@ -115,7 +130,7 @@ pub(crate) fn verify_entry(archive: &[u8], entry_name: &str) -> Result<JarVerifi
         .skip(1)
         .find(|section| section.attribute("Name") == Some(entry_name))
     else {
-        return Ok(JarVerification::Unsigned);
+        return Ok(None);
     };
     let entry = read_member(&mut zip, entry_name)?
         .ok_or_else(|| format!("{entry_name} is missing from the archive"))?;
@@ -136,7 +151,10 @@ pub(crate) fn verify_entry(archive: &[u8], entry_name: &str) -> Result<JarVerifi
         )?;
         chains.extend(signer_chains(&block_name, &block, &signature_file)?);
     }
-    Ok(JarVerification::Signed(chains))
+    Ok(Some(VerifiedEntry {
+        bytes: entry,
+        chains,
+    }))
 }
 
 // cite: libcore JarFile.java#getManifest

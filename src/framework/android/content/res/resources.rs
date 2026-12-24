@@ -491,7 +491,10 @@ fn get_formatted_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    match call.vm().context_formatted_string_resource(invocation) {
+    match call
+        .vm()
+        .context_formatted_string_resource(invocation, call.depth() + 1)
+    {
         Ok(Some(value)) => Ok(Some(DexExecutionResult::Value(value))),
         Ok(None) => Ok(Some(DexExecutionResult::Throw(
             call.vm()

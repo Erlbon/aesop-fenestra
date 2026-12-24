@@ -3837,6 +3837,7 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn context_formatted_string_resource(
         &self,
         invocation: &DexInvocation,
+        depth: usize,
     ) -> Result<Option<DexValue>> {
         if invocation.arguments.len() != 3 {
             return Ok(None);
@@ -3857,7 +3858,7 @@ impl dyn FrameworkVm + '_ {
             return Ok(None);
         };
         let args = self
-            .array_to_vec(&invocation.arguments[2])
+            .format_arguments(&invocation.arguments[2], depth)?
             .unwrap_or_default();
         let formatted = format_java_string(&raw, &args).unwrap_or_else(|| raw.to_string());
         Ok(Some(DexValue::String(std::rc::Rc::from(formatted))))

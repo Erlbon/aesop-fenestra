@@ -37,6 +37,7 @@ mod dex_run;
 mod elf;
 mod error;
 mod external_storage;
+mod fdroid;
 mod frame_clock;
 mod framework;
 mod fxhash;

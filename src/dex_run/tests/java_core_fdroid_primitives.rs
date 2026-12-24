@@ -75,6 +75,30 @@ fn libcore_character_is_digit_accepts_decimal_digits_of_every_script() {
 }
 
 #[test]
+fn a_key_without_a_character_is_a_control_character_so_text_fields_do_not_type_it() {
+    // cite: libcore Character.java#isISOControl
+    // cite: frameworks-base KeyEvent.java#getUnicodeChar
+    use crate::framework::android::view::key_event::{
+        key_code_unicode_char, KEYCODE_A, KEYCODE_MOVE_END, KEYCODE_SHIFT_LEFT, META_SHIFT_ON,
+    };
+    let program = DexProgram::new(Vec::new());
+    let method = test_method("Ljava/lang/Character;", "isISOControl", "Z", &["I"]);
+    for (code_point, result) in [
+        (key_code_unicode_char(KEYCODE_SHIFT_LEFT, META_SHIFT_ON), 1),
+        (key_code_unicode_char(KEYCODE_MOVE_END, 0), 1),
+        (key_code_unicode_char(KEYCODE_A, META_SHIFT_ON), 0),
+        (0x9f, 1),
+        (0xa0, 0),
+    ] {
+        assert_eq!(
+            invoke_int(&program, &method, vec![DexValue::Int(code_point)]),
+            Some(result),
+            "isISOControl({code_point:#x})"
+        );
+    }
+}
+
+#[test]
 fn libcore_character_to_lower_case_uses_the_simple_case_mapping() {
     // cite: libcore Character.java#toLowerCase
     let program = DexProgram::new(Vec::new());
