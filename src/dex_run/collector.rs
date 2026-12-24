@@ -68,9 +68,14 @@ impl DexProgram {
     }
 
     fn visit_tables(&self, pass: &mut Pass<'_>) {
-        self.runtime.heap.borrow_mut().visit(pass);
-        self.runtime.vm.borrow_mut().visit(pass);
-        self.runtime.framework.visit(pass);
+        let DexRuntimeState {
+            heap,
+            vm,
+            framework,
+        } = &self.runtime;
+        heap.borrow_mut().visit(pass);
+        vm.borrow_mut().visit(pass);
+        framework.visit(pass);
     }
 
     // cite: art reference_processor.cc#ForwardSoftReferences
