@@ -1,7 +1,6 @@
 pub(crate) mod errors;
 pub(crate) mod host_wait;
 pub(crate) mod inet;
-pub(crate) mod proxy;
 pub(crate) mod socket;
 pub(crate) mod socket_io;
 
@@ -14,86 +13,71 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::io::streams::byte_array_input_stream;
+use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::javax::net::ssl::values::read_byte_array;
+use crate::framework::javax::net::ssl::SSL_HANDSHAKE_EXCEPTION;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, HandlerResult,
+    MethodSpec, ACC_FINAL, ACC_PUBLIC,
 };
 
-const CONNECTION_METHODS: &[MethodSpec] = &[
-    MethodSpec {
-        name: "setConnectTimeout",
-        proto: "(I)V",
-        handler: set_connect_timeout,
-    },
-    MethodSpec {
-        name: "setReadTimeout",
-        proto: "(I)V",
-        handler: set_read_timeout,
-    },
-    MethodSpec {
-        name: "setRequestProperty",
-        proto: "(Ljava/lang/String;Ljava/lang/String;)V",
-        handler: set_request_property,
-    },
-    // cite: libcore URLConnection.java#addRequestProperty, setRequestProperty
-    MethodSpec {
-        name: "addRequestProperty",
-        proto: "(Ljava/lang/String;Ljava/lang/String;)V",
-        handler: add_request_property,
-    },
-    // cite: libcore HttpURLConnection.java#setRequestMethod, getResponseCode, getErrorStream
-    MethodSpec {
-        name: "setRequestMethod",
-        proto: "(Ljava/lang/String;)V",
-        handler: set_request_method,
-    },
-    MethodSpec {
-        name: "getResponseCode",
-        proto: "()I",
-        handler: get_response_code,
-    },
-    MethodSpec {
-        name: "getErrorStream",
-        proto: "()Ljava/io/InputStream;",
-        handler: get_error_stream,
-    },
-    MethodSpec {
-        name: "connect",
-        proto: "()V",
-        handler: connect,
-    },
-    MethodSpec {
-        name: "getInputStream",
-        proto: "()Ljava/io/InputStream;",
-        handler: get_input_stream,
-    },
-    // cite: libcore URLConnection.java#setUseCaches, getUseCaches
-    MethodSpec {
-        name: "setUseCaches",
-        proto: "(Z)V",
-        handler: set_use_caches,
-    },
-    MethodSpec {
-        name: "getUseCaches",
-        proto: "()Z",
-        handler: get_use_caches,
-    },
-    // cite: libcore URLConnection.java#setDoOutput, getOutputStream
-    MethodSpec {
-        name: "setDoOutput",
-        proto: "(Z)V",
-        handler: set_do_output,
-    },
-    MethodSpec {
-        name: "getOutputStream",
-        proto: "()Ljava/io/OutputStream;",
-        handler: get_output_stream,
-    },
-    MethodSpec {
-        name: "disconnect",
-        proto: "()V",
-        handler: noop_void,
-    },
+const STRING: &str = "Ljava/lang/String;";
+const MAP: &str = "Ljava/util/Map;";
+const COLLECTIONS: &str = "Ljava/util/Collections;";
+const URI: &str = "Ljava/net/URI;";
+const URL: &str = "Ljava/net/URL;";
+const URL_CONNECTION: &str = "Ljava/net/URLConnection;";
+const HTTP_URL_CONNECTION: &str = "Ljava/net/HttpURLConnection;";
+const HTTPS_URL_CONNECTION: &str = "Ljavax/net/ssl/HttpsURLConnection;";
+const HTTP_CONNECTION: &str = "Lcom/android/okhttp/internal/huc/HttpURLConnectionImpl;";
+const HTTPS_CONNECTION: &str = "Lcom/android/okhttp/internal/huc/HttpsURLConnectionImpl;";
+const MESSAGE_HEADER: &str = "Lsun/net/www/MessageHeader;";
+const PROTOCOL_EXCEPTION: &str = "Ljava/net/ProtocolException;";
+
+const fn http_class(
+    descriptor: &'static str,
+    superclass: &'static str,
+    methods: &'static [MethodSpec],
+) -> FrameworkClassSpec {
+    FrameworkClassSpec {
+        descriptor,
+        superclass: Some(superclass),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods,
+    }
+}
+
+const HTTP_HANDLER_METHODS: &[MethodSpec] = methods![
+    "<init>" "()V" => noop_void,
+    "openConnection" "(Ljava/net/URL;)Ljava/net/URLConnection;" => |call| open_connection(call, HTTP_CONNECTION, HTTP_URL_CONNECTION),
+    "openConnection" "(Ljava/net/URL;Ljava/net/Proxy;)Ljava/net/URLConnection;" => |call| open_connection(call, HTTP_CONNECTION, HTTP_URL_CONNECTION),
+    "getDefaultPort" "()I" => |_| Ok(Some(DexExecutionResult::Int(80))),
+];
+
+const HTTPS_HANDLER_METHODS: &[MethodSpec] = methods![
+    "<init>" "()V" => noop_void,
+    "openConnection" "(Ljava/net/URL;)Ljava/net/URLConnection;" => |call| open_connection(call, HTTPS_CONNECTION, HTTPS_URL_CONNECTION),
+    "openConnection" "(Ljava/net/URL;Ljava/net/Proxy;)Ljava/net/URLConnection;" => |call| open_connection(call, HTTPS_CONNECTION, HTTPS_URL_CONNECTION),
+    "getDefaultPort" "()I" => |_| Ok(Some(DexExecutionResult::Int(443))),
+];
+
+const CONNECTION_METHODS: &[MethodSpec] = methods![
+    "connect" "()V" => connect,
+    "disconnect" "()V" => noop_void,
+    "usingProxy" "()Z" => using_proxy,
+    "setRequestMethod" "(Ljava/lang/String;)V" => set_request_method,
+    "getOutputStream" "()Ljava/io/OutputStream;" => get_output_stream,
+    "getInputStream" "()Ljava/io/InputStream;" => get_input_stream,
+    "getErrorStream" "()Ljava/io/InputStream;" => get_error_stream,
+    "getHeaderField" "(Ljava/lang/String;)Ljava/lang/String;" => |call| response_header(call, "findValue", STRING),
+    "getHeaderField" "(I)Ljava/lang/String;" => |call| response_header(call, "getValue", "I"),
+    "getHeaderFieldKey" "(I)Ljava/lang/String;" => |call| response_header(call, "getKey", "I"),
+    "getHeaderFields" "()Ljava/util/Map;" => get_header_fields,
 ];
 
 // cite: libcore URI.java#URI
@@ -143,105 +127,19 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/URI;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/lang/Comparable;", "Ljava/io/Serializable;"],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore URI.java#URI
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;)V",
-                handler: uri_init,
-            },
-            // cite: libcore URI.java#getHost, parseAuthority, parseServer
-            MethodSpec {
-                name: "getHost",
-                proto: "()Ljava/lang/String;",
-                handler: uri_get_host,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/URL;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &["Ljava/io/Serializable;"],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore URL.java#URL
-            MethodSpec {
-                name: "<init>",
-                proto: "(Ljava/lang/String;)V",
-                handler: url_init,
-            },
-            // cite: libcore URL.java#openConnection
-            MethodSpec {
-                name: "openConnection",
-                proto: "()Ljava/net/URLConnection;",
-                handler: url_open_connection,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/URLConnection;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: CONNECTION_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/HttpURLConnection;",
-        superclass: Some("Ljava/net/URLConnection;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: CONNECTION_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljavax/net/ssl/HttpsURLConnection;",
-        superclass: Some("Ljava/net/HttpURLConnection;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: CONNECTION_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/net/URLEncoder;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore URLEncoder.java#encode, dontNeedEncoding
-            MethodSpec {
-                name: "encode",
-                proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                handler: url_encoder_encode,
-            },
-        ],
-    },
+    // cite: libcore URL.java#createBuiltinHandler
+    http_class(
+        "Lcom/android/okhttp/HttpHandler;",
+        "Ljava/net/URLStreamHandler;",
+        HTTP_HANDLER_METHODS,
+    ),
+    http_class(
+        "Lcom/android/okhttp/HttpsHandler;",
+        "Ljava/net/URLStreamHandler;",
+        HTTPS_HANDLER_METHODS,
+    ),
+    http_class(HTTP_CONNECTION, HTTP_URL_CONNECTION, CONNECTION_METHODS),
+    http_class(HTTPS_CONNECTION, HTTPS_URL_CONNECTION, CONNECTION_METHODS),
     FrameworkClassSpec {
         descriptor: "Ljava/net/IDN;",
         superclass: Some("Ljava/lang/Object;"),
@@ -271,419 +169,490 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn uri_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(value)) = call.arg(1) else {
-        return Ok(None);
-    };
-    if !call.write_field(
-        receiver,
-        &uri_string_field(),
-        DexValue::String(value.clone()),
-    ) {
-        return Ok(None);
+#[derive(Clone)]
+struct HttpRequest {
+    url: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    connect_timeout_millis: Option<i32>,
+    read_timeout_millis: Option<i32>,
+    follow_redirects: bool,
+    proxy: Option<String>,
+}
+
+struct HttpResponse {
+    head: String,
+    body: Vec<u8>,
+    url: Option<String>,
+}
+
+struct HttpFailure {
+    exception: &'static str,
+    message: String,
+}
+
+fn io_failure(message: String) -> HttpFailure {
+    HttpFailure {
+        exception: errors::IO_EXCEPTION,
+        message,
     }
-    Ok(Some(DexExecutionResult::Void))
 }
 
-fn uri_get_host(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(value)) = call.read_field(receiver, &uri_string_field()) else {
-        return Ok(None);
-    };
-    let result = match uri_host_from_string(&value) {
-        Some(host) => DexValue::String(Rc::from(host)),
-        None => DexValue::Null,
-    };
-    Ok(Some(DexExecutionResult::Value(result)))
-}
-
-fn url_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(value)) = call.arg(1) else {
-        return Ok(None);
-    };
-    if !call.write_field(receiver, &url_spec_field(), DexValue::String(value.clone())) {
-        return Ok(None);
+fn net_field(class_descriptor: &str, type_descriptor: &str, name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: class_descriptor.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
     }
-    Ok(Some(DexExecutionResult::Void))
 }
 
-fn url_open_connection(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(url) = call.arg(0) else {
+fn response_headers_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, MESSAGE_HEADER, "responseHeaders")
+}
+
+fn response_body_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, "Ljava/io/InputStream;", "responseBody")
+}
+
+fn response_status_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, "I", "responseStatus")
+}
+
+fn failure_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, "Ljava/io/IOException;", "failure")
+}
+
+fn request_body_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, "Ljava/io/OutputStream;", "requestBody")
+}
+
+fn proxy_field() -> DexFieldId {
+    net_field(HTTP_CONNECTION, "Ljava/net/Proxy;", "proxy")
+}
+
+fn connection_flag(
+    call: &FrameworkCall<'_>,
+    connection: &DexValue,
+    class_descriptor: &str,
+    name: &str,
+) -> bool {
+    let field = net_field(class_descriptor, "Z", name);
+    call.read_field(connection, &field) == Some(DexValue::Int(1))
+}
+
+fn set_connected(call: &FrameworkCall<'_>, connection: &DexValue) {
+    let field = net_field(URL_CONNECTION, "Z", "connected");
+    call.write_field(connection, &field, DexValue::Int(1));
+}
+
+fn text_value(text: &str) -> DexValue {
+    DexValue::String(Rc::from(text))
+}
+
+// cite: libcore URL.java#createBuiltinHandler, openConnection
+fn open_connection(
+    call: &mut FrameworkCall<'_>,
+    class_descriptor: &str,
+    superclass: &str,
+) -> HandlerResult {
+    let Some(url) = call.arg(1) else {
         return Ok(None);
     };
-    let Some(DexValue::String(spec)) = call.read_field(url, &url_spec_field()) else {
-        return Ok(None);
-    };
-    let connection = call.alloc_object("Ljava/net/HttpURLConnection;");
-    call.write_field(&connection, &connection_url_field(), DexValue::String(spec));
+    let (vm, depth) = (call.vm(), call.depth());
+    let connection = call.alloc_object(class_descriptor);
+    let url = std::slice::from_ref(url);
+    vm.construct_java_object(superclass, &connection, &[URL], url, depth)?;
+    if let Some(proxy) = call.arg(2) {
+        call.write_field(&connection, &proxy_field(), proxy.clone());
+    }
     Ok(Some(DexExecutionResult::Value(connection)))
 }
 
-fn set_connect_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+// cite: libcore Proxy.java#type, address
+fn proxy_address(call: &FrameworkCall<'_>, connection: &DexValue) -> Result<Option<String>> {
+    const TYPE: &str = "Ljava/net/Proxy$Type;";
+    let Some(proxy) = call.read_field(connection, &proxy_field()) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let kind = vm.call_java_method(&proxy, "type", &[], TYPE, &[], depth)?;
+    let scheme = match &*vm.string_value_of_object(&kind, depth)? {
+        "DIRECT" => return Ok(Some(String::new())),
+        "SOCKS" => "socks5h",
+        _ => "http",
+    };
+    let address = vm.call_java_method(
+        &proxy,
+        "address",
+        &[],
+        "Ljava/net/SocketAddress;",
+        &[],
+        depth,
+    )?;
+    let host = vm.call_java_method(&address, "getHostString", &[], STRING, &[], depth)?;
+    let port = vm.call_java_method(&address, "getPort", &[], "I", &[], depth)?;
+    let host = vm.string_text(&host).unwrap_or_default();
+    let port = match port {
+        DexValue::Int(port) => port,
+        _ => 0,
+    };
+    Ok(Some(format!("{scheme}://{host}:{port}")))
+}
+
+fn using_proxy(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(connection) = call.arg(0) else {
         return Ok(None);
     };
-    let Some(DexValue::Int(value)) = call.arg(1) else {
-        return Ok(None);
-    };
-    if !call.write_field(
-        connection,
-        &connection_connect_timeout_field(),
-        DexValue::Int(*value),
-    ) {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Void))
+    let uses_one = proxy_address(call, connection)?.is_some_and(|address| !address.is_empty());
+    Ok(Some(DexExecutionResult::Int(uses_one.into())))
 }
 
-fn set_read_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+// cite: libcore HttpURLConnection.java#setRequestMethod
+fn set_request_method(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const METHODS: [&str; 8] = [
+        "OPTIONS", "GET", "HEAD", "POST", "PUT", "DELETE", "TRACE", "PATCH",
+    ];
+    let Some([connection, method]) = call.args() else {
+        return Ok(None);
+    };
+    let name = call.vm().string_text(method).unwrap_or_default();
+    let refusal = if connection_flag(call, connection, URL_CONNECTION, "connected") {
+        "Can't reset method: already connected".to_owned()
+    } else if METHODS.contains(&&*name) {
+        let field = net_field(HTTP_URL_CONNECTION, STRING, "method");
+        call.write_field(connection, &field, method.clone());
+        return Ok(Some(DexExecutionResult::Void));
+    } else {
+        format!("Invalid HTTP method: {name}")
+    };
+    Ok(Some(errors::throw(call, PROTOCOL_EXCEPTION, &refusal)))
+}
+
+fn get_output_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(connection) = call.arg(0) else {
         return Ok(None);
     };
-    let Some(DexValue::Int(value)) = call.arg(1) else {
-        return Ok(None);
-    };
-    if !call.write_field(
-        connection,
-        &connection_read_timeout_field(),
-        DexValue::Int(*value),
-    ) {
-        return Ok(None);
+    if !connection_flag(call, connection, URL_CONNECTION, "doOutput") {
+        let message = "cannot write to a URLConnection if doOutput=false - call setDoOutput(true)";
+        return Ok(Some(errors::throw(call, PROTOCOL_EXCEPTION, message)));
     }
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn set_request_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    store_request_property(call, false)
-}
-
-fn add_request_property(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    store_request_property(call, true)
-}
-
-fn store_request_property(
-    call: &mut FrameworkCall<'_>,
-    keep_existing: bool,
-) -> Result<Option<DexExecutionResult>> {
-    let Some(connection) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(name)) = call.arg(1) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(value)) = call.arg(2) else {
-        return Ok(None);
-    };
-    let mut properties = match call.read_field(connection, &connection_request_properties_field()) {
-        Some(DexValue::String(existing)) => existing
-            .lines()
-            .filter(|line| {
-                keep_existing
-                    || line
-                        .split_once(':')
-                        .is_none_or(|(key, _)| !key.eq_ignore_ascii_case(name))
-            })
-            .map(str::to_owned)
-            .collect::<Vec<_>>(),
-        _ => Vec::new(),
-    };
-    properties.push(format!("{name}:{value}"));
-    if !call.write_field(
-        connection,
-        &connection_request_properties_field(),
-        DexValue::String(Rc::from(properties.join("\n"))),
-    ) {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn set_request_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(connection) = call.arg(0) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(method)) = call.arg(1) else {
-        return Ok(None);
-    };
-    call.write_field(
-        connection,
-        &connection_request_method_field(),
-        DexValue::String(method.clone()),
-    );
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn set_use_caches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([connection, DexValue::Int(value)]) = call.args() else {
-        return Ok(None);
-    };
-    if !call.write_field(
-        connection,
-        &connection_use_caches_field(),
-        DexValue::Int(*value),
-    ) {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn get_use_caches(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(connection) = call.arg(0) else {
-        return Ok(None);
-    };
-    Ok(Some(
-        match call.read_field(connection, &connection_use_caches_field()) {
-            Some(DexValue::Int(value)) => DexExecutionResult::Int(value),
-            _ => DexExecutionResult::Int(1),
-        },
-    ))
-}
-
-fn set_do_output(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([connection, DexValue::Int(value)]) = call.args() else {
-        return Ok(None);
-    };
-    if !call.write_field(
-        connection,
-        &connection_do_output_field(),
-        DexValue::Int(*value),
-    ) {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Void))
-}
-
-fn get_output_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(connection) = call.arg(0) else {
-        return Ok(None);
-    };
-    if call.read_field(connection, &connection_do_output_field()) != Some(DexValue::Int(1)) {
-        let exception = call.alloc_object("Ljava/net/ProtocolException;");
-        return Ok(Some(DexExecutionResult::Throw(exception)));
-    }
-    if let Some(stream) = call.read_field(connection, &connection_request_stream_field()) {
+    if let Some(stream) = call.read_field(connection, &request_body_field()) {
         return Ok(Some(DexExecutionResult::Value(stream)));
     }
-    let stream =
-        call.vm()
-            .new_java_object("Ljava/io/ByteArrayOutputStream;", &[], &[], call.depth())?;
-    call.write_field(
-        connection,
-        &connection_request_stream_field(),
-        stream.clone(),
-    );
+    let (vm, depth) = (call.vm(), call.depth());
+    let stream = vm.new_java_object("Ljava/io/ByteArrayOutputStream;", &[], &[], depth)?;
+    call.write_field(connection, &request_body_field(), stream.clone());
+    set_connected(call, connection);
     Ok(Some(DexExecutionResult::Value(stream)))
 }
 
-fn get_response_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(result) = ensure_response(call)? else {
+fn connect(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(connection) = call.arg(0) else {
         return Ok(None);
     };
-    match result {
-        Ok(_) => {
-            let code = call
-                .arg(0)
-                .and_then(|conn| call.read_field(conn, &connection_response_code_field()))
-                .and_then(|value| match value {
-                    DexValue::Int(code) => Some(code),
-                    _ => None,
-                })
-                .unwrap_or(200);
-            Ok(Some(DexExecutionResult::Int(code)))
-        }
-        Err(exception) => Ok(Some(DexExecutionResult::Throw(exception))),
+    if connection_flag(call, connection, URL_CONNECTION, "doOutput") {
+        set_connected(call, connection);
+    } else {
+        export!(response_headers(call, connection));
     }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: libcore HttpURLConnection.java#getInputStream, getErrorStream
-fn http_error(call: &FrameworkCall<'_>, status_code: i32) -> DexExecutionResult {
-    let descriptor = if status_code == 404 || status_code == 410 {
-        "Ljava/io/FileNotFoundException;"
-    } else {
-        "Ljava/io/IOException;"
-    };
-    let exception = call.alloc_object(descriptor);
-    call.write_field(
-        &exception,
-        &net_throwable_detail_message_field(),
-        DexValue::String(Rc::from(format!(
-            "Server returned HTTP response code: {status_code}"
-        ))),
-    );
-    DexExecutionResult::Throw(exception)
-}
-
-fn get_error_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn get_input_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(connection) = call.arg(0) else {
         return Ok(None);
     };
-    let code = match call.read_field(connection, &connection_response_code_field()) {
-        Some(DexValue::Int(code)) => code,
-        _ => 200,
+    if !connection_flag(call, connection, URL_CONNECTION, "doInput") {
+        let message = "This protocol does not support input";
+        return Ok(Some(errors::throw(call, PROTOCOL_EXCEPTION, message)));
+    }
+    export!(response_headers(call, connection));
+    let refused = match response_status(call, connection) {
+        status @ (404 | 410) => ("Ljava/io/FileNotFoundException;", status),
+        status if status >= 400 => (errors::IO_EXCEPTION, status),
+        _ => {
+            let body = call.read_field(connection, &response_body_field());
+            return Ok(body.map(DexExecutionResult::Value));
+        }
     };
-    if code >= 400 {
-        if let Some(stream) = call.read_field(connection, &connection_response_stream_field()) {
-            return Ok(Some(DexExecutionResult::Value(stream)));
+    let message = format!("Server returned HTTP response code: {}", refused.1);
+    Ok(Some(errors::throw(call, refused.0, &message)))
+}
+
+fn get_error_stream(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(connection) = call.arg(0) else {
+        return Ok(None);
+    };
+    let body = (response_status(call, connection) >= 400)
+        .then(|| call.read_field(connection, &response_body_field()))
+        .flatten();
+    Ok(Some(DexExecutionResult::Value(
+        body.unwrap_or(DexValue::Null),
+    )))
+}
+
+fn response_status(call: &FrameworkCall<'_>, connection: &DexValue) -> i32 {
+    match call.read_field(connection, &response_status_field()) {
+        Some(DexValue::Int(status)) => status,
+        _ => -1,
+    }
+}
+
+// cite: libcore URLConnection.java#getHeaderField, getHeaderFieldKey, getHeaderFields
+fn response_header(call: &mut FrameworkCall<'_>, question: &str, parameter: &str) -> HandlerResult {
+    let Some([connection, key]) = call.args() else {
+        return Ok(None);
+    };
+    let Ok(headers) = response_headers(call, connection)? else {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let key = std::slice::from_ref(key);
+    vm.call_java_method(&headers, question, &[parameter], STRING, key, depth)
+        .map(|header| Some(DexExecutionResult::Value(header)))
+}
+
+fn get_header_fields(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(connection) = call.arg(0) else {
+        return Ok(None);
+    };
+    let fields = match response_headers(call, connection)? {
+        Ok(headers) => header_fields(call, &headers)?,
+        Err(_) => {
+            call.vm()
+                .call_java_static(COLLECTIONS, "emptyMap", &[], MAP, &[], call.depth())?
+        }
+    };
+    Ok(Some(DexExecutionResult::Value(fields)))
+}
+
+fn header_fields(call: &FrameworkCall<'_>, headers: &DexValue) -> Result<DexValue> {
+    const COMPARATOR: &str = "Ljava/util/Comparator;";
+    let (vm, depth) = (call.vm(), call.depth());
+    let order = [vm.java_static_field(STRING, "CASE_INSENSITIVE_ORDER", COMPARATOR, depth)?];
+    let order = [vm.call_java_static(
+        COMPARATOR,
+        "nullsFirst",
+        &[COMPARATOR],
+        COMPARATOR,
+        &order,
+        depth,
+    )?];
+    let fields = [vm.new_java_object("Ljava/util/TreeMap;", &[COMPARATOR], &order, depth)?];
+    let received = [vm.call_java_method(headers, "getHeaders", &[], MAP, &[], depth)?];
+    vm.call_java_method(&fields[0], "putAll", &[MAP], "V", &received, depth)?;
+    vm.call_java_static(COLLECTIONS, "unmodifiableMap", &[MAP], MAP, &fields, depth)
+}
+
+// cite: libcore CookieHandler.java#getDefault
+fn cookie_handler(call: &FrameworkCall<'_>) -> Result<Option<DexValue>> {
+    const COOKIE_HANDLER: &str = "Ljava/net/CookieHandler;";
+    let (vm, depth) = (call.vm(), call.depth());
+    vm.call_java_static(
+        COOKIE_HANDLER,
+        "getDefault",
+        &[],
+        COOKIE_HANDLER,
+        &[],
+        depth,
+    )
+    .map(|handler| Some(handler).filter(|handler| call.value_is_object_like(handler)))
+}
+
+// cite: libcore CookieHandler.java#get
+fn cookie_header(call: &FrameworkCall<'_>, url: &DexValue) -> Result<GuestFlow<Option<String>>> {
+    const OBJECT: &str = "Ljava/lang/Object;";
+    let Some(handler) = cookie_handler(call)? else {
+        return Ok(Ok(None));
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let uri = guest!(vm.try_java_method(url, "toURI", &[], URI, &[], depth));
+    let none = vm.call_java_static(COLLECTIONS, "emptyMap", &[], MAP, &[], depth)?;
+    let types = [URI, MAP];
+    let cookies = guest!(vm.try_java_method(&handler, "get", &types, MAP, &[uri, none], depth));
+    let name = [text_value("Cookie")];
+    let cookies = vm.call_java_method(&cookies, "get", &[OBJECT], OBJECT, &name, depth)?;
+    if !call.value_is_object_like(&cookies) {
+        return Ok(Ok(None));
+    }
+    let types = ["Ljava/lang/CharSequence;", "Ljava/lang/Iterable;"];
+    let cookies = [text_value("; "), cookies];
+    let cookies = vm.call_java_static(STRING, "join", &types, STRING, &cookies, depth)?;
+    Ok(Ok(vm.string_text(&cookies).filter(|text| !text.is_empty())))
+}
+
+// cite: libcore URLConnection.java#requests, connectTimeout, readTimeout
+fn http_request(
+    call: &FrameworkCall<'_>,
+    connection: &DexValue,
+) -> Result<GuestFlow<Option<HttpRequest>>> {
+    let (vm, depth) = (call.vm(), call.depth());
+    let Some(url) = call.read_field(connection, &net_field(URL_CONNECTION, URL, "url")) else {
+        return Ok(Ok(None));
+    };
+    let mut headers = Vec::new();
+    let requests = net_field(URL_CONNECTION, MESSAGE_HEADER, "requests");
+    if let Some(requests) = call
+        .read_field(connection, &requests)
+        .filter(|requests| call.value_is_object_like(requests))
+    {
+        for index in 0.. {
+            let part = |question| -> Result<Option<String>> {
+                let index = [DexValue::Int(index)];
+                vm.call_java_method(&requests, question, &["I"], STRING, &index, depth)
+                    .map(|text| vm.string_text(&text))
+            };
+            let Some(name) = part("getKey")? else {
+                break;
+            };
+            headers.push((name, part("getValue")?.unwrap_or_default()));
         }
     }
-    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
-}
-
-fn connect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(result) = ensure_response(call)? else {
-        return Ok(None);
-    };
-    Ok(Some(match result {
-        Ok(_) => DexExecutionResult::Void,
-        Err(exception) => DexExecutionResult::Throw(exception),
-    }))
-}
-
-fn get_input_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(result) = ensure_response(call)? else {
-        return Ok(None);
-    };
-    Ok(Some(match result {
-        Ok(stream) => match call
-            .arg(0)
-            .and_then(|connection| call.read_field(connection, &connection_response_code_field()))
-        {
-            Some(DexValue::Int(code)) if code >= 400 => http_error(call, code),
-            _ => DexExecutionResult::Value(stream),
-        },
-        Err(exception) => DexExecutionResult::Throw(exception),
-    }))
-}
-
-fn ensure_response(
-    call: &FrameworkCall<'_>,
-) -> Result<Option<std::result::Result<DexValue, DexValue>>> {
-    let Some(connection) = call.arg(0) else {
-        return Ok(None);
-    };
-    if !call.value_is_object_like(connection) {
-        return Ok(None);
+    if let Some(cookies) = guest!(cookie_header(call, &url)) {
+        headers.push(("Cookie".to_owned(), cookies));
     }
-    if let Some(stream) = call.read_field(connection, &connection_response_stream_field()) {
-        return Ok(Some(Ok(stream)));
-    }
-    let Some(DexValue::String(url)) = call.read_field(connection, &connection_url_field()) else {
-        return Ok(None);
-    };
-    let body = match call.read_field(connection, &connection_request_stream_field()) {
+    let sends_body = connection_flag(call, connection, URL_CONNECTION, "doOutput");
+    let body = match call.read_field(connection, &request_body_field()) {
         Some(stream) => {
-            let bytes =
-                call.vm()
-                    .call_java_method(&stream, "toByteArray", &[], "[B", &[], call.depth())?;
+            let bytes = vm.call_java_method(&stream, "toByteArray", &[], "[B", &[], depth)?;
             read_byte_array(call, &bytes)
         }
-        None => None,
+        None => sends_body.then(Vec::new),
     };
-    let method = match call.read_field(connection, &connection_request_method_field()) {
-        Some(DexValue::String(m)) if !m.is_empty() && !(body.is_some() && &*m == "GET") => {
-            m.to_string()
-        }
-        _ if body.is_some() => "POST".to_owned(),
-        _ => "GET".to_owned(),
-    };
-    let connect_timeout_millis =
-        match call.read_field(connection, &connection_connect_timeout_field()) {
-            Some(DexValue::Int(value)) if value > 0 => Some(value),
-            _ => None,
-        };
-    let read_timeout_millis = match call.read_field(connection, &connection_read_timeout_field()) {
-        Some(DexValue::Int(value)) if value > 0 => Some(value),
+    let method_field = net_field(HTTP_URL_CONNECTION, STRING, "method");
+    let method = call.read_field(connection, &method_field);
+    let mut method = method.and_then(|method| vm.string_text(&method));
+    if sends_body && method.as_deref() == Some("GET") {
+        call.write_field(connection, &method_field, text_value("POST"));
+        method = Some("POST".to_owned());
+    }
+    let timeout = |name| match call.read_field(connection, &net_field(URL_CONNECTION, "I", name)) {
+        Some(DexValue::Int(millis)) if millis > 0 => Some(millis),
         _ => None,
     };
-    let request_properties =
-        match call.read_field(connection, &connection_request_properties_field()) {
-            Some(DexValue::String(properties)) => properties
-                .lines()
-                .filter_map(|line| {
-                    line.split_once(':')
-                        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-                })
-                .collect::<Vec<_>>(),
-            _ => Vec::new(),
-        };
-
-    let response = if let Some((host, port, path)) = parse_loopback_http_url(&url) {
-        let has_local_server = call
-            .io_net()
-            .server_sockets
-            .values()
-            .any(|listener| listener.local_addr().is_ok_and(|addr| addr.port() == port));
-        if has_local_server {
-            loopback_http_request(
+    let url = vm.call_java_method(&url, "toExternalForm", &[], STRING, &[], depth)?;
+    let proxy = proxy_address(call, connection)?;
+    Ok(Ok(vm.string_text(&url).zip(method).map(|(url, method)| {
+        HttpRequest {
+            url,
+            method,
+            headers,
+            body,
+            connect_timeout_millis: timeout("connectTimeout"),
+            read_timeout_millis: timeout("readTimeout"),
+            follow_redirects: connection_flag(
                 call,
-                &host,
-                port,
-                &method,
-                &path,
-                &request_properties,
-                body.as_deref(),
-                read_timeout_millis,
-            )?
-        } else {
-            direct_http_request(
-                &host,
-                port,
-                &method,
-                &path,
-                &request_properties,
-                body.as_deref(),
-                connect_timeout_millis,
-                read_timeout_millis,
-            )
+                connection,
+                HTTP_URL_CONNECTION,
+                "instanceFollowRedirects",
+            ),
+            proxy,
         }
-    } else {
-        host_http_request(
-            &url,
-            &method,
-            body.as_deref(),
-            connect_timeout_millis,
-            read_timeout_millis,
-            &request_properties,
-        )
-    };
+    })))
+}
 
-    match response {
-        Ok((status_code, bytes)) => {
-            let stream = byte_array_input_stream(call, &bytes)?;
-            call.write_field(
-                connection,
-                &connection_response_code_field(),
-                DexValue::Int(status_code),
-            );
-            call.write_field(
-                connection,
-                &connection_response_stream_field(),
-                stream.clone(),
-            );
-            Ok(Some(Ok(stream)))
+fn response_headers(
+    call: &FrameworkCall<'_>,
+    connection: &DexValue,
+) -> Result<GuestFlow<DexValue>> {
+    if let Some(headers) = call.read_field(connection, &response_headers_field()) {
+        return Ok(Ok(headers));
+    }
+    if let Some(failure) = call.read_field(connection, &failure_field()) {
+        return Ok(Err(DexExecutionResult::Throw(failure)));
+    }
+    let Some(request) = guest!(http_request(call, connection)) else {
+        let message = "the connection has no address";
+        return Ok(Err(errors::throw(call, errors::IO_EXCEPTION, message)));
+    };
+    set_connected(call, connection);
+    let response = match parse_loopback_http_url(&request.url) {
+        Some((host, port, path)) => {
+            let has_local_server = call
+                .io_net()
+                .server_sockets
+                .values()
+                .any(|listener| listener.local_addr().is_ok_and(|addr| addr.port() == port));
+            if has_local_server {
+                loopback_http_request(call, host, port, path, &request)?
+            } else {
+                direct_http_request(&host, port, &path, &request)
+            }
         }
-        Err(message) => {
-            let exception = call.alloc_object("Ljava/io/IOException;");
-            call.write_field(
-                &exception,
-                &net_throwable_detail_message_field(),
-                DexValue::String(Rc::from(message)),
-            );
-            Ok(Some(Err(exception)))
+        None => host_http_request(&request),
+    };
+    match response {
+        Ok(response) => store_response(call, connection, &response).map(Ok),
+        Err(failure) => {
+            let thrown = errors::throw(call, failure.exception, &failure.message);
+            if let DexExecutionResult::Throw(failure) = &thrown {
+                call.write_field(connection, &failure_field(), failure.clone());
+            }
+            Ok(Err(thrown))
         }
     }
+}
+
+fn store_response(
+    call: &FrameworkCall<'_>,
+    connection: &DexValue,
+    response: &HttpResponse,
+) -> Result<DexValue> {
+    let (vm, depth) = (call.vm(), call.depth());
+    let headers = vm.new_java_object(MESSAGE_HEADER, &[], &[], depth)?;
+    let (status, lines) = response_lines(&response.head);
+    for (name, value) in lines {
+        let name = name.map_or(DexValue::Null, |name| text_value(&name));
+        let header = [name, text_value(&value)];
+        vm.call_java_method(&headers, "add", &[STRING, STRING], "V", &header, depth)?;
+    }
+    let body = byte_array_input_stream(call, &response.body)?;
+    call.write_field(connection, &response_body_field(), body);
+    call.write_field(connection, &response_status_field(), DexValue::Int(status));
+    call.write_field(connection, &response_headers_field(), headers.clone());
+    if let Some(url) = &response.url {
+        let url = vm.new_java_object(URL, &[STRING], &[text_value(url)], depth)?;
+        call.write_field(connection, &net_field(URL_CONNECTION, URL, "url"), url);
+    }
+    // cite: libcore CookieHandler.java#put
+    let url = call.read_field(connection, &net_field(URL_CONNECTION, URL, "url"));
+    if let Some((handler, url)) = cookie_handler(call)?.zip(url) {
+        let uri = vm.call_java_method(&url, "toURI", &[], URI, &[], depth)?;
+        let received = [uri, header_fields(call, &headers)?];
+        vm.call_java_method(&handler, "put", &[URI, MAP], "V", &received, depth)?;
+    }
+    Ok(headers)
+}
+
+// cite: libcore HttpURLConnection.java#getResponseCode
+fn response_lines(head: &str) -> (i32, Vec<(Option<String>, String)>) {
+    let head = head.replace("\r\n", "\n");
+    let last_answer = head.trim_end().rsplit("\n\n").next().unwrap_or_default();
+    let mut lines = last_answer.lines();
+    let status_line = lines.next().unwrap_or_default();
+    let (version, rest) = status_line.split_once(' ').unwrap_or((status_line, "200"));
+    let status = rest.split_whitespace().next();
+    let status = status.and_then(|status| status.parse().ok()).unwrap_or(200);
+    let version = if version.starts_with("HTTP/1.") {
+        version
+    } else {
+        "HTTP/1.1"
+    };
+    let headers = lines.filter_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        Some((Some(name.trim().to_owned()), value.trim().to_owned()))
+    });
+    let status_line = (None, format!("{version} {rest}"));
+    (
+        status,
+        std::iter::once(status_line).chain(headers).collect(),
+    )
 }
 
 fn parse_loopback_http_url(url: &str) -> Option<(String, u16, String)> {
-    let rest = url.strip_prefix("http://")?;
+    let rest = url.strip_prefix("http://")?.split('#').next()?;
     let (authority, path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
@@ -696,104 +665,80 @@ fn parse_loopback_http_url(url: &str) -> Option<(String, u16, String)> {
     Some((host.to_owned(), port, path.to_owned()))
 }
 
+type HttpResult = std::result::Result<HttpResponse, HttpFailure>;
+
 fn loopback_http_request(
     call: &FrameworkCall<'_>,
-    host: &str,
+    host: String,
     port: u16,
-    method: &str,
-    path: &str,
-    headers: &[(String, String)],
-    body: Option<&[u8]>,
-    read_timeout_millis: Option<i32>,
-) -> Result<std::result::Result<(i32, Vec<u8>), String>> {
-    let host_owned = host.to_owned();
-    let method_owned = method.to_owned();
-    let path_owned = path.to_owned();
-    let headers_owned = headers.to_vec();
-    let body_owned = body.map(<[u8]>::to_vec);
-    let handle = std::thread::spawn(move || {
-        direct_http_request(
-            &host_owned,
-            port,
-            &method_owned,
-            &path_owned,
-            &headers_owned,
-            body_owned.as_deref(),
-            Some(3000),
-            read_timeout_millis,
-        )
-    });
+    path: String,
+    request: &HttpRequest,
+) -> Result<HttpResult> {
+    let read_timeout_millis = request.read_timeout_millis;
+    let request = HttpRequest {
+        connect_timeout_millis: Some(3000),
+        ..request.clone()
+    };
+    let handle = std::thread::spawn(move || direct_http_request(&host, port, &path, &request));
     let deadline = std::time::Instant::now()
         + Duration::from_millis(read_timeout_millis.unwrap_or(5000).max(500) as u64);
     while !handle.is_finished() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
         let _ = call.vm().pump_pending_threads(call.depth())?;
     }
-    match handle.join() {
-        Ok(res) => Ok(res),
-        Err(_) => Ok(Err("loopback HTTP client thread panicked".to_owned())),
-    }
+    Ok(handle.join().unwrap_or_else(|_| {
+        Err(io_failure(
+            "loopback HTTP client thread panicked".to_owned(),
+        ))
+    }))
 }
 
-fn direct_http_request(
-    host: &str,
-    port: u16,
-    method: &str,
-    path: &str,
-    headers: &[(String, String)],
-    body: Option<&[u8]>,
-    connect_timeout_millis: Option<i32>,
-    read_timeout_millis: Option<i32>,
-) -> std::result::Result<(i32, Vec<u8>), String> {
+fn direct_http_request(host: &str, port: u16, path: &str, request: &HttpRequest) -> HttpResult {
     let addr = format!("{host}:{port}");
-    let mut stream = TcpStream::connect(&addr).map_err(|e| format!("connect {addr}: {e}"))?;
+    let mut stream = TcpStream::connect(&addr).map_err(|error| HttpFailure {
+        exception: errors::CONNECT_EXCEPTION,
+        message: format!("connect {addr}: {error}"),
+    })?;
     let timeout = Duration::from_millis(
-        read_timeout_millis
-            .or(connect_timeout_millis)
+        request
+            .read_timeout_millis
+            .or(request.connect_timeout_millis)
             .unwrap_or(5000)
             .max(100) as u64,
     );
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
-    let mut req =
-        format!("{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n");
-    for (name, value) in headers {
-        req.push_str(&format!("{name}: {value}\r\n"));
+    let mut head = format!(
+        "{} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n",
+        request.method
+    );
+    for (name, value) in &request.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
     }
-    if let Some(body) = body {
-        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    if let Some(body) = &request.body {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
-    req.push_str("\r\n");
+    head.push_str("\r\n");
     stream
-        .write_all(req.as_bytes())
-        .and_then(|()| stream.write_all(body.unwrap_or_default()))
-        .map_err(|e| format!("write request: {e}"))?;
+        .write_all(head.as_bytes())
+        .and_then(|()| stream.write_all(request.body.as_deref().unwrap_or_default()))
+        .map_err(|error| io_failure(format!("write request: {error}")))?;
     let _ = stream.flush();
     let mut raw = Vec::new();
     stream
         .read_to_end(&mut raw)
-        .map_err(|e| format!("read response: {e}"))?;
+        .map_err(|error| io_failure(format!("read response: {error}")))?;
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
-        .map(|pos| (pos, 4usize))
-        .or_else(|| {
-            raw.windows(2)
-                .position(|w| w == b"\n\n")
-                .map(|pos| (pos, 2usize))
-        });
-    let (head_bytes, body_bytes) = match split {
-        Some((pos, sep_len)) => (&raw[..pos], raw[pos + sep_len..].to_vec()),
-        None => (&raw[..], Vec::new()),
-    };
-    let head = String::from_utf8_lossy(head_bytes);
-    let status_code = head
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<i32>().ok())
-        .unwrap_or(200);
-    Ok((status_code, body_bytes))
+        .map(|pos| pos + 4)
+        .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|pos| pos + 2));
+    let body = raw.split_off(split.unwrap_or(raw.len()));
+    Ok(HttpResponse {
+        head: String::from_utf8_lossy(&raw).into_owned(),
+        body,
+        url: None,
+    })
 }
 
 fn server_socket_init_port(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -956,21 +901,6 @@ fn server_socket_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn url_encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(value) = call.arg(0).and_then(|value| call.vm().string_text(value)) else {
-        return Ok(None);
-    };
-    let Some(DexValue::String(charset)) = call.arg(1) else {
-        return Ok(None);
-    };
-    if !charset.eq_ignore_ascii_case("UTF-8") {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        url_encode_form(&value),
-    )))))
-}
-
 // cite: libcore IDN.java#toASCII
 fn idn_to_ascii(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(DexValue::String(value)) = call.arg(0) else {
@@ -984,53 +914,47 @@ fn idn_to_ascii(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     ))))
 }
 
-fn host_http_request(
-    url: &str,
-    method: &str,
-    body: Option<&[u8]>,
-    connect_timeout_millis: Option<i32>,
-    read_timeout_millis: Option<i32>,
-    request_properties: &[(String, String)],
-) -> std::result::Result<(i32, Vec<u8>), String> {
-    let scheme_is_http = url.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-    });
-    if !scheme_is_http {
-        return Err(format!("unsupported URL scheme: {url}"));
-    }
-
-    let connect_timeout_seconds = timeout_seconds(connect_timeout_millis, 10);
-    let total_timeout_seconds = connect_timeout_seconds + timeout_seconds(read_timeout_millis, 20);
+fn host_http_request(request: &HttpRequest) -> HttpResult {
+    let url = &request.url;
+    let connect_timeout_seconds = timeout_seconds(request.connect_timeout_millis, 10);
+    let total_timeout_seconds =
+        connect_timeout_seconds + timeout_seconds(request.read_timeout_millis, 20);
 
     let mut command = std::process::Command::new("curl");
     command
         .arg("--silent")
         .arg("--show-error")
-        .arg("--location")
+        .arg("--include")
         .arg("--connect-timeout")
         .arg(connect_timeout_seconds.to_string())
         .arg("--max-time")
         .arg(total_timeout_seconds.to_string())
         .arg("--write-out")
-        .arg("%{http_code}");
+        .arg("%{stderr}%{size_header} %{num_redirects} %{url_effective}");
+    if request.follow_redirects {
+        command.arg("--location");
+    }
+    if let Some(proxy) = &request.proxy {
+        command.arg("--proxy").arg(proxy);
+    }
 
-    match method {
-        "HEAD" => {
+    match (&*request.method, &request.body) {
+        ("HEAD", _) => {
             command.arg("--head");
         }
-        "GET" => {}
-        _ => {
+        ("GET", None) | ("POST", Some(_)) => {}
+        (method, _) => {
             command.arg("--request").arg(method);
         }
     }
-    for (name, value) in request_properties {
+    for (name, value) in &request.headers {
         command.arg("--header").arg(format!("{name}: {value}"));
     }
-    if body.is_some() {
+    if request.body.is_some() {
         command.arg("--data-binary").arg("@-");
     }
 
-    let transport_error = |error| format!("host HTTP transport unavailable: {error}");
+    let transport_error = |error| io_failure(format!("host HTTP transport unavailable: {error}"));
     let mut child = command
         .arg("--")
         .arg(url)
@@ -1041,118 +965,44 @@ fn host_http_request(
         .map_err(transport_error)?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
-            .write_all(body.unwrap_or_default())
+            .write_all(request.body.as_deref().unwrap_or_default())
             .map_err(transport_error)?;
     }
     let output = child.wait_with_output().map_err(transport_error)?;
-
+    let report = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("HTTP request failed: {url} {}", detail.trim()));
+        return Err(HttpFailure {
+            exception: match output.status.code() {
+                Some(6) => errors::UNKNOWN_HOST_EXCEPTION,
+                Some(7) => errors::CONNECT_EXCEPTION,
+                Some(28) => errors::SOCKET_TIMEOUT_EXCEPTION,
+                Some(35 | 60) => SSL_HANDSHAKE_EXCEPTION,
+                _ => errors::IO_EXCEPTION,
+            },
+            message: format!("HTTP request failed: {url} {}", report.trim()),
+        });
     }
 
-    let mut bytes = output.stdout;
-    let status_code = bytes
-        .len()
-        .checked_sub(3)
-        .and_then(|at| std::str::from_utf8(&bytes[at..]).ok()?.parse().ok())
-        .ok_or_else(|| format!("HTTP request returned no status: {url}"))?;
-    bytes.truncate(bytes.len() - 3);
-    Ok((status_code, bytes))
+    let mut summary = report.lines().last().unwrap_or_default().splitn(3, ' ');
+    let mut head = output.stdout;
+    let head_size = summary
+        .next()
+        .and_then(|size| size.parse::<usize>().ok())
+        .filter(|size| *size <= head.len())
+        .ok_or_else(|| io_failure(format!("HTTP request returned no status: {url}")))?;
+    let redirected = summary.next().is_some_and(|redirects| redirects != "0");
+    let body = head.split_off(head_size);
+    Ok(HttpResponse {
+        head: String::from_utf8_lossy(&head).into_owned(),
+        body,
+        url: summary.next().filter(|_| redirected).map(str::to_owned),
+    })
 }
 
 fn timeout_seconds(timeout_millis: Option<i32>, default_seconds: u32) -> u32 {
     match timeout_millis {
         Some(millis) if millis > 0 => ((millis as u32).div_ceil(1000)).max(1),
         _ => default_seconds,
-    }
-}
-
-fn uri_string_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URI;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "string".to_owned(),
-    }
-}
-
-fn url_spec_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URL;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "spec".to_owned(),
-    }
-}
-
-fn connection_url_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "url".to_owned(),
-    }
-}
-
-fn connection_connect_timeout_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "connectTimeout".to_owned(),
-    }
-}
-
-fn connection_read_timeout_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "readTimeout".to_owned(),
-    }
-}
-
-fn connection_use_caches_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "useCaches".to_owned(),
-    }
-}
-
-fn connection_do_output_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Z".to_owned(),
-        name: "doOutput".to_owned(),
-    }
-}
-
-fn connection_request_stream_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Ljava/io/OutputStream;".to_owned(),
-        name: "requestStream".to_owned(),
-    }
-}
-
-fn connection_response_stream_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Ljava/io/InputStream;".to_owned(),
-        name: "responseStream".to_owned(),
-    }
-}
-
-fn connection_request_method_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/HttpURLConnection;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "method".to_owned(),
-    }
-}
-
-fn connection_response_code_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/HttpURLConnection;".to_owned(),
-        type_descriptor: "I".to_owned(),
-        name: "responseCode".to_owned(),
     }
 }
 
@@ -1180,68 +1030,10 @@ fn server_socket_timeout_field() -> DexFieldId {
     }
 }
 
-fn connection_request_properties_field() -> DexFieldId {
-    DexFieldId {
-        class_descriptor: "Ljava/net/URLConnection;".to_owned(),
-        type_descriptor: "Ljava/lang/String;".to_owned(),
-        name: "requestProperties".to_owned(),
-    }
-}
-
 fn net_throwable_detail_message_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
         name: "detailMessage".to_owned(),
     }
-}
-
-fn uri_host_from_string(uri: &str) -> Option<String> {
-    // cite: libcore URI.java#getHost, parseAuthority, parseServer
-    let (_scheme, rest) = uri.split_once(':')?;
-    let rest = rest.strip_prefix("//")?;
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    if authority.is_empty() {
-        return None;
-    }
-
-    let host_port = match authority.split_once('@') {
-        Some((_userinfo, host_port)) => host_port,
-        None => authority,
-    };
-
-    if let Some(bracketed) = host_port.strip_prefix('[') {
-        let end = bracketed.find(']')?;
-        return Some(format!("[{}]", &bracketed[..end]));
-    }
-
-    let host = match host_port.split_once(':') {
-        Some((host, _port)) => host,
-        None => host_port,
-    };
-    if host.is_empty() {
-        return None;
-    }
-
-    Some(host.to_owned())
-}
-
-fn url_encode_form(value: &str) -> String {
-    // cite: libcore URLEncoder.java#encode, dontNeedEncoding
-    let mut encoded = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' | '*' => encoded.push(character),
-            ' ' => encoded.push('+'),
-            _ => {
-                let mut bytes = [0u8; 4];
-                for byte in character.encode_utf8(&mut bytes).as_bytes() {
-                    encoded.push_str(&format!("%{byte:02X}"));
-                }
-            }
-        }
-    }
-
-    encoded
 }

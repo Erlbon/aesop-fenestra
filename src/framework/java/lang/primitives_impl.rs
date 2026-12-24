@@ -554,35 +554,6 @@ pub(crate) fn math_min_int(invocation: &DexInvocation) -> Option<i32> {
     Some(left.min(right))
 }
 
-pub(crate) fn math_min_long(invocation: &DexInvocation) -> Option<i64> {
-    let (left, right) = math_two_longs(invocation)?;
-
-    Some(left.min(right))
-}
-
-pub(crate) fn math_min_float(invocation: &DexInvocation) -> Option<f32> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
-
-    let left = read_float_argument(&invocation.arguments[0])?;
-    let right = read_float_argument(&invocation.arguments[1])?;
-
-    if left.is_nan() || right.is_nan() {
-        return Some(f32::NAN);
-    }
-
-    if left == right {
-        if left == 0.0 && (left.is_sign_negative() || right.is_sign_negative()) {
-            return Some(-0.0);
-        }
-
-        return Some(left);
-    }
-
-    Some(if left < right { left } else { right })
-}
-
 pub(crate) fn math_max_int(invocation: &DexInvocation) -> Option<i32> {
     if invocation.arguments.len() != 2 {
         return None;
@@ -596,154 +567,6 @@ pub(crate) fn math_max_int(invocation: &DexInvocation) -> Option<i32> {
     };
 
     Some(left.max(right))
-}
-
-pub(crate) fn math_max_long(invocation: &DexInvocation) -> Option<i64> {
-    let (left, right) = math_two_longs(invocation)?;
-
-    Some(left.max(right))
-}
-
-pub(crate) fn math_max_float(invocation: &DexInvocation) -> Option<f32> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
-
-    let left = read_float_argument(&invocation.arguments[0])?;
-    let right = read_float_argument(&invocation.arguments[1])?;
-
-    if left.is_nan() || right.is_nan() {
-        return Some(f32::NAN);
-    }
-
-    if left == right {
-        if left == 0.0 && (left.is_sign_positive() || right.is_sign_positive()) {
-            return Some(0.0);
-        }
-
-        return Some(left);
-    }
-
-    Some(if left > right { left } else { right })
-}
-
-// cite: libcore Math.java#atan2
-pub(crate) fn math_atan2_double(invocation: &DexInvocation) -> Option<i64> {
-    let (y, x) = double_pair_arguments(invocation)?;
-
-    Some(y.atan2(x).to_bits() as i64)
-}
-
-pub(crate) fn math_max_double(invocation: &DexInvocation) -> Option<i64> {
-    let (left, right) = double_pair_arguments(invocation)?;
-
-    let value = if left.is_nan() || right.is_nan() {
-        f64::NAN
-    } else if left == right {
-        if left == 0.0 && (left.is_sign_positive() || right.is_sign_positive()) {
-            0.0
-        } else {
-            left
-        }
-    } else if left > right {
-        left
-    } else {
-        right
-    };
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_min_double(invocation: &DexInvocation) -> Option<i64> {
-    let (left, right) = double_pair_arguments(invocation)?;
-
-    let value = if left.is_nan() || right.is_nan() {
-        f64::NAN
-    } else if left == right {
-        if left == 0.0 && (left.is_sign_negative() || right.is_sign_negative()) {
-            -0.0
-        } else {
-            left
-        }
-    } else if left < right {
-        left
-    } else {
-        right
-    };
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_round_float(invocation: &DexInvocation) -> Option<i32> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    let value = match invocation.arguments[0] {
-        DexValue::Float(value) => value,
-        DexValue::Int(bits) => f32::from_bits(bits as u32),
-        _ => return None,
-    };
-
-    if value.is_nan() {
-        return Some(0);
-    }
-    if value == f32::INFINITY || value >= i32::MAX as f32 {
-        return Some(i32::MAX);
-    }
-    if value == f32::NEG_INFINITY || value <= i32::MIN as f32 {
-        return Some(i32::MIN);
-    }
-
-    Some((value + 0.5).floor() as i32)
-}
-
-pub(crate) fn math_round_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?;
-
-    if value.is_nan() {
-        return Some(0);
-    }
-    if value == f64::INFINITY || value >= i64::MAX as f64 {
-        return Some(i64::MAX);
-    }
-    if value == f64::NEG_INFINITY || value <= i64::MIN as f64 {
-        return Some(i64::MIN);
-    }
-
-    Some((value + 0.5).floor() as i64)
-}
-
-pub(crate) fn math_signum_float(invocation: &DexInvocation) -> Option<f32> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    let value = read_float_argument(&invocation.arguments[0])?;
-    if value.is_nan() || value == 0.0 {
-        return Some(value);
-    }
-
-    Some(if value.is_sign_negative() { -1.0 } else { 1.0 })
-}
-
-pub(crate) fn single_long_argument(invocation: &DexInvocation) -> Option<i64> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
-
-    let DexValue::Long(value) = invocation.arguments[0] else {
-        return None;
-    };
-    let DexValue::Long(high_slot_value) = invocation.arguments[1] else {
-        return None;
-    };
-
-    if high_slot_value != value {
-        return None;
-    }
-
-    Some(value)
 }
 
 pub(crate) fn math_two_longs(invocation: &DexInvocation) -> Option<(i64, i64)> {
@@ -1193,26 +1016,6 @@ pub(crate) fn double_to_raw_long_bits(invocation: &DexInvocation) -> Option<i64>
     Some(bits)
 }
 
-pub(crate) fn math_abs_float(invocation: &DexInvocation) -> Option<f32> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    Some(read_float_argument(&invocation.arguments[0])?.abs())
-}
-
-pub(crate) fn math_abs_int(invocation: &DexInvocation) -> Option<i32> {
-    if invocation.arguments.len() != 1 {
-        return None;
-    }
-
-    let DexValue::Int(value) = invocation.arguments[0] else {
-        return None;
-    };
-
-    Some(value.wrapping_abs())
-}
-
 pub(crate) fn read_float_argument(value: &DexValue) -> Option<f32> {
     match value {
         DexValue::Float(value) => Some(*value),
@@ -1251,166 +1054,13 @@ pub(crate) fn thread_identifier(thread: &DexValue) -> Option<i64> {
     }
 }
 
-pub(crate) fn math_abs_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.abs();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_ceil_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.ceil();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_floor_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.floor();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_rint_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.round_ties_even();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_log_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.ln();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_exp_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.exp();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_log10_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.log10();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_ulp_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = java_math_ulp(single_double_argument(invocation)?);
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_sqrt_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.sqrt();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn java_math_ulp(value: f64) -> f64 {
-    if value.is_nan() {
-        return value.abs();
-    }
-
-    if value.is_infinite() {
-        return f64::INFINITY;
-    }
-
-    let value = value.abs();
-    if value == 0.0 {
-        return f64::from_bits(1);
-    }
-
-    let exponent_bits = ((value.to_bits() >> 52) & 0x7ff) as i32;
-    if exponent_bits == 0 {
-        return f64::from_bits(1);
-    }
-
-    let exponent = exponent_bits - 1023;
-    let ulp_exponent = exponent - 52;
-    if ulp_exponent >= -1022 {
-        return f64::from_bits(((ulp_exponent + 1023) as u64) << 52);
-    }
-
-    f64::from_bits(1_u64 << ((ulp_exponent + 1074) as u32))
-}
-
-pub(crate) fn math_to_radians_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.to_radians();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_to_degrees_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.to_degrees();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_sin_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.sin();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_asin_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.asin();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_cos_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.cos();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_acos_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.acos();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_tan_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.tan();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_atan_double(invocation: &DexInvocation) -> Option<i64> {
-    let value = single_double_argument(invocation)?.atan();
-
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_pow_double(invocation: &DexInvocation) -> Option<i64> {
-    let (base, exponent) = double_pair_arguments(invocation)?;
-    let value = base.powf(exponent);
-
-    Some(value.to_bits() as i64)
-}
-
 // cite: libcore Math.java#getExponent
 pub(crate) fn binary_exponent(value: f64) -> i32 {
     ((value.to_bits() >> 52) & 0x7ff) as i32 - 1023
 }
 
-// cite: libcore Math.java#scalb
-pub(crate) fn math_scalb_double(invocation: &DexInvocation) -> Option<i64> {
-    let [low, high, DexValue::Int(scale)] = invocation.arguments.as_slice() else {
-        return None;
-    };
-    let mut value = read_wide_double(low, high)?;
-    let mut scale = (*scale).clamp(-2099, 2099);
-    while scale != 0 {
-        let step = scale.clamp(-512, 512);
-        value *= f64::from_bits(((step + 1023) as u64) << 52);
-        scale -= step;
-    }
-    Some(value.to_bits() as i64)
-}
-
 // cite: libcore Math.java#IEEEremainder
-pub(crate) fn math_ieee_remainder(invocation: &DexInvocation) -> Option<i64> {
-    let (dividend, divisor) = double_pair_arguments(invocation)?;
+pub(crate) fn ieee_remainder(dividend: f64, divisor: f64) -> f64 {
     let size = divisor.abs();
     let mut rest = if size <= f64::MAX / 2.0 {
         dividend % (size + size)
@@ -1431,19 +1081,11 @@ pub(crate) fn math_ieee_remainder(invocation: &DexInvocation) -> Option<i64> {
             rest -= size;
         }
     }
-    let value = if dividend.is_sign_negative() {
+    if dividend.is_sign_negative() {
         -rest
     } else {
         rest
-    };
-    Some(value.to_bits() as i64)
-}
-
-pub(crate) fn math_hypot_double(invocation: &DexInvocation) -> Option<i64> {
-    let (left, right) = double_pair_arguments(invocation)?;
-    let value = left.hypot(right);
-
-    Some(value.to_bits() as i64)
+    }
 }
 
 pub(crate) fn single_double_argument(invocation: &DexInvocation) -> Option<f64> {

@@ -146,7 +146,10 @@ impl dyn FrameworkVm + '_ {
             type_descriptor: type_descriptor.to_owned(),
             name: name.to_owned(),
         };
-        self.read_static_field(&field).ok_or_else(|| {
+        let value = self
+            .read_static_field(&field)
+            .or_else(|| self.bootstrap_static_field(&field));
+        value.ok_or_else(|| {
             FenestraError::new(format!(
                 "{CONTEXT}: no value in static field {}",
                 field.display_signature()

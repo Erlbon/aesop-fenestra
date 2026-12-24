@@ -8,6 +8,7 @@ use crate::error::Result;
 use crate::framework::java::lang::throwable::{
     throwable_class, throwable_get_message, throwable_init_message,
 };
+use crate::framework::javax::net::ssl::values::byte_array;
 use crate::framework::state::{CharsetDecoderState, CharsetEncoderState, CodingAction};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
@@ -82,6 +83,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: decoder_decode,
             },
             MethodSpec {
+                name: "decode",
+                proto: "(Ljava/nio/ByteBuffer;)Ljava/nio/CharBuffer;",
+                handler: decoder_decode_all,
+            },
+            MethodSpec {
                 name: "flush",
                 proto: "(Ljava/nio/CharBuffer;)Ljava/nio/charset/CoderResult;",
                 handler: decoder_flush,
@@ -123,6 +129,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto:
                     "(Ljava/nio/CharBuffer;Ljava/nio/ByteBuffer;Z)Ljava/nio/charset/CoderResult;",
                 handler: encoder_encode,
+            },
+            MethodSpec {
+                name: "encode",
+                proto: "(Ljava/nio/CharBuffer;)Ljava/nio/ByteBuffer;",
+                handler: encoder_encode_all,
             },
             MethodSpec {
                 name: "flush",
@@ -481,6 +492,67 @@ fn encoder_encode(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     ))))
 }
 
+// cite: libcore CharsetEncoder.java#encode
+fn encoder_encode_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const BYTE_BUFFER: &str = "Ljava/nio/ByteBuffer;";
+    let Some([encoder, input]) = call.args() else {
+        return Ok(None);
+    };
+    let encoder_key = call.value_identity_key(encoder);
+    let input_key = call.value_identity_key(input);
+    let Some(mut state) = call.nio().encoders.get(&encoder_key).cloned() else {
+        return Ok(None);
+    };
+    state.byte_order_mark_written = false;
+    let units = char_buffer::remaining_unit_values(call, &input_key);
+    let Some(result) = units.and_then(|units| encode(&mut state, &units, usize::MAX, true)) else {
+        return Ok(None);
+    };
+    if result.outcome != CoderOutcome::Underflow {
+        return Ok(Some(coding_failure(call, result.outcome)));
+    }
+    char_buffer::consume_units(call, &input_key, result.consumed);
+    let bytes = [byte_array(call, &result.bytes)];
+    let (vm, depth) = (call.vm(), call.depth());
+    vm.call_java_static(BYTE_BUFFER, "wrap", &["[B"], BYTE_BUFFER, &bytes, depth)
+        .map(|buffer| Some(DexExecutionResult::Value(buffer)))
+}
+
+// cite: libcore CharsetDecoder.java#decode
+fn decoder_decode_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const CHAR_BUFFER: &str = "Ljava/nio/CharBuffer;";
+    let Some([decoder, input]) = call.args() else {
+        return Ok(None);
+    };
+    let decoder_key = call.value_identity_key(decoder);
+    let input_key = call.value_identity_key(input);
+    super::buffer::sync_backing_in(call, &input_key);
+    let result = {
+        let mut nio = call.nio_mut();
+        let Some(mut state) = nio.decoders.get(&decoder_key).cloned() else {
+            return Ok(None);
+        };
+        state.utf16_big_endian = None;
+        let Some(buffer) = nio.buffers.get_mut(&input_key) else {
+            return Ok(None);
+        };
+        let Some(result) = decode(&mut state, &buffer.remaining_bytes(), usize::MAX, true) else {
+            return Ok(None);
+        };
+        buffer.position += result.consumed;
+        result
+    };
+    if result.outcome != CoderOutcome::Underflow {
+        return Ok(Some(coding_failure(call, result.outcome)));
+    }
+    let units = result.units.into_iter();
+    let units = units.map(|unit| DexValue::Int(unit.into())).collect();
+    let units = [call.alloc_filled_array("[C", units)];
+    let (vm, depth) = (call.vm(), call.depth());
+    vm.call_java_static(CHAR_BUFFER, "wrap", &["[C"], CHAR_BUFFER, &units, depth)
+        .map(|buffer| Some(DexExecutionResult::Value(buffer)))
+}
+
 fn encoder_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver]) = call.args() else {
         return Ok(None);
@@ -681,16 +753,15 @@ fn coder_result_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 fn coder_result_throw_exception(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    let Some(outcome) = outcome_of(call) else {
-        return Ok(None);
-    };
+    Ok(outcome_of(call).map(|outcome| coding_failure(call, outcome)))
+}
+
+fn coding_failure(call: &FrameworkCall<'_>, outcome: CoderOutcome) -> DexExecutionResult {
     let exception = match outcome {
         CoderOutcome::Underflow => "Ljava/nio/BufferUnderflowException;",
         CoderOutcome::Overflow => "Ljava/nio/BufferOverflowException;",
         CoderOutcome::Malformed(_) => "Ljava/nio/charset/MalformedInputException;",
         CoderOutcome::Unmappable(_) => "Ljava/nio/charset/UnmappableCharacterException;",
     };
-    Ok(Some(DexExecutionResult::Throw(
-        call.alloc_object(exception),
-    )))
+    DexExecutionResult::Throw(call.alloc_object(exception))
 }

@@ -159,10 +159,3 @@ fn seed_bytes(
         call.alloc_filled_array("[B", values),
     )))
 }
-
-pub(crate) fn next_double(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(secure_bits(53).map(|bits| {
-        let value = bits as f64 / (1u64 << 53) as f64;
-        DexExecutionResult::Value(DexValue::Long(value.to_bits() as i64))
-    }))
-}

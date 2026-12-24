@@ -141,6 +141,7 @@ impl FrameworkRegistry {
                 sun::ALL_CLASS_GROUPS,
             ]);
             registry.add_library_natives(java::io::serialization::NATIVES);
+            registry.add_library_natives(java::lang::system_math::NATIVES);
             registry.add_library_natives(org::expat::NATIVES);
             registry.add_library_natives(&[android::icu::library_natives::NATIVES]);
             registry

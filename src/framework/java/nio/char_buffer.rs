@@ -34,6 +34,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: char_buffer_wrap_range,
         },
         MethodSpec {
+            name: "wrap",
+            proto: "(Ljava/lang/CharSequence;)Ljava/nio/CharBuffer;",
+            handler: char_buffer_wrap_text,
+        },
+        MethodSpec {
+            name: "wrap",
+            proto: "(Ljava/lang/CharSequence;II)Ljava/nio/CharBuffer;",
+            handler: char_buffer_wrap_text,
+        },
+        MethodSpec {
             name: "slice",
             proto: "()Ljava/nio/CharBuffer;",
             handler: char_buffer_slice,
@@ -303,6 +313,27 @@ fn char_buffer_wrap_range(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
         return Ok(Some(throw_ioobe(call)));
     };
     wrap_array(call, array, offset, length)
+}
+
+// cite: libcore CharBuffer.java#wrap
+fn char_buffer_wrap_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([text, range @ ..]) = call.args() else {
+        return Ok(None);
+    };
+    let text = call.vm().string_value_of_object(text, call.depth())?;
+    let units: Vec<DexValue> = text
+        .encode_utf16()
+        .map(|unit| DexValue::Int(unit.into()))
+        .collect();
+    let (start, end) = match range {
+        [DexValue::Int(start), DexValue::Int(end)] => (*start, *end),
+        _ => (0, units.len() as i32),
+    };
+    if start < 0 || end < start {
+        return Ok(Some(throw_ioobe(call)));
+    }
+    let array = call.alloc_filled_array("[C", units);
+    wrap_array(call, &array, start as usize, (end - start) as usize)
 }
 
 // cite: libcore CharBuffer.java#slice

@@ -645,53 +645,7 @@ fn default_proxy_selector_without_proxy_properties_selects_direct() {
         &[],
         vec![entries[0].clone()],
     ));
-    assert!(
-        matches!(&proxy_type, DexValue::Reference(name) if name.ends_with("DIRECT")),
-        "{proxy_type:?}"
-    );
-}
-
-#[test]
-fn math_floor_div_and_mod_take_wide_long_arguments_like_libcore() {
-    // cite: libcore Math.java#floorDiv, floorMod
-    let program = DexProgram::new(Vec::new());
-    let wide = |x: i64, y: i64| {
-        vec![
-            DexValue::Long(x),
-            DexValue::Long(x),
-            DexValue::Long(y),
-            DexValue::Long(y),
-        ]
-    };
-    let div = value_of(invoke(
-        &program,
-        "Ljava/lang/Math;",
-        "floorDiv",
-        "J",
-        &["J", "J"],
-        wide(-7, 2),
-    ));
-    let modulo = value_of(invoke(
-        &program,
-        "Ljava/lang/Math;",
-        "floorMod",
-        "J",
-        &["J", "J"],
-        wide(-7, 2),
-    ));
-    assert_eq!(div, DexValue::Long(-4));
-    assert_eq!(modulo, DexValue::Long(1));
-    assert_eq!(
-        thrown_class(invoke(
-            &program,
-            "Ljava/lang/Math;",
-            "floorDiv",
-            "J",
-            &["J", "J"],
-            wide(1, 0)
-        )),
-        "Ljava/lang/ArithmeticException;"
-    );
+    assert_eq!(text(&program, &proxy_type), "DIRECT");
 }
 
 #[test]
@@ -745,4 +699,169 @@ fn linked_blocking_queue_poll_with_zero_timeout_and_drain_to() {
     };
     assert_eq!(polled(&queue), string("c"));
     assert_eq!(polled(&queue), DexValue::Null);
+}
+
+// cite: libcore URL.java#openConnection
+// cite: libcore HttpURLConnection.java#getResponseCode, getErrorStream
+// cite: libcore CookieManager.java#get, put
+#[test]
+fn a_connection_sends_headers_cookies_and_a_body_and_reads_the_answer() {
+    const CONNECTION: &str = "Ljava/net/HttpURLConnection;";
+    const COOKIE_HANDLER: &str = "Ljava/net/CookieHandler;";
+    let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = server.local_addr().unwrap().port();
+    let served = std::thread::spawn(move || {
+        let answers = [
+            "HTTP/1.1 200 Fine\r\nContent-Type: text/plain\r\nset-cookie: id=7\r\n\r\nhello",
+            "HTTP/1.1 404 Gone\r\nContent-Length: 4\r\n\r\nnope",
+        ];
+        answers.map(|answer| {
+            let (mut client, _) = server.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            while !request.ends_with(b"\r\n\r\n") && !request.ends_with(b"a=1") {
+                let count = client.read(&mut chunk).unwrap();
+                request.extend_from_slice(&chunk[..count]);
+            }
+            client.write_all(answer.as_bytes()).unwrap();
+            String::from_utf8(request).unwrap()
+        })
+    });
+    let program = DexProgram::new(Vec::new());
+    let cookies = [construct(&program, "Ljava/net/CookieManager;", &[], &[])];
+    call_static(
+        &program,
+        COOKIE_HANDLER,
+        "setDefault",
+        &[COOKIE_HANDLER],
+        "V",
+        &cookies,
+    );
+    let open = |path: &str| {
+        let address = [string(&format!("http://127.0.0.1:{port}{path}"))];
+        let url = construct(&program, "Ljava/net/URL;", &[STRING], &address);
+        assert_eq!(
+            call(&program, &url, "getPort", &[], "I", &[]),
+            DexValue::Int(port.into())
+        );
+        call(
+            &program,
+            &url,
+            "openConnection",
+            &[],
+            "Ljava/net/URLConnection;",
+            &[],
+        )
+    };
+    let ask = |connection: &DexValue, name: &str, result: &str| {
+        call(&program, connection, name, &[], result, &[])
+    };
+    let read = |stream: DexValue| read_into(&program, &stream, 16).1;
+
+    let connection = open("/a?b=c#d");
+    let header = [string("X-One"), string("1")];
+    call(
+        &program,
+        &connection,
+        "setRequestProperty",
+        &[STRING, STRING],
+        "V",
+        &header,
+    );
+    assert_eq!(ask(&connection, "getResponseCode", "I"), DexValue::Int(200));
+    assert_eq!(
+        ask(&connection, "getResponseMessage", STRING),
+        string("Fine")
+    );
+    assert_eq!(
+        ask(&connection, "getContentType", STRING),
+        string("text/plain")
+    );
+    let fields = ask(&connection, "getHeaderFields", "Ljava/util/Map;");
+    assert_eq!(
+        text(&program, &fields),
+        "{null=[HTTP/1.1 200 Fine], Content-Type=[text/plain], set-cookie=[id=7]}"
+    );
+    assert_eq!(
+        read(ask(&connection, "getInputStream", "Ljava/io/InputStream;")),
+        b"hello"
+    );
+
+    let connection = open("/form");
+    call(
+        &program,
+        &connection,
+        "setDoOutput",
+        &["Z"],
+        "V",
+        &[DexValue::Int(1)],
+    );
+    let output = ask(&connection, "getOutputStream", "Ljava/io/OutputStream;");
+    write_all(&program, &output, b"a=1");
+    assert_eq!(ask(&connection, "getResponseCode", "I"), DexValue::Int(404));
+    assert_eq!(
+        thrown_class(invoke(
+            &program,
+            CONNECTION,
+            "getInputStream",
+            "Ljava/io/InputStream;",
+            &[],
+            vec![connection.clone()],
+        )),
+        "Ljava/io/FileNotFoundException;"
+    );
+    assert_eq!(
+        read(ask(&connection, "getErrorStream", "Ljava/io/InputStream;")),
+        b"nope"
+    );
+
+    let [first, second] = served.join().unwrap();
+    assert!(first.starts_with("GET /a?b=c HTTP/1.1\r\n"), "{first}");
+    assert!(first.contains("\r\nX-One: 1\r\n"), "{first}");
+    assert!(second.starts_with("POST /form HTTP/1.1\r\n"), "{second}");
+    assert!(second.contains("\r\nCookie: id=7\r\n"), "{second}");
+    assert!(second.ends_with("Content-Length: 3\r\n\r\na=1"), "{second}");
+}
+
+// cite: libcore URI.java#resolve, getPath, getRawPath
+// cite: libcore URLEncoder.java#encode
+#[test]
+fn addresses_are_taken_apart_resolved_and_encoded() {
+    const URI: &str = "Ljava/net/URI;";
+    let program = DexProgram::new(Vec::new());
+    let address = [string("https://ada@example.org:8443/a/b%20c?q=1#top")];
+    let uri = construct(&program, URI, &[STRING], &address);
+    let part = |name: &str| call(&program, &uri, name, &[], STRING, &[]);
+    assert_eq!(part("getHost"), string("example.org"));
+    assert_eq!(part("getPath"), string("/a/b c"));
+    assert_eq!(part("getRawPath"), string("/a/b%20c"));
+    assert_eq!(part("getUserInfo"), string("ada"));
+    let resolved = call(&program, &uri, "resolve", &[STRING], URI, &[string("../x")]);
+    assert_eq!(text(&program, &resolved), "https://ada@example.org:8443/x");
+    let uri = construct(&program, URI, &[STRING], &[string("https://example.org/å")]);
+    assert_eq!(
+        call(&program, &uri, "toASCIIString", &[], STRING, &[]),
+        string("https://example.org/%C3%A5")
+    );
+    let types = [STRING, STRING];
+    let words = [string("å b&c"), string("UTF-8")];
+    let encoded = call_static(
+        &program,
+        "Ljava/net/URLEncoder;",
+        "encode",
+        &types,
+        STRING,
+        &words,
+    );
+    assert_eq!(encoded, string("%C3%A5+b%26c"));
+    let words = [encoded, string("UTF-8")];
+    let decoded = call_static(
+        &program,
+        "Ljava/net/URLDecoder;",
+        "decode",
+        &types,
+        STRING,
+        &words,
+    );
+    assert_eq!(decoded, string("å b&c"));
 }

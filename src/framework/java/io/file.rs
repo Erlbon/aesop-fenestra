@@ -170,6 +170,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Z",
             handler: delete,
         },
+        // cite: libcore File.java#deleteOnExit
+        MethodSpec {
+            name: "deleteOnExit",
+            proto: "()V",
+            handler: |_| Ok(Some(DexExecutionResult::Void)),
+        },
         MethodSpec {
             name: "createNewFile",
             proto: "()Z",

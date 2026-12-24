@@ -1,5 +1,5 @@
 use crate::dex::DexFieldId;
-use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java::lang::throwable::stack_trace_lines;
 use crate::framework::java::lang::{
@@ -8,8 +8,8 @@ use crate::framework::java::lang::{
 use crate::framework::java::net::errors::throw;
 use crate::framework::java::text::impls as java_text;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
-    StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, HandlerResult, MethodSpec,
+    StaticFieldSpec, StaticFieldValue, ACC_FINAL, ACC_PUBLIC,
 };
 
 const PROPERTIES: &str = "Ljava/util/Properties;";
@@ -24,285 +24,69 @@ const BOOTSTRAP_PROPERTIES: &[&str] = &[
     "path.separator",
 ];
 
-const MATH_METHODS: &[MethodSpec] = &[
-    // cite: libcore Math.java#random
-    MethodSpec {
-        name: "random",
-        proto: "()D",
-        handler: crate::framework::java::security::secure_random::next_double,
-    },
-    MethodSpec {
-        name: "min",
-        proto: "(II)I",
-        handler: math_min_int,
-    },
-    MethodSpec {
-        name: "min",
-        proto: "(JJ)J",
-        handler: math_min_long,
-    },
-    MethodSpec {
-        name: "min",
-        proto: "(FF)F",
-        handler: math_min_float,
-    },
-    MethodSpec {
-        name: "max",
-        proto: "(II)I",
-        handler: math_max_int,
-    },
-    MethodSpec {
-        name: "max",
-        proto: "(JJ)J",
-        handler: math_max_long,
-    },
-    MethodSpec {
-        name: "max",
-        proto: "(FF)F",
-        handler: math_max_float,
-    },
-    MethodSpec {
-        name: "max",
-        proto: "(DD)D",
-        handler: math_max_double,
-    },
-    MethodSpec {
-        name: "min",
-        proto: "(DD)D",
-        handler: math_min_double,
-    },
-    MethodSpec {
-        name: "atan2",
-        proto: "(DD)D",
-        handler: math_atan2_double,
-    },
-    MethodSpec {
-        name: "round",
-        proto: "(F)I",
-        handler: math_round_float,
-    },
-    MethodSpec {
-        name: "round",
-        proto: "(D)J",
-        handler: math_round_double,
-    },
-    MethodSpec {
-        name: "signum",
-        proto: "(F)F",
-        handler: math_signum_float,
-    },
-    MethodSpec {
-        name: "abs",
-        proto: "(I)I",
-        handler: math_abs_int,
-    },
-    MethodSpec {
-        name: "abs",
-        proto: "(J)J",
-        handler: math_abs_long,
-    },
-    // cite: libcore Math.java#floorDiv, floorMod
-    MethodSpec {
-        name: "floorDiv",
-        proto: "(JJ)J",
-        handler: math_floor_div_long,
-    },
-    MethodSpec {
-        name: "floorMod",
-        proto: "(JJ)J",
-        handler: math_floor_mod_long,
-    },
-    MethodSpec {
-        name: "floorDiv",
-        proto: "(JI)J",
-        handler: math_floor_div_long,
-    },
-    MethodSpec {
-        name: "floorMod",
-        proto: "(II)I",
-        handler: math_floor_mod_int,
-    },
-    MethodSpec {
-        name: "floorMod",
-        proto: "(JI)I",
-        handler: math_floor_mod_int,
-    },
-    // cite: libcore Math.java#addExact, subtractExact, multiplyExact, toIntExact
-    MethodSpec {
-        name: "addExact",
-        proto: "(II)I",
-        handler: math_add_exact_int,
-    },
-    MethodSpec {
-        name: "addExact",
-        proto: "(JJ)J",
-        handler: math_add_exact_long,
-    },
-    MethodSpec {
-        name: "subtractExact",
-        proto: "(II)I",
-        handler: math_subtract_exact_int,
-    },
-    MethodSpec {
-        name: "subtractExact",
-        proto: "(JJ)J",
-        handler: math_subtract_exact_long,
-    },
-    MethodSpec {
-        name: "multiplyExact",
-        proto: "(II)I",
-        handler: math_multiply_exact_int,
-    },
-    MethodSpec {
-        name: "multiplyExact",
-        proto: "(JI)J",
-        handler: math_multiply_exact_long,
-    },
-    MethodSpec {
-        name: "multiplyExact",
-        proto: "(JJ)J",
-        handler: math_multiply_exact_long,
-    },
-    MethodSpec {
-        name: "toIntExact",
-        proto: "(J)I",
-        handler: math_to_int_exact,
-    },
-    MethodSpec {
-        name: "abs",
-        proto: "(F)F",
-        handler: math_abs_float,
-    },
-    MethodSpec {
-        name: "abs",
-        proto: "(D)D",
-        handler: math_abs_double,
-    },
-    MethodSpec {
-        name: "ceil",
-        proto: "(D)D",
-        handler: math_ceil_double,
-    },
-    MethodSpec {
-        name: "floor",
-        proto: "(D)D",
-        handler: math_floor_double,
-    },
-    MethodSpec {
-        name: "rint",
-        proto: "(D)D",
-        handler: math_rint_double,
-    },
-    MethodSpec {
-        name: "log",
-        proto: "(D)D",
-        handler: math_log_double,
-    },
-    MethodSpec {
-        name: "exp",
-        proto: "(D)D",
-        handler: math_exp_double,
-    },
-    MethodSpec {
-        name: "log10",
-        proto: "(D)D",
-        handler: math_log10_double,
-    },
-    MethodSpec {
-        name: "ulp",
-        proto: "(D)D",
-        handler: math_ulp_double,
-    },
-    // cite: libcore Math.java#getExponent, nextUp, nextDown, scalb, IEEEremainder
-    MethodSpec {
-        name: "getExponent",
-        proto: "(D)I",
-        handler: |call| {
-            Ok(double_argument(call)
-                .map(|value| DexExecutionResult::Int(java_primitives::binary_exponent(value))))
-        },
-    },
-    MethodSpec {
-        name: "nextUp",
-        proto: "(D)D",
-        handler: |call| Ok(double_argument(call).map(|value| double(value.next_up()))),
-    },
-    MethodSpec {
-        name: "nextDown",
-        proto: "(D)D",
-        handler: |call| Ok(double_argument(call).map(|value| double(value.next_down()))),
-    },
-    MethodSpec {
-        name: "scalb",
-        proto: "(DI)D",
-        handler: |call| Ok(double_bits(call, java_primitives::math_scalb_double)),
-    },
-    MethodSpec {
-        name: "IEEEremainder",
-        proto: "(DD)D",
-        handler: |call| Ok(double_bits(call, java_primitives::math_ieee_remainder)),
-    },
-    MethodSpec {
-        name: "sqrt",
-        proto: "(D)D",
-        handler: math_sqrt_double,
-    },
-    MethodSpec {
-        name: "toRadians",
-        proto: "(D)D",
-        handler: math_to_radians_double,
-    },
-    MethodSpec {
-        name: "toDegrees",
-        proto: "(D)D",
-        handler: math_to_degrees_double,
-    },
-    MethodSpec {
-        name: "sin",
-        proto: "(D)D",
-        handler: math_sin_double,
-    },
-    MethodSpec {
-        name: "asin",
-        proto: "(D)D",
-        handler: math_asin_double,
-    },
-    MethodSpec {
-        name: "cos",
-        proto: "(D)D",
-        handler: math_cos_double,
-    },
-    MethodSpec {
-        name: "acos",
-        proto: "(D)D",
-        handler: math_acos_double,
-    },
-    MethodSpec {
-        name: "tan",
-        proto: "(D)D",
-        handler: math_tan_double,
-    },
-    MethodSpec {
-        name: "atan",
-        proto: "(D)D",
-        handler: math_atan_double,
-    },
-    MethodSpec {
-        name: "pow",
-        proto: "(DD)D",
-        handler: math_pow_double,
-    },
-    MethodSpec {
-        name: "hypot",
-        proto: "(DD)D",
-        handler: math_hypot_double,
-    },
+pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
+    // cite: libcore Math.java#sin, cos, tan, asin, acos, atan, exp, log, log10, sqrt, cbrt, IEEEremainder, ceil, floor, rint, atan2, pow, sinh, cosh, tanh, hypot, expm1, log1p
+    (
+        "Ljava/lang/Math;",
+        methods![
+            "sin" "(D)D" => |call| of_double(call, f64::sin),
+            "cos" "(D)D" => |call| of_double(call, f64::cos),
+            "tan" "(D)D" => |call| of_double(call, f64::tan),
+            "asin" "(D)D" => |call| of_double(call, f64::asin),
+            "acos" "(D)D" => |call| of_double(call, f64::acos),
+            "atan" "(D)D" => |call| of_double(call, f64::atan),
+            "exp" "(D)D" => |call| of_double(call, f64::exp),
+            "log" "(D)D" => |call| of_double(call, f64::ln),
+            "log10" "(D)D" => |call| of_double(call, f64::log10),
+            "sqrt" "(D)D" => |call| of_double(call, f64::sqrt),
+            "cbrt" "(D)D" => |call| of_double(call, f64::cbrt),
+            "ceil" "(D)D" => |call| of_double(call, f64::ceil),
+            "floor" "(D)D" => |call| of_double(call, f64::floor),
+            "rint" "(D)D" => |call| of_double(call, f64::round_ties_even),
+            "sinh" "(D)D" => |call| of_double(call, f64::sinh),
+            "cosh" "(D)D" => |call| of_double(call, f64::cosh),
+            "tanh" "(D)D" => |call| of_double(call, f64::tanh),
+            "expm1" "(D)D" => |call| of_double(call, f64::exp_m1),
+            "log1p" "(D)D" => |call| of_double(call, f64::ln_1p),
+            "IEEEremainder" "(DD)D" => |call| of_two_doubles(call, java_primitives::ieee_remainder),
+            "atan2" "(DD)D" => |call| of_two_doubles(call, f64::atan2),
+            "pow" "(DD)D" => |call| of_two_doubles(call, f64::powf),
+            "hypot" "(DD)D" => |call| of_two_doubles(call, f64::hypot),
+        ],
+    ),
+    // cite: libcore StrictMath.java#log, sqrt, cbrt, IEEEremainder, sinh, cosh, tanh, expm1, log1p
+    (
+        "Ljava/lang/StrictMath;",
+        methods![
+            "log" "(D)D" => |call| of_double(call, java_primitives::strict_math_log),
+            "sqrt" "(D)D" => |call| of_double(call, f64::sqrt),
+            "cbrt" "(D)D" => |call| of_double(call, f64::cbrt),
+            "IEEEremainder" "(DD)D" => |call| of_two_doubles(call, java_primitives::ieee_remainder),
+            "sinh" "(D)D" => |call| of_double(call, f64::sinh),
+            "cosh" "(D)D" => |call| of_double(call, f64::cosh),
+            "tanh" "(D)D" => |call| of_double(call, f64::tanh),
+            "expm1" "(D)D" => |call| of_double(call, f64::exp_m1),
+            "log1p" "(D)D" => |call| of_double(call, f64::ln_1p),
+        ],
+    ),
 ];
+
+fn of_double(call: &FrameworkCall<'_>, compute: fn(f64) -> f64) -> HandlerResult {
+    let value = call
+        .invocation()
+        .and_then(java_primitives::single_double_argument);
+    Ok(value.map(|value| double(compute(value))))
+}
+
+fn of_two_doubles(call: &FrameworkCall<'_>, compute: fn(f64, f64) -> f64) -> HandlerResult {
+    let values = call
+        .invocation()
+        .and_then(java_primitives::double_pair_arguments);
+    Ok(values.map(|(first, second)| double(compute(first, second))))
+}
 
 // cite: libcore System.java#System, out, err
 // cite: libcore Runtime.java#Runtime
-// cite: libcore Math.java#Math
-// cite: libcore StrictMath.java#StrictMath
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/System;",
@@ -447,40 +231,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "maxMemory",
                 proto: "()J",
                 handler: runtime_max_memory,
-            },
-        ],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/Math;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: MATH_METHODS,
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/StrictMath;",
-        superclass: Some("Ljava/lang/Object;"),
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_FINAL,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[
-            // cite: libcore StrictMath.java#log, sqrt
-            MethodSpec {
-                name: "log",
-                proto: "(D)D",
-                handler: strict_math_log,
-            },
-            MethodSpec {
-                name: "sqrt",
-                proto: "(D)D",
-                handler: math_sqrt_double,
             },
         ],
     },
@@ -719,411 +469,11 @@ fn runtime_available_processors(
     )))
 }
 
-fn math_min_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_min_int(invocation).map(DexExecutionResult::Int))
-}
-
-fn math_min_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_min_long(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_min_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_min_float(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Float(value))))
-}
-
-fn math_max_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_max_int(invocation).map(DexExecutionResult::Int))
-}
-
-fn math_max_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_max_long(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_max_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_max_float(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Float(value))))
-}
-
-fn math_max_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_max_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_min_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_min_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_atan2_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_atan2_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_round_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_round_float(invocation).map(DexExecutionResult::Int))
-}
-
-fn math_round_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_round_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_signum_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_signum_float(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Float(value))))
-}
-
-fn math_abs_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_abs_int(invocation).map(DexExecutionResult::Int))
-}
-
-fn math_abs_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    // cite: libcore Math.java#abs
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::single_long_argument(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value.wrapping_abs()))))
-}
-
-fn integer_pair_arguments(call: &FrameworkCall<'_>) -> Option<(i64, i64)> {
-    match call.args()? {
-        [DexValue::Int(x), DexValue::Int(y)] => Some((i64::from(*x), i64::from(*y))),
-        [DexValue::Long(x), DexValue::Long(_), DexValue::Int(y)] => Some((*x, i64::from(*y))),
-        [DexValue::Long(x), DexValue::Long(_), DexValue::Long(y), DexValue::Long(_)] => {
-            Some((*x, *y))
-        }
-        _ => None,
-    }
-}
-
-fn floor_mod(x: i64, y: i64) -> i64 {
-    let remainder = x.wrapping_rem(y);
-    if remainder != 0 && (remainder ^ y) < 0 {
-        remainder + y
-    } else {
-        remainder
-    }
-}
-
-// cite: libcore Math.java#floorMod
-fn math_floor_mod_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some((x, y)) = integer_pair_arguments(call) else {
-        return Ok(None);
-    };
-    if y == 0 {
-        return Ok(Some(divide_by_zero(call)));
-    }
-    Ok(Some(DexExecutionResult::Int(floor_mod(x, y) as i32)))
-}
-
-fn exact_int(call: &FrameworkCall<'_>, value: i64) -> DexExecutionResult {
-    match i32::try_from(value) {
-        Ok(value) => DexExecutionResult::Int(value),
-        Err(_) => throw(call, "Ljava/lang/ArithmeticException;", "integer overflow"),
-    }
-}
-
-fn exact_long(call: &FrameworkCall<'_>, value: Option<i64>) -> DexExecutionResult {
-    match value {
-        Some(value) => DexExecutionResult::Value(DexValue::Long(value)),
-        None => throw(call, "Ljava/lang/ArithmeticException;", "long overflow"),
-    }
-}
-
-// cite: libcore Math.java#addExact
-fn math_add_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x + y)))
-}
-
-// cite: libcore Math.java#addExact
-fn math_add_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_add(y))))
-}
-
-// cite: libcore Math.java#subtractExact
-fn math_subtract_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x - y)))
-}
-
-// cite: libcore Math.java#subtractExact
-fn math_subtract_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_sub(y))))
-}
-
-// cite: libcore Math.java#multiplyExact
-fn math_multiply_exact_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_int(call, x * y)))
-}
-
-// cite: libcore Math.java#multiplyExact
-fn math_multiply_exact_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(integer_pair_arguments(call).map(|(x, y)| exact_long(call, x.checked_mul(y))))
-}
-
-// cite: libcore Math.java#toIntExact
-fn math_to_int_exact(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(DexValue::Long(value)) = call.arg(0) else {
-        return Ok(None);
-    };
-    Ok(Some(exact_int(call, *value)))
-}
-
-fn math_floor_div_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some((x, y)) = integer_pair_arguments(call) else {
-        return Ok(None);
-    };
-    if y == 0 {
-        return Ok(Some(divide_by_zero(call)));
-    }
-    let quotient = x.wrapping_div(y);
-    let adjust = i64::from((x ^ y) < 0 && quotient.wrapping_mul(y) != x);
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(
-        quotient - adjust,
-    ))))
-}
-
-fn math_floor_mod_long(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some((x, y)) = integer_pair_arguments(call) else {
-        return Ok(None);
-    };
-    if y == 0 {
-        return Ok(Some(divide_by_zero(call)));
-    }
-    Ok(Some(DexExecutionResult::Value(DexValue::Long(floor_mod(
-        x, y,
-    )))))
-}
-
 // cite: libcore ArithmeticException.java#ArithmeticException
 pub(super) fn divide_by_zero(call: &FrameworkCall<'_>) -> DexExecutionResult {
     throw(call, "Ljava/lang/ArithmeticException;", "divide by zero")
 }
 
-// cite: libcore StrictMath.java#log
-fn strict_math_log(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(call
-        .invocation()
-        .and_then(java_primitives::single_double_argument)
-        .map(|value| {
-            let bits = java_primitives::strict_math_log(value).to_bits();
-            DexExecutionResult::Value(DexValue::Long(bits as i64))
-        }))
-}
-
-fn math_abs_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_abs_float(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Float(value))))
-}
-
-fn math_abs_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_abs_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_ceil_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_ceil_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_floor_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_floor_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_rint_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_rint_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_log_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_log_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_exp_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_exp_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_log10_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_log10_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn double_argument(call: &FrameworkCall<'_>) -> Option<f64> {
-    java_primitives::single_double_argument(call.invocation()?)
-}
-
 fn double(value: f64) -> DexExecutionResult {
     DexExecutionResult::Value(DexValue::Long(value.to_bits() as i64))
-}
-
-fn double_bits(
-    call: &FrameworkCall<'_>,
-    compute: fn(&DexInvocation) -> Option<i64>,
-) -> Option<DexExecutionResult> {
-    compute(call.invocation()?).map(|bits| DexExecutionResult::Value(DexValue::Long(bits)))
-}
-
-fn math_ulp_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_ulp_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_sqrt_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_sqrt_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_to_radians_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_to_radians_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_to_degrees_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_to_degrees_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_sin_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_sin_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_asin_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_asin_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_cos_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_cos_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_acos_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_acos_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_tan_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_tan_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_atan_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_atan_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_pow_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_pow_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
-}
-
-fn math_hypot_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(java_primitives::math_hypot_double(invocation)
-        .map(|value| DexExecutionResult::Value(DexValue::Long(value))))
 }

@@ -1,77 +1,11 @@
 use super::super::*;
 use super::helpers::*;
 
-// cite: libcore Math.java#addExact, subtractExact, multiplyExact, toIntExact, floorDiv, floorMod
 // cite: libcore StrictMath.java#log, sqrt
 #[test]
-fn exact_and_floor_math_follow_libcore_at_the_edges() {
+fn strict_math_log_gives_the_same_bits_everywhere() {
     let program = DexProgram::new(Vec::new());
-    let math = |signature: &str, arguments: Vec<DexValue>| {
-        call_builtin(&program, "Ljava/lang/Math;", signature, arguments)
-    };
-    let ints = |values: &[i32]| -> Vec<DexValue> {
-        values.iter().map(|value| DexValue::Int(*value)).collect()
-    };
-    let int = |value: i32| Some(DexExecutionResult::Int(value));
     let long = |value: i64| Some(DexExecutionResult::Value(DexValue::Long(value)));
-    let long_by_int = |first: i64, second: i32| {
-        let mut arguments = wide_arguments(&[first]);
-        arguments.push(DexValue::Int(second));
-        arguments
-    };
-
-    assert_eq!(
-        math("addExact(II)I", ints(&[i32::MAX, -1])),
-        int(i32::MAX - 1)
-    );
-    assert_eq!(
-        math("subtractExact(JJ)J", wide_arguments(&[-1, i64::MAX])),
-        long(i64::MIN)
-    );
-    assert_eq!(math("floorMod(II)I", ints(&[-7, 3])), int(2));
-    assert_eq!(math("floorMod(II)I", ints(&[7, -3])), int(-2));
-    assert_eq!(math("floorMod(JI)I", long_by_int(-7, 3)), int(2));
-    assert_eq!(math("floorDiv(JI)J", long_by_int(-7, 3)), long(-3));
-    assert_eq!(
-        math("floorDiv(JJ)J", wide_arguments(&[i64::MIN, -1])),
-        long(i64::MIN)
-    );
-    for (outcome, expected) in [
-        (
-            math("addExact(II)I", ints(&[i32::MAX, 1])),
-            "integer overflow",
-        ),
-        (
-            math("addExact(JJ)J", wide_arguments(&[i64::MIN, -1])),
-            "long overflow",
-        ),
-        (
-            math("subtractExact(II)I", ints(&[i32::MIN, 1])),
-            "integer overflow",
-        ),
-        (
-            math("multiplyExact(II)I", ints(&[i32::MIN, -1])),
-            "integer overflow",
-        ),
-        (
-            math("multiplyExact(JI)J", long_by_int(i64::MIN, -1)),
-            "long overflow",
-        ),
-        (
-            math("multiplyExact(JJ)J", wide_arguments(&[1 << 32, 1 << 31])),
-            "long overflow",
-        ),
-        (
-            math("toIntExact(J)I", wide_arguments(&[1 << 31])),
-            "integer overflow",
-        ),
-        (math("floorMod(II)I", ints(&[1, 0])), "divide by zero"),
-    ] {
-        assert_eq!(
-            thrown_text(&program, outcome),
-            format!("java.lang.ArithmeticException: {expected}")
-        );
-    }
     for (bits, expected) in [
         (0x3fe0_0000_0000_0000_u64, 0xbfe6_2e42_fefa_39ef_u64),
         (0x4024_0000_0000_0000, 0x4002_6bb1_bbb5_5516),
@@ -1620,125 +1554,6 @@ fn builtin_math_rint_double_matches_java_behavior() {
             )))
         );
     }
-}
-
-#[test]
-fn builtin_math_min_and_max_float_match_java_behavior() {
-    let program = DexProgram::new(Vec::new());
-    let min = DexMethodId {
-        class_descriptor: "Ljava/lang/Math;".to_owned(),
-        name: "min".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "FFF".to_owned(),
-            return_type: "F".to_owned(),
-            parameters: vec!["F".to_owned(), "F".to_owned()],
-        },
-    };
-    let max = DexMethodId {
-        class_descriptor: "Ljava/lang/Math;".to_owned(),
-        name: "max".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "FFF".to_owned(),
-            return_type: "F".to_owned(),
-            parameters: vec!["F".to_owned(), "F".to_owned()],
-        },
-    };
-
-    assert_eq!(
-        program.invoke_method(
-            &min,
-            Some(&test_invocation(vec![
-                DexValue::Float(0.5),
-                DexValue::Int(1.0_f32.to_bits() as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Float(0.5)))
-    );
-    assert_eq!(
-        program.invoke_method(
-            &max,
-            Some(&test_invocation(vec![
-                DexValue::Float(0.5),
-                DexValue::Int(1.0_f32.to_bits() as i32)
-            ]))
-        ),
-        Some(DexExecutionResult::Value(DexValue::Float(1.0)))
-    );
-
-    let Some(DexExecutionResult::Value(DexValue::Float(min_zero))) = program.invoke_method(
-        &min,
-        Some(&test_invocation(vec![
-            DexValue::Float(0.0),
-            DexValue::Float(-0.0),
-        ])),
-    ) else {
-        panic!("Math.min(0.0f, -0.0f) did not return a float");
-    };
-    let Some(DexExecutionResult::Value(DexValue::Float(max_zero))) = program.invoke_method(
-        &max,
-        Some(&test_invocation(vec![
-            DexValue::Float(0.0),
-            DexValue::Float(-0.0),
-        ])),
-    ) else {
-        panic!("Math.max(0.0f, -0.0f) did not return a float");
-    };
-    let Some(DexExecutionResult::Value(DexValue::Float(nan_value))) = program.invoke_method(
-        &min,
-        Some(&test_invocation(vec![
-            DexValue::Float(f32::NAN),
-            DexValue::Float(1.0),
-        ])),
-    ) else {
-        panic!("Math.min(NaN, 1.0f) did not return a float");
-    };
-
-    assert_eq!(min_zero.to_bits(), (-0.0_f32).to_bits());
-    assert_eq!(max_zero.to_bits(), 0.0_f32.to_bits());
-    assert!(nan_value.is_nan());
-}
-
-#[test]
-fn builtin_math_signum_float_matches_java_behavior() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/lang/Math;".to_owned(),
-        name: "signum".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "FF".to_owned(),
-            return_type: "F".to_owned(),
-            parameters: vec!["F".to_owned()],
-        },
-    };
-
-    for (input, expected) in [
-        (-2.5_f32, -1.0_f32),
-        (-0.0_f32, -0.0_f32),
-        (0.0_f32, 0.0_f32),
-        (2.5_f32, 1.0_f32),
-        (f32::INFINITY, 1.0_f32),
-        (f32::NEG_INFINITY, -1.0_f32),
-    ] {
-        let Some(DexExecutionResult::Value(DexValue::Float(value))) = program.invoke_method(
-            &method,
-            Some(&test_invocation(vec![DexValue::Float(input)])),
-        ) else {
-            panic!("Math.signum(float) did not return a float");
-        };
-
-        assert_eq!(value.to_bits(), expected.to_bits());
-    }
-
-    let Some(DexExecutionResult::Value(DexValue::Float(value))) = program.invoke_method(
-        &method,
-        Some(&test_invocation(vec![DexValue::Int(
-            f32::NAN.to_bits() as i32
-        )])),
-    ) else {
-        panic!("Math.signum(NaN) did not return a float");
-    };
-
-    assert!(value.is_nan());
 }
 
 #[test]
@@ -5056,58 +4871,14 @@ fn builtin_file_observer_constructs_and_stops_but_start_watching_is_a_missing_pr
     assert_eq!(call("startWatching", &[], vec![observer]), None);
 }
 
-// cite: libcore AccessController.java#doPrivileged, getContext
-// cite: libcore PrivilegedActionException.java#toString, getCause
-// cite: libcore BasicPermission.java#BasicPermission
 // cite: libcore ReflectUtil.java#needsPackageAccessCheck, ensureMemberAccess
 // cite: libcore VMRuntime.java#getTargetSdkVersion
 #[test]
-fn security_classes_answer_like_libcore() {
+fn reflection_checks_answer_like_libcore() {
     let program = DexProgram::new(Vec::new());
     let ask = |class: &str, signature: &str, arguments: Vec<DexValue>| {
         call_builtin(&program, class, signature, arguments)
     };
-    let action_exception =
-        program.allocate_object_descriptor("Ljava/security/PrivilegedActionException;");
-    let cause = program.allocate_object_descriptor("Ljava/io/IOException;");
-    let wrapper = "Ljava/security/PrivilegedActionException;";
-    ask(
-        wrapper,
-        "<init>(Ljava/lang/Exception;)V",
-        vec![action_exception.clone(), cause.clone()],
-    );
-    assert_eq!(
-        ask(
-            wrapper,
-            "getCause()Ljava/lang/Throwable;",
-            vec![action_exception.clone()]
-        ),
-        Some(DexExecutionResult::Value(cause))
-    );
-    assert_eq!(
-        ask(
-            wrapper,
-            "toString()Ljava/lang/String;",
-            vec![action_exception]
-        ),
-        string_outcome("java.security.PrivilegedActionException: java.io.IOException")
-    );
-
-    let permission = program.allocate_object_descriptor("Ljava/lang/RuntimePermission;");
-    ask(
-        "Ljava/lang/RuntimePermission;",
-        "<init>(Ljava/lang/String;)V",
-        vec![permission.clone(), string_value("modifyThread")],
-    );
-    assert_eq!(
-        ask(
-            "Ljava/security/Permission;",
-            "getName()Ljava/lang/String;",
-            vec![permission]
-        ),
-        string_outcome("")
-    );
-
     let loader = |name: &str| {
         DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/ClassLoader;.{name}")))
     };

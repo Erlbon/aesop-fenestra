@@ -399,6 +399,7 @@ fn tls_client_with_guest_trust_manager_handshakes_and_streams_over_test_only_cer
     // cite: libcore SSLSocket.java#startHandshake, getSession
     // cite: libcore X509TrustManager.java#checkServerTrusted
     // cite: libcore SSLSocketFactory.java#createSocket
+    // cite: libcore HttpsURLConnection.java#getHostnameVerifier
     let program = program_with_accept_any_trust_manager();
     let (port, server) = local_tls_server(|stream| {
         let mut request = [0u8; 4];
@@ -461,6 +462,33 @@ fn tls_client_with_guest_trust_manager_handshakes_and_streams_over_test_only_cer
     ));
     let names = contents(&program, &alternative_names);
     assert_eq!(names.len(), 2);
+    let address = [string("https://localhost/")];
+    let url = construct(
+        &program,
+        "Ljava/net/URL;",
+        &["Ljava/lang/String;"],
+        &address,
+    );
+    let connection = "Ljava/net/URLConnection;";
+    let connection = call(&program, &url, "openConnection", &[], connection, &[]);
+    let verifier = "Ljavax/net/ssl/HostnameVerifier;";
+    let verifier = call(
+        &program,
+        &connection,
+        "getHostnameVerifier",
+        &[],
+        verifier,
+        &[],
+    );
+    for (host, named) in [("localhost", 1), ("example.org", 0)] {
+        let types = ["Ljava/lang/String;", "Ljavax/net/ssl/SSLSession;"];
+        let arguments = [string(host), session.clone()];
+        assert_eq!(
+            call(&program, &verifier, "verify", &types, "Z", &arguments),
+            DexValue::Int(named),
+            "{host}"
+        );
+    }
     let output = stream_of(&program, &secure, true);
     let input = stream_of(&program, &secure, false);
     assert_eq!(
