@@ -21,7 +21,12 @@ const BOOTSTRAP_PROPERTIES: &[&str] = &[
     "line.separator",
     "os.name",
     "path.separator",
+    "user.dir",
+    "user.home",
+    "user.name",
 ];
+
+const FIRST_APPLICATION_UID: i32 = 10_000;
 
 pub(crate) const NATIVES: &[(&str, &[MethodSpec])] = &[
     // cite: libcore Math.java#sin, cos, tan, asin, acos, atan, exp, log, log10, sqrt, cbrt, IEEEremainder, ceil, floor, rint, atan2, pow, sinh, cosh, tanh, hypot, expm1, log1p
@@ -362,6 +367,11 @@ pub(crate) fn system_property(call: &FrameworkCall<'_>, key: &str) -> Result<Opt
         {
             return Ok(Some(path));
         }
+    }
+    // cite: libcore System.java#initUnchangeableSystemProperties
+    if key == "user.name" {
+        let app = call.vm().process_uid() - FIRST_APPLICATION_UID;
+        return Ok(Some(format!("u0_a{app}")));
     }
     Ok(java_text::bootstrap_system_property(key))
 }

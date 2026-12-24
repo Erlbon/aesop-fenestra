@@ -1,4 +1,4 @@
-pub(crate) mod file;
+pub(crate) mod file_system;
 pub(crate) mod impls;
 pub(crate) mod io_bridge;
 pub(crate) mod nio_path;

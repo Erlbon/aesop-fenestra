@@ -4065,29 +4065,6 @@ fn package_manager_system_available_features_is_an_array_consistent_with_has_sys
 }
 
 #[test]
-fn file_separator_statics_match_android() {
-    // cite: libcore File.java#separator, separatorChar, pathSeparator, pathSeparatorChar
-    let field = |name: &str, type_descriptor: &str| DexFieldId {
-        class_descriptor: "Ljava/io/File;".to_owned(),
-        type_descriptor: type_descriptor.to_owned(),
-        name: name.to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_static_field(&field("separator", "Ljava/lang/String;")),
-        Some(DexValue::String(std::rc::Rc::from("/")))
-    );
-    assert_eq!(
-        bootstrap_static_field(&field("separatorChar", "C")),
-        Some(DexValue::Int(47))
-    );
-    assert_eq!(
-        bootstrap_static_field(&field("pathSeparatorChar", "C")),
-        Some(DexValue::Int(58))
-    );
-}
-
-#[test]
 fn arrays_copy_of_range_bytes_copies_and_zero_pads() {
     // cite: libcore Arrays.java#copyOfRange
     let program = DexProgram::new(Vec::new());

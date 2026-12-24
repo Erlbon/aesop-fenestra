@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::*;
 use super::helpers::*;
+use super::java_io::file_path;
 
 #[test]
 fn builtin_context_get_shared_preferences_returns_named_reference() {
@@ -149,10 +150,8 @@ fn context_impl_get_cache_dir_returns_android_guest_path() {
     ))]);
 
     assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/cache"
     );
     assert!(app_dir.join("apps/com.example/data/cache").is_dir());
 
@@ -183,10 +182,8 @@ fn context_impl_get_files_dir_returns_android_guest_path() {
     ))]);
 
     assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/files"
     );
     assert!(app_dir.join("apps/com.example/data/files").is_dir());
 
@@ -247,9 +244,9 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
     };
     let Some(DexExecutionResult::Value(names)) = program.invoke_method(
         &list,
-        Some(&test_invocation(vec![DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files"),
-        )])),
+        Some(&test_invocation(vec![program
+            .fw()
+            .new_file("/data/user/0/com.example/files")])),
     ) else {
         panic!("File.list should return an array");
     };
@@ -377,16 +374,13 @@ fn context_impl_get_external_files_dirs_returns_single_primary_volume_entry() {
         panic!("getExternalFilesDirs should return a File[] value");
     };
 
+    let files = program.array_to_vec(&array).expect("an array");
+    let [file] = files.as_slice() else {
+        panic!("one directory expected: {files:?}");
+    };
     assert_eq!(
-        program
-            .runtime
-            .heap
-            .borrow()
-            .array_entries
-            .get_values(&map_identity_key(&array)),
-        Some(vec![DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/storage/emulated/0/Android/data/com.example/files"
-        ))])
+        file_path(&program, Some(DexExecutionResult::Value(file.clone()))),
+        "/storage/emulated/0/Android/data/com.example/files"
     );
     assert!(app_dir
         .join("storage/Android/data/com.example/files")
@@ -420,10 +414,8 @@ fn context_impl_get_database_path_returns_android_guest_path() {
     ]);
 
     assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/databases/timer.db")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/data/user/0/com.example/databases/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/databases").is_dir());
 
@@ -489,10 +481,8 @@ fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace(
     ]);
 
     assert_eq!(
-        program.invoke_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/tmp/host.db")
-        )))
+        file_path(&program, program.invoke_method(&method, Some(&invocation))),
+        "/tmp/host.db"
     );
     let private_absolute = test_invocation(vec![
         DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;.bootstrap")),
@@ -501,10 +491,11 @@ fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace(
         )),
     ]);
     assert_eq!(
-        program.invoke_method(&method, Some(&private_absolute)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/custom/timer.db")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&method, Some(&private_absolute))
+        ),
+        "/data/user/0/com.example/custom/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/custom").is_dir());
 
@@ -579,58 +570,65 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            credential_context.clone(),
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                credential_context.clone(),
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example"))
+        "/data/user/0/com.example"
     );
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            device_context.clone(),
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                device_context.clone(),
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/data/user_de/0/com.example"
-        ))
+        "/data/user_de/0/com.example"
     );
     assert_eq!(
-        program.invoke_method(
-            &context_string_file_method("getDatabasePath"),
-            Some(&test_invocation(vec![
-                device_context.clone(),
-                DexValue::String(std::rc::Rc::from("timer.db")),
-            ])),
+        file_path(
+            &program,
+            program.invoke_method(
+                &context_string_file_method("getDatabasePath"),
+                Some(&test_invocation(vec![
+                    device_context.clone(),
+                    DexValue::String(std::rc::Rc::from("timer.db")),
+                ])),
+            )
         ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user_de/0/com.example/databases/timer.db")
-        )))
+        "/data/user_de/0/com.example/databases/timer.db"
     );
     assert_eq!(
-        program.invoke_method(
-            &context_string_file_method("getSharedPreferencesPath"),
-            Some(&test_invocation(vec![
-                device_context.clone(),
-                DexValue::String(std::rc::Rc::from("prefs")),
-            ])),
+        file_path(
+            &program,
+            program.invoke_method(
+                &context_string_file_method("getSharedPreferencesPath"),
+                Some(&test_invocation(vec![
+                    device_context.clone(),
+                    DexValue::String(std::rc::Rc::from("prefs")),
+                ])),
+            )
         ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user_de/0/com.example/shared_prefs/prefs.xml")
-        )))
+        "/data/user_de/0/com.example/shared_prefs/prefs.xml"
     );
     assert!(device_data_dir.join("databases").is_dir());
     assert!(device_data_dir.join("shared_prefs").is_dir());
     assert_eq!(
-        invoke_context_value(
+        file_path(
             &program,
-            &context_no_arg_method("getDataDir", "Ljava/io/File;"),
-            wrapper,
+            Some(DexExecutionResult::Value(invoke_context_value(
+                &program,
+                &context_no_arg_method("getDataDir", "Ljava/io/File;"),
+                wrapper,
+            )))
         ),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/io/File;:/data/user_de/0/com.example"
-        ))
+        "/data/user_de/0/com.example"
     );
 
     for (method_name, directory_name) in [
@@ -640,14 +638,15 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
         ("getNoBackupFilesDir", "no_backup"),
     ] {
         assert_eq!(
-            invoke_context_value(
+            file_path(
                 &program,
-                &context_no_arg_method(method_name, "Ljava/io/File;"),
-                device_context.clone(),
+                Some(DexExecutionResult::Value(invoke_context_value(
+                    &program,
+                    &context_no_arg_method(method_name, "Ljava/io/File;"),
+                    device_context.clone(),
+                )))
             ),
-            DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/io/File;:/data/user_de/0/com.example/{directory_name}"
-            )))
+            format!("/data/user_de/0/com.example/{directory_name}")
         );
         assert!(device_data_dir.join(directory_name).is_dir());
         assert!(!data_dir.join(directory_name).exists());

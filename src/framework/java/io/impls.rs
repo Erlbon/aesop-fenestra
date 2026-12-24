@@ -1,191 +1,36 @@
-use crate::capability_fs::MetadataKind;
 use crate::external_storage::ExternalStorageAccess;
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
-    pub(crate) fn initialize_file_from_parent_and_child(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<()> {
-        if invocation.arguments.len() != 3 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let parent = match &invocation.arguments[1] {
-            DexValue::Null | DexValue::Int(0) => None,
-            value => self
-                .string_text(value)
-                .or_else(|| file_path_from_value(self, value)),
+    // cite: libcore File.java#File
+    // cite: libcore UnixFileSystem.java#prefixLength
+    pub(crate) fn new_file(&self, path: &str) -> DexValue {
+        let file = self.allocate_object("Ljava/io/File;".to_owned());
+        let prefix_length = DexFieldId {
+            class_descriptor: "Ljava/io/File;".to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "prefixLength".to_owned(),
         };
-        let child = self.string_text(&invocation.arguments[2])?;
-
-        // cite: libcore File.java#File
-        // cite: libcore UnixFileSystem.java#normalize, resolve, getDefaultParent
-        let path = resolve_file_parent_and_child(parent.as_deref(), &child);
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &file_path_field(),
-            DexValue::String(std::rc::Rc::from(path)),
-        )
-        .then_some(())
+        let absolute = DexValue::Int(i32::from(path.starts_with('/')));
+        self.write_stored_instance_field(&file, &file_path_field(), DexValue::String(path.into()));
+        self.write_stored_instance_field(&file, &prefix_length, absolute);
+        file
     }
 
-    pub(crate) fn initialize_file_from_path(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let pathname = self.string_text(&invocation.arguments[1])?;
-
-        // cite: libcore File.java#File
-        // cite: libcore UnixFileSystem.java#normalize
-        let path = resolve_file_parent_and_child(None, &pathname);
-
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &file_path_field(),
-            DexValue::String(std::rc::Rc::from(path)),
-        )
-        .then_some(())
+    pub(crate) fn delete_guest_file(&self, path: &str) -> bool {
+        self.resolved_guest_path(path, ExternalStorageAccess::Write)
+            .is_some_and(|path| !path.is_mutation_protected() && path.remove().is_ok())
     }
 
-    pub(crate) fn file_get_parent_file(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = file_path_from_value(self, &invocation.arguments[0])?;
-        // cite: libcore File.java#getParent, getParentFile
-        let parent = file_parent_path(&path)?;
-
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/File;:{parent}"
-        ))))
-    }
-
-    pub(crate) fn file_get_name(&self, invocation: &DexInvocation) -> Option<String> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = file_path_from_value(self, &invocation.arguments[0])?;
-        // cite: libcore File.java#getName
-        Some(file_name(&path).to_owned())
-    }
-
-    pub(crate) fn file_get_absolute_file(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let absolute_path = self.file_absolute_path(invocation)?;
-
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/File;:{absolute_path}"
-        ))))
-    }
-
-    pub(crate) fn file_get_absolute_path(&self, invocation: &DexInvocation) -> Option<String> {
-        self.file_absolute_path(invocation)
-    }
-
-    fn file_absolute_path(&self, invocation: &DexInvocation) -> Option<String> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = file_path_from_value(self, &invocation.arguments[0])?;
-        // cite: libcore File.java#getAbsolutePath
-        // cite: libcore UnixFileSystem.java#resolve
-        // cite: libcore System.java#getProperties
-        Some(crate::guest_filesystem::absolute_guest_path(&path))
-    }
-
-    pub(crate) fn file_get_canonical_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = file_path_from_value(self, &invocation.arguments[0])?;
-        // cite: libcore File.java#getCanonicalPath
-        // cite: libcore canonicalize_md.c#canonicalize, collapse
-        let canonical_path = match crate::guest_filesystem::canonical_guest_path(&path) {
-            Ok(path) => path,
-            Err(_) => {
-                return Some(DexExecutionResult::Throw(
-                    self.allocate_object("Ljava/io/IOException;".to_owned()),
-                ));
-            }
+    pub(crate) fn rename_guest_file(&self, from: &str, to: &str) -> bool {
+        let resolved = |path| self.resolved_guest_path(path, ExternalStorageAccess::Write);
+        let (Some(from), Some(to)) = (resolved(from), resolved(to)) else {
+            return false;
         };
-
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from(format!("Ljava/io/File;:{canonical_path}")),
-        )))
-    }
-
-    pub(crate) fn file_mkdirs(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let Some(path) =
-            self.resolved_guest_file(&invocation.arguments[0], ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        if path
-            .metadata()
-            .is_ok_and(|metadata| metadata.kind == MetadataKind::Directory)
-        {
-            return Some(0);
-        }
-
-        Some(i32::from(path.mkdir_all().is_ok()))
-    }
-
-    pub(crate) fn file_is_directory(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = self.resolved_guest_file(&invocation.arguments[0], ExternalStorageAccess::Read);
-        Some(i32::from(
-            path.and_then(|path| path.metadata().ok())
-                .is_some_and(|metadata| metadata.kind == MetadataKind::Directory),
-        ))
-    }
-
-    // cite: libcore File.java#isHidden
-    // cite: libcore UnixFileSystem.java#getBooleanAttributes
-    pub(crate) fn file_is_hidden(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        let path = file_path_from_value(self, &invocation.arguments[0])?;
-        let name = file_name(&path);
-        Some(i32::from(name.starts_with('.')))
-    }
-
-    pub(crate) fn file_exists(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        if let Some(guest_path) = file_path_from_value(self, &invocation.arguments[0]) {
-            if self.read_virtual_guest_file(&guest_path).is_some() {
-                return Some(1);
-            }
-        }
-        let path = self.resolved_guest_file(&invocation.arguments[0], ExternalStorageAccess::Read);
-        Some(i32::from(
-            path.and_then(|path| path.metadata().ok())
-                .is_some_and(|metadata| metadata.kind != MetadataKind::Symlink),
-        ))
+        from.mount() == to.mount()
+            && !from.is_mutation_protected()
+            && !to.is_mutation_protected()
+            && from.rename_to(&to).is_ok()
     }
 
     pub(crate) fn initialize_file_output_stream_from_file(
@@ -240,7 +85,7 @@ impl dyn FrameworkVm + '_ {
         .then_some(DexExecutionResult::Void)
     }
 
-    fn read_virtual_guest_file(&self, guest_path: &str) -> Option<Vec<u8>> {
+    pub(crate) fn read_virtual_guest_file(&self, guest_path: &str) -> Option<Vec<u8>> {
         if let Some(fs) = self.guest_filesystem() {
             return fs.read_virtual_file(guest_path);
         }
@@ -413,214 +258,6 @@ impl dyn FrameworkVm + '_ {
         ))))
     }
 
-    // cite: libcore File.java#listFiles
-    pub(crate) fn file_list_files_with_filter(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexValue> {
-        if invocation.arguments.len() != 2 {
-            return Err(FenestraError::new(format!(
-                "File.listFiles(FileFilter) expected 2 arguments, got {}",
-                invocation.arguments.len()
-            )));
-        }
-
-        let unfiltered_invocation = DexInvocation {
-            arguments: smallvec::smallvec![invocation.arguments[0].clone()],
-            ..invocation.clone()
-        };
-        let Some(unfiltered) = self.file_list_files(&unfiltered_invocation) else {
-            return Err(FenestraError::new(
-                "File.listFiles(FileFilter) could not resolve the receiver's directory",
-            ));
-        };
-        if unfiltered == DexValue::Null {
-            return Ok(DexValue::Null);
-        }
-
-        let filter = invocation.arguments[1].clone();
-        if filter == DexValue::Null {
-            return Ok(unfiltered);
-        }
-
-        let candidates = self.array_to_vec(&unfiltered).unwrap_or_default();
-        let accept = self.filter_accept_method(&filter, &["Ljava/io/File;"])?;
-
-        let mut kept = Vec::new();
-        for candidate in candidates {
-            if self.filter_accepts(&accept, &[filter.clone(), candidate.clone()], depth)? {
-                kept.push(candidate);
-            }
-        }
-
-        Ok(self.allocate_filled_array("[Ljava/io/File;".to_owned(), kept))
-    }
-
-    // cite: libcore File.java#list, listFiles
-    pub(crate) fn file_list_with_name_filter(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-        as_files: bool,
-    ) -> Result<DexValue> {
-        let [directory, filter] = invocation.arguments.as_slice() else {
-            return Err(FenestraError::new(
-                "File.list(FilenameFilter) expected a directory and a filter",
-            ));
-        };
-        let names_invocation = DexInvocation {
-            arguments: smallvec::smallvec![directory.clone()],
-            ..invocation.clone()
-        };
-        let (Some(names), Some(guest_path)) = (
-            self.file_list_names(&names_invocation),
-            file_path_from_value(self, directory),
-        ) else {
-            return Err(FenestraError::new(
-                "File.list(FilenameFilter) could not resolve the receiver's directory",
-            ));
-        };
-        if names == DexValue::Null {
-            return Ok(DexValue::Null);
-        }
-        let accept = match filter {
-            DexValue::Null => None,
-            _ => {
-                Some(self.filter_accept_method(filter, &["Ljava/io/File;", "Ljava/lang/String;"])?)
-            }
-        };
-
-        let mut kept = Vec::new();
-        for name in self.array_to_vec(&names).unwrap_or_default() {
-            if let Some(accept) = &accept {
-                let arguments = [filter.clone(), directory.clone(), name.clone()];
-                if !self.filter_accepts(accept, &arguments, depth)? {
-                    continue;
-                }
-            }
-            if as_files {
-                let child = self.string_text(&name).unwrap_or_default();
-                let path = resolve_file_parent_and_child(Some(&guest_path), &child);
-                kept.push(DexValue::Reference(std::rc::Rc::from(format!(
-                    "Ljava/io/File;:{path}"
-                ))));
-            } else {
-                kept.push(name);
-            }
-        }
-
-        let array = if as_files {
-            "[Ljava/io/File;"
-        } else {
-            "[Ljava/lang/String;"
-        };
-        Ok(self.allocate_filled_array(array.to_owned(), kept))
-    }
-
-    fn filter_accept_method(
-        &self,
-        filter: &DexValue,
-        parameters: &[&str],
-    ) -> Result<std::rc::Rc<ResolvedMethod>> {
-        let Some(filter_class) = value_class_descriptor(filter).map(str::to_owned) else {
-            return Err(FenestraError::new(
-                "File filter requires an object-backed filter",
-            ));
-        };
-        let accept_method = DexMethodId {
-            class_descriptor: filter_class.clone(),
-            name: "accept".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: format!("Z{}", "L".repeat(parameters.len())),
-                return_type: "Z".to_owned(),
-                parameters: parameters.iter().map(|&p| p.to_owned()).collect(),
-            },
-        };
-        self.resolve_exact_method_in_class_hierarchy(&filter_class, &accept_method)?
-            .ok_or_else(|| {
-                FenestraError::new(format!(
-                    "File filter accept() was not found\nfilter class: {filter_class}"
-                ))
-            })
-    }
-
-    fn filter_accepts(
-        &self,
-        accept: &ResolvedMethod,
-        arguments: &[DexValue],
-        depth: usize,
-    ) -> Result<bool> {
-        match self.execute_method(None, accept, Some(arguments), depth + 1)? {
-            DexExecutionResult::Int(value) => Ok(value != 0),
-            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
-                "File filter accept() threw uncaught {}",
-                self.describe_uncaught_throw(&exception)
-            ))),
-            DexExecutionResult::Value(_) | DexExecutionResult::Void => Err(FenestraError::new(
-                "File filter accept() did not return a boolean",
-            )),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "File filter accept() did not complete normally",
-                ))
-            }
-        }
-    }
-
-    pub(crate) fn file_list_files(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let guest_path = file_path_from_value(self, invocation.arguments.first()?)?;
-        let Some(path) = self.resolved_guest_path(&guest_path, ExternalStorageAccess::Read) else {
-            return Some(DexValue::Null);
-        };
-
-        // cite: libcore File.java#listFiles
-        let Ok(entries) = path.read_dir_names() else {
-            return Some(DexValue::Null);
-        };
-
-        let mut files = Vec::new();
-        for name in entries {
-            let child_path = resolve_file_parent_and_child(Some(&guest_path), &name);
-            files.push(DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/io/File;:{child_path}"
-            ))));
-        }
-
-        Some(self.allocate_filled_array("[Ljava/io/File;".to_owned(), files))
-    }
-
-    // cite: libcore File.java#list
-    pub(crate) fn file_list_names(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let guest_path = file_path_from_value(self, invocation.arguments.first()?)?;
-        let Some(path) = self.resolved_guest_path(&guest_path, ExternalStorageAccess::Read) else {
-            return Some(DexValue::Null);
-        };
-        let Ok(entries) = path.read_dir_names() else {
-            return Some(DexValue::Null);
-        };
-        let names = entries
-            .into_iter()
-            .map(|name| DexValue::String(std::rc::Rc::from(name)))
-            .collect();
-        Some(self.allocate_filled_array("[Ljava/lang/String;".to_owned(), names))
-    }
-
-    pub(crate) fn file_last_modified(&self, invocation: &DexInvocation) -> Option<i64> {
-        let path =
-            self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Read);
-
-        // cite: libcore File.java#lastModified
-        let millis = path
-            .and_then(|path| path.metadata().ok())
-            .filter(|metadata| metadata.kind != MetadataKind::Symlink)
-            .map(|metadata| metadata.modified_millis)
-            .unwrap_or(0);
-
-        Some(millis)
-    }
-
     fn file_not_found_exception_for_io_error(
         &self,
         path: &str,
@@ -742,19 +379,7 @@ impl dyn FrameworkVm + '_ {
         Some(total_blocks.wrapping_mul(block_size))
     }
 
-    fn resolved_guest_file(
-        &self,
-        value: &DexValue,
-        access: ExternalStorageAccess,
-    ) -> Option<crate::guest_filesystem::ResolvedGuestPath> {
-        let guest_path = file_path_from_value(self, value)?;
-        self.guest_filesystem()
-            .as_ref()?
-            .resolve(&guest_path, access, self.external_storage_policy())
-            .ok()
-    }
-
-    fn resolved_guest_path(
+    pub(crate) fn resolved_guest_path(
         &self,
         guest_path: &str,
         access: ExternalStorageAccess,
@@ -777,13 +402,13 @@ impl dyn FrameworkVm + '_ {
 }
 
 #[cfg(not(windows))]
-fn guest_io_error_detail(error: &std::io::Error) -> String {
+pub(crate) fn guest_io_error_detail(error: &std::io::Error) -> String {
     error.to_string()
 }
 
 // cite: bionic bionic_errdefs.h#ENOENT, EACCES, EEXIST, EISDIR, ENOTDIR, ENOTEMPTY, EINVAL, ELOOP
 #[cfg(windows)]
-fn guest_io_error_detail(error: &std::io::Error) -> String {
+pub(crate) fn guest_io_error_detail(error: &std::io::Error) -> String {
     const ERROR_CANT_RESOLVE_FILENAME: i32 = 1921;
     if error.raw_os_error() == Some(ERROR_CANT_RESOLVE_FILENAME) {
         return "Too many symbolic links encountered".to_owned();
@@ -803,68 +428,8 @@ fn guest_io_error_detail(error: &std::io::Error) -> String {
     detail.to_owned()
 }
 
-const TEMP_FILE_ATTEMPTS: usize = 64;
-
-fn temp_file_seed() -> u64 {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos() as u64)
-        .unwrap_or(1);
-    nanos | 1
-}
-
-fn next_temp_file_state(state: u64) -> u64 {
-    let mut value = state;
-    value ^= value << 13;
-    value ^= value >> 7;
-    value ^= value << 17;
-    value
-}
-
-fn resolve_file_parent_and_child(parent: Option<&str>, child: &str) -> String {
-    let child = crate::guest_filesystem::normalize_guest_file_path(child);
-    let Some(parent) = parent else {
-        return child;
-    };
-    let parent = if parent.is_empty() { "/" } else { parent };
-
-    if child.is_empty() || child == "/" {
-        return parent.to_owned();
-    }
-    if child.starts_with('/') {
-        if parent == "/" {
-            return child;
-        }
-        return format!("{parent}{child}");
-    }
-    if parent == "/" {
-        return format!("/{child}");
-    }
-
-    format!("{parent}/{child}")
-}
-
-fn file_parent_path(path: &str) -> Option<&str> {
-    let prefix_length = usize::from(path.starts_with('/'));
-    let index = path.rfind('/')?;
-    if index < prefix_length {
-        return (prefix_length > 0 && path.len() > prefix_length).then_some(&path[..prefix_length]);
-    }
-
-    Some(&path[..index])
-}
-
-fn file_name(path: &str) -> &str {
-    let prefix_length = usize::from(path.starts_with('/'));
-    match path.rfind('/') {
-        Some(index) if index >= prefix_length => &path[index + 1..],
-        _ => &path[prefix_length..],
-    }
-}
-
 pub(crate) fn file_path_from_value(program: &dyn FrameworkVm, value: &DexValue) -> Option<String> {
     match value {
-        DexValue::Reference(reference) => file_reference_path(reference).map(ToOwned::to_owned),
         DexValue::Object(_) => {
             let DexValue::String(path) =
                 program.read_stored_instance_field(value, &file_path_field())?
@@ -878,12 +443,9 @@ pub(crate) fn file_path_from_value(program: &dyn FrameworkVm, value: &DexValue) 
         | DexValue::Int(_)
         | DexValue::Long(_)
         | DexValue::Float(_)
+        | DexValue::Reference(_)
         | DexValue::String(_) => None,
     }
-}
-
-fn file_reference_path(reference: &str) -> Option<&str> {
-    reference.strip_prefix("Ljava/io/File;:")
 }
 
 fn stat_fs_field(name: &str) -> DexFieldId {
@@ -926,162 +488,4 @@ fn throwable_detail_message_field() -> DexFieldId {
     }
 }
 
-impl dyn FrameworkVm + '_ {
-    // cite: libcore File.java#length
-    pub(crate) fn file_length(&self, invocation: &DexInvocation) -> Option<i64> {
-        let arg = invocation.arguments.first()?;
-        if let Some(guest_path) = file_path_from_value(self, arg) {
-            if let Some(bytes) = self.read_virtual_guest_file(&guest_path) {
-                return Some(bytes.len() as i64);
-            }
-        }
-        let path = self.resolved_guest_file(arg, ExternalStorageAccess::Read);
-        let value = path
-            .and_then(|path| path.metadata().ok())
-            .filter(|metadata| metadata.kind != MetadataKind::Symlink)
-            .map(|metadata| metadata.len)
-            .unwrap_or(0);
-        Some(value as i64)
-    }
-
-    // cite: libcore File.java#delete
-    pub(crate) fn file_delete(&self, invocation: &DexInvocation) -> Option<i32> {
-        let Some(path) =
-            self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        if path.is_mutation_protected() {
-            return Some(0);
-        }
-        Some(i32::from(path.remove().is_ok()))
-    }
-
-    // cite: libcore File.java#isFile
-    pub(crate) fn file_is_file(&self, invocation: &DexInvocation) -> Option<i32> {
-        let arg = invocation.arguments.first()?;
-        if let Some(guest_path) = file_path_from_value(self, arg) {
-            if self.read_virtual_guest_file(&guest_path).is_some() {
-                return Some(1);
-            }
-        }
-        let path = self.resolved_guest_file(arg, ExternalStorageAccess::Read);
-        Some(i32::from(
-            path.and_then(|path| path.metadata().ok())
-                .is_some_and(|metadata| metadata.kind == MetadataKind::File),
-        ))
-    }
-
-    // cite: libcore File.java#getPath
-    pub(crate) fn file_get_path(&self, invocation: &DexInvocation) -> Option<String> {
-        file_path_from_value(self, invocation.arguments.first()?)
-    }
-
-    // cite: libcore File.java#mkdir
-    pub(crate) fn file_mkdir(&self, invocation: &DexInvocation) -> Option<i32> {
-        let Some(path) =
-            self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        Some(i32::from(path.mkdir().is_ok()))
-    }
-
-    // cite: libcore File.java#createTempFile
-    pub(crate) fn file_create_temp_file(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<std::result::Result<DexValue, (&'static str, String)>> {
-        if invocation.arguments.len() != 3 {
-            return None;
-        }
-        let prefix = self.string_text(&invocation.arguments[0])?;
-        if prefix.encode_utf16().count() < 3 {
-            return Some(Err((
-                "Ljava/lang/IllegalArgumentException;",
-                "prefix must be at least 3 characters".to_owned(),
-            )));
-        }
-        let suffix = match &invocation.arguments[1] {
-            DexValue::Null | DexValue::Int(0) => ".tmp".to_owned(),
-            value => self.string_text(value)?,
-        };
-        let directory = file_path_from_value(self, &invocation.arguments[2])?;
-        let mut state = temp_file_seed();
-        for _ in 0..TEMP_FILE_ATTEMPTS {
-            state = next_temp_file_state(state);
-            let candidate = DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/io/File;:{}",
-                resolve_file_parent_and_child(
-                    Some(&directory),
-                    &format!("{prefix}{}{suffix}", state as u32 as i32)
-                )
-            )));
-            let Some(path) = self.resolved_guest_file(&candidate, ExternalStorageAccess::Write)
-            else {
-                return Some(Err((
-                    "Ljava/io/IOException;",
-                    "Permission denied".to_owned(),
-                )));
-            };
-            match path.create_new() {
-                Ok(_) => return Some(Ok(candidate)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => {
-                    return Some(Err((
-                        "Ljava/io/IOException;",
-                        guest_io_error_detail(&error),
-                    )))
-                }
-            }
-        }
-        Some(Err((
-            "Ljava/io/IOException;",
-            "Unable to create temporary file".to_owned(),
-        )))
-    }
-
-    // cite: libcore File.java#createNewFile
-    pub(crate) fn file_create_new_file(&self, invocation: &DexInvocation) -> Option<i32> {
-        let Some(path) =
-            self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        Some(i32::from(path.create_new().is_ok()))
-    }
-
-    // cite: libcore File.java#renameTo
-    pub(crate) fn file_rename_to(&self, invocation: &DexInvocation) -> Option<i32> {
-        let Some(from) =
-            self.resolved_guest_file(invocation.arguments.first()?, ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        let Some(to) =
-            self.resolved_guest_file(invocation.arguments.get(1)?, ExternalStorageAccess::Write)
-        else {
-            return Some(0);
-        };
-        if from.mount() != to.mount() || from.is_mutation_protected() || to.is_mutation_protected()
-        {
-            return Some(0);
-        }
-        Some(i32::from(from.rename_to(&to).is_ok()))
-    }
-
-    // cite: libcore File.java#canRead, canWrite
-    // cite: libcore UnixFileSystem.java#checkAccess
-    pub(crate) fn file_can_access(&self, invocation: &DexInvocation, write: bool) -> Option<i32> {
-        let access = if write {
-            ExternalStorageAccess::Write
-        } else {
-            ExternalStorageAccess::Read
-        };
-        let path = self.resolved_guest_file(invocation.arguments.first()?, access);
-        let allowed = path
-            .and_then(|path| path.can_access(write).ok())
-            .unwrap_or(false);
-        Some(i32::from(allowed))
-    }
-}
+impl dyn FrameworkVm + '_ {}

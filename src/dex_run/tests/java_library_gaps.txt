@@ -26,6 +26,8 @@ Ljava/nio/channels/FileChannel; tryLock()Ljava/nio/channels/FileLock;
 Ljava/nio/channels/ReadableByteChannel; close()V
 Ljava/nio/channels/WritableByteChannel; close()V
 Ljava/nio/channels/WritableByteChannel; write(Ljava/nio/ByteBuffer;)I
+Ljava/nio/file/FileSystem; getPath(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;
+Ljava/nio/file/FileSystems; getDefault()Ljava/nio/file/FileSystem;
 Ljava/nio/file/Files; isDirectory(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z
 Ljava/nio/file/Files; isRegularFile(Ljava/nio/file/Path;[Ljava/nio/file/LinkOption;)Z
 Ljava/nio/file/Files; isWritable(Ljava/nio/file/Path;)Z

@@ -1,7 +1,9 @@
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 
+use crate::capability_fs::MetadataKind;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
+use crate::external_storage::ExternalStorageAccess;
 use crate::framework::java::io::streams::{bytes_in_range, store_bytes};
 use crate::framework::java::net::errors;
 use crate::framework::java_calls::export;
@@ -17,6 +19,8 @@ const FILE_DESCRIPTOR: &str = "Ljava/io/FileDescriptor;";
 const IO_EXCEPTION: &str = "Ljava/io/IOException;";
 
 const WRITE_ONLY_OR_BOTH: i32 = 3;
+const NO_SUCH_FILE: i32 = 2;
+const PERMISSION_DENIED: i32 = 13;
 const BAD_FILE_DESCRIPTOR: i32 = 9;
 const NO_SPACE_LEFT: i32 = 28;
 const INVALID_ARGUMENT: i32 = 22;
@@ -67,12 +71,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         }],
         &[],
     ),
-    // cite: libcore Os.java#lseek, fstat, ftruncate, strerror
+    // cite: libcore Os.java#access, fstat, ftruncate, lseek, remove, rename, stat, strerror
     plain_class(
         OS,
         ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
         &[],
         methods![
+            "access" "(Ljava/lang/String;I)Z" => access,
+            "remove" "(Ljava/lang/String;)V" => remove,
+            "rename" "(Ljava/lang/String;Ljava/lang/String;)V" => rename,
+            "stat" "(Ljava/lang/String;)Landroid/system/StructStat;" => status_of_path,
             "lseek" "(Ljava/io/FileDescriptor;JI)J" => seek,
             "fstat" "(Ljava/io/FileDescriptor;)Landroid/system/StructStat;" => status,
             "ftruncate" "(Ljava/io/FileDescriptor;J)V" => truncate,
@@ -88,11 +96,15 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             on_file(call, 0, "fdatasync", |file| file.sync().map(|()| DexExecutionResult::Void))
         }],
     ),
-    // cite: libcore OsConstants.java#O_RDONLY, O_RDWR, O_CREAT, SEEK_SET, SEEK_CUR, errnoName
+    // cite: libcore OsConstants.java#F_OK, R_OK, W_OK, X_OK, O_RDONLY, O_RDWR, O_CREAT, SEEK_SET, SEEK_CUR, errnoName
     plain_class(
         "Landroid/system/OsConstants;",
         ACC_PUBLIC | ACC_FINAL,
         &[
+            StaticFieldSpec::int("F_OK", 0),
+            StaticFieldSpec::int("X_OK", 1),
+            StaticFieldSpec::int("W_OK", 2),
+            StaticFieldSpec::int("R_OK", 4),
             StaticFieldSpec::int("O_RDONLY", 0),
             StaticFieldSpec::int("O_RDWR", 2),
             StaticFieldSpec::int("O_CREAT", 64),
@@ -121,6 +133,8 @@ fn error_text(
         return Ok(None);
     };
     let known = match *number {
+        NO_SUCH_FILE => ("ENOENT", "No such file or directory"),
+        PERMISSION_DENIED => ("EACCES", "Permission denied"),
         BAD_FILE_DESCRIPTOR => ("EBADF", "Bad file descriptor"),
         NO_SPACE_LEFT => ("ENOSPC", "No space left on device"),
         INVALID_ARGUMENT => ("EINVAL", "Invalid argument"),
@@ -152,6 +166,10 @@ fn on_file(
             _ => IO_ERROR,
         },
     };
+    errno_exception(call, function, number)
+}
+
+fn errno_exception(call: &FrameworkCall<'_>, function: &str, number: i32) -> HandlerResult {
     let exception = call.vm().new_java_object(
         "Landroid/system/ErrnoException;",
         &["Ljava/lang/String;", "I"],
@@ -159,6 +177,77 @@ fn on_file(
         call.depth(),
     )?;
     Ok(Some(DexExecutionResult::Throw(exception)))
+}
+
+fn visible_size(call: &FrameworkCall<'_>, path: &str) -> Option<u64> {
+    if let Some(bytes) = call.vm().read_virtual_guest_file(path) {
+        return Some(bytes.len() as u64);
+    }
+    call.vm()
+        .resolved_guest_path(path, ExternalStorageAccess::Read)
+        .and_then(|path| path.metadata().ok())
+        .filter(|metadata| metadata.kind != MetadataKind::Symlink)
+        .map(|metadata| metadata.len)
+}
+
+fn access(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    const EXECUTE: i32 = 1;
+    const WRITE: i32 = 2;
+    let Some([_, path, DexValue::Int(mode)]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(path) = text_of(call, path) else {
+        return Ok(None);
+    };
+    let writes = mode & WRITE != 0;
+    let kind = if writes {
+        ExternalStorageAccess::Write
+    } else {
+        ExternalStorageAccess::Read
+    };
+    let resolved = call.vm().resolved_guest_path(&path, kind);
+    let allowed = match *mode {
+        0 => visible_size(call, &path).is_some(),
+        EXECUTE => resolved
+            .and_then(|path| path.metadata().ok())
+            .is_some_and(|metadata| metadata.kind == MetadataKind::Directory),
+        _ => resolved.is_some_and(|path| path.can_access(writes).unwrap_or(false)),
+    };
+    if allowed {
+        return Ok(Some(DexExecutionResult::Int(1)));
+    }
+    errno_exception(call, "access", PERMISSION_DENIED)
+}
+
+fn remove(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(path) = call.arg(1).and_then(|path| text_of(call, path)) else {
+        return Ok(None);
+    };
+    if call.vm().delete_guest_file(&path) {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    errno_exception(call, "remove", PERMISSION_DENIED)
+}
+
+fn rename(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let path = |index| call.arg(index).and_then(|path| text_of(call, path));
+    let (Some(from), Some(to)) = (path(1), path(2)) else {
+        return Ok(None);
+    };
+    if call.vm().rename_guest_file(&from, &to) {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    errno_exception(call, "rename", PERMISSION_DENIED)
+}
+
+fn status_of_path(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some(path) = call.arg(1).and_then(|path| text_of(call, path)) else {
+        return Ok(None);
+    };
+    match visible_size(call, &path) {
+        Some(size) => new_status(call, size as i64),
+        None => errno_exception(call, "stat", NO_SUCH_FILE),
+    }
 }
 
 fn open(call: &mut FrameworkCall<'_>) -> HandlerResult {
@@ -270,8 +359,6 @@ fn truncate(call: &mut FrameworkCall<'_>) -> HandlerResult {
 }
 
 fn status(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    const REGULAR_FILE: i32 = 0o100_600;
-    const BLOCK: i64 = 4096;
     let size = on_file(call, 1, "fstat", |file| {
         let length = file.length()?;
         Ok(DexExecutionResult::Value(DexValue::Long(length as i64)))
@@ -279,6 +366,13 @@ fn status(call: &mut FrameworkCall<'_>) -> HandlerResult {
     let Some(DexExecutionResult::Value(DexValue::Long(size))) = size else {
         return Ok(size);
     };
+    new_status(call, size)
+}
+
+// cite: libcore StructStat.java#StructStat
+fn new_status(call: &FrameworkCall<'_>, size: i64) -> HandlerResult {
+    const REGULAR_FILE: i32 = 0o100_600;
+    const BLOCK: i64 = 4096;
     let (int, long) = (DexValue::Int, DexValue::Long);
     let result = call.vm().new_java_object(
         "Landroid/system/StructStat;",

@@ -8,6 +8,7 @@ use crate::external_storage::{
     ExternalStoragePolicy, ExternalStorageRuntimeAccess, READ_EXTERNAL_STORAGE,
     WRITE_EXTERNAL_STORAGE,
 };
+use crate::framework::java::io::impls::file_path_from_value;
 
 #[test]
 fn libcore_file_parent_child_constructor_appends_an_absolute_child() {
@@ -30,11 +31,8 @@ fn libcore_file_parent_child_constructor_appends_an_absolute_child() {
             parameters: Vec::new(),
         },
     };
-    let file = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/io/File;"),
-    });
-    let parent = file_value("/data/user/0/com.example/cache");
+    let file = program.allocate_object_descriptor("Ljava/io/File;");
+    let parent = file_value(&program, "/data/user/0/com.example/cache");
     let path_field = DexFieldId {
         class_descriptor: "Ljava/io/File;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -59,10 +57,11 @@ fn libcore_file_parent_child_constructor_appends_an_absolute_child() {
         )))
     );
     assert_eq!(
-        program.invoke_method(&get_parent_file, Some(&test_invocation(vec![file]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&get_parent_file, Some(&test_invocation(vec![file])))
+        ),
+        "/data/user/0/com.example/cache"
     );
 }
 
@@ -88,10 +87,7 @@ fn libcore_file_single_string_constructor_normalizes_pathname() {
             parameters: Vec::new(),
         },
     };
-    let file = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/io/File;"),
-    });
+    let file = program.allocate_object_descriptor("Ljava/io/File;");
     let path_field = DexFieldId {
         class_descriptor: "Ljava/io/File;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -138,8 +134,8 @@ fn libcore_file_is_hidden_checks_leading_dot_in_name() {
             parameters: Vec::new(),
         },
     };
-    let hidden = file_value("/storage/emulated/0/.nomedia");
-    let visible = file_value("/storage/emulated/0/Download");
+    let hidden = file_value(&program, "/storage/emulated/0/.nomedia");
+    let visible = file_value(&program, "/storage/emulated/0/Download");
 
     assert_eq!(
         program.invoke_method(&is_hidden, Some(&test_invocation(vec![hidden]))),
@@ -163,11 +159,8 @@ fn libcore_file_get_name_returns_last_path_component() {
             parameters: Vec::new(),
         },
     };
-    let reference = file_value("/data/user/0/com.example/files");
-    let object = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/io/File;"),
-    });
+    let reference = file_value(&program, "/data/user/0/com.example/files");
+    let object = program.allocate_object_descriptor("Ljava/io/File;");
     let path_field = DexFieldId {
         class_descriptor: "Ljava/io/File;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -205,21 +198,23 @@ fn libcore_file_get_absolute_file_uses_android_root_for_relative_paths() {
             parameters: Vec::new(),
         },
     };
-    let absolute = file_value("/data/user/0/com.example/files");
-    let relative = file_value("relative.db");
+    let absolute = file_value(&program, "/data/user/0/com.example/files");
+    let relative = file_value(&program, "relative.db");
 
     assert_eq!(
-        program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![absolute]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/files")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![absolute])))
+        ),
+        "/data/user/0/com.example/files"
     );
 
     assert_eq!(
-        program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![relative]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/relative.db")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&get_absolute_file, Some(&test_invocation(vec![relative])))
+        ),
+        "/relative.db"
     );
 }
 
@@ -235,7 +230,7 @@ fn libcore_file_get_absolute_path_never_exposes_the_host_working_directory() {
             parameters: Vec::new(),
         },
     };
-    let relative = file_value("relative.db");
+    let relative = file_value(&program, "relative.db");
 
     assert_eq!(
         program.invoke_method(&get_absolute_path, Some(&test_invocation(vec![relative]))),
@@ -260,23 +255,28 @@ fn libcore_file_get_canonical_file_returns_only_a_guest_path() {
             parameters: Vec::new(),
         },
     };
-    let file = file_value("/data/user/0/com.example/files/../cache");
-    let missing_file = file_value("/data/user/0/com.example/files/../cache/missing.db");
+    let file = file_value(&program, "/data/user/0/com.example/files/../cache");
+    let missing_file = file_value(
+        &program,
+        "/data/user/0/com.example/files/../cache/missing.db",
+    );
 
     assert_eq!(
-        program.invoke_method(&get_canonical_file, Some(&test_invocation(vec![file]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache")
-        )))
+        file_path(
+            &program,
+            program.invoke_method(&get_canonical_file, Some(&test_invocation(vec![file])))
+        ),
+        "/data/user/0/com.example/cache"
     );
     assert_eq!(
-        program.invoke_method(
-            &get_canonical_file,
-            Some(&test_invocation(vec![missing_file]))
+        file_path(
+            &program,
+            program.invoke_method(
+                &get_canonical_file,
+                Some(&test_invocation(vec![missing_file]))
+            )
         ),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/io/File;:/data/user/0/com.example/cache/missing.db")
-        )))
+        "/data/user/0/com.example/cache/missing.db"
     );
 }
 
@@ -451,7 +451,7 @@ fn libcore_file_mkdirs_creates_only_inside_the_guest_mount() {
         },
     };
     let path = fixture.private.join("files/nested");
-    let file = file_value("/data/user/0/com.example/files/nested");
+    let file = file_value(&program, "/data/user/0/com.example/files/nested");
 
     assert_eq!(
         program.invoke_method(&mkdirs, Some(&test_invocation(vec![file.clone()]))),
@@ -477,24 +477,20 @@ fn libcore_file_create_temp_file_creates_unique_files_in_directory() {
     );
     let host_cache = fixture.private.join("cache");
     fs::create_dir_all(&host_cache).expect("cache directory should exist");
-    let directory = file_value("/data/user/0/com.example/cache");
+    let directory = file_value(&program, "/data/user/0/com.example/cache");
 
     let mut created = Vec::new();
     for suffix in [DexValue::Null, DexValue::String(std::rc::Rc::from(".jar"))] {
-        let Some(DexExecutionResult::Value(DexValue::Reference(reference))) = program
-            .invoke_method(
-                &create_temp_file,
-                Some(&test_invocation(vec![
-                    DexValue::String(std::rc::Rc::from("repo")),
-                    suffix.clone(),
-                    directory.clone(),
-                ])),
-            )
-        else {
-            panic!("createTempFile should return a File");
-        };
-        let path = reference
-            .strip_prefix("Ljava/io/File;:/data/user/0/com.example/cache/repo")
+        let created_file = program.invoke_method(
+            &create_temp_file,
+            Some(&test_invocation(vec![
+                DexValue::String(std::rc::Rc::from("repo")),
+                suffix.clone(),
+                directory.clone(),
+            ])),
+        );
+        let path = file_path(&program, created_file)
+            .strip_prefix("/data/user/0/com.example/cache/repo")
             .expect("temp file lives in the requested directory with the prefix")
             .to_owned();
         let expected_suffix = if suffix == DexValue::Null {
@@ -539,7 +535,10 @@ fn libcore_file_exists_reports_guest_filesystem_presence() {
         },
     };
     let path = fixture.private.join("files/preferences.preferences_pb");
-    let file = file_value("/data/user/0/com.example/files/preferences.preferences_pb");
+    let file = file_value(
+        &program,
+        "/data/user/0/com.example/files/preferences.preferences_pb",
+    );
 
     assert_eq!(
         program.invoke_method(&exists, Some(&test_invocation(vec![file.clone()]))),
@@ -577,8 +576,8 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
         "V",
         &["Ljava/io/File;"],
     );
-    let readable_file = file_value("/storage/emulated/0/Documents/readable.txt");
-    let writable_file = file_value("/storage/emulated/0/Documents/writable.txt");
+    const READABLE: &str = "/storage/emulated/0/Documents/readable.txt";
+    const WRITABLE: &str = "/storage/emulated/0/Documents/writable.txt";
 
     let read_policy = ExternalStoragePolicy::new(
         28,
@@ -593,7 +592,10 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
     );
     let read_program = fixture.program_with_external_storage_policy(read_policy);
     assert_eq!(
-        read_program.invoke_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
+        read_program.invoke_method(
+            &exists,
+            Some(&test_invocation(vec![file_value(&read_program, READABLE)])),
+        ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
@@ -601,7 +603,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
             &input,
             Some(&test_invocation(vec![
                 object_value(301, "Ljava/io/FileInputStream;"),
-                readable_file.clone(),
+                file_value(&read_program, READABLE),
             ])),
         ),
         Some(DexExecutionResult::Void)
@@ -611,7 +613,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
             &output,
             Some(&test_invocation(vec![
                 object_value(302, "Ljava/io/FileOutputStream;"),
-                writable_file.clone(),
+                file_value(&read_program, WRITABLE),
             ])),
         ),
         Some(DexExecutionResult::Throw(_))
@@ -631,7 +633,10 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
     );
     let write_program = fixture.program_with_external_storage_policy(write_policy);
     assert_eq!(
-        write_program.invoke_method(&exists, Some(&test_invocation(vec![readable_file.clone()])),),
+        write_program.invoke_method(
+            &exists,
+            Some(&test_invocation(vec![file_value(&write_program, READABLE)])),
+        ),
         Some(DexExecutionResult::Int(0))
     );
     assert!(matches!(
@@ -639,7 +644,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
             &input,
             Some(&test_invocation(vec![
                 object_value(303, "Ljava/io/FileInputStream;"),
-                readable_file,
+                file_value(&write_program, READABLE),
             ])),
         ),
         Some(DexExecutionResult::Throw(_))
@@ -649,7 +654,7 @@ fn aosp_legacy_external_storage_read_and_write_grants_remain_independent_in_java
             &output,
             Some(&test_invocation(vec![
                 object_value(304, "Ljava/io/FileOutputStream;"),
-                writable_file,
+                file_value(&write_program, WRITABLE),
             ])),
         ),
         Some(DexExecutionResult::Void)
@@ -670,7 +675,7 @@ fn unix_filesystem_check_access_uses_read_and_write_modes() {
     fs::create_dir_all(fixture.private.join("files")).expect("guest files directory should exist");
     let host_path = fixture.private.join("files/mode.txt");
     fs::write(&host_path, b"mode").expect("guest file should exist");
-    let file = file_value("/data/user/0/com.example/files/mode.txt");
+    let file = file_value(&program, "/data/user/0/com.example/files/mode.txt");
     let program = fixture.program();
     let can_read = java_io_method("Ljava/io/File;", "canRead", "Z", &[]);
     let can_write = java_io_method("Ljava/io/File;", "canWrite", "Z", &[]);
@@ -746,7 +751,7 @@ fn libcore_file_output_stream_opens_a_guest_file_and_stores_its_guest_path() {
         id: 2,
         class_descriptor: std::rc::Rc::from("Ljava/io/FileOutputStream;"),
     });
-    let file = file_value(guest_path);
+    let file = file_value(&program, guest_path);
     let path_field = DexFieldId {
         class_descriptor: "Ljava/io/FileOutputStream;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -807,7 +812,7 @@ fn libcore_file_input_stream_opens_a_guest_file_and_stores_its_guest_path() {
         class_descriptor: std::rc::Rc::from("Ljava/io/FileInputStream;"),
     });
     let guest_path = "/data/user/0/com.example/files/preferences.preferences_pb";
-    let file = file_value(guest_path);
+    let file = file_value(&program, guest_path);
     let path_field = DexFieldId {
         class_descriptor: "Ljava/io/FileInputStream;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -846,7 +851,7 @@ fn libcore_file_input_stream_throws_for_a_missing_guest_file() {
         id: 43,
         class_descriptor: std::rc::Rc::from("Ljava/io/FileInputStream;"),
     });
-    let file = file_value(guest_path);
+    let file = file_value(&program, guest_path);
     let message_field = DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
         type_descriptor: "Ljava/lang/String;".to_owned(),
@@ -883,15 +888,17 @@ fn libcore_file_list_files_returns_guest_paths_instead_of_host_paths() {
     let Some(DexExecutionResult::Value(array)) = program.invoke_method(
         &list_files,
         Some(&test_invocation(vec![file_value(
+            &program,
             "/data/user/0/com.example/files",
         )])),
     ) else {
         panic!("listFiles should return a guest array");
     };
 
+    let entry = program.fw().read_array_value(&array, 0);
     assert_eq!(
-        program.fw().read_array_value(&array, 0),
-        Some(file_value("/data/user/0/com.example/files/entry.txt"))
+        file_path(&program, entry.map(DexExecutionResult::Value)),
+        "/data/user/0/com.example/files/entry.txt"
     );
 }
 
@@ -908,8 +915,14 @@ fn environment_sdcard_alias_and_primary_path_share_a_rename_mount() {
         program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
-                file_value("/sdcard/Android/data/com.example/files/source.txt"),
-                file_value("/storage/emulated/0/Android/data/com.example/files/destination.txt",),
+                file_value(
+                    &program,
+                    "/sdcard/Android/data/com.example/files/source.txt"
+                ),
+                file_value(
+                    &program,
+                    "/storage/emulated/0/Android/data/com.example/files/destination.txt",
+                ),
             ])),
         ),
         Some(DexExecutionResult::Int(1))
@@ -942,7 +955,10 @@ fn libcore_file_dot_components_preserve_os_resolution_failures() {
         "/data/user/0/com.example/files/regular/../victim.txt",
     ] {
         assert_eq!(
-            program.invoke_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
+            program.invoke_method(
+                &delete,
+                Some(&test_invocation(vec![file_value(&program, path)])),
+            ),
             Some(DexExecutionResult::Int(0))
         );
         assert!(matches!(
@@ -950,7 +966,7 @@ fn libcore_file_dot_components_preserve_os_resolution_failures() {
                 &output,
                 Some(&test_invocation(vec![
                     object_value(200, "Ljava/io/FileOutputStream;"),
-                    file_value(path),
+                    file_value(&program, path),
                 ])),
             ),
             Some(DexExecutionResult::Throw(_))
@@ -973,7 +989,10 @@ fn guest_mount_roots_cannot_be_deleted_or_renamed() {
         "/sdcard",
     ] {
         assert_eq!(
-            program.invoke_method(&delete, Some(&test_invocation(vec![file_value(path)])),),
+            program.invoke_method(
+                &delete,
+                Some(&test_invocation(vec![file_value(&program, path)])),
+            ),
             Some(DexExecutionResult::Int(0))
         );
     }
@@ -981,8 +1000,8 @@ fn guest_mount_roots_cannot_be_deleted_or_renamed() {
         program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
-                file_value("/data/user/0/com.example"),
-                file_value("/storage/emulated/0/moved-private"),
+                file_value(&program, "/data/user/0/com.example"),
+                file_value(&program, "/storage/emulated/0/moved-private"),
             ])),
         ),
         Some(DexExecutionResult::Int(0))
@@ -1013,8 +1032,8 @@ fn android_external_privacy_ancestor_cannot_be_renamed() {
         program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
-                file_value("/storage/emulated/0/Android"),
-                file_value("/storage/emulated/0/moved"),
+                file_value(&program, "/storage/emulated/0/Android"),
+                file_value(&program, "/storage/emulated/0/moved"),
             ])),
         ),
         Some(DexExecutionResult::Int(0))
@@ -1023,6 +1042,7 @@ fn android_external_privacy_ancestor_cannot_be_renamed() {
         program.invoke_method(
             &exists,
             Some(&test_invocation(vec![file_value(
+                &program,
                 "/storage/emulated/0/moved/data/com.other/files/secret.txt",
             )])),
         ),
@@ -1046,9 +1066,9 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
     let source = fixture.private.join("files/source.txt");
     fs::write(&source, b"source").expect("rename source should exist");
     let program = fixture.program();
-    let direct_host = file_value(&secret.to_string_lossy());
-    let escaped = file_value("/data/user/0/com.example/files/escape/secret.txt");
-    let other_app = file_value("/data/user/0/com.other/files/secret.txt");
+    let direct_host = file_value(&program, &secret.to_string_lossy());
+    let escaped = file_value(&program, "/data/user/0/com.example/files/escape/secret.txt");
+    let other_app = file_value(&program, "/data/user/0/com.other/files/secret.txt");
 
     let exists = java_io_method("Ljava/io/File;", "exists", "Z", &[]);
     let length = java_io_method("Ljava/io/File;", "length", "J", &[]);
@@ -1092,6 +1112,7 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
         program.invoke_method(
             &list_files,
             Some(&test_invocation(vec![file_value(
+                &program,
                 &outside.to_string_lossy()
             )])),
         ),
@@ -1122,8 +1143,8 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
         program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
-                file_value("/data/user/0/com.example/files/source.txt"),
-                file_value("/data/user/0/com.example/files/escape/moved.txt"),
+                file_value(&program, "/data/user/0/com.example/files/source.txt"),
+                file_value(&program, "/data/user/0/com.example/files/escape/moved.txt"),
             ])),
         ),
         Some(DexExecutionResult::Int(0))
@@ -1132,8 +1153,8 @@ fn guest_filesystem_boundary_blocks_host_and_symlink_entrypoints() {
         program.invoke_method(
             &rename,
             Some(&test_invocation(vec![
-                file_value("/data/user/0/com.example/files/source.txt"),
-                file_value("/storage/emulated/0/moved.txt"),
+                file_value(&program, "/data/user/0/com.example/files/source.txt"),
+                file_value(&program, "/storage/emulated/0/moved.txt"),
             ])),
         ),
         Some(DexExecutionResult::Int(0))
@@ -1168,8 +1189,15 @@ fn java_io_method(
     }
 }
 
-fn file_value(path: &str) -> DexValue {
-    DexValue::Reference(std::rc::Rc::from(format!("Ljava/io/File;:{path}")))
+fn file_value(program: &DexProgram, path: &str) -> DexValue {
+    program.fw().new_file(path)
+}
+
+pub(super) fn file_path(program: &DexProgram, outcome: Option<DexExecutionResult>) -> String {
+    let Some(DexExecutionResult::Value(file)) = outcome else {
+        panic!("not a file: {outcome:?}");
+    };
+    file_path_from_value(program.fw(), &file).expect("a java.io.File")
 }
 
 fn object_value(id: u64, class_descriptor: &str) -> DexValue {
@@ -1321,7 +1349,7 @@ fn libcore_file_output_stream_append_flag_keeps_or_truncates_existing_content() 
             &constructor,
             Some(&test_invocation(vec![
                 object_value(id, "Ljava/io/FileOutputStream;"),
-                file_value(&format!("/data/user/0/com.example/files/{name}")),
+                file_value(&program, &format!("/data/user/0/com.example/files/{name}")),
                 DexValue::Int(append),
             ])),
         )
@@ -1372,7 +1400,7 @@ fn libcore_jar_file_with_verify_returns_the_signing_certificate_of_a_signed_entr
             &construct,
             Some(&test_invocation(vec![
                 jar.clone(),
-                file_value("/data/user/0/com.example/files/entry.jar"),
+                file_value(&program, "/data/user/0/com.example/files/entry.jar"),
                 DexValue::Int(1),
             ]))
         ),
@@ -1449,22 +1477,23 @@ fn file_output_stream_opened_by_name_appends_only_when_asked() {
         "java.lang.NullPointerException"
     );
     assert_eq!(
-        call_builtin(
+        call_library(
             &program,
             "Ljava/io/File;",
             "getCanonicalPath()Ljava/lang/String;",
             vec![file_value(
+                &program,
                 "/data/user/0/com.example/files/../files/log.txt"
             )]
         ),
         string_outcome(guest_path)
     );
     assert_eq!(
-        call_builtin(
+        call_library(
             &program,
             "Ljava/io/File;",
             "getCanonicalPath()Ljava/lang/String;",
-            vec![file_value("/system/lib/../fonts")]
+            vec![file_value(&program, "/system/lib/../fonts")]
         ),
         string_outcome("/system/fonts")
     );
@@ -1623,4 +1652,57 @@ fn a_random_access_file_is_read_and_written_in_place() {
         thrown_class(open("absent.bin", "r").1),
         "Ljava/io/FileNotFoundException;"
     );
+}
+
+// cite: libcore File.java#getParent, toURI, compareTo, setLastModified, lastModified, getUsableSpace, canExecute, createTempFile, toPath
+#[test]
+fn a_file_answers_every_question_android_answers() {
+    const FILE: &str = "Ljava/io/File;";
+    const TEXT: &str = "Ljava/lang/String;";
+    let fixture = GuestIoFixture::new("whole_file");
+    let program = fixture.program();
+    let directory = fixture.private.join("files");
+    fs::create_dir_all(&directory).expect("files directory should exist");
+    fs::write(directory.join("a b.txt"), b"text").expect("test file");
+    let file = file_value(&program, "/data/user/0/com.example/files/a b.txt");
+    let ask = |name: &str, result: &str| call(&program, &file, name, &[], result, &[]);
+
+    let parent = "/data/user/0/com.example/files";
+    assert_eq!(ask("getParent", TEXT), string_value(parent));
+    let uri = ask("toURI", "Ljava/net/URI;");
+    assert_eq!(
+        call(&program, &uri, "toString", &[], TEXT, &[]),
+        string_value("file:/data/user/0/com.example/files/a%20b.txt")
+    );
+    let again = construct(&program, FILE, &["Ljava/net/URI;"], &[uri]);
+    assert_eq!(
+        call(&program, &file, "compareTo", &[FILE], "I", &[again]),
+        DexValue::Int(0)
+    );
+    let time = [DexValue::Long(1_700_000_000_000)];
+    assert_eq!(
+        call(&program, &file, "setLastModified", &["J"], "Z", &time),
+        DexValue::Int(1)
+    );
+    assert_eq!(ask("lastModified", "J"), time[0]);
+    assert_eq!(ask("canExecute", "Z"), DexValue::Int(0));
+    assert!(matches!(ask("getUsableSpace", "J"), DexValue::Long(1..)));
+    assert_eq!(
+        ask("toPath", "Ljava/nio/file/Path;"),
+        DexValue::Reference("Ljava/nio/file/Path;:/data/user/0/com.example/files/a b.txt".into())
+    );
+    let names = [string_value("new"), DexValue::Null];
+    let made = call_static(
+        &program,
+        FILE,
+        "createTempFile",
+        &[TEXT, TEXT],
+        FILE,
+        &names,
+    );
+    let made = file_path(&program, Some(DexExecutionResult::Value(made)));
+    let made = made
+        .strip_prefix("/data/user/0/com.example/cache/")
+        .expect("the app's cache folder");
+    assert!(fixture.private.join("cache").join(made).is_file());
 }
