@@ -39,6 +39,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: char_buffer_slice,
         },
         MethodSpec {
+            name: "duplicate",
+            proto: "()Ljava/nio/CharBuffer;",
+            handler: char_buffer_duplicate,
+        },
+        MethodSpec {
             name: "get",
             proto: "()C",
             handler: char_buffer_get,
@@ -242,14 +247,15 @@ fn char_buffer_allocate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some([DexValue::Int(capacity)]) = call.args() else {
         return Ok(None);
     };
-    let Ok(capacity) = usize::try_from(*capacity) else {
+    let Some(array) = call.vm().allocate_array("[C".to_owned(), *capacity) else {
         return Ok(Some(throw_class(
             call,
             "Ljava/lang/IllegalArgumentException;",
         )));
     };
-    let mut buffer = NioBuffer::allocate(NioBufferKind::Char, capacity, false);
+    let mut buffer = NioBuffer::allocate(NioBufferKind::Char, *capacity as usize, false);
     buffer.little_endian = true;
+    buffer.array_backing = Some(NioArrayBacking { array, offset: 0 });
     let object = alloc_char_buffer(call, buffer);
     Ok(Some(DexExecutionResult::Value(object)))
 }
@@ -335,6 +341,20 @@ fn char_buffer_slice(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     };
     let object = alloc_char_buffer(call, slice);
     Ok(Some(DexExecutionResult::Value(object)))
+}
+
+// cite: libcore CharBuffer.java#duplicate
+fn char_buffer_duplicate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(receiver);
+    let Some(copy) = call.nio().buffers.get(&key).cloned() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(alloc_char_buffer(
+        call, copy,
+    ))))
 }
 
 fn char_buffer_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

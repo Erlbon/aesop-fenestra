@@ -3251,7 +3251,7 @@ fn thread_state(program: &DexProgram, thread: &DexValue) -> String {
         vec![thread.clone()],
     ) {
         Some(DexExecutionResult::Value(DexValue::Reference(state))) => state
-            .strip_prefix("Ljava/lang/Thread$State;:")
+            .strip_prefix("Ljava/lang/Thread$State;.")
             .expect("a Thread.State constant")
             .to_owned(),
         other => panic!("getState returned {other:?}"),

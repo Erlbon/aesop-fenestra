@@ -234,6 +234,53 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",
                 handler: matcher_replace_all,
             },
+            // cite: libcore Matcher.java#reset, groupCount, regionStart, regionEnd, hasTransparentBounds, hasAnchoringBounds
+            MethodSpec {
+                name: "reset",
+                proto: "()Ljava/util/regex/Matcher;",
+                handler: matcher_reset_input,
+            },
+            MethodSpec {
+                name: "groupCount",
+                proto: "()I",
+                handler: matcher_group_count,
+            },
+            MethodSpec {
+                name: "regionStart",
+                proto: "()I",
+                handler: matcher_region_start,
+            },
+            MethodSpec {
+                name: "regionEnd",
+                proto: "()I",
+                handler: matcher_region_end,
+            },
+            MethodSpec {
+                name: "hasTransparentBounds",
+                proto: "()Z",
+                handler: matcher_has_transparent_bounds,
+            },
+            MethodSpec {
+                name: "hasAnchoringBounds",
+                proto: "()Z",
+                handler: matcher_has_anchoring_bounds,
+            },
+            // cite: libcore Matcher.java#group(String), start(String), end(String)
+            MethodSpec {
+                name: "group",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: matcher_group,
+            },
+            MethodSpec {
+                name: "start",
+                proto: "(Ljava/lang/String;)I",
+                handler: matcher_start,
+            },
+            MethodSpec {
+                name: "end",
+                proto: "(Ljava/lang/String;)I",
+                handler: matcher_end,
+            },
         ],
     },
 ];
@@ -684,6 +731,50 @@ fn matcher_reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     }))
 }
 
+fn matcher_reset_input(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(change_matcher(call, |state| {
+        state.region = (0, state.input.len());
+        state.restart();
+    }))
+}
+
+fn matcher_group_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let pattern = with_matcher(call, |state| Rc::clone(&state.pattern));
+    Ok(pattern
+        .and_then(|pattern| cached_regex(&pattern))
+        .map(|regex| DexExecutionResult::Int(regex.captures_len() as i32 - 1)))
+}
+
+fn matcher_region_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let start = with_matcher(call, |state| {
+        utf16_units_before_byte(&state.input, state.region.0)
+    });
+    Ok(start.flatten().map(DexExecutionResult::Int))
+}
+
+fn matcher_region_end(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let end = with_matcher(call, |state| {
+        utf16_units_before_byte(&state.input, state.region.1)
+    });
+    Ok(end.flatten().map(DexExecutionResult::Int))
+}
+
+fn matcher_has_transparent_bounds(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(boolean_result(with_matcher(call, |state| {
+        state.transparent_bounds
+    })))
+}
+
+fn matcher_has_anchoring_bounds(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(boolean_result(with_matcher(call, |state| {
+        state.anchoring_bounds
+    })))
+}
+
 // cite: libcore Matcher.java#region
 fn matcher_region(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(&[_, DexValue::Int(start), DexValue::Int(end)]) = call.args() else {
@@ -774,13 +865,34 @@ fn matched_group(
     call: &FrameworkCall<'_>,
     answer: impl FnOnce(&str, Option<RegexMatchRange>) -> DexExecutionResult,
 ) -> Result<Option<DexExecutionResult>> {
+    let Some(state) = with_matcher(call, |state| state.clone()) else {
+        return Ok(None);
+    };
     let group = match call.arg(1) {
         Some(&DexValue::Int(group)) => group,
         None => 0,
+        Some(DexValue::String(name)) => {
+            if state.last_groups.is_empty() {
+                return Ok(Some(no_match(call)));
+            }
+            let Some(regex) = cached_regex(&state.pattern) else {
+                return Ok(None);
+            };
+            match regex
+                .capture_names()
+                .position(|candidate| candidate == Some(&**name))
+            {
+                Some(group) => group as i32,
+                None => {
+                    return Ok(Some(errors::throw(
+                        call,
+                        errors::ILLEGAL_ARGUMENT_EXCEPTION,
+                        &format!("No capturing group in the pattern with the name {name}"),
+                    )))
+                }
+            }
+        }
         Some(_) => return Ok(None),
-    };
-    let Some(state) = with_matcher(call, |state| state.clone()) else {
-        return Ok(None);
     };
     if state.last_groups.is_empty() {
         return Ok(Some(no_match(call)));
@@ -828,13 +940,16 @@ fn matcher_replace_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     let replaced = with_matcher(call, |state| {
+        state.region = (0, state.input.len());
+        state.restart();
         let regex = cached_regex(&state.pattern)?;
         let replacement = regex_replacement(replacement)?;
-        Some(
-            regex
-                .replace_all(&state.input, replacement.as_str())
-                .to_string(),
-        )
+        let replaced = regex
+            .replace_all(&state.input, replacement.as_str())
+            .to_string();
+        state.next_search = None;
+        state.find_next();
+        Some(replaced)
     });
     Ok(replaced
         .flatten()

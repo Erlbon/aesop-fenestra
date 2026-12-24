@@ -777,6 +777,10 @@ fn is_enum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .map(DexExecutionResult::Int))
 }
 
+pub(crate) fn enum_constant_reference(descriptor: &str, name: &str) -> DexValue {
+    DexValue::Reference(Rc::from(format!("{descriptor}.{name}")))
+}
+
 // cite: libcore Class.java#getEnumConstants, getEnumConstantsShared
 // cite: libcore Enum.java#getSharedConstants
 fn get_enum_constants(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -810,7 +814,7 @@ fn get_enum_constants(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
             .map(|names| {
                 let constants = names
                     .iter()
-                    .map(|name| DexValue::Reference(Rc::from(format!("{descriptor}:{name}"))))
+                    .map(|name| enum_constant_reference(&descriptor, name))
                     .collect();
                 DexExecutionResult::Value(
                     call.alloc_filled_array(&format!("[{descriptor}"), constants),

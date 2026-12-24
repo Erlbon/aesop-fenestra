@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::class::enum_constant_reference;
 use crate::framework::java::lang::core_impl::{thread_field, thread_join_key, THREAD_GROUP};
 use crate::framework::java::lang::{core_impl as java_core, primitives_impl as java_primitives};
 use crate::framework::java::net::errors::{throw, ILLEGAL_ARGUMENT_EXCEPTION};
@@ -374,9 +375,10 @@ fn thread_get_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
             Some(false) => "WAITING",
         }
     };
-    Ok(Some(DexExecutionResult::Value(reference(&format!(
-        "Ljava/lang/Thread$State;:{state}"
-    )))))
+    Ok(Some(DexExecutionResult::Value(enum_constant_reference(
+        "Ljava/lang/Thread$State;",
+        state,
+    ))))
 }
 
 // cite: libcore Thread.java#getThreadGroup

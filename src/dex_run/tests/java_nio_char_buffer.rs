@@ -110,6 +110,45 @@ fn char_buffer_wrap_aliases_the_guest_array_in_both_directions() {
     );
 }
 
+// cite: libcore CharBuffer.java#allocate, array, duplicate, slice
+#[test]
+fn allocated_char_buffer_shares_its_array_with_duplicates_and_slices() {
+    let program = DexProgram::new(Vec::new());
+    let class = "Ljava/nio/CharBuffer;";
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, class, signature, arguments)
+    };
+    let buffer = value(ask(
+        "allocate(I)Ljava/nio/CharBuffer;",
+        vec![DexValue::Int(4)],
+    ));
+    let array = value(ask("array()[C", vec![buffer.clone()]));
+    assert_eq!(value(ask("array()[C", vec![buffer.clone()])), array);
+
+    ask(
+        "put(C)Ljava/nio/CharBuffer;",
+        vec![buffer.clone(), DexValue::Int(i32::from(b'a'))],
+    );
+    assert_eq!(array_ints(&program, &array), vec![i32::from(b'a'), 0, 0, 0]);
+
+    let duplicate = value(ask(
+        "duplicate()Ljava/nio/CharBuffer;",
+        vec![buffer.clone()],
+    ));
+    ask(
+        "put(C)Ljava/nio/CharBuffer;",
+        vec![duplicate, DexValue::Int(i32::from(b'b'))],
+    );
+    assert_eq!(array_ints(&program, &array)[1], i32::from(b'b'));
+
+    let slice = value(ask("slice()Ljava/nio/CharBuffer;", vec![buffer]));
+    assert!(program.array_set(&array, 2, DexValue::Int(i32::from(b'z'))));
+    assert_eq!(
+        ask("get(I)C", vec![slice, DexValue::Int(1)]),
+        Some(DexExecutionResult::Int(i32::from(b'z')))
+    );
+}
+
 // cite: libcore CharBuffer.java#allocate, put(String), flip, toString
 #[test]
 fn char_buffer_allocate_put_string_flip_to_string() {

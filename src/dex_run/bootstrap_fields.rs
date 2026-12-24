@@ -335,10 +335,9 @@ pub(in crate::dex_run) fn bootstrap_enum_static_field(
         return None;
     }
 
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
-        "{}.{}",
-        class_descriptor, field.name
-    ))))
+    Some(
+        crate::framework::java::lang::class::enum_constant_reference(class_descriptor, &field.name),
+    )
 }
 
 pub(in crate::dex_run) fn bootstrap_enum_names(

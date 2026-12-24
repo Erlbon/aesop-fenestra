@@ -881,3 +881,45 @@ fn matcher_reads_tokens_from_a_buffer_the_way_scanner_does() {
         "java.lang.IndexOutOfBoundsException: No group 3"
     );
 }
+
+// cite: libcore Matcher.java#replaceAll, reset, groupCount, regionEnd, group(String), start(String)
+#[test]
+fn matcher_replace_all_resets_first_and_leaves_the_matcher_exhausted() {
+    let program = DexProgram::new(Vec::new());
+    let matcher = new_matcher(&program, "(?<digit>\\d)", string_value("a1b2"));
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        let mut all = vec![matcher.clone()];
+        all.extend(arguments);
+        call_builtin(&program, "Ljava/util/regex/Matcher;", signature, all)
+    };
+    assert_eq!(
+        ask("groupCount()I", Vec::new()),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(ask("find()Z", Vec::new()), Some(DexExecutionResult::Int(1)));
+    assert_eq!(
+        ask(
+            "group(Ljava/lang/String;)Ljava/lang/String;",
+            vec![string_value("digit")]
+        ),
+        Some(DexExecutionResult::Value(string_value("1")))
+    );
+    assert_eq!(
+        ask("start(Ljava/lang/String;)I", vec![string_value("digit")]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        ask(
+            "replaceAll(Ljava/lang/String;)Ljava/lang/String;",
+            vec![string_value("#")]
+        ),
+        Some(DexExecutionResult::Value(string_value("a#b#")))
+    );
+    assert_eq!(ask("find()Z", Vec::new()), Some(DexExecutionResult::Int(0)));
+    ask("reset()Ljava/util/regex/Matcher;", Vec::new());
+    assert_eq!(ask("find()Z", Vec::new()), Some(DexExecutionResult::Int(1)));
+    assert_eq!(
+        ask("regionEnd()I", Vec::new()),
+        Some(DexExecutionResult::Int(4))
+    );
+}

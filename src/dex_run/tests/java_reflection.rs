@@ -2688,7 +2688,16 @@ fn enum_constants_come_from_the_dex_values_method_and_from_our_enums() {
     assert_eq!(states.len(), 6);
     assert_eq!(
         states[5],
-        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread$State;:TERMINATED"))
+        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread$State;.TERMINATED"))
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/Enum;",
+            "ordinal()I",
+            vec![states[5].clone()]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Int(5)))
     );
     assert_eq!(constants("Ljava/lang/String;"), None);
 
