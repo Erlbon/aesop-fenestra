@@ -223,6 +223,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()J",
                 handler: thread_get_id,
             },
+            // cite: libcore Thread.java#run
+            MethodSpec {
+                name: "run",
+                proto: "()V",
+                handler: thread_run,
+            },
             // cite: libcore Thread.java#join
             MethodSpec {
                 name: "join",
@@ -787,6 +793,26 @@ fn join_timeout_millis(
 }
 
 // cite: libcore Thread.java#join, isAlive
+fn thread_run(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(thread) = call.arg(0) else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    match vm.thread_target(thread) {
+        None | Some(DexValue::Null | DexValue::Int(0)) => Ok(Some(DexExecutionResult::Void)),
+        Some(target) => vm
+            .dispatch_object_method(
+                &target,
+                "run",
+                call.method().proto.clone(),
+                Vec::new(),
+                "Thread.run",
+                call.depth(),
+            )
+            .map(Some),
+    }
+}
+
 fn thread_join(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([thread, timeout @ ..]) = call.args() else {
         return Ok(None);

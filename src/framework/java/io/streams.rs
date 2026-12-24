@@ -752,7 +752,7 @@ fn print_stream_format(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     };
     Ok(call
         .vm()
-        .string_format(invocation)
+        .string_format(invocation, call.depth() + 1)?
         .and_then(|_| call.arg(0).cloned())
         .map(DexExecutionResult::Value))
 }

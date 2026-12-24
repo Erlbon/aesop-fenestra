@@ -123,6 +123,38 @@ fn resource_bundles_are_found_through_the_loader_of_the_app() {
     assert_eq!(greeting, string_value("greeting"));
 }
 
+// cite: libcore ArrayList.java#clone
+// cite: libcore HashMap.java#clone
+// cite: libcore Object.java#clone
+#[test]
+fn clones_of_library_objects_are_independent_copies() {
+    let program = DexProgram::new(Vec::new());
+    let list = list_of(&program, vec![string_value("a"), string_value("b")]);
+    let copy = call(&program, &list, "clone", &[], OBJECT, &[]);
+    call(&program, &copy, "add", &[OBJECT], "Z", &[string_value("c")]);
+    assert_eq!(contents(&program, &list), strings(&["a", "b"]));
+    assert_eq!(contents(&program, &copy), strings(&["a", "b", "c"]));
+
+    let map = construct(&program, "Ljava/util/LinkedHashMap;", &[], &[]);
+    let pair = [string_value("key"), string_value("old")];
+    call(&program, &map, "put", &[OBJECT, OBJECT], OBJECT, &pair);
+    let copy = call(&program, &map, "clone", &[], OBJECT, &[]);
+    let pair = [string_value("key"), string_value("new")];
+    call(&program, &copy, "put", &[OBJECT, OBJECT], OBJECT, &pair);
+    assert_eq!(text(&program, &map), "{key=old}");
+    assert_eq!(text(&program, &copy), "{key=new}");
+
+    let random = construct(&program, "Ljava/util/Random;", &["J"], &[DexValue::Long(1)]);
+    let outcome = program.invoke_method(
+        &test_method(OBJECT, "clone", OBJECT, &[]),
+        Some(&test_invocation(vec![random])),
+    );
+    assert_eq!(
+        thrown_class(outcome),
+        "Ljava/lang/CloneNotSupportedException;"
+    );
+}
+
 // cite: libcore Date.java#toString
 // cite: libcore Number.java#byteValue
 #[test]
@@ -139,6 +171,28 @@ fn library_classes_reach_our_time_zone_and_number() {
     assert!(
         shown.starts_with("Fri Jan 02 ") && shown.ends_with(" 1970"),
         "{shown}"
+    );
+    let zone = call_static(
+        &program,
+        "Ljava/util/TimeZone;",
+        "getDefault",
+        &[],
+        "Ljava/util/TimeZone;",
+        &[],
+    );
+    let DexValue::Int(offset) = call(
+        &program,
+        &zone,
+        "getOffset",
+        &["J"],
+        "I",
+        &[DexValue::Long(129_600_000)],
+    ) else {
+        panic!("the default zone has no offset");
+    };
+    assert_eq!(
+        call(&program, &date, "getTimezoneOffset", &[], "I", &[]),
+        DexValue::Int(-offset / 60_000)
     );
 
     let number = construct(

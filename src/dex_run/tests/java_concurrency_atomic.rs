@@ -162,7 +162,13 @@ fn thread_start_runs_future_task_target_and_marks_done() {
     // cite: libcore FutureTask.java#run, isDone, get
     let program = DexProgram::new(Vec::new());
     let fixed_result = string_value("completed");
-    let runnable = construct(&program, THREAD, &[], &[]);
+    let wrapped = completed_task(&program, "wrapped");
+    let runnable = construct(
+        &program,
+        THREAD,
+        &[RUNNABLE],
+        std::slice::from_ref(&wrapped),
+    );
     let task = construct(
         &program,
         FUTURE_TASK,
@@ -183,6 +189,7 @@ fn thread_start_runs_future_task_target_and_marks_done() {
         .run_started_thread(&thread, 0)
         .expect("Thread.start should run FutureTask target");
 
+    assert_eq!(flag(&program, &wrapped, "isDone"), DexValue::Int(1));
     assert_eq!(flag(&program, &task, "isDone"), DexValue::Int(1));
     assert_eq!(call(&program, &task, "get", &[], OBJECT, &[]), fixed_result);
 }
@@ -973,15 +980,6 @@ fn builtin_weak_reference_get_returns_null_when_unset_and_referent_when_initiali
 fn builtin_reference_clear_makes_a_subsequent_get_return_null() {
     // cite: libcore Reference.java#clear
     let program = DexProgram::new(Vec::new());
-    let constructor = DexMethodId {
-        class_descriptor: "Ljava/lang/ref/WeakReference;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
     let clear = DexMethodId {
         class_descriptor: "Ljava/lang/ref/WeakReference;".to_owned(),
         name: "clear".to_owned(),
@@ -1000,18 +998,12 @@ fn builtin_reference_clear_makes_a_subsequent_get_return_null() {
             parameters: Vec::new(),
         },
     };
-    let weak_reference = DexValue::Reference(std::rc::Rc::from("clearable-weak-reference"));
     let referent = DexValue::Reference(std::rc::Rc::from("referent"));
-
-    assert_eq!(
-        program.invoke_method(
-            &constructor,
-            Some(&test_invocation(vec![
-                weak_reference.clone(),
-                referent.clone()
-            ]))
-        ),
-        Some(DexExecutionResult::Void)
+    let weak_reference = construct(
+        &program,
+        "Ljava/lang/ref/WeakReference;",
+        &["Ljava/lang/Object;"],
+        std::slice::from_ref(&referent),
     );
     let refers_to = |object: &DexValue| {
         call(

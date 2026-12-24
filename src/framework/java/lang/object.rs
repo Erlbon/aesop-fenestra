@@ -1,10 +1,11 @@
 use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::error::Result;
-use crate::framework::helpers::abstract_method;
+use crate::framework::helpers::{abstract_method, descriptor_to_java_name, value_class_descriptor};
 use crate::framework::java::lang::reflect_impl::class_reference;
 use crate::framework::java::lang::{
     core_impl as java_core, primitives_impl as java_primitives, reflect_impl as reflection,
 };
+use crate::framework::java::net::errors::throw;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
     ACC_INTERFACE, ACC_PUBLIC,
@@ -312,13 +313,29 @@ fn object_hash_code(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     Ok(reflection::object_hash_code(invocation).map(DexExecutionResult::Int))
 }
 
+// cite: art java_lang_Object.cc#Object_internalClone
+// cite: libcore Object.java#clone
 fn object_clone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(invocation), Some(receiver)) = (call.invocation(), call.arg(0)) else {
         return Ok(None);
     };
+    let Some(class) = value_class_descriptor(receiver).and_then(descriptor_to_java_name) else {
+        return Ok(None);
+    };
+    if !call
+        .vm()
+        .value_matches_type(receiver, "Ljava/lang/Cloneable;")
+    {
+        let message = format!("Class {class} doesn't implement Cloneable");
+        return Ok(Some(throw(
+            call,
+            "Ljava/lang/CloneNotSupportedException;",
+            &message,
+        )));
+    }
     Ok(call
         .vm()
-        .clone_array_object(invocation)
+        .clone_object(invocation)
         .map(DexExecutionResult::Value))
 }
 

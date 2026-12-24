@@ -311,7 +311,7 @@ pub(crate) trait FrameworkVm {
     fn enum_compare_to(&self, arguments: &[DexValue]) -> Option<i32>;
     fn enum_ordinal(&self, invocation: &DexInvocation) -> Option<i32>;
     fn enum_name(&self, invocation: &DexInvocation) -> Option<String>;
-    fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue>;
+    fn clone_object(&self, invocation: &DexInvocation) -> Option<DexValue>;
 
     fn display_size(&self) -> DisplaySize;
     fn config(&self) -> &FenestraConfig;

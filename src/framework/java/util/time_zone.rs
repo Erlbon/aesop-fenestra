@@ -102,7 +102,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: libcore ZoneInfo.java#getOffsetsByUtcTime
+        methods: &[MethodSpec {
+            name: "getOffsetsByUtcTime",
+            proto: "(J[I)I",
+            handler: get_offsets_by_utc_time,
+        }],
     },
 ];
 
@@ -260,6 +265,22 @@ fn get_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         },
         None => Ok(None),
     }
+}
+
+fn get_offsets_by_utc_time(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::Long(millis), _, offsets]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(Zone::Region { id }) = receiver_zone(call) else {
+        return Ok(None);
+    };
+    let Some((current, _)) = icu::zone_transitions(&id, *millis, *millis) else {
+        return Ok(None);
+    };
+    let (standard, daylight) = (current.standard_millis, current.daylight_millis);
+    call.vm().array_set(offsets, 0, DexValue::Int(standard));
+    call.vm().array_set(offsets, 1, DexValue::Int(daylight));
+    int(standard + daylight)
 }
 
 fn get_dst_savings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

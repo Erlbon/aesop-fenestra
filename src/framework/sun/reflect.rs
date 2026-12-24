@@ -11,11 +11,9 @@ const PUBLIC: i32 = 0x0001;
 const PRIVATE: i32 = 0x0002;
 const PROTECTED: i32 = 0x0004;
 
-// cite: libcore Reflection.java#Reflection
-// cite: libcore ReflectUtil.java#ReflectUtil
-pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+const fn reflection_class(descriptor: &'static str) -> FrameworkClassSpec {
     FrameworkClassSpec {
-        descriptor: "Ljdk/internal/reflect/Reflection;",
+        descriptor,
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
@@ -29,7 +27,14 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             proto: "()Ljava/lang/Class;",
             handler: get_caller_class,
         }],
-    },
+    }
+}
+
+// cite: libcore Reflection.java#Reflection
+// cite: libcore ReflectUtil.java#ReflectUtil
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    reflection_class("Ljdk/internal/reflect/Reflection;"),
+    reflection_class("Lsun/reflect/Reflection;"),
     FrameworkClassSpec {
         descriptor: "Lsun/reflect/misc/ReflectUtil;",
         superclass: Some("Ljava/lang/Object;"),

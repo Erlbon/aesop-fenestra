@@ -304,6 +304,23 @@ impl DexRunInvocationHandler<'_> {
             }
         }
 
+        // cite: art common_throws.cc#ThrowNullPointerExceptionForMethodAccess
+        let called_on_null = invocation.kind != DexInvokeKind::Static
+            && matches!(
+                invocation.arguments.first(),
+                Some(DexValue::Null | DexValue::Int(0))
+            );
+        let called_by_library = self
+            .current_class_descriptor
+            .as_deref()
+            .is_some_and(|class| self.program.is_library_class(class));
+        if called_on_null && called_by_library {
+            return Ok(DexInvocationResult::Throw(
+                self.program
+                    .allocate_object("Ljava/lang/NullPointerException;".to_owned()),
+            ));
+        }
+
         let resolved_direct_or_static = if invocation.kind == DexInvokeKind::Static {
             // cite: art class.cc#FindClassMethod
             self.program

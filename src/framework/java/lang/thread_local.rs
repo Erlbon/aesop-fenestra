@@ -5,7 +5,6 @@ use crate::framework::{
 };
 
 // cite: libcore ThreadLocal.java#ThreadLocal
-// cite: libcore Iterable.java#Iterable
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ThreadLocal;",

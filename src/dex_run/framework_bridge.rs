@@ -63,7 +63,7 @@ impl DexProgram {
             };
             return Ok(self
                 .fw()
-                .clone_array_object(invocation)
+                .clone_object(invocation)
                 .map(DexExecutionResult::Value));
         }
 
@@ -1228,8 +1228,8 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::enum_name(self, invocation)
     }
 
-    fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        DexProgram::clone_array_object(self, invocation)
+    fn clone_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        DexProgram::clone_object(self, invocation)
     }
 
     fn display_size(&self) -> DisplaySize {
