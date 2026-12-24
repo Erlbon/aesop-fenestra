@@ -202,7 +202,19 @@ impl DecodedVideoFrame {
         match *self {}
     }
 
-    pub(crate) fn middle_to_rgba(&self, _: (u32, u32), _: bool) -> (u32, u32, Vec<u8>) {
-        match *self {}
+    pub(crate) fn start_scaling(
+        self,
+        _: (u32, u32),
+        _: (u32, u32),
+    ) -> Result<ScalingVideoFrame, MediaError> {
+        match self {}
+    }
+}
+
+pub(crate) enum ScalingVideoFrame {}
+
+impl ScalingVideoFrame {
+    pub(crate) fn finish(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
+        match self {}
     }
 }

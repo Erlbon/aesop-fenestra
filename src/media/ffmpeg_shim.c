@@ -1,3 +1,11 @@
+#ifdef _WIN32
+#define COBJMACROS
+#define INITGUID
+#include <d3d11_4.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
+
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
@@ -1306,6 +1314,8 @@ void wd_audio_decoder_flush_buffers(WdAudioDecoder *dec) {
 typedef struct WdVideoDecoder {
     AVCodecContext *ctx;
     AVPacket *pkt;
+    int software_threads;
+    int chip_refused;
 } WdVideoDecoder;
 
 typedef struct WdVideoFrameInfo {
@@ -1316,6 +1326,7 @@ typedef struct WdVideoFrameInfo {
     int bit_depth;
     int full_range;
     int matrix;
+    int on_chip;
     int64_t pts_us;
 } WdVideoFrameInfo;
 
@@ -1325,6 +1336,373 @@ static enum AVCodecID video_kind_to_id(int hevc) {
 
 int wd_video_decoder_available(int hevc) {
     return avcodec_find_decoder(video_kind_to_id(hevc)) != NULL;
+}
+
+#ifdef _WIN32
+
+#define RELEASE(object)                                      \
+    do {                                                     \
+        if (object) {                                        \
+            IUnknown_Release((IUnknown *)(object));          \
+            (object) = NULL;                                 \
+        }                                                    \
+    } while (0)
+
+#define SPARE_PICTURES 4
+
+typedef struct WdChipScaler {
+    ID3D11VideoDevice *video_device;
+    ID3D11VideoContext1 *video_context;
+    ID3D11VideoProcessorEnumerator *enumerator;
+    ID3D11VideoProcessor *processor;
+    ID3D11Texture2D *target;
+    ID3D11Texture2D *spare[SPARE_PICTURES];
+    ID3D11VideoProcessorOutputView *output;
+    int source_width;
+    int source_height;
+    int width;
+    int height;
+} WdChipScaler;
+
+static void forget_sizes(WdChipScaler *scaler) {
+    RELEASE(scaler->output);
+    for (int i = 0; i < SPARE_PICTURES; i++) {
+        RELEASE(scaler->spare[i]);
+    }
+    RELEASE(scaler->target);
+    RELEASE(scaler->processor);
+    RELEASE(scaler->enumerator);
+    scaler->width = scaler->height = 0;
+}
+
+static void free_scaler(AVHWDeviceContext *hw) {
+    WdChipScaler *scaler = (WdChipScaler *)hw->user_opaque;
+    forget_sizes(scaler);
+    RELEASE(scaler->video_context);
+    RELEASE(scaler->video_device);
+    free(scaler);
+}
+
+static AVBufferRef *open_chip(void) {
+    AVBufferRef *ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+    WdChipScaler *scaler = (WdChipScaler *)calloc(1, sizeof(WdChipScaler));
+    if (!ref || !scaler) {
+        av_buffer_unref(&ref);
+        free(scaler);
+        return NULL;
+    }
+    AVHWDeviceContext *hw = (AVHWDeviceContext *)ref->data;
+    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
+    hw->user_opaque = scaler;
+    hw->free = free_scaler;
+
+    ID3D11DeviceContext *context = NULL;
+    ID3D11Multithread *multithread = NULL;
+    HRESULT hr = D3D11CreateDevice(
+        NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
+        D3D11_CREATE_DEVICE_VIDEO_SUPPORT, NULL, 0,
+        D3D11_SDK_VERSION, &d3d->device, NULL, &context
+    );
+    if (SUCCEEDED(hr)) {
+        hr = ID3D11DeviceContext_QueryInterface(
+            context, &IID_ID3D11Multithread, (void **)&multithread
+        );
+    }
+    if (SUCCEEDED(hr)) {
+        ID3D11Multithread_SetMultithreadProtected(multithread, TRUE);
+        hr = ID3D11DeviceContext_QueryInterface(
+            context, &IID_ID3D11VideoContext1, (void **)&scaler->video_context
+        );
+    }
+    if (SUCCEEDED(hr)) {
+        hr = ID3D11Device_QueryInterface(
+            d3d->device, &IID_ID3D11VideoDevice, (void **)&scaler->video_device
+        );
+    }
+    RELEASE(multithread);
+    RELEASE(context);
+    if (FAILED(hr) || av_hwdevice_ctx_init(ref) < 0) {
+        av_buffer_unref(&ref);
+        return NULL;
+    }
+    return ref;
+}
+
+static enum AVPixelFormat choose_format(AVCodecContext *ctx, const enum AVPixelFormat *offered) {
+    WdVideoDecoder *dec = (WdVideoDecoder *)ctx->opaque;
+    enum AVPixelFormat last = offered[0];
+    for (; *offered != AV_PIX_FMT_NONE; offered++) {
+        if (*offered == AV_PIX_FMT_D3D11) {
+            return *offered;
+        }
+        last = *offered;
+    }
+    dec->chip_refused = 1;
+    return last;
+}
+
+static HRESULT remember_sizes(
+    WdChipScaler *scaler,
+    ID3D11Device *device,
+    int source_width,
+    int source_height,
+    int width,
+    int height
+) {
+    if (scaler->source_width == source_width && scaler->source_height == source_height
+        && scaler->width == width && scaler->height == height) {
+        return S_OK;
+    }
+    forget_sizes(scaler);
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC content = {
+        .InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+        .InputFrameRate = {30, 1},
+        .InputWidth = source_width,
+        .InputHeight = source_height,
+        .OutputFrameRate = {30, 1},
+        .OutputWidth = width,
+        .OutputHeight = height,
+        .Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+    };
+    D3D11_TEXTURE2D_DESC picture = {
+        .Width = width,
+        .Height = height,
+        .MipLevels = 1,
+        .ArraySize = 1,
+        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+        .SampleDesc = {1, 0},
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_RENDER_TARGET,
+    };
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view = {
+        .ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D,
+    };
+    HRESULT hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(
+        scaler->video_device, &content, &scaler->enumerator
+    );
+    if (SUCCEEDED(hr)) {
+        hr = ID3D11VideoDevice_CreateVideoProcessor(
+            scaler->video_device, scaler->enumerator, 0, &scaler->processor
+        );
+    }
+    if (SUCCEEDED(hr)) {
+        hr = ID3D11Device_CreateTexture2D(device, &picture, NULL, &scaler->target);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(
+            scaler->video_device, (ID3D11Resource *)scaler->target, scaler->enumerator, &view,
+            &scaler->output
+        );
+    }
+    if (SUCCEEDED(hr)) {
+        scaler->source_width = source_width;
+        scaler->source_height = source_height;
+        scaler->width = width;
+        scaler->height = height;
+    }
+    return hr;
+}
+
+static HRESULT draw_middle(
+    WdChipScaler *scaler,
+    const AVFrame *frame,
+    int kept_width,
+    int kept_height
+) {
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC view = {
+        .ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D,
+        .Texture2D = {.ArraySlice = (UINT)(intptr_t)frame->data[1]},
+    };
+    D3D11_VIDEO_PROCESSOR_STREAM stream = {.Enable = TRUE};
+    HRESULT hr = ID3D11VideoDevice_CreateVideoProcessorInputView(
+        scaler->video_device, (ID3D11Resource *)frame->data[0], scaler->enumerator, &view,
+        &stream.pInputSurface
+    );
+    if (FAILED(hr)) {
+        return hr;
+    }
+    const LONG left = (frame->width - kept_width) / 4 * 2;
+    const LONG top = (frame->height - kept_height) / 4 * 2;
+    const RECT source = {left, top, left + kept_width, top + kept_height};
+    const RECT target = {0, 0, scaler->width, scaler->height};
+    const int full_range = frame->color_range == AVCOL_RANGE_JPEG;
+    const int standard_definition = frame->colorspace == AVCOL_SPC_BT470BG
+        || frame->colorspace == AVCOL_SPC_SMPTE170M
+        || (frame->colorspace == AVCOL_SPC_UNSPECIFIED && frame->height < 720);
+    DXGI_COLOR_SPACE_TYPE input = full_range ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709
+                                             : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
+    DXGI_COLOR_SPACE_TYPE output = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    if (frame->colorspace == AVCOL_SPC_BT2020_NCL) {
+        input = full_range ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P2020
+                           : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P2020;
+        output = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P2020;
+    } else if (standard_definition) {
+        input = full_range ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601
+                           : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601;
+    }
+    ID3D11VideoContext1 *context = scaler->video_context;
+    ID3D11VideoProcessor *processor = scaler->processor;
+    ID3D11VideoContext1_VideoProcessorSetStreamSourceRect(context, processor, 0, TRUE, &source);
+    ID3D11VideoContext1_VideoProcessorSetStreamDestRect(context, processor, 0, TRUE, &target);
+    ID3D11VideoContext1_VideoProcessorSetOutputTargetRect(context, processor, TRUE, &target);
+    ID3D11VideoContext1_VideoProcessorSetStreamAutoProcessingMode(context, processor, 0, FALSE);
+    ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(context, processor, 0, input);
+    ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(context, processor, output);
+    hr = ID3D11VideoContext1_VideoProcessorBlt(
+        context, processor, scaler->output, 0, 1, &stream
+    );
+    RELEASE(stream.pInputSurface);
+    return hr;
+}
+
+typedef struct WdChipPicture {
+    AVBufferRef *device;
+    ID3D11Texture2D *staging;
+    int width;
+    int height;
+} WdChipPicture;
+
+static HRESULT take_staging(
+    WdChipScaler *scaler,
+    ID3D11Device *device,
+    ID3D11Texture2D **staging
+) {
+    for (int i = 0; i < SPARE_PICTURES; i++) {
+        if (scaler->spare[i]) {
+            *staging = scaler->spare[i];
+            scaler->spare[i] = NULL;
+            return S_OK;
+        }
+    }
+    D3D11_TEXTURE2D_DESC readable;
+    ID3D11Texture2D_GetDesc(scaler->target, &readable);
+    readable.Usage = D3D11_USAGE_STAGING;
+    readable.BindFlags = 0;
+    readable.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    return ID3D11Device_CreateTexture2D(device, &readable, NULL, staging);
+}
+
+void wd_chip_picture_free(WdChipPicture *picture) {
+    AVHWDeviceContext *hw = (AVHWDeviceContext *)picture->device->data;
+    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
+    WdChipScaler *scaler = (WdChipScaler *)hw->user_opaque;
+    d3d->lock(d3d->lock_ctx);
+    if (picture->width == scaler->width && picture->height == scaler->height) {
+        for (int i = 0; i < SPARE_PICTURES && picture->staging; i++) {
+            if (!scaler->spare[i]) {
+                scaler->spare[i] = picture->staging;
+                picture->staging = NULL;
+            }
+        }
+    }
+    RELEASE(picture->staging);
+    d3d->unlock(d3d->lock_ctx);
+    av_buffer_unref(&picture->device);
+    free(picture);
+}
+
+WdChipPicture *wd_video_frame_start_scaling(
+    const AVFrame *frame,
+    int kept_width,
+    int kept_height,
+    int width,
+    int height,
+    char *err_buf,
+    size_t err_cap
+) {
+    AVHWFramesContext *frames = (AVHWFramesContext *)frame->hw_frames_ctx->data;
+    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)frames->device_ctx->hwctx;
+    WdChipScaler *scaler = (WdChipScaler *)frames->device_ctx->user_opaque;
+    WdChipPicture *picture = (WdChipPicture *)calloc(1, sizeof(WdChipPicture));
+    AVBufferRef *device = av_buffer_ref(frames->device_ref);
+    if (!picture || !device) {
+        free(picture);
+        av_buffer_unref(&device);
+        write_err(err_buf, err_cap, "out of memory scaling video", 0);
+        return NULL;
+    }
+    picture->device = device;
+    picture->width = width;
+    picture->height = height;
+    d3d->lock(d3d->lock_ctx);
+    HRESULT hr = remember_sizes(
+        scaler, d3d->device, frame->width, frame->height, width, height
+    );
+    if (SUCCEEDED(hr)) {
+        hr = take_staging(scaler, d3d->device, &picture->staging);
+    }
+    if (SUCCEEDED(hr)) {
+        hr = draw_middle(scaler, frame, kept_width, kept_height);
+    }
+    if (SUCCEEDED(hr)) {
+        ID3D11DeviceContext_CopyResource(
+            d3d->device_context, (ID3D11Resource *)picture->staging,
+            (ID3D11Resource *)scaler->target
+        );
+        ID3D11DeviceContext_Flush(d3d->device_context);
+    }
+    d3d->unlock(d3d->lock_ctx);
+    if (FAILED(hr)) {
+        wd_chip_picture_free(picture);
+        snprintf(err_buf, err_cap, "scaling video on the graphics chip failed: 0x%08lx", hr);
+        return NULL;
+    }
+    return picture;
+}
+
+int wd_chip_picture_read(const WdChipPicture *picture, uint8_t *rgba, char *err_buf, size_t err_cap) {
+    AVHWDeviceContext *hw = (AVHWDeviceContext *)picture->device->data;
+    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    HRESULT hr = ID3D11DeviceContext_Map(
+        d3d->device_context, (ID3D11Resource *)picture->staging, 0, D3D11_MAP_READ, 0, &mapped
+    );
+    if (FAILED(hr)) {
+        snprintf(err_buf, err_cap, "reading video from the graphics chip failed: 0x%08lx", hr);
+        return AVERROR_EXTERNAL;
+    }
+    const size_t row_bytes = (size_t)picture->width * 4;
+    for (int row = 0; row < picture->height; row++) {
+        memcpy(
+            rgba + row * row_bytes,
+            (const uint8_t *)mapped.pData + (size_t)row * mapped.RowPitch,
+            row_bytes
+        );
+    }
+    ID3D11DeviceContext_Unmap(d3d->device_context, (ID3D11Resource *)picture->staging, 0);
+    return 0;
+}
+
+#endif
+
+static int open_context(WdVideoDecoder *dec, const AVCodec *codec, const uint8_t *csd, int csd_len) {
+    dec->ctx = avcodec_alloc_context3(codec);
+    if (!dec->ctx) {
+        return AVERROR(ENOMEM);
+    }
+    dec->ctx->pkt_timebase = (AVRational){1, 1000000};
+    dec->ctx->thread_count = dec->software_threads;
+#ifdef _WIN32
+    if (!dec->chip_refused) {
+        dec->ctx->hw_device_ctx = open_chip();
+    }
+    if (dec->ctx->hw_device_ctx) {
+        const int frames_held_by_the_app = 10;
+        dec->ctx->thread_count = 1;
+        dec->ctx->extra_hw_frames = frames_held_by_the_app;
+        dec->ctx->opaque = dec;
+        dec->ctx->get_format = choose_format;
+    }
+#endif
+    if (csd_len > 0) {
+        dec->ctx->extradata = (uint8_t *)av_mallocz(csd_len + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (!dec->ctx->extradata) {
+            return AVERROR(ENOMEM);
+        }
+        memcpy(dec->ctx->extradata, csd, csd_len);
+        dec->ctx->extradata_size = csd_len;
+    }
+    return avcodec_open2(dec->ctx, codec, NULL);
 }
 
 void wd_video_decoder_destroy(WdVideoDecoder *dec) {
@@ -1361,33 +1739,27 @@ WdVideoDecoder *wd_video_decoder_create(
         write_err(err_buf, err_cap, "out of memory allocating WdVideoDecoder", 0);
         return NULL;
     }
+    dec->software_threads = threads;
     dec->pkt = av_packet_alloc();
-    dec->ctx = avcodec_alloc_context3(codec);
-    if (!dec->pkt || !dec->ctx) {
-        write_err(err_buf, err_cap, "out of memory allocating video decoder context", 0);
+    if (!dec->pkt) {
+        write_err(err_buf, err_cap, "out of memory allocating video packet", 0);
         wd_video_decoder_destroy(dec);
         return NULL;
     }
-    dec->ctx->pkt_timebase = (AVRational){1, 1000000};
-    dec->ctx->thread_count = threads;
-    if (csd_len > 0) {
-        dec->ctx->extradata = (uint8_t *)av_mallocz(csd_len + AV_INPUT_BUFFER_PADDING_SIZE);
-        if (!dec->ctx->extradata) {
-            write_err(err_buf, err_cap, "out of memory allocating decoder extradata", 0);
-            wd_video_decoder_destroy(dec);
-            return NULL;
-        }
-        memcpy(dec->ctx->extradata, csd, csd_len);
-        dec->ctx->extradata_size = (int)csd_len;
-    }
-
-    int ret = avcodec_open2(dec->ctx, codec, NULL);
+    int ret = open_context(dec, codec, csd, (int)csd_len);
     if (ret < 0) {
-        write_err(err_buf, err_cap, "avcodec_open2(video decoder) failed", ret);
+        write_err(err_buf, err_cap, "opening the video decoder failed", ret);
         wd_video_decoder_destroy(dec);
         return NULL;
     }
     return dec;
+}
+
+static int reopen_in_software(WdVideoDecoder *dec) {
+    AVCodecContext *refused = dec->ctx;
+    int ret = open_context(dec, refused->codec, refused->extradata, refused->extradata_size);
+    avcodec_free_context(&refused);
+    return ret;
 }
 
 int wd_video_decoder_send(
@@ -1413,7 +1785,14 @@ int wd_video_decoder_send(
         if (ret >= 0) {
             memcpy(dec->pkt->data, data, len);
             dec->pkt->pts = pts_us;
+            const int refused_before = dec->chip_refused;
             ret = avcodec_send_packet(dec->ctx, dec->pkt);
+            if (dec->chip_refused != refused_before) {
+                ret = reopen_in_software(dec);
+                if (ret >= 0) {
+                    ret = avcodec_send_packet(dec->ctx, dec->pkt);
+                }
+            }
             av_packet_unref(dec->pkt);
         }
     }
@@ -1448,6 +1827,7 @@ int wd_video_decoder_receive(
         return ret;
     }
 
+    out->on_chip = 0;
     switch (frame->format) {
         case AV_PIX_FMT_YUV420P:
         case AV_PIX_FMT_YUVJ420P:
@@ -1456,6 +1836,11 @@ int wd_video_decoder_receive(
         case AV_PIX_FMT_YUV420P10LE:
             out->bit_depth = 10;
             break;
+#ifdef _WIN32
+        case AV_PIX_FMT_D3D11:
+            out->on_chip = 1;
+            break;
+#endif
         default:
             av_frame_free(&frame);
             write_err(err_buf, err_cap, "decoded video is not 4:2:0 with 8 or 10 bits", 0);
