@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 use skia_safe::FontStyle;
 use skia_safe::{
     canvas, paint, surfaces, AlphaType, BlurStyle, Color, ColorType, Data, EncodedImageFormat,
-    Font, FontMgr, Image, ImageInfo, MaskFilter, Matrix, Paint, Path, Point, Point3, RRect, Rect,
-    Typeface,
+    FilterMode, Font, FontMgr, Image, ImageInfo, MaskFilter, Matrix, MipmapMode, Paint, Path,
+    Point, Point3, RRect, Rect, SamplingOptions, Typeface,
 };
 
 use crate::error::{FenestraError, Result};
@@ -2136,7 +2136,26 @@ fn draw_rgba_image_op(
     {
         let dst = Rect::new(left, top, right, bottom);
         let paint = Paint::default();
-        canvas.draw_image_rect(image, None, dst, &paint);
+        let sampling = rgba_image_sampling(canvas, &dst, width, height);
+        canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
+    }
+}
+
+fn rgba_image_sampling(
+    canvas: &skia_safe::Canvas,
+    dst: &Rect,
+    width: u32,
+    height: u32,
+) -> SamplingOptions {
+    let (device_dst, _) = canvas.local_to_device_as_3x3().map_rect(dst);
+    // cite: frameworks-native OutputLayer.cpp#needsFiltering
+    let needs_filtering =
+        device_dst.width() != width as f32 || device_dst.height() != height as f32;
+    // cite: frameworks-native SkiaRenderEngine.cpp#drawLayersInternal, useTextureFiltering
+    if needs_filtering {
+        SamplingOptions::new(FilterMode::Linear, MipmapMode::None)
+    } else {
+        SamplingOptions::default()
     }
 }
 
@@ -3850,6 +3869,41 @@ mod tests {
                 },
             ],
         }
+    }
+
+    const BLACK_THEN_WHITE_RGBA: [u8; 8] = [0, 0, 0, 255, 255, 255, 255, 255];
+
+    #[test]
+    fn rgba_image_scaled_to_other_size_is_linearly_filtered() {
+        // cite: frameworks-native OutputLayerTest.cpp#needsFilteringReturnsTrueIfDisplaySizeDifferentFromSourceSize
+        let mut surface = surfaces::raster_n32_premul((8, 1)).expect("surface");
+        draw_rgba_image_op(
+            surface.canvas(),
+            0.0,
+            0.0,
+            8.0,
+            1.0,
+            2,
+            1,
+            &BLACK_THEN_WHITE_RGBA,
+        );
+
+        let beside_edge = surface_pixel(&mut surface, 3, 0);
+        assert!(
+            beside_edge[0] > 20 && beside_edge[0] < 235,
+            "pixel beside the colour edge was {beside_edge:?}"
+        );
+    }
+
+    #[test]
+    fn rgba_image_at_device_size_of_buffer_stays_unfiltered_under_canvas_scale() {
+        // cite: frameworks-native OutputLayerTest.cpp#needsFilteringReturnsFalseIfDisplaySizeSameAsSourceSize
+        let mut surface = surfaces::raster_n32_premul((4, 1)).expect("surface");
+        let canvas = surface.canvas();
+        canvas.scale((2.0, 1.0));
+        draw_rgba_image_op(canvas, 0.125, 0.0, 1.125, 1.0, 2, 1, &BLACK_THEN_WHITE_RGBA);
+
+        assert_eq!(surface_pixel(&mut surface, 1, 0), [255, 255, 255, 255]);
     }
 
     #[test]
