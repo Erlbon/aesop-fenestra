@@ -1,0 +1,16 @@
+0    waittext "AC" 15000
+500  waitidle 5000
+10   tap 58:608
+10   tap 159:608
+10   tap 159:710
+10   tap 159:507
+10   tap 361:406
+10   tap 58:507
+10   tap 361:608
+10   tap 260:608
+10   tap 361:507
+10   tap 58:608
+10   tap 361:710
+0    waitidle 5000
+0    assert display "52"
+500  dump ui quick-keys.xml

@@ -9,7 +9,7 @@ use crate::dex_run;
 use crate::error::{FenestraError, Result};
 use crate::host_bridge;
 use crate::host_window;
-use crate::input::InputKey;
+use crate::input::{HostInputEvent, InputKey};
 use crate::layout_render;
 use crate::render_metrics;
 use crate::trace;
@@ -22,10 +22,12 @@ pub(super) struct ActivityHostContext {
     pub(super) package_name: String,
     pub(super) width: u32,
     pub(super) height: u32,
+    pub(super) view_changed_before_input: std::cell::Cell<bool>,
 }
 
 impl host_window::ActivityHostBridge for ActivityHostContext {
     fn click_view_id(&self, view_id: i32) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self.activity_runtime.click_view_id(view_id)?;
         run_pending_activity_host_actions(&self.activity_runtime)?;
         Ok(handled)
@@ -38,12 +40,14 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
     }
 
     fn click_preference(&self, preference_key: &str) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self.activity_runtime.click_preference(preference_key)?;
         run_pending_activity_host_actions(&self.activity_runtime)?;
         Ok(handled)
     }
 
     fn click_touch(&self, x: u32, y: u32) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self.activity_runtime.click_touch(x, y)?;
         run_pending_activity_host_actions(&self.activity_runtime)?;
         Ok(handled)
@@ -71,8 +75,14 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
 
     fn dispatch_host_input(
         &self,
-        event: crate::input::HostInputEvent,
+        event: HostInputEvent,
     ) -> Result<crate::input::InputDispatchOutcome> {
+        if matches!(
+            event,
+            HostInputEvent::PointerDown { .. } | HostInputEvent::KeyDown { .. }
+        ) {
+            self.run_work_left_by_last_input()?;
+        }
         let outcome = self.activity_runtime.dispatch_host_input(event)?;
         run_pending_activity_host_actions(&self.activity_runtime)?;
         Ok(outcome)
@@ -85,12 +95,14 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
     }
 
     fn key_input(&self, characters: &str, key: InputKey) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self.activity_runtime.key_input(characters, key)?;
         run_pending_activity_host_actions(&self.activity_runtime)?;
         Ok(handled)
     }
 
     fn click_dialog_button(&self, dialog_index: usize, button_index: usize) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self
             .activity_runtime
             .click_dialog_button(dialog_index, button_index)?;
@@ -99,6 +111,7 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
     }
 
     fn click_dialog_item(&self, dialog_index: usize, item_index: usize) -> Result<i32> {
+        self.run_work_left_by_last_input()?;
         let handled = self
             .activity_runtime
             .click_dialog_item(dialog_index, item_index)?;
@@ -124,7 +137,7 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
         let frame_start = (jank || render_metrics::enabled()).then(std::time::Instant::now);
 
         let settle_start = jank.then(std::time::Instant::now);
-        let view_changed = self.settle_frame()?;
+        let view_changed = self.settle_frame()? | self.view_changed_before_input.take();
         let settle_nanos = settle_start.map(|start| start.elapsed().as_nanos() as i64);
 
         let frame_status = self.activity_runtime.finish_driven_frame_status()?;
@@ -177,6 +190,17 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
 }
 
 impl ActivityHostContext {
+    // cite: frameworks-base Looper.java#loop
+    fn run_work_left_by_last_input(&self) -> Result<()> {
+        let pump = self
+            .activity_runtime
+            .pump_ui_thread(self.width, self.height, None, None)?;
+        if pump.view_snapshot_changed {
+            self.view_changed_before_input.set(true);
+        }
+        Ok(())
+    }
+
     fn settle_frame(&self) -> Result<bool> {
         let _span = trace::span("ui", "refresh runtime view frames");
         let view_changed =

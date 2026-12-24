@@ -355,6 +355,7 @@ fn run_installed(
         package_name: installed_app.package_name.clone(),
         width: window_request.width,
         height: window_request.height,
+        view_changed_before_input: std::cell::Cell::new(false),
     });
     let click_handler = host_window::ActivityClickHandler::new(host_context.clone());
     trace::event(
