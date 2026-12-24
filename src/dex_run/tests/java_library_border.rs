@@ -363,3 +363,39 @@ fn a_logger_writes_to_its_handler_from_the_level_android_sets() {
 
     assert_eq!(text(&program, &output), "disk is full");
 }
+
+// cite: art interpreter_common.h#DoCall
+#[test]
+fn only_the_library_gives_way_to_a_method_the_engine_has_itself() {
+    let registry = TestClass {
+        descriptor: "Landroidx/lifecycle/LifecycleRegistry;",
+        superclass: OBJECT,
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "handleLifecycleEvent",
+            return_type: "V",
+            parameters: &["Landroidx/lifecycle/Lifecycle$Event;"],
+            constructor: false,
+            registers: 2,
+            code: vec![Op::ReturnVoid],
+        }],
+    };
+    let dex_file = crate::dex::parse_dex_file("classes.dex", build_dex(&registry))
+        .expect("app dex should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let app_method = test_method(
+        "Landroidx/lifecycle/LifecycleRegistry;",
+        "handleLifecycleEvent",
+        "V",
+        &["Landroidx/lifecycle/Lifecycle$Event;"],
+    );
+    let library_method = test_method(
+        "Ljava/lang/Integer;",
+        "valueOf",
+        "Ljava/lang/Integer;",
+        &["I"],
+    );
+
+    assert!(program.fw().has_dex_method_code(&app_method));
+    assert!(!program.fw().has_dex_method_code(&library_method));
+}

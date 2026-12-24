@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Build java-library/classes.dex from java-library/src.
-
-Usage: python scripts/build_java_library.py <javac or javac.exe> <r8.jar>
-
-javac (JDK 17) compiles the source files of the classes in java-library/classes.txt
-against java.base patched with java-library/src. D8 turns the classes named in java-library/classes.txt into one
-DEX file; all other compiled classes are only its classpath. Run it with the same
-tools as java-library/README.md names and the result is byte for byte the
-committed java-library/classes.dex.
-"""
 import os
 import shutil
 import subprocess
@@ -33,7 +23,6 @@ def listed_classes():
 
 def compile_sources(javac, work):
     src = LIBRARY / "src"
-    # javac reads the rest of src only when these files need it; handing it all of src would compile files that do not build as plain Java 17.
     named = {src / (name.split("$")[0] + ".java") for name in listed_classes()}
     files = sorted(path.as_posix() for path in named if path.exists())
     arguments = work / "javac-files.txt"
