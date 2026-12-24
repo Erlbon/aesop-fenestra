@@ -819,7 +819,7 @@ fn draw_gui_nav_bar(
     canvas.draw_path(&path.detach(), &icon_paint);
 
     let fullscreen_rect = layout.fullscreen_button_rect;
-    if fullscreen_rect.width == 0 {
+    if nav_bar_state.fullscreen_hidden || fullscreen_rect.width == 0 {
         return;
     }
     let fullscreen_button = Rect::from_xywh(

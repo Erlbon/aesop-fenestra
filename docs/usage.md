@@ -94,7 +94,10 @@ aesopfenestra clear-cache org.example.app
   device pixels (x and y may be negative; width and height above 0). The app
   window is scaled evenly into that size and centred on black, as when
   maximised. The program that docks it moves and sizes it from outside after
-  that.
+  that. The nav bar has no full-screen button while the window is docked. On
+  Windows, the window message registered as `AesopFenestra.Undock` (posted to the
+  window) gives the window its title bar, its taskbar button, its own size and
+  its full-screen button back, and ends the docked state.
 - `launch --error-file <path>` writes the error to that file when the app cannot
   start or stops on an error, for a program that starts apps without a console.
 - The window title is the app's label and its icon is the app's icon. The

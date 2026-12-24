@@ -206,6 +206,7 @@ impl DesktopApp {
             back_shortcut: request.back_shortcut,
             nav_bar_state: crate::ui::GuiNavBarState {
                 fullscreen_active: request.fullscreen,
+                fullscreen_hidden: request.docked.is_some(),
                 ..crate::ui::GuiNavBarState::default()
             },
             cursor: (0.0, 0.0),
@@ -268,6 +269,25 @@ impl DesktopApp {
         self.fullscreen = fullscreen;
         self.nav_bar_state.fullscreen_active = fullscreen;
         self.last_surface_size = None;
+        window.request_redraw();
+    }
+
+    fn leave_dock(&mut self) {
+        if self.docked.take().is_none() {
+            return;
+        }
+        self.nav_bar_state.fullscreen_hidden = false;
+        self.last_surface_size = None;
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        let (width, height) = self.window_logical_size();
+        window.set_decorations(true);
+        #[cfg(windows)]
+        winit::platform::windows::WindowExtWindows::set_skip_taskbar(&*window, false);
+        let _ = window.request_inner_size(LogicalSize::new(width, height));
+        #[cfg(windows)]
+        keep_on_screen(&window, width, height);
         window.request_redraw();
     }
 
@@ -728,7 +748,8 @@ impl DesktopApp {
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
-            } else if crate::ui::hit_test_gui_nav_bar_fullscreen(
+            } else if crate::ui::hit_test_gui_nav_bar_fullscreen_button(
+                &self.nav_bar_state,
                 self.cursor,
                 self.logical_size.0,
                 self.logical_size.1,
@@ -774,7 +795,8 @@ impl DesktopApp {
         }
         if self.nav_bar_state.fullscreen_pressed {
             self.nav_bar_state.fullscreen_pressed = false;
-            if crate::ui::hit_test_gui_nav_bar_fullscreen(
+            if crate::ui::hit_test_gui_nav_bar_fullscreen_button(
+                &self.nav_bar_state,
                 self.cursor,
                 self.logical_size.0,
                 self.logical_size.1,
@@ -1040,7 +1062,8 @@ impl ApplicationHandler for DesktopApp {
                         self.logical_size.0,
                         self.logical_size.1,
                     );
-                    let fullscreen_hovered = crate::ui::hit_test_gui_nav_bar_fullscreen(
+                    let fullscreen_hovered = crate::ui::hit_test_gui_nav_bar_fullscreen_button(
+                        &self.nav_bar_state,
                         self.cursor,
                         self.logical_size.0,
                         self.logical_size.1,
@@ -1118,6 +1141,7 @@ impl ApplicationHandler for DesktopApp {
                 {
                     self.nav_bar_state = crate::ui::GuiNavBarState {
                         fullscreen_active: self.fullscreen,
+                        fullscreen_hidden: self.nav_bar_state.fullscreen_hidden,
                         ..crate::ui::GuiNavBarState::default()
                     };
                     if let Some(window) = self.window.as_ref() {
@@ -1291,11 +1315,42 @@ struct DesktopSession {
     event_loop: RefCell<EventLoop<()>>,
     app: RefCell<DesktopApp>,
     alive: Cell<bool>,
+    undock_requested: Rc<Cell<bool>>,
+}
+
+#[cfg(windows)]
+const UNDOCK_MESSAGE: &str = "AesopFenestra.Undock";
+
+#[cfg(windows)]
+fn watch_for_undock_message(
+    builder: &mut winit::event_loop::EventLoopBuilder<()>,
+    requested: Rc<Cell<bool>>,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{RegisterWindowMessageW, MSG};
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+
+    let name: Vec<u16> = UNDOCK_MESSAGE
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let message = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+    builder.with_msg_hook(move |pending| {
+        let pending = unsafe { &*(pending as *const MSG) };
+        if pending.message != message {
+            return false;
+        }
+        requested.set(true);
+        true
+    });
 }
 
 impl DesktopSession {
     fn new(request: &ActivityWindowRequest, interactive_input: bool) -> Result<Self> {
-        let event_loop = EventLoop::new().map_err(|error| {
+        let undock_requested = Rc::new(Cell::new(false));
+        let mut builder = EventLoop::builder();
+        #[cfg(windows)]
+        watch_for_undock_message(&mut builder, Rc::clone(&undock_requested));
+        let event_loop = builder.build().map_err(|error| {
             FenestraError::with_source("failed to create desktop event loop", error)
         })?;
         let context = Context::new(event_loop.owned_display_handle()).map_err(|error| {
@@ -1307,6 +1362,7 @@ impl DesktopSession {
             event_loop: RefCell::new(event_loop),
             app: RefCell::new(DesktopApp::new(context, request, interactive_input)),
             alive: Cell::new(true),
+            undock_requested,
         })
     }
 
@@ -1351,6 +1407,9 @@ impl SessionLoopHost for DesktopSession {
             .pump_app_events(Some(timeout), &mut *self.app.borrow_mut());
         if matches!(status, PumpStatus::Exit(_)) {
             self.alive.set(false);
+        }
+        if self.undock_requested.replace(false) {
+            self.app.borrow_mut().leave_dock();
         }
         self.check_error()
     }
