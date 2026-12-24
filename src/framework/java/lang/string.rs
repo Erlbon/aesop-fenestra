@@ -465,6 +465,12 @@ const STRING_BUILDER_METHODS: &[MethodSpec] = &[
         proto: "(I)C",
         handler: super::object::char_sequence_char_at,
     },
+    // cite: libcore AbstractStringBuilder.java#getChars
+    MethodSpec {
+        name: "getChars",
+        proto: "(II[CI)V",
+        handler: string_get_chars,
+    },
     MethodSpec {
         name: "appendCodePoint",
         proto: "(I)Ljava/lang/StringBuilder;",
@@ -545,6 +551,11 @@ const STRING_BUFFER_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "substring",
         proto: "(II)Ljava/lang/String;",
+        handler: sb_substring,
+    },
+    MethodSpec {
+        name: "substring",
+        proto: "(I)Ljava/lang/String;",
         handler: sb_substring,
     },
     MethodSpec {
@@ -1949,15 +1960,19 @@ fn sb_append_char_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 }
 
 fn sb_substring(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([builder, DexValue::Int(start), DexValue::Int(end)]) = call.args() else {
+    let Some([builder, DexValue::Int(start), end @ ..]) = call.args() else {
         return Ok(None);
     };
     let Some(text) = call.vm().char_sequence_text(builder) else {
         return Ok(None);
     };
     let length = text.encode_utf16().count();
+    let end = match end {
+        [DexValue::Int(end)] => *end,
+        _ => length as i32,
+    };
     Ok(Some(
-        crate::framework::helpers::utf16_string_slice(&text, *start, *end).map_or_else(
+        crate::framework::helpers::utf16_string_slice(&text, *start, end).map_or_else(
             || {
                 throw(
                     call,

@@ -50,8 +50,6 @@ Ljava/nio/file/StandardOpenOption; APPEND:Ljava/nio/file/StandardOpenOption;
 Ljava/nio/file/StandardOpenOption; CREATE_NEW:Ljava/nio/file/StandardOpenOption;
 Ljava/nio/file/StandardOpenOption; READ:Ljava/nio/file/StandardOpenOption;
 Ljava/nio/file/StandardOpenOption; WRITE:Ljava/nio/file/StandardOpenOption;
-Ljava/text/DateFormat; getAvailableLocales()[Ljava/util/Locale;
-Ljava/text/MessageFormat; format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;
 Ljava/util/Locale$Builder; addUnicodeLocaleAttribute(Ljava/lang/String;)Ljava/util/Locale$Builder;
 Ljava/util/Locale$Builder; setExtension(CLjava/lang/String;)Ljava/util/Locale$Builder;
 Ljava/util/Locale$Builder; setUnicodeLocaleKeyword(Ljava/lang/String;Ljava/lang/String;)Ljava/util/Locale$Builder;
@@ -71,7 +69,6 @@ Ljavax/xml/transform/TransformerFactory; newInstance()Ljavax/xml/transform/Trans
 Ljavax/xml/transform/TransformerFactory; newTransformer()Ljavax/xml/transform/Transformer;
 Ljavax/xml/transform/dom/DOMSource; <init>(Lorg/w3c/dom/Node;)V
 Ljavax/xml/transform/stream/StreamResult; <init>(Ljava/io/OutputStream;)V
-Llibcore/icu/TimeZoneNames; getZoneStrings(Ljava/util/Locale;)[[Ljava/lang/String;
 Llibcore/io/IoUtils; throwInterruptedIoException()V
 Llibcore/io/Memory; memmove(Ljava/lang/Object;ILjava/lang/Object;IJ)V
 Llibcore/io/Memory; peekByte(J)B

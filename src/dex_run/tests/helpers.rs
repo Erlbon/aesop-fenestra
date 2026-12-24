@@ -90,6 +90,20 @@ pub(super) fn strings(items: &[&str]) -> Vec<DexValue> {
     items.iter().map(|item| string_value(item)).collect()
 }
 
+pub(super) fn set_default_zone(program: &DexProgram, id: &str) {
+    const ZONE: &str = "Ljava/util/TimeZone;";
+    let id = [string_value(id)];
+    let zone = call_static(
+        program,
+        ZONE,
+        "getTimeZone",
+        &["Ljava/lang/String;"],
+        ZONE,
+        &id,
+    );
+    call_static(program, ZONE, "setDefault", &[ZONE], "V", &[zone]);
+}
+
 pub(super) fn construct(
     program: &DexProgram,
     class_descriptor: &str,

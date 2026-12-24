@@ -58,6 +58,8 @@ icu_functions! {
     ucal_getAttribute: fn(Handle, i32) -> i32;
     ucal_getTimeZoneTransitionDate: fn(Handle, i32, *mut f64, *mut Status) -> i8;
     ucal_getTimeZoneDisplayName: fn(Handle, i32, *const c_char, *mut u16, i32, *mut Status) -> i32;
+    ucal_getTimeZoneID: fn(Handle, *mut u16, i32, *mut Status) -> i32;
+    udat_parseCalendar: fn(Handle, Handle, *const u16, i32, *mut i32, *mut Status);
     udat_open: fn(i32, i32, *const c_char, *const u16, i32, *const u16, i32, *mut Status) -> Handle;
     udat_close: fn(Handle);
     udat_countSymbols: fn(Handle, i32) -> i32;
@@ -332,6 +334,34 @@ pub(crate) fn zone_transitions(
     }
 }
 
+pub(crate) fn zone_named_at_start(locale: &str, source: &str) -> Option<String> {
+    let functions = functions()?;
+    let source = wide(source);
+    let styles = (STYLE_PATTERN, STYLE_PATTERN);
+    ["zzzz", "z"].into_iter().find_map(|pattern| {
+        let format = date_format(functions, locale, styles, "GMT", pattern)?;
+        let calendar = calendar(functions, Some("GMT"), locale)?;
+        let (mut position, mut status) = (0, 0);
+        unsafe {
+            (functions.udat_parseCalendar)(
+                format.handle,
+                calendar.handle,
+                source.as_ptr(),
+                -1,
+                &mut position,
+                &mut status,
+            );
+        }
+        if status > 0 {
+            return None;
+        }
+        text(|buffer, capacity, status| unsafe {
+            (functions.ucal_getTimeZoneID)(calendar.handle, buffer, capacity, status)
+        })
+    })
+}
+
+// cite: libcore TimeZone.java#getDisplayName
 pub(crate) fn zone_display_name(zone_id: &str, kind: i32, locale: &str) -> Option<String> {
     let functions = functions()?;
     let calendar = calendar(functions, Some(zone_id), locale)?;
@@ -346,6 +376,7 @@ pub(crate) fn zone_display_name(zone_id: &str, kind: i32, locale: &str) -> Optio
             status,
         )
     })
+    .filter(|name| !name.chars().any(char::is_numeric))
 }
 
 pub(crate) fn week_data(locale: &str) -> Option<(i32, i32)> {

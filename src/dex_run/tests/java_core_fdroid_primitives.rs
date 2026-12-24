@@ -892,7 +892,7 @@ fn frameworks_base_intent_set_type_clears_the_data() {
 }
 
 #[test]
-fn frameworks_base_date_utils_relative_time_span_in_utc() {
+fn frameworks_base_date_utils_relative_time_span() {
     // cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString
     // cite: cldr dateFields.json#en day-short, hour-short, minute-short, second-short, week-short
     // cite: frameworks-base DateUtils.java#getRelativeTimeSpanString
@@ -903,6 +903,7 @@ fn frameworks_base_date_utils_relative_time_span_in_utc() {
         "Ljava/lang/CharSequence;",
         &["J", "J", "J", "I"],
     );
+    set_default_zone(&program, "UTC");
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
@@ -943,6 +944,12 @@ fn frameworks_base_date_utils_relative_time_span_in_utc() {
             min_resolution
         );
     }
+    set_default_zone(&program, "Asia/Tokyo");
+    assert_eq!(
+        call(now - 5 * HOUR, DAY, SHOW_DATE_ABBREV),
+        Some(string_value("Yesterday"))
+    );
+    set_default_zone(&program, "UTC");
     let same_year = now - 30 * DAY;
     assert_eq!(
         call(same_year, DAY, SHOW_DATE_ABBREV),

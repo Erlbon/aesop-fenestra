@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::helpers::boxed_integer_reference_value;
 use crate::framework::java::lang::string::string_value_of_float;
 use crate::framework::java::lang::system_math::{divide_by_zero, system_property};
 use crate::framework::java::lang::{
@@ -15,22 +16,51 @@ const NUMBER_METHODS: &[MethodSpec] = &[
     MethodSpec {
         name: "intValue",
         proto: "()I",
-        handler: integer_int_value,
+        handler: |call| {
+            Ok(boxed_number(call).map(|number| {
+                DexExecutionResult::Int(match number {
+                    BoxedNumber::Integer(value) => value as i32,
+                    BoxedNumber::Floating(value) => value as i32,
+                })
+            }))
+        },
     },
     MethodSpec {
         name: "longValue",
         proto: "()J",
-        handler: long_long_value,
+        handler: |call| {
+            Ok(boxed_number(call).map(|number| {
+                DexExecutionResult::Value(DexValue::Long(match number {
+                    BoxedNumber::Integer(value) => value,
+                    BoxedNumber::Floating(value) => value as i64,
+                }))
+            }))
+        },
     },
     MethodSpec {
         name: "floatValue",
         proto: "()F",
-        handler: float_float_value,
+        handler: |call| {
+            Ok(boxed_number(call).map(|number| {
+                DexExecutionResult::Value(DexValue::Float(match number {
+                    BoxedNumber::Integer(value) => value as f32,
+                    BoxedNumber::Floating(value) => value as f32,
+                }))
+            }))
+        },
     },
     MethodSpec {
         name: "doubleValue",
         proto: "()D",
-        handler: double_double_value,
+        handler: |call| {
+            Ok(boxed_number(call).map(|number| {
+                let value = match number {
+                    BoxedNumber::Integer(value) => value as f64,
+                    BoxedNumber::Floating(value) => value,
+                };
+                DexExecutionResult::Value(DexValue::Long(value.to_bits() as i64))
+            }))
+        },
     },
     // cite: libcore Number.java#byteValue, shortValue
     MethodSpec {
@@ -1325,6 +1355,32 @@ fn number_int_value(call: &FrameworkCall<'_>) -> Result<Option<i32>> {
         DexValue::Int(value) => Ok(Some(value)),
         _ => Ok(None),
     }
+}
+
+enum BoxedNumber {
+    Integer(i64),
+    Floating(f64),
+}
+
+// cite: libcore Number.java#intValue, longValue, floatValue, doubleValue
+fn boxed_number(call: &FrameworkCall<'_>) -> Option<BoxedNumber> {
+    let (vm, invocation) = (call.vm(), call.invocation()?);
+    let integer = match call.arg(0)? {
+        DexValue::Reference(reference) => boxed_integer_reference_value(reference),
+        _ => vm
+            .integer_int_value(invocation)
+            .map(i64::from)
+            .or_else(|| vm.long_long_value(invocation)),
+    };
+    integer.map(BoxedNumber::Integer).or_else(|| {
+        vm.float_float_value(invocation)
+            .map(f64::from)
+            .or_else(|| {
+                let bits = vm.double_double_value(invocation)?;
+                Some(f64::from_bits(bits as u64))
+            })
+            .map(BoxedNumber::Floating)
+    })
 }
 
 fn number_byte_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

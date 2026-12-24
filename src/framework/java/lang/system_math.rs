@@ -342,6 +342,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: system_log,
             },
             MethodSpec {
+                name: "logI",
+                proto: "(Ljava/lang/String;)V",
+                handler: system_log,
+            },
+            MethodSpec {
                 name: "logW",
                 proto: "(Ljava/lang/String;)V",
                 handler: system_log,

@@ -13,6 +13,7 @@ pub(crate) struct TextState {
     pub(crate) regex_matchers: HashMap<String, RegexMatcherState>,
     pub(crate) number_symbols: ObjectMap<NumberSymbols>,
     pub(crate) number_formats: ObjectMap<NumberFormatState>,
+    pub(crate) default_time_zone: Option<DexValue>,
     pub(crate) html_converters: HashMap<String, HtmlConverterState>,
 }
 
@@ -35,6 +36,7 @@ impl TextState {
             regex_matchers: HashMap::new(),
             number_symbols: ObjectMap::default(),
             number_formats: ObjectMap::default(),
+            default_time_zone: None,
             html_converters: HashMap::new(),
         }
     }

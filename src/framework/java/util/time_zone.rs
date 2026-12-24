@@ -51,7 +51,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/util/TimeZone;",
                 handler: get_default,
             },
-            // cite: libcore TimeZone.java#getDefaultRef, getDisplayName
+            // cite: libcore TimeZone.java#setDefault, getDefaultRef, getDisplayName, getAvailableIDs
+            MethodSpec {
+                name: "setDefault",
+                proto: "(Ljava/util/TimeZone;)V",
+                handler: set_default,
+            },
+            MethodSpec {
+                name: "getAvailableIDs",
+                proto: "()[Ljava/lang/String;",
+                handler: get_available_ids,
+            },
             MethodSpec {
                 name: "getDefaultRef",
                 proto: "()Ljava/util/TimeZone;",
@@ -293,9 +303,30 @@ fn get_time_zone_of_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     Ok(Some(DexExecutionResult::Value(time_zone(call, &id))))
 }
 
+fn default_zone(call: &FrameworkCall<'_>) -> DexValue {
+    let chosen = call.text().default_time_zone.clone();
+    chosen.unwrap_or_else(|| {
+        let id = icu::default_zone_id().unwrap_or_else(|| "GMT".to_owned());
+        time_zone(call, &id)
+    })
+}
+
+pub(crate) fn local_millis(call: &FrameworkCall<'_>, millis: i64) -> Option<i64> {
+    let zone = zone_of(call, &default_zone(call))?;
+    let (standard, daylight) = offsets_of(&zone, millis)?;
+    Some(millis + i64::from(standard + daylight))
+}
+
 fn get_default(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let id = icu::default_zone_id().unwrap_or_else(|| "GMT".to_owned());
-    Ok(Some(DexExecutionResult::Value(time_zone(call, &id))))
+    Ok(Some(DexExecutionResult::Value(default_zone(call))))
+}
+
+fn set_default(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(zone) = call.arg(0) else {
+        return Ok(None);
+    };
+    call.text_mut().default_time_zone = (*zone != DexValue::Null).then(|| zone.clone());
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn create_gmt_offset_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -330,9 +361,13 @@ fn get_raw_offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
 }
 
 fn offsets_at(call: &FrameworkCall<'_>, millis: i64) -> Option<(i32, i32)> {
-    match receiver_zone(call)? {
-        Zone::Fixed { raw_offset } => Some((raw_offset, 0)),
-        Zone::Region { id } => icu::zone_transitions(&id, millis, millis)
+    offsets_of(&receiver_zone(call)?, millis)
+}
+
+fn offsets_of(zone: &Zone, millis: i64) -> Option<(i32, i32)> {
+    match zone {
+        Zone::Fixed { raw_offset } => Some((*raw_offset, 0)),
+        Zone::Region { id } => icu::zone_transitions(id, millis, millis)
             .map(|(current, _)| (current.standard_millis, current.daylight_millis)),
     }
 }
@@ -439,6 +474,16 @@ fn clone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .and_then(|zone| call.read_field(zone, &id_field()))
         .and_then(|id| call.vm().string_text(&id));
     Ok(id.map(|id| DexExecutionResult::Value(time_zone(call, &id))))
+}
+
+fn get_available_ids(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(icu::zone_ids().map(|ids| {
+        let ids = ids
+            .into_iter()
+            .map(|id| DexValue::String(id.into()))
+            .collect();
+        DexExecutionResult::Value(call.alloc_filled_array("[Ljava/lang/String;", ids))
+    }))
 }
 
 fn get_display_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

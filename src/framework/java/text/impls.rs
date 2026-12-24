@@ -2134,7 +2134,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let text = self.string_text(&invocation.arguments[0])?;
+        let text = self.char_sequence_text(&invocation.arguments[0])?;
         let DexValue::Int(src_begin) = invocation.arguments[1] else {
             return None;
         };

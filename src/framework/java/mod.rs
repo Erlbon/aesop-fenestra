@@ -45,7 +45,6 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     security::permissions::CLASSES,
     security::secure_random::CLASSES,
     text::break_iterator::CLASSES,
-    text::date_format::CLASSES,
     text::normalizer::CLASSES,
     util::concurrent::locks::CLASSES,
     util::jar::CLASSES,

@@ -27,6 +27,8 @@ const WEEK_DATA: &str = "Landroid/icu/util/Calendar$WeekData;";
 const ULOCALE: &str = "Landroid/icu/util/ULocale;";
 const ULOCALE_BUILDER: &str = "Landroid/icu/util/ULocale$Builder;";
 const TIME_ZONE_FORMAT: &str = "Landroid/icu/text/TimeZoneFormat;";
+const EXTENDED_ZONE_NAMES: &str = "Lcom/android/icu/text/ExtendedTimeZoneNames;";
+const ZONE_NAME_MATCH: &str = "Lcom/android/icu/text/ExtendedTimeZoneNames$Match;";
 const STANDALONE: i32 = 1;
 const JANUARY_FIRST_2000: i64 = 946_728_000_000;
 const JULY_FIRST_2000: i64 = 962_452_800_000;
@@ -221,6 +223,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods![
             "getInstance" "(Ljava/util/Locale;)Landroid/icu/text/TimeZoneNames;" => |call| from_locale(call, TIME_ZONE_NAMES),
             "getDisplayName" "(Ljava/lang/String;Landroid/icu/text/TimeZoneNames$NameType;J)Ljava/lang/String;" => zone_names_display_name,
+        ]
+    ),
+    // cite: libcore SimpleDateFormat.java#subParseZoneStringFromICU, getExtendedTimeZoneNames
+    class!(
+        EXTENDED_ZONE_NAMES,
+        ACC_FINAL,
+        methods![
+            "getInstance" "(Landroid/icu/util/ULocale;)Lcom/android/icu/text/ExtendedTimeZoneNames;" => |call| from_ulocale(call, EXTENDED_ZONE_NAMES),
+            "getTimeZoneNames" "()Landroid/icu/text/TimeZoneNames;" => |call| from_ulocale(call, TIME_ZONE_NAMES),
+            "matchName" "(Ljava/lang/CharSequence;ILjava/lang/String;)Lcom/android/icu/text/ExtendedTimeZoneNames$Match;" => zone_names_match,
+        ]
+    ),
+    // cite: libcore TimeZoneNames.java#create
+    class!(
+        "Lcom/android/icu/text/TimeZoneNamesNative;",
+        ACC_FINAL,
+        methods![
+            "getFilledZoneStrings" "(Ljava/util/Locale;[Ljava/lang/String;)[[Ljava/lang/String;" => filled_zone_strings,
         ]
     ),
     class!(
@@ -607,7 +627,83 @@ fn zone_names_display_name(call: &mut FrameworkCall<'_>) -> HandlerResult {
         "SHORT_GENERIC" => icu::format_date(&locale, zone_id, "v", JULY_FIRST_2000),
         _ => return Ok(None),
     };
-    Ok(name.map(text))
+    let no_name = || icu::is_available().then_some(DexExecutionResult::Value(DexValue::Null));
+    Ok(name.map(text).or_else(no_name))
+}
+
+// cite: libcore SimpleDateFormat.java#subParseZoneStringFromICU
+fn zone_names_match(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let Some([_, source, DexValue::Int(start), DexValue::String(current)]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(locale), Some(source)) = (id_of(call, 0), call.char_sequence_text(source)) else {
+        return Ok(None);
+    };
+    if !icu::is_available() {
+        return Ok(None);
+    }
+    let units: Vec<u16> = source.encode_utf16().collect();
+    let rest = String::from_utf16_lossy(&units[*start as usize..]);
+    let matched_name = |zone_id: &str| {
+        (0..4)
+            .filter_map(|kind| Some((icu::zone_display_name(zone_id, kind, &locale)?, kind)))
+            .filter(|(name, _)| {
+                rest.get(..name.len())
+                    .is_some_and(|text| text.to_lowercase() == name.to_lowercase())
+            })
+            .max_by_key(|(name, kind)| (name.len(), -kind))
+            .map(|(name, kind)| (name.encode_utf16().count(), kind >= 2))
+    };
+    let found = matched_name(current)
+        .map(|found| (current.to_string(), found))
+        .or_else(|| {
+            let zone_id = icu::zone_named_at_start(&locale, &rest)?;
+            let found = matched_name(&zone_id)?;
+            Some((zone_id, found))
+        });
+    let Some((zone_id, (length, is_daylight))) = found else {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    };
+    call.vm()
+        .new_java_object(
+            ZONE_NAME_MATCH,
+            &["I", "Ljava/lang/String;", "Z"],
+            &[
+                DexValue::Int(length as i32),
+                DexValue::String(zone_id.into()),
+                DexValue::Int(is_daylight.into()),
+            ],
+            call.depth(),
+        )
+        .map(|found| Some(DexExecutionResult::Value(found)))
+}
+
+fn filled_zone_strings(call: &mut FrameworkCall<'_>) -> HandlerResult {
+    let (Some(locale), Some(zone_ids)) = (
+        locale_id(call, 0),
+        call.arg(1).and_then(|ids| call.vm().array_to_vec(ids)),
+    ) else {
+        return Ok(None);
+    };
+    if !icu::is_available() {
+        return Ok(None);
+    }
+    let rows = zone_ids
+        .into_iter()
+        .map(|id| {
+            let names = call.vm().string_text(&id).map(|id| {
+                [0, 1, 2, 3].map(|kind| {
+                    icu::zone_display_name(&id, kind, &locale)
+                        .map_or(DexValue::Null, |name| DexValue::String(name.into()))
+                })
+            });
+            let row = [id].into_iter().chain(names.into_iter().flatten());
+            call.alloc_filled_array("[Ljava/lang/String;", row.collect())
+        })
+        .collect();
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[[Ljava/lang/String;", rows),
+    )))
 }
 
 #[cfg(test)]

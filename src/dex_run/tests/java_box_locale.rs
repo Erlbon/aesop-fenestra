@@ -1614,3 +1614,204 @@ fn static_fields_read_by_the_library_exist_with_their_types() {
         assert_eq!(registry.enum_constants(class).map(<[_]>::len), Some(count));
     }
 }
+
+// cite: libcore SimpleDateFormat.java#subFormat, subParse, subParseZoneString
+// cite: libcore DateFormat.java#getDateTimeInstance, setTimeZone, format, parse
+#[test]
+fn dates_are_written_and_read_in_their_time_zone_and_language() {
+    const FORMAT: &str = "Ljava/text/SimpleDateFormat;";
+    const DATE: &str = "Ljava/util/Date;";
+    const ZONE: &str = "Ljava/util/TimeZone;";
+    const LOCALE: &str = "Ljava/util/Locale;";
+    let program = DexProgram::new(Vec::new());
+    let summer = 1_751_373_296_789;
+    let winter = 1_735_734_896_789;
+    let in_zone = |format: &DexValue, zone: &str| {
+        let zone = [string_value(zone)];
+        let zone = call_static(&program, ZONE, "getTimeZone", &[STRING], ZONE, &zone);
+        call(&program, format, "setTimeZone", &[ZONE], "V", &[zone]);
+    };
+    let format = |pattern: &str, locale: &str, zone: &str| {
+        let arguments = [string_value(pattern), locale_value(locale)];
+        let format = construct(&program, FORMAT, &[STRING, LOCALE], &arguments);
+        in_zone(&format, zone);
+        format
+    };
+    let written = |format: &DexValue, millis: i64| {
+        let date = [construct(&program, DATE, &["J"], &[DexValue::Long(millis)])];
+        match call(&program, format, "format", &[DATE], STRING, &date) {
+            DexValue::String(text) => text.to_string(),
+            other => panic!("format returned {other}"),
+        }
+    };
+    for (pattern, locale, zone, millis, expected) in [
+        (
+            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+            "en-US",
+            "UTC",
+            summer,
+            "2025-07-01T12:34:56.789+0000",
+        ),
+        (
+            "yyyy-MM-dd HH:mm XXX",
+            "en-US",
+            "Europe/Oslo",
+            summer,
+            "2025-07-01 14:34 +02:00",
+        ),
+        (
+            "yyyy-MM-dd HH:mm XXX",
+            "en-US",
+            "Europe/Oslo",
+            winter,
+            "2025-01-01 13:34 +01:00",
+        ),
+        (
+            "h:mm a z",
+            "en-US",
+            "America/New_York",
+            summer,
+            "8:34 AM EDT",
+        ),
+        (
+            "h:mm a z",
+            "en-US",
+            "America/New_York",
+            winter,
+            "7:34 AM EST",
+        ),
+        ("HH:mm z", "en-US", "Europe/Oslo", summer, "14:34 GMT+02:00"),
+        (
+            "EEEE d. MMMM yyyy HH:mm z",
+            "nb-NO",
+            "Europe/Oslo",
+            summer,
+            "tirsdag 1. juli 2025 14:34 CEST",
+        ),
+        (
+            "EEE, MMM d, ''yy zzzz",
+            "en-US",
+            "Asia/Tokyo",
+            summer,
+            "Tue, Jul 1, '25 Japan Standard Time",
+        ),
+        ("D w k", "nb-NO", "UTC", winter, "1 1 12"),
+    ] {
+        let format = format(pattern, locale, zone);
+        assert_eq!(written(&format, millis), expected, "{pattern}");
+    }
+
+    let read = |format: &DexValue, text: &str| {
+        let text = [string_value(text)];
+        program
+            .fw()
+            .try_java_method(format, "parse", &[STRING], DATE, &text, 0)
+            .unwrap()
+            .map(|date| call(&program, &date, "getTime", &[], "J", &[]))
+    };
+    for (pattern, locale, zone, text) in [
+        (
+            "yyyy-MM-dd HH:mm:ss",
+            "en-US",
+            "Europe/Oslo",
+            "2025-07-01 14:34:56",
+        ),
+        (
+            "yyyy-MM-dd'T'HH:mm:ssX",
+            "en-US",
+            "UTC",
+            "2025-07-01T09:34:56-03",
+        ),
+        (
+            "EEE, d MMM yyyy HH:mm:ss z",
+            "en-US",
+            "UTC",
+            "Tue, 1 Jul 2025 12:34:56 GMT",
+        ),
+        (
+            "EEE, d MMM yyyy HH:mm:ss z",
+            "en-US",
+            "UTC",
+            "Tue, 1 Jul 2025 05:34:56 PDT",
+        ),
+        (
+            "d. MMMM yyyy HH:mm:ss z",
+            "nb-NO",
+            "Europe/Oslo",
+            "1. juli 2025 14:34:56 CEST",
+        ),
+        (
+            "d. MMMM yyyy HH:mm:ss zzzz",
+            "nb-NO",
+            "UTC",
+            "1. juli 2025 14:34:56 sentraleuropeisk sommertid",
+        ),
+    ] {
+        let format = format(pattern, locale, zone);
+        assert_eq!(
+            read(&format, text),
+            Ok(DexValue::Long(summer - 789)),
+            "{text}"
+        );
+    }
+    set_default_zone(&program, "Asia/Tokyo");
+    let own = construct(&program, FORMAT, &[STRING], &[string_value("H:mm")]);
+    let android = call_static(
+        &program,
+        "Landroid/text/format/DateFormat;",
+        "format",
+        &["Ljava/lang/CharSequence;", "J"],
+        "Ljava/lang/CharSequence;",
+        &[string_value("H:mm"), DexValue::Long(summer)],
+    );
+    assert_eq!(written(&own, summer), "21:34");
+    assert_eq!(android, string_value("21:34"));
+
+    let day = format("yyyy-MM-dd", "en-US", "UTC");
+    assert_eq!(
+        thrown_class(read(&day, "yesterday").err()),
+        "Ljava/text/ParseException;"
+    );
+
+    const DATE_FORMAT: &str = "Ljava/text/DateFormat;";
+    for (locale, expected) in [
+        ("en-US", "Jul 1, 2025 2:34 PM"),
+        ("nb-NO", "1. jul. 2025 14:34"),
+        ("de-DE", "01.07.2025 14:34"),
+    ] {
+        let (medium, short) = (DexValue::Int(2), DexValue::Int(3));
+        let format = call_static(
+            &program,
+            DATE_FORMAT,
+            "getDateTimeInstance",
+            &["I", "I", LOCALE],
+            DATE_FORMAT,
+            &[medium, short, locale_value(locale)],
+        );
+        in_zone(&format, "Europe/Oslo");
+        assert_eq!(written(&format, summer), expected);
+    }
+}
+
+// cite: libcore MessageFormat.java#format
+#[test]
+fn messages_take_numbers_choices_and_texts() {
+    let program = DexProgram::new(Vec::new());
+    let boxed = |value: i32| DexValue::Reference(format!("Ljava/lang/Integer;:{value}").into());
+    let message = |count: i32| {
+        let pattern = "{1} has {0,choice,0#no files|1#one file|1<{0,number,integer} files}''s";
+        let arguments = vec![boxed(count), string_value("Disk")];
+        let arguments = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), arguments);
+        call_static(
+            &program,
+            "Ljava/text/MessageFormat;",
+            "format",
+            &[STRING, "[Ljava/lang/Object;"],
+            STRING,
+            &[string_value(pattern), arguments],
+        )
+    };
+    assert_eq!(message(0), string_value("Disk has no files's"));
+    assert_eq!(message(1), string_value("Disk has one file's"));
+    assert_eq!(message(1234), string_value("Disk has 1,234 files's"));
+}
