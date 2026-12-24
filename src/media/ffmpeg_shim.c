@@ -1327,6 +1327,7 @@ typedef struct WdVideoFrameInfo {
     int full_range;
     int matrix;
     int on_chip;
+    int key;
     int64_t pts_us;
 } WdVideoFrameInfo;
 
@@ -1755,10 +1756,35 @@ WdVideoDecoder *wd_video_decoder_create(
     return dec;
 }
 
-static int reopen_in_software(WdVideoDecoder *dec) {
-    AVCodecContext *refused = dec->ctx;
-    int ret = open_context(dec, refused->codec, refused->extradata, refused->extradata_size);
-    avcodec_free_context(&refused);
+int wd_video_decoder_chip_gone(const WdVideoDecoder *dec) {
+#ifdef _WIN32
+    if (!dec->ctx->hw_device_ctx) {
+        return 0;
+    }
+    if (dec->chip_refused) {
+        return 1;
+    }
+    const AVHWDeviceContext *hw = (const AVHWDeviceContext *)dec->ctx->hw_device_ctx->data;
+    const AVD3D11VADeviceContext *d3d = (const AVD3D11VADeviceContext *)hw->hwctx;
+    return FAILED(ID3D11Device_GetDeviceRemovedReason(d3d->device));
+#else
+    (void)dec;
+    return 0;
+#endif
+}
+
+void wd_video_decoder_pretend_chip_gone(WdVideoDecoder *dec) {
+    dec->chip_refused = 1;
+}
+
+int wd_video_decoder_reopen_in_software(WdVideoDecoder *dec, char *err_buf, size_t err_cap) {
+    AVCodecContext *lost = dec->ctx;
+    dec->chip_refused = 1;
+    int ret = open_context(dec, lost->codec, lost->extradata, lost->extradata_size);
+    avcodec_free_context(&lost);
+    if (ret < 0) {
+        write_err(err_buf, err_cap, "reopening the video decoder in software failed", ret);
+    }
     return ret;
 }
 
@@ -1785,14 +1811,7 @@ int wd_video_decoder_send(
         if (ret >= 0) {
             memcpy(dec->pkt->data, data, len);
             dec->pkt->pts = pts_us;
-            const int refused_before = dec->chip_refused;
             ret = avcodec_send_packet(dec->ctx, dec->pkt);
-            if (dec->chip_refused != refused_before) {
-                ret = reopen_in_software(dec);
-                if (ret >= 0) {
-                    ret = avcodec_send_packet(dec->ctx, dec->pkt);
-                }
-            }
             av_packet_unref(dec->pkt);
         }
     }
@@ -1855,6 +1874,7 @@ int wd_video_decoder_receive(
     out->full_range = frame->color_range == AVCOL_RANGE_JPEG
         || frame->format == AV_PIX_FMT_YUVJ420P;
     out->matrix = frame->colorspace;
+    out->key = (frame->flags & AV_FRAME_FLAG_KEY) != 0;
     out->pts_us = frame->best_effort_timestamp;
     *out_frame = frame;
     return 1;

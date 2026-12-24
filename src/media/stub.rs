@@ -206,6 +206,7 @@ impl DecodedVideoFrame {
         self,
         _: (u32, u32),
         _: (u32, u32),
+        _: f32,
     ) -> Result<ScalingVideoFrame, MediaError> {
         match self {}
     }

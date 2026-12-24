@@ -1,8 +1,15 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crate::framework::vm::FrameworkVm;
 use crate::media::{DecodedVideoFrame, ScalingVideoFrame};
+
+static WINDOW_PIXEL_SCALE: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+
+pub(crate) fn set_window_pixel_scale(scale: f32) {
+    WINDOW_PIXEL_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+}
 
 pub(crate) struct ShownVideoFrame {
     pub(crate) width: u32,
@@ -61,7 +68,8 @@ pub(crate) fn present(
         VideoScaling::Crop => size_with_aspect_of(frame_size, view_size),
         VideoScaling::Fit => frame_size,
     };
-    match frame.start_scaling(kept, view_size) {
+    let pixel_scale = f32::from_bits(WINDOW_PIXEL_SCALE.load(Ordering::Relaxed));
+    match frame.start_scaling(kept, view_size, pixel_scale) {
         Ok(frame) => vm
             .framework()
             .gles
