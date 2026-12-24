@@ -2,11 +2,12 @@ use crate::config::DisplaySize;
 use crate::dex::{DexFieldId, DexMethodId};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
+use crate::framework::android::os::message_pool;
 use crate::framework::android::view::choreographer::VsyncCallbackFrame;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
 use std::rc::Rc;
 
-use super::{map_identity_key, value_class_descriptor, DexProgram};
+use super::{map_identity_key, value_class_descriptor, DexProgram, HandlerPost};
 
 impl DexProgram {
     pub(crate) fn into_shared(self) -> Rc<Self> {
@@ -173,6 +174,16 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn clear_stored_reference_fields(&self, object: &DexValue) {
         DexProgram::clear_stored_reference_fields(self, object)
+    }
+
+    fn reset_stored_instance_fields(&self, object: &DexValue) {
+        if let DexValue::Object(object) = object {
+            self.runtime
+                .heap
+                .borrow_mut()
+                .instance_fields
+                .reset_object_fields(object.id);
+        }
     }
 
     fn read_bootstrap_instance_field(
@@ -807,19 +818,24 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     }
 
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>) {
-        let mut vm = self.runtime.vm.borrow_mut();
-        match runnable {
-            Some(runnable) => {
-                let runnable_key = map_identity_key(runnable);
-                vm.handler_posts.retain(|post| {
-                    post.handler_key != handler_key
-                        || map_identity_key(&post.runnable) != runnable_key
-                });
-            }
-            None => {
-                vm.handler_posts
-                    .retain(|post| post.handler_key != handler_key);
-            }
+        let runnable_key = runnable.map(map_identity_key);
+        let removed: Vec<HandlerPost> = {
+            let mut vm = self.runtime.vm.borrow_mut();
+            let (removed, kept) =
+                std::mem::take(&mut vm.handler_posts)
+                    .into_iter()
+                    .partition(|post| {
+                        post.handler_key == handler_key
+                            && runnable_key
+                                .as_ref()
+                                .is_none_or(|key| map_identity_key(&post.runnable) == *key)
+                    });
+            vm.handler_posts = kept;
+            removed
+        };
+        // cite: frameworks-base MessageQueue.java#removeMessages, removeCallbacksAndMessages
+        for post in &removed {
+            message_pool::recycle_if_message(self, &post.runnable);
         }
     }
 

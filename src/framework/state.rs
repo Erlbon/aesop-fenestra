@@ -23,6 +23,8 @@ mod window;
 
 use std::cell::RefCell;
 
+use crate::dex_interpreter::DexValue;
+
 pub(crate) use animation::*;
 pub(crate) use app::*;
 pub(crate) use audio::*;
@@ -66,6 +68,7 @@ pub(crate) struct FrameworkState {
     pub(crate) audio: RefCell<AudioState>,
     pub(crate) parcel: RefCell<ParcelState>,
     pub(crate) proxy: RefCell<ProxyState>,
+    pub(crate) message_pool: RefCell<Vec<DexValue>>,
 }
 
 impl FrameworkState {
@@ -90,6 +93,7 @@ impl FrameworkState {
             audio: RefCell::new(AudioState::new()),
             parcel: RefCell::new(ParcelState::default()),
             proxy: RefCell::new(ProxyState::new()),
+            message_pool: RefCell::new(Vec::new()),
         }
     }
 }

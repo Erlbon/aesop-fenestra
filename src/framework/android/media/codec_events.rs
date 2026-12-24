@@ -4,6 +4,7 @@ use crate::dex::{DexFieldId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::media::media_codec::{buffer_info_field, fill_output_buffer};
+use crate::framework::android::os::message_pool;
 use crate::framework::helpers::map_identity_key;
 use crate::framework::state::{
     CodecCallback, MediaCodecEntry, MediaCodecQueuedOutput, MediaCodecState,
@@ -231,7 +232,7 @@ fn post_event(vm: &dyn FrameworkVm, codec_key: &str, callback: &CodecCallback, e
         ),
         CodecEvent::Error(message) => (CB_ERROR, 0, codec_exception(vm, &message)),
     };
-    let message = vm.allocate_object(MESSAGE.to_owned());
+    let message = message_pool::obtain(vm);
     for (name, type_descriptor, value) in [
         ("what", "I", DexValue::Int(EVENT_CALLBACK)),
         ("arg1", "I", DexValue::Int(kind)),

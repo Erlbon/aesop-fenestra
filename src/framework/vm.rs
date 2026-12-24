@@ -85,6 +85,7 @@ pub(crate) trait FrameworkVm {
     ) -> bool;
     fn remove_stored_instance_field(&self, object: &DexValue, field: &DexFieldId) -> bool;
     fn clear_stored_reference_fields(&self, object: &DexValue);
+    fn reset_stored_instance_fields(&self, object: &DexValue);
     fn read_bootstrap_instance_field(
         &self,
         object: &DexValue,

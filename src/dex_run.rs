@@ -3885,7 +3885,10 @@ impl DexProgram {
         match self.handler_thread_of(&post.handler_key) {
             Some(thread) => self.with_current_guest_thread(thread, dispatch),
             None => dispatch(),
-        }
+        }?;
+        // cite: frameworks-base Looper.java#loopOnce
+        crate::framework::android::os::message_pool::recycle_if_message(self, &post.runnable);
+        Ok(())
     }
 
     // cite: libcore Object.java#wait

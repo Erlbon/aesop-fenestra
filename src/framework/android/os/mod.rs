@@ -8,6 +8,7 @@ pub(crate) mod file_observer;
 pub(crate) mod handler;
 pub(crate) mod impls;
 pub(crate) mod locale_list;
+pub(crate) mod message_pool;
 pub(crate) mod parcel;
 pub(crate) mod power;
 pub(crate) mod process;

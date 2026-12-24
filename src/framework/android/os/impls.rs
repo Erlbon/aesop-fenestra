@@ -1,4 +1,5 @@
 use crate::framework::android::os::handler::thread_looper_field;
+use crate::framework::android::os::message_pool;
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -1603,7 +1604,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::String(_) => return None,
         };
 
-        let message = self.allocate_object("Landroid/os/Message;".to_owned());
+        let message = message_pool::obtain(self);
         self.write_stored_instance_field(&message, &message_int_field("what"), DexValue::Int(what));
         self.write_stored_instance_field(&message, &message_object_field("obj"), object);
         self.write_stored_instance_field(

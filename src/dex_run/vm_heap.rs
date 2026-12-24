@@ -2068,6 +2068,22 @@ impl InstanceFieldStore {
         }
     }
 
+    pub(in crate::dex_run) fn reset_object_fields(&mut self, id: u64) {
+        let Some(Some(data)) = self.objects.get_mut(id as usize) else {
+            return;
+        };
+        match &mut data.storage {
+            FieldStorage::Slots {
+                tags, words, boxed, ..
+            } => {
+                tags.fill(FIELD_TAG_UNSET);
+                words.fill(0);
+                boxed.clear();
+            }
+            FieldStorage::Map(fields) => fields.clear(),
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::dex_run) fn iter_objects(
         &self,

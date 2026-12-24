@@ -219,3 +219,49 @@ fn waiting_looper_thread_lets_other_loopers_run_but_not_its_own_messages() {
         for_other_thread
     );
 }
+
+// cite: frameworks-base Message.java#obtain, recycleUnchecked
+// cite: frameworks-base Looper.java#loopOnce
+// cite: frameworks-base MessageQueue.java#removeMessages
+#[test]
+fn dispatched_and_removed_messages_are_reused_without_their_old_contents() {
+    let program = program();
+    let handler = recorder(&program, &started_looper(&program), DexValue::Null);
+    let call = |name: &str, return_type: &str, what: i32| {
+        invoke(
+            &program,
+            HANDLER,
+            name,
+            return_type,
+            &["I"],
+            vec![handler.clone(), DexValue::Int(what)],
+        )
+    };
+    let next_object_id = || program.runtime.heap.borrow().next_object_id;
+    let before = next_object_id();
+    for _ in 0..100 {
+        call("sendEmptyMessage", "Z", 1);
+        call("removeMessages", "V", 1);
+        call("sendEmptyMessage", "Z", 2);
+        program
+            .run_while_looper_waits(Some(1), 0)
+            .expect("dispatch");
+    }
+    assert_eq!(
+        recorded(&program, RECORDER, "count", "I"),
+        DexValue::Int(100)
+    );
+    assert_eq!(next_object_id(), before + 1);
+
+    let DexExecutionResult::Value(reused) =
+        invoke(&program, MESSAGE, "obtain", MESSAGE, &[], Vec::new())
+    else {
+        panic!("obtain returned no message");
+    };
+    assert_eq!(reused, recorded(&program, RECORDER, "last", MESSAGE));
+    let fields = |message: &DexValue| program.fw().raw_fields_of_value(message);
+    assert_eq!(
+        fields(&reused).unwrap_or_default(),
+        fields(&program.allocate_object(MESSAGE.to_owned())).unwrap_or_default()
+    );
+}

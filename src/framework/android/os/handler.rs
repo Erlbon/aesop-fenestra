@@ -5,6 +5,7 @@ use crate::error::Result;
 use crate::framework::android::os::impls::{
     message_handler_field, message_int_field, message_object_field,
 };
+use crate::framework::android::os::message_pool;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 // cite: frameworks-base Handler.java#Handler
@@ -604,7 +605,7 @@ fn obtain_message_what(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     };
     let handler = handler.clone();
     let what = *what;
-    let message = call.alloc_object("Landroid/os/Message;");
+    let message = message_pool::obtain(call.vm());
     call.write_field(
         &message,
         &crate::dex::DexFieldId {
@@ -635,7 +636,7 @@ fn obtain_message_args(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     else {
         return Ok(None);
     };
-    let message = call.alloc_object("Landroid/os/Message;");
+    let message = message_pool::obtain(call.vm());
     for (name, value) in [("what", what), ("arg1", arg1), ("arg2", arg2)] {
         call.write_field(&message, &message_int_field(name), value.clone());
     }
@@ -650,7 +651,7 @@ fn obtain_message_args(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
 
 // cite: frameworks-base Message.java#obtain
 fn message_obtain_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let message = call.alloc_object("Landroid/os/Message;");
+    let message = message_pool::obtain(call.vm());
     Ok(Some(DexExecutionResult::Value(message)))
 }
 
@@ -665,7 +666,7 @@ fn message_obtain_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
             call.alloc_object("Ljava/lang/NullPointerException;"),
         )));
     }
-    let copy = call.alloc_object("Landroid/os/Message;");
+    let copy = message_pool::obtain(call.vm());
     for (name, ty) in [
         ("what", "I"),
         ("arg1", "I"),
@@ -818,7 +819,7 @@ fn enqueue_empty_message(
     what: DexValue,
     delay: i64,
 ) {
-    let message = call.alloc_object("Landroid/os/Message;");
+    let message = message_pool::obtain(call.vm());
     call.write_field(&message, &message_int_field("what"), what);
     enqueue_message(call, handler, message, delay, false);
 }
