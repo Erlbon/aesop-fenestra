@@ -57,6 +57,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
                 handler: global_get_float,
             },
+            // cite: frameworks-base Settings.java#getInt, parseIntSettingWithDefault
+            MethodSpec {
+                name: "getInt",
+                proto: "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
+                handler: global_get_int,
+            },
         ],
     },
 ];
@@ -107,4 +113,11 @@ fn global_get_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         _ => return Ok(None),
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Float(value))))
+}
+
+fn global_get_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_resolver, DexValue::String(_), DexValue::Int(default)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(*default)))
 }

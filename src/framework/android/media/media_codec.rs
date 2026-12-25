@@ -204,6 +204,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: codec_configure,
             },
             MethodSpec {
+                name: "setParameters",
+                proto: "(Landroid/os/Bundle;)V",
+                handler: codec_set_parameters,
+            },
+            MethodSpec {
                 name: "setOutputSurface",
                 proto: "(Landroid/view/Surface;)V",
                 handler: codec_set_output_surface,
@@ -2156,6 +2161,35 @@ fn codec_create_by_codec_name(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         codec.mime.to_owned(),
         codec.is_encoder,
     ))))
+}
+
+// cite: frameworks-base MediaCodec.java#PARAMETER_KEY_VIDEO_BITRATE, PARAMETER_KEY_SUSPEND, PARAMETER_KEY_SUSPEND_TIME, PARAMETER_KEY_OFFSET_TIME, PARAMETER_KEY_REQUEST_SYNC_FRAME, PARAMETER_KEY_HDR10_PLUS_INFO, PARAMETER_KEY_LOW_LATENCY, PARAMETER_KEY_TUNNEL_PEEK
+// cite: frameworks-base MediaFormat.java#KEY_AUDIO_SESSION_ID, KEY_HDR10_PLUS_INFO, KEY_LOW_LATENCY
+const UNSUPPORTED_PARAMETERS: &[&str] = &[
+    "video-bitrate",
+    "drop-input-frames",
+    "drop-start-time-us",
+    "time-offset-us",
+    "request-sync",
+    "hdr10-plus-info",
+    "low-latency",
+    "tunnel-peek",
+    "audio-session-id",
+];
+
+// cite: frameworks-base MediaCodec.java#setParameters
+fn codec_set_parameters(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, parameters]) = call.args() else {
+        return Ok(None);
+    };
+    let bundle = map_identity_key(parameters);
+    let collections = call.vm().framework().collections.borrow();
+    let unsupported = UNSUPPORTED_PARAMETERS.iter().any(|key| {
+        collections
+            .bundle_entries
+            .contains_key(&(bundle.clone(), (*key).to_owned()))
+    });
+    Ok((!unsupported).then_some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base MediaCodec.java#setVideoScalingMode, VIDEO_SCALING_MODE_SCALE_TO_FIT, VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING

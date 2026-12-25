@@ -91,6 +91,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)I",
                 handler: key_at,
             },
+            // cite: frameworks-base SparseArray.java#contentEquals
+            MethodSpec {
+                name: "contentEquals",
+                proto: "(Landroid/util/SparseArray;)Z",
+                handler: content_equals,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -386,6 +392,48 @@ fn size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .vm()
         .sparse_array_size(invocation)
         .map(DexExecutionResult::Int))
+}
+
+// cite: frameworks-base SparseArray.java#contentEquals
+// cite: libcore Objects.java#equals
+fn content_equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([array, other]) = call.args() else {
+        return Ok(None);
+    };
+    if matches!(other, DexValue::Null | DexValue::Int(0)) {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    }
+    let sorted_entries = |array: &DexValue| {
+        let collections = call.vm().framework().collections.borrow();
+        let mut entries = collections
+            .sparse_array_entries
+            .get_value(array)
+            .cloned()
+            .unwrap_or_default();
+        entries.sort_by_key(|(key, _)| *key);
+        entries
+    };
+    let (entries, other_entries) = (sorted_entries(array), sorted_entries(other));
+    if entries.len() != other_entries.len() {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    }
+    for ((key, value), (other_key, other_value)) in entries.into_iter().zip(other_entries) {
+        if key != other_key {
+            return Ok(Some(DexExecutionResult::Int(0)));
+        }
+        let equal = call.vm().call_java_static(
+            "Ljava/util/Objects;",
+            "equals",
+            &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+            "Z",
+            &[value, other_value],
+            call.depth(),
+        )?;
+        if equal != DexValue::Int(1) {
+            return Ok(Some(DexExecutionResult::Int(0)));
+        }
+    }
+    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn put_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

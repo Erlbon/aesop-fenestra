@@ -1,6 +1,8 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::content::res::impls::bitmap_drawable_bitmap_field;
+use crate::framework::android::view::impls::helpers::image_view_drawable_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
 };
@@ -79,6 +81,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setImageDrawable",
                 proto: "(Landroid/graphics/drawable/Drawable;)V",
                 handler: set_image_drawable,
+            },
+            // cite: frameworks-base ImageView.java#setImageBitmap, mRecycleableBitmapDrawable
+            MethodSpec {
+                name: "setImageBitmap",
+                proto: "(Landroid/graphics/Bitmap;)V",
+                handler: set_image_bitmap,
             },
             // cite: frameworks-base ImageView.java#getDrawable
             MethodSpec {
@@ -259,6 +267,18 @@ fn set_image_drawable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .write_image_view_drawable(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ImageView.java#setImageBitmap
+// cite: frameworks-base BitmapDrawable.java#BitmapDrawable
+fn set_image_bitmap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([view, DexValue::Null | DexValue::Int(0)]) = call.args() else {
+        return Ok(None);
+    };
+    let drawable = call.alloc_object("Landroid/graphics/drawable/BitmapDrawable;");
+    call.write_field(&drawable, &bitmap_drawable_bitmap_field(), DexValue::Null);
+    call.write_field(view, &image_view_drawable_field(), drawable);
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn get_drawable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

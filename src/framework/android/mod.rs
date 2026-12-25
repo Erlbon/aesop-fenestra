@@ -14,6 +14,7 @@ pub(crate) mod opengl;
 pub(crate) mod os;
 pub(crate) mod preference;
 pub(crate) mod provider;
+pub(crate) mod service;
 pub(crate) mod telephony;
 pub(crate) mod text;
 pub(crate) mod util;
@@ -45,6 +46,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     app::job::job_scheduler::CLASSES,
     app::job::job_service::CLASSES,
     app::service::CLASSES,
+    service::dreams::CLASSES,
     app::system_services::CLASSES,
     content::clipboard::CLASSES,
     content::content_provider::CLASSES,
@@ -93,6 +95,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     hardware::CLASSES,
     hardware::display::CLASSES,
     location::CLASSES,
+    media::audio_device::CLASSES,
     media::audio_manager::CLASSES,
     media::audio_record::CLASSES,
     media::audio_track::CLASSES,

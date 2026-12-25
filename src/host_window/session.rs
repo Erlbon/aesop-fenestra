@@ -30,6 +30,7 @@ struct SessionState {
     active_click_handler: RefCell<Option<ActivityClickHandler>>,
     next_wake_delay_ms: Cell<Option<i64>>,
     main_thread_idle: Cell<bool>,
+    session_finished: Cell<bool>,
     automation_frame_pacer: RefCell<Option<(FrameClock, Instant)>>,
     active_render_surface: RefCell<Option<ActivitySurfaceState>>,
     active_render_surface_size: RefCell<Option<(u32, u32)>>,
@@ -49,6 +50,7 @@ impl SessionState {
             active_click_handler: RefCell::new(None),
             next_wake_delay_ms: Cell::new(None),
             main_thread_idle: Cell::new(false),
+            session_finished: Cell::new(false),
             automation_frame_pacer: RefCell::new(None),
             active_render_surface: RefCell::new(None),
             active_render_surface_size: RefCell::new(None),
@@ -78,6 +80,9 @@ impl SessionState {
     }
     fn with_main_thread_idle<R>(f: impl FnOnce(&Cell<bool>) -> R) -> R {
         SESSION.with(|s| f(&s.main_thread_idle))
+    }
+    fn with_session_finished<R>(f: impl FnOnce(&Cell<bool>) -> R) -> R {
+        SESSION.with(|s| f(&s.session_finished))
     }
     fn with_automation_frame_pacer<R>(
         f: impl FnOnce(&RefCell<Option<(FrameClock, Instant)>>) -> R,
@@ -2000,6 +2005,7 @@ pub(in crate::host_window) fn drive_session_frame(
     let outcome = handler.drive_frame(skipped_intervals)?;
     SessionState::with_next_wake_delay_ms(|cell| cell.set(outcome.next_wake_delay_millis));
     SessionState::with_main_thread_idle(|cell| cell.set(outcome.main_thread_idle));
+    SessionState::with_session_finished(|cell| cell.set(outcome.session_finished));
     if let Some(surface) = outcome.surface {
         let refresh = apply_refreshed_surface(surface)?;
         if refresh.surface_changed {
@@ -2008,6 +2014,10 @@ pub(in crate::host_window) fn drive_session_frame(
     }
 
     Ok(outcome.wants_more_frames)
+}
+
+pub(in crate::host_window) fn session_finished() -> bool {
+    SessionState::with_session_finished(Cell::get)
 }
 
 pub(in crate::host_window) fn idle_wake_seconds(base_wake_seconds: f64) -> f64 {
@@ -2816,6 +2826,7 @@ mod scheduled_surface_tests {
                 wants_more_frames: false,
                 main_thread_idle: true,
                 next_wake_delay_millis: None,
+                session_finished: false,
             })
         }
     }

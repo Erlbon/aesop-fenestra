@@ -14,6 +14,7 @@ use crate::media::VideoCodec;
 const INFO: &str = "Landroid/media/MediaCodecInfo;";
 const CAPABILITIES: &str = "Landroid/media/MediaCodecInfo$CodecCapabilities;";
 const VIDEO_CAPABILITIES: &str = "Landroid/media/MediaCodecInfo$VideoCapabilities;";
+const AUDIO_CAPABILITIES: &str = "Landroid/media/MediaCodecInfo$AudioCapabilities;";
 const PROFILE_LEVEL: &str = "Landroid/media/MediaCodecInfo$CodecProfileLevel;";
 const PROFILE_LEVELS: &str = "[Landroid/media/MediaCodecInfo$CodecProfileLevel;";
 
@@ -67,6 +68,46 @@ fn video_profile_levels(video: VideoCodec) -> (&'static [i32], i32) {
     match video {
         VideoCodec::Avc => (&[0x10000, 0x01, 0x02, 0x80000, 0x08, 0x10], 0x8000),
         VideoCodec::Hevc => (&[0x01, 0x02, 0x04], 0x10000),
+    }
+}
+
+// cite: frameworks-base MediaCodecInfo.java#applyLevelLimits
+fn supports_sample_rate(mime: &str, rate: i32) -> Option<bool> {
+    Some(match mime {
+        "audio/mpeg" => matches!(
+            rate,
+            8_000 | 11_025 | 12_000 | 16_000 | 22_050 | 24_000 | 32_000 | 44_100 | 48_000
+        ),
+        "audio/mp4a-latm" => matches!(
+            rate,
+            7_350
+                | 8_000
+                | 11_025
+                | 12_000
+                | 16_000
+                | 22_050
+                | 24_000
+                | 32_000
+                | 44_100
+                | 48_000
+                | 64_000
+                | 88_200
+                | 96_000
+        ),
+        "audio/opus" => matches!(rate, 8_000 | 12_000 | 16_000 | 24_000 | 48_000),
+        "audio/vorbis" => (8_000..=192_000).contains(&rate),
+        "audio/flac" => (1..=655_350).contains(&rate),
+        "audio/raw" => (1..=192_000).contains(&rate),
+        _ => return None,
+    })
+}
+
+// cite: frameworks-base MediaCodecInfo.java#MAX_INPUT_CHANNEL_COUNT, applyLevelLimits, applyLimits
+fn max_input_channels(mime: &str) -> Option<i32> {
+    match mime {
+        "audio/mpeg" => Some(2),
+        "audio/mp4a-latm" | "audio/vorbis" | "audio/opus" | "audio/flac" => Some(30),
+        _ => None,
     }
 }
 
@@ -146,7 +187,7 @@ const fn class(
 }
 
 // cite: frameworks-base MediaCodecList.java#MediaCodecList, getCodecInfos
-// cite: frameworks-base MediaCodecInfo.java#getName, getCanonicalName, isAlias, isEncoder, isVendor, isSoftwareOnly, isHardwareAccelerated, getSupportedTypes, getCapabilitiesForType, CodecCapabilities, isFeatureSupported, isFeatureRequired, getVideoCapabilities, CodecProfileLevel, VideoCapabilities
+// cite: frameworks-base MediaCodecInfo.java#getName, getCanonicalName, isAlias, isEncoder, isVendor, isSoftwareOnly, isHardwareAccelerated, getSupportedTypes, getCapabilitiesForType, CodecCapabilities, isFeatureSupported, isFeatureRequired, getVideoCapabilities, getAudioCapabilities, CodecProfileLevel, VideoCapabilities, AudioCapabilities
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     class(
         "Landroid/media/MediaCodecList;",
@@ -205,6 +246,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 "getVideoCapabilities",
                 "()Landroid/media/MediaCodecInfo$VideoCapabilities;",
                 get_video_capabilities
+            ),
+            method!(
+                "getAudioCapabilities",
+                "()Landroid/media/MediaCodecInfo$AudioCapabilities;",
+                get_audio_capabilities
+            ),
+        ],
+    ),
+    class(
+        AUDIO_CAPABILITIES,
+        ACC_PUBLIC | ACC_STATIC | ACC_FINAL,
+        &[],
+        &[
+            method!("isSampleRateSupported", "(I)Z", is_sample_rate_supported),
+            method!(
+                "getMaxInputChannelCount",
+                "()I",
+                get_max_input_channel_count
             ),
         ],
     ),
@@ -377,6 +436,31 @@ fn get_video_capabilities(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
             None => DexValue::Null,
         })
     }))
+}
+
+fn get_audio_capabilities(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(codec_of(call.arg(0)).map(|codec| {
+        DexExecutionResult::Value(match codec.video {
+            Some(_) => DexValue::Null,
+            None => codec_reference(AUDIO_CAPABILITIES, codec),
+        })
+    }))
+}
+
+// cite: frameworks-base MediaCodecInfo.java#isSampleRateSupported
+fn is_sample_rate_supported(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(codec), Some(DexValue::Int(rate))) = (codec_of(call.arg(0)), call.arg(1)) else {
+        return Ok(None);
+    };
+    Ok(supports_sample_rate(codec.mime, *rate)
+        .map(|supported| DexExecutionResult::Int(i32::from(supported))))
+}
+
+// cite: frameworks-base MediaCodecInfo.java#getMaxInputChannelCount
+fn get_max_input_channel_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(codec_of(call.arg(0))
+        .and_then(|codec| max_input_channels(codec.mime))
+        .map(DexExecutionResult::Int))
 }
 
 fn get_size_alignment(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

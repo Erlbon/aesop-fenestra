@@ -7,6 +7,7 @@ use crate::android_framework;
 use crate::apk::CachedApk;
 use crate::dex_run;
 use crate::error::{FenestraError, Result};
+use crate::framework::android::service::dreams::DREAM_ACTIVITY;
 use crate::host_bridge;
 use crate::host_window;
 use crate::input::{HostInputEvent, InputKey};
@@ -146,7 +147,7 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
         let next_wake_delay_millis = frame_status.next_wake_delay_millis;
 
         let surface_start = jank.then(std::time::Instant::now);
-        let surface = if view_changed {
+        let surface = if view_changed && !frame_status.session_finished {
             Some(self.build_surface()?)
         } else {
             None
@@ -185,6 +186,7 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
             wants_more_frames,
             main_thread_idle,
             next_wake_delay_millis,
+            session_finished: frame_status.session_finished,
         })
     }
 }
@@ -371,7 +373,13 @@ fn project_activity_surface_inner(
         offset_overlays_into_panel(&mut overlays, panel);
     }
 
-    let window_background = activity_window_background_color(apk, &activity_view_snapshot);
+    // cite: frameworks-base ActivityTaskManagerService.java#startDreamActivity
+    // cite: frameworks-base themes.xml#Theme.Dream, windowBackground
+    let window_background = if activity_start.class_descriptor == DREAM_ACTIVITY {
+        Some(0xff00_0000)
+    } else {
+        activity_window_background_color(apk, &activity_view_snapshot)
+    };
     drop(activity_view_snapshot);
     let message = active_activity_message(package_name, &activity_start, &layout_summary);
     let runtime_canvas_frame_keys = activity_start

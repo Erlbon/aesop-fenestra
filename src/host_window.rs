@@ -70,6 +70,7 @@ pub struct ActivityWindowRequest {
     pub back_shortcut: crate::config::BackShortcut,
     pub fullscreen: bool,
     pub docked: Option<DockedPlace>,
+    pub dream: bool,
 }
 
 pub struct FrameDriveOutcome {
@@ -77,6 +78,7 @@ pub struct FrameDriveOutcome {
     pub wants_more_frames: bool,
     pub main_thread_idle: bool,
     pub next_wake_delay_millis: Option<i64>,
+    pub session_finished: bool,
 }
 
 pub trait ActivityHostBridge {
@@ -207,6 +209,7 @@ impl ActivityWindowRequest {
             back_shortcut: crate::config::BackShortcut::default(),
             fullscreen: false,
             docked: None,
+            dream: false,
         }
     }
 
@@ -217,6 +220,11 @@ impl ActivityWindowRequest {
 
     pub fn with_docked(mut self, docked: Option<DockedPlace>) -> Self {
         self.docked = docked;
+        self
+    }
+
+    pub fn with_dream(mut self, dream: bool) -> Self {
+        self.dream = dream;
         self
     }
 

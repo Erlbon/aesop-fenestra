@@ -88,6 +88,15 @@ to the full screen or back.
 If the window is too large for your screen, it opens smaller in the same proportions. When you maximise it, the picture grows
 with it.
 
+## Start an app's screensaver
+
+```powershell
+aesopfenestra launch --dream org.example.app
+```
+
+This works for apps that have an Android screensaver. It fills the screen. Press a key, click or move the mouse to end it.
+Some apps use those for their own controls. **Windows key + Backspace** (Back) always ends it.
+
 ## Keys
 
 | Key | What it does |

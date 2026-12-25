@@ -355,3 +355,69 @@ fn video_codec_with_a_callback_shows_released_frames_on_its_surface_when_they_ar
     release(&program, &codec, 0, ("Z", DexValue::Int(1)));
     assert_eq!(shown_colour(&program, &view), RED);
 }
+
+// cite: frameworks-base MediaCodecInfo.java#getAudioCapabilities, applyLevelLimits, MAX_INPUT_CHANNEL_COUNT
+#[test]
+fn aosp_media_codec_info_reports_the_audio_limits_of_an_aac_decoder() {
+    const CAPABILITIES: &str = "Landroid/media/MediaCodecInfo$CodecCapabilities;";
+    const AUDIO: &str = "Landroid/media/MediaCodecInfo$AudioCapabilities;";
+    let program = DexProgram::new(Vec::new());
+    let capabilities_of = |codec: &str| {
+        let capabilities = DexValue::Reference(format!("{CAPABILITIES}:{codec}").into());
+        call(
+            &program,
+            &capabilities,
+            "getAudioCapabilities",
+            &[],
+            AUDIO,
+            &[],
+        )
+    };
+    let aac = capabilities_of("c2.ffmpeg.aac.decoder");
+    let supports = |rate: i32| {
+        call(
+            &program,
+            &aac,
+            "isSampleRateSupported",
+            &["I"],
+            "Z",
+            &[DexValue::Int(rate)],
+        )
+    };
+
+    assert_eq!(supports(44_100), DexValue::Int(1));
+    assert_eq!(supports(44_101), DexValue::Int(0));
+    assert_eq!(
+        call(&program, &aac, "getMaxInputChannelCount", &[], "I", &[]),
+        DexValue::Int(30)
+    );
+    assert_eq!(capabilities_of("c2.ffmpeg.avc.decoder"), DexValue::Null);
+}
+
+// cite: frameworks-base MediaCodec.java#setParameters, PARAMETER_KEY_REQUEST_SYNC_FRAME
+// cite: frameworks-base MediaFormat.java#KEY_OPERATING_RATE
+#[test]
+fn media_codec_takes_the_operating_rate_hint_and_reports_unsupported_parameters() {
+    const BUNDLE: &str = "Landroid/os/Bundle;";
+    let program = DexProgram::new(Vec::new());
+    let set_parameter = |key: &str, setter: &str, kind: &str, value: DexValue| {
+        let bundle = construct(&program, BUNDLE, &[], &[]);
+        let arguments = [string_value(key), value];
+        call(&program, &bundle, setter, &[STRING, kind], "V", &arguments);
+        call_library(
+            &program,
+            CODEC,
+            "setParameters(Landroid/os/Bundle;)V",
+            vec![DexValue::Reference(CODEC.into()), bundle],
+        )
+    };
+
+    assert_eq!(
+        set_parameter("operating-rate", "putFloat", "F", DexValue::Float(60.0)),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        set_parameter("request-sync", "putInt", "I", DexValue::Int(0)),
+        None
+    );
+}

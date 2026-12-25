@@ -4606,3 +4606,37 @@ fn builtin_html_from_html_with_tag_handler_builds_spannable_builder_text() {
         )))
     );
 }
+
+// cite: frameworks-base ImageView.java#setImageBitmap
+// cite: frameworks-base BitmapDrawable.java#getBitmap
+#[test]
+fn aosp_image_view_set_image_bitmap_null_replaces_the_shown_image() {
+    const DRAWABLE: &str = "Landroid/graphics/drawable/Drawable;";
+    const BITMAP: &str = "Landroid/graphics/Bitmap;";
+    let program = DexProgram::new(Vec::new());
+    let view = DexValue::Reference("Landroid/widget/ImageView;:photo".into());
+    let shown = DexValue::Reference("Landroid/graphics/drawable/BitmapDrawable;:resource:7".into());
+    call(
+        &program,
+        &view,
+        "setImageDrawable",
+        &[DRAWABLE],
+        "V",
+        &[shown],
+    );
+
+    call(
+        &program,
+        &view,
+        "setImageBitmap",
+        &[BITMAP],
+        "V",
+        &[DexValue::Null],
+    );
+
+    let drawable = call(&program, &view, "getDrawable", &[], DRAWABLE, &[]);
+    assert_eq!(
+        call(&program, &drawable, "getBitmap", &[], BITMAP, &[]),
+        DexValue::Null
+    );
+}

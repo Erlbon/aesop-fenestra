@@ -10,13 +10,15 @@ use crate::framework::{
     ACC_PUBLIC, ACC_STATIC,
 };
 
-use super::noop_void;
+use super::codec_events::is_null;
+use super::{audio_device, noop_void};
 
 const AUDIOFOCUS_GAIN: i32 = 1;
 const AUDIOFOCUS_GAIN_TRANSIENT: i32 = 2;
 const AUDIOFOCUS_REQUEST_GRANTED: i32 = 1;
 const RINGER_MODE_NORMAL: i32 = 2;
 const MODE_NORMAL: i32 = 0;
+const DIRECT_PLAYBACK_NOT_SUPPORTED: i32 = 0;
 
 // cite: frameworks-base AudioManager.java#AudioManager, OnAudioFocusChangeListener
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -130,6 +132,35 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/media/AudioManager$AudioRecordingCallback;)V",
                 handler: noop_void,
             },
+            // cite: frameworks-base AudioManager.java#registerAudioDeviceCallback, unregisterAudioDeviceCallback
+            MethodSpec {
+                name: "registerAudioDeviceCallback",
+                proto: "(Landroid/media/AudioDeviceCallback;Landroid/os/Handler;)V",
+                handler: audio_device::register_callback,
+            },
+            MethodSpec {
+                name: "unregisterAudioDeviceCallback",
+                proto: "(Landroid/media/AudioDeviceCallback;)V",
+                handler: audio_device::unregister_callback,
+            },
+            // cite: frameworks-base AudioManager.java#getAudioDevicesForAttributes
+            MethodSpec {
+                name: "getAudioDevicesForAttributes",
+                proto: "(Landroid/media/AudioAttributes;)Ljava/util/List;",
+                handler: audio_device::devices_for_attributes,
+            },
+            // cite: frameworks-base AudioManager.java#getParameters
+            MethodSpec {
+                name: "getParameters",
+                proto: "(Ljava/lang/String;)Ljava/lang/String;",
+                handler: get_parameters,
+            },
+            // cite: frameworks-base AudioManager.java#getDirectPlaybackSupport
+            MethodSpec {
+                name: "getDirectPlaybackSupport",
+                proto: "(Landroid/media/AudioFormat;Landroid/media/AudioAttributes;)I",
+                handler: get_direct_playback_support,
+            },
             // cite: frameworks-base AudioManager.java#getMode
             MethodSpec {
                 name: "getMode",
@@ -241,6 +272,27 @@ fn is_stream_mute(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
 // cite: frameworks-base AudioManager.java#getRingerMode
 fn get_ringer_mode(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(RINGER_MODE_NORMAL)))
+}
+
+// cite: frameworks-base android_media_AudioSystem.cpp#android_media_AudioSystem_getParameters
+fn get_parameters(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::String(_)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::String("".into()))))
+}
+
+// cite: frameworks-base AudioManager.java#getDirectPlaybackSupport, DIRECT_PLAYBACK_NOT_SUPPORTED
+fn get_direct_playback_support(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([format, attributes]) = call.args() else {
+        return Ok(None);
+    };
+    if is_null(format) || is_null(attributes) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Int(DIRECT_PLAYBACK_NOT_SUPPORTED)))
 }
 
 // cite: frameworks-base AudioManager.java#getMode

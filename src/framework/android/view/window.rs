@@ -8,6 +8,11 @@ use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
+use crate::input_dispatcher::{
+    dispatch_view_generic_motion_event, dispatch_view_hover_event, dispatch_view_touch_event,
+    read_motion_event_data, resolve_dispatch_root, ACTION_HOVER_ENTER, ACTION_HOVER_EXIT,
+    ACTION_HOVER_MOVE, ACTION_MASK,
+};
 use crate::window_manager;
 
 // cite: frameworks-base Window.java#Window, Callback, FEATURE_OPTIONS_PANEL, FEATURE_NO_TITLE, FEATURE_PROGRESS, FEATURE_LEFT_ICON, FEATURE_RIGHT_ICON, FEATURE_INDETERMINATE_PROGRESS, FEATURE_CONTEXT_MENU, FEATURE_CUSTOM_TITLE, FEATURE_ACTION_BAR, FEATURE_ACTION_BAR_OVERLAY, FEATURE_ACTION_MODE_OVERLAY, FEATURE_CONTENT_TRANSITIONS, FEATURE_ACTIVITY_TRANSITIONS, ID_ANDROID_CONTENT
@@ -312,6 +317,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "superDispatchKeyShortcutEvent",
                 proto: "(Landroid/view/KeyEvent;)Z",
                 handler: window_super_dispatch_key_shortcut_event,
+            },
+            // cite: frameworks-base PhoneWindow.java#superDispatchTouchEvent, superDispatchGenericMotionEvent
+            MethodSpec {
+                name: "superDispatchTouchEvent",
+                proto: "(Landroid/view/MotionEvent;)Z",
+                handler: window_super_dispatch_touch_event,
+            },
+            MethodSpec {
+                name: "superDispatchGenericMotionEvent",
+                proto: "(Landroid/view/MotionEvent;)Z",
+                handler: window_super_dispatch_generic_motion_event,
             },
             MethodSpec {
                 name: "getOnBackInvokedDispatcher",
@@ -1476,6 +1492,46 @@ fn window_super_dispatch_key_event(
         }
     }
     Ok(Some(DexExecutionResult::Int(0)))
+}
+
+// cite: frameworks-base PhoneWindow.java#superDispatchTouchEvent
+fn window_super_dispatch_touch_event(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_window, event]) = call.args() else {
+        return Ok(None);
+    };
+    let handled = match resolve_dispatch_root(call.vm(), None) {
+        Some(root) => dispatch_view_touch_event(call.vm(), &root, event, call.depth() + 1)?,
+        None => 0,
+    };
+    Ok(Some(DexExecutionResult::Int(handled)))
+}
+
+// cite: frameworks-base PhoneWindow.java#superDispatchGenericMotionEvent
+// cite: frameworks-base View.java#dispatchGenericMotionEvent
+fn window_super_dispatch_generic_motion_event(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_window, event]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(root) = resolve_dispatch_root(call.vm(), None) else {
+        return Ok(Some(DexExecutionResult::Int(0)));
+    };
+    let hover = read_motion_event_data(call.vm(), event).is_some_and(|data| {
+        matches!(
+            data.action & ACTION_MASK,
+            ACTION_HOVER_ENTER | ACTION_HOVER_MOVE | ACTION_HOVER_EXIT
+        )
+    });
+    let dispatch = if hover {
+        dispatch_view_hover_event
+    } else {
+        dispatch_view_generic_motion_event
+    };
+    let handled = dispatch(call.vm(), &root, event, call.depth() + 1)?;
+    Ok(Some(DexExecutionResult::Int(handled)))
 }
 
 // cite: frameworks-base PhoneWindow.java#superDispatchKeyShortcutEvent

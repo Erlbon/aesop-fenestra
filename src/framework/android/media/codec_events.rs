@@ -44,7 +44,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     }],
 }];
 
-fn field(class: &str, name: &str, type_descriptor: &str) -> DexFieldId {
+pub(super) fn field(class: &str, name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {
         class_descriptor: class.to_owned(),
         name: name.to_owned(),
@@ -52,7 +52,7 @@ fn field(class: &str, name: &str, type_descriptor: &str) -> DexFieldId {
     }
 }
 
-fn is_null(value: &DexValue) -> bool {
+pub(super) fn is_null(value: &DexValue) -> bool {
     matches!(value, DexValue::Null | DexValue::Int(0))
 }
 

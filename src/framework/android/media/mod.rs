@@ -1,3 +1,4 @@
+pub(crate) mod audio_device;
 pub(crate) mod audio_manager;
 pub(crate) mod audio_record;
 pub(crate) mod audio_track;
