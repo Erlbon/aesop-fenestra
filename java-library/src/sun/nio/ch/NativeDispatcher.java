@@ -23,6 +23,8 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 25 December 2026): read and write through byte arrays, for dispatchers that have no raw memory addresses.
+
 package sun.nio.ch;
 
 import java.io.*;
@@ -37,6 +39,18 @@ abstract class NativeDispatcher
 
     abstract int read(FileDescriptor fd, long address, int len)
         throws IOException;
+
+    int read(FileDescriptor fd, byte[] bytes, int offset, int length)
+        throws IOException
+    {
+        throw new UnsupportedOperationException("reading into a byte array is not supported");
+    }
+
+    int write(FileDescriptor fd, byte[] bytes, int offset, int length)
+        throws IOException
+    {
+        throw new UnsupportedOperationException("writing from a byte array is not supported");
+    }
 
     /**
      * Returns {@code true} if pread/pwrite needs to be synchronized with

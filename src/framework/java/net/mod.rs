@@ -1,3 +1,4 @@
+pub(crate) mod channels;
 pub(crate) mod errors;
 pub(crate) mod host_wait;
 pub(crate) mod http_exchange;

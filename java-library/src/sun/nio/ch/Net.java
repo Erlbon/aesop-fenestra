@@ -24,18 +24,18 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 25 December 2026): the engine's InetAddress is one class without Inet4Address and Inet6Address, so checkAddress no longer tests for them; the engine has no network interfaces and no socket flows, so anyInet4Address throws UnsupportedOperationException and the SO_FLOW_SLA branches are gone.
+
 package sun.nio.ch;
 
 import dalvik.system.BlockGuard;
 
 import java.io.*;
 import java.net.*;
-import jdk.net.*;
 import java.nio.channels.*;
 import java.util.*;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
-import sun.net.ExtendedOptionsImpl;
 
 
 public class Net {
@@ -105,9 +105,6 @@ public class Net {
         InetSocketAddress isa = (InetSocketAddress)sa;
         if (isa.isUnresolved())
             throw new UnresolvedAddressException(); // ## needs arg
-        InetAddress addr = isa.getAddress();
-        if (!(addr instanceof Inet4Address || addr instanceof Inet6Address))
-            throw new IllegalArgumentException("Invalid address type");
         return isa;
     }
 
@@ -205,18 +202,7 @@ public class Net {
      * null if the interface does not have any IPv4 addresses.
      */
     static Inet4Address anyInet4Address(final NetworkInterface interf) {
-        return AccessController.doPrivileged(new PrivilegedAction<Inet4Address>() {
-            public Inet4Address run() {
-                Enumeration<InetAddress> addrs = interf.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = addrs.nextElement();
-                    if (addr instanceof Inet4Address) {
-                        return (Inet4Address)addr;
-                    }
-                }
-                return null;
-            }
-        });
+        throw new UnsupportedOperationException("network interfaces are not supported");
     }
 
     /**
@@ -287,15 +273,6 @@ public class Net {
         // only simple values supported by this method
         Class<?> type = name.type();
 
-        if (type == SocketFlow.class) {
-            SecurityManager sm = System.getSecurityManager();
-            if (sm != null) {
-                sm.checkPermission(new NetworkPermission("setOption.SO_FLOW_SLA"));
-            }
-            ExtendedOptionsImpl.setFlowOption(fd, (SocketFlow)value);
-            return;
-        }
-
         if (type != Integer.class && type != Boolean.class)
             throw new AssertionError("Should not reach here");
 
@@ -348,16 +325,6 @@ public class Net {
         throws IOException
     {
         Class<?> type = name.type();
-
-        if (type == SocketFlow.class) {
-            SecurityManager sm = System.getSecurityManager();
-            if (sm != null) {
-                sm.checkPermission(new NetworkPermission("getOption.SO_FLOW_SLA"));
-            }
-            SocketFlow flow = SocketFlow.create();
-            ExtendedOptionsImpl.getFlowOption(fd, flow);
-            return flow;
-        }
 
         // only simple values supported by this method
         if (type != Integer.class && type != Boolean.class)

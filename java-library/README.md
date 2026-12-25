@@ -4,8 +4,8 @@ Aesop Fenestra runs the plain Java of an app (`java.lang`, `java.util`, `java.io
 
 - **Source of the library:** Android's `libcore` at tag `android-14.0.0_r11` (AOSP, `platform/libcore`), with our changes. All of it is in `src/`.
 - **What the engine uses:** `classes.dex`. The engine builds it in with `include_bytes!` (`src/java_library.rs`). There is no separate file beside the program and no environment variable.
-- **`classes.txt`:** the 2,372 classes that go into `classes.dex`, one per line. D8 adds 425 helper classes of its own (`D8$$SyntheticClass`), so the file holds 2,797 classes.
-- **`src/`:** 1,752 Java files, one per class, in the folders of their packages. 1,079 of them are the source of the classes in `classes.txt`. The other 673 are only read by the compiler to know the types the first ones use; their classes do not go into the file.
+- **`classes.txt`:** the 2,410 classes that go into `classes.dex`, one per line. D8 adds 426 helper classes of its own (`D8$$SyntheticClass`), so the file holds 2,836 classes.
+- **`src/`:** 1,761 Java files, one per class, in the folders of their packages. 1,105 of them are the source of the classes in `classes.txt`. The other 656 are only read by the compiler to know the types the first ones use; their classes do not go into the file.
 
 ## How to build `classes.dex`
 
@@ -19,11 +19,11 @@ To take a class into the program, add its name to `classes.txt` and build again.
 
 ## Licences
 
-Every file keeps the licence header it came with. Counted on 24 December 2026 over the 1,752 files of `src/`:
+Every file keeps the licence header it came with. Counted on 25 December 2026 over the 1,761 files of `src/`:
 
 | Files | Licence | What they are |
 |---|---|---|
-| 1,258 | GPL-2.0-only with the Classpath exception | OpenJDK as Android carries it (`ojluni`), and Android's `libcore` parts that use it |
+| 1,267 | GPL-2.0-only with the Classpath exception | OpenJDK as Android carries it (`ojluni`), and Android's `libcore` parts that use it |
 | 94 | the same, and the author's public-domain notice (CC0) | `java.util.concurrent` (Doug Lea) |
 | 80 | the same, and BSD-3-Clause | `java.time` (JSR-310) |
 | 189 | Apache-2.0 | Android Open Source Project and Apache Harmony |
@@ -46,6 +46,6 @@ The texts are in this folder (copies, except the BSD one, which is taken from th
 
 ## Our changes
 
-84 of the files in `src/` are Android's files with changes of ours. Each of them says so right after its own licence header, in one line: `Changed by the Aesop Fenestra project, December 2026 (last change <date>): <what>`. Our changes are under the licence of the file they are in. The changes are small: `sun.misc.Unsafe` is read as `theUnsafe`, native functions are written in Java, the `java.util.concurrent` classes use `aesopfenestra.invoke.VarHandle` and `MethodHandles` (there is no `java.lang.invoke.VarHandle` in the engine), and the parts of the library that need ICU or its native code are cut down so that the compiler accepts them. Code that only works on Linux itself and that nothing in the engine can reach (raw memory addresses, `inotify`, the mount table) is left out. Socket channels and selectors are not built yet: asking for one throws an `UnsupportedOperationException` that says so. The files cut down for ICU are only read by the compiler; their classes are not in `classes.dex`.
+93 of the files in `src/` are Android's files with changes of ours. Each of them says so right after its own licence header, in one line: `Changed by the Aesop Fenestra project, December 2026 (last change <date>): <what>`. Our changes are under the licence of the file they are in. The changes are small: `sun.misc.Unsafe` is read as `theUnsafe`, native functions are written in Java, the `java.util.concurrent` classes use `aesopfenestra.invoke.VarHandle` and `MethodHandles` (there is no `java.lang.invoke.VarHandle` in the engine), and the parts of the library that need ICU or its native code are cut down so that the compiler accepts them. Code that only works on Linux itself and that nothing in the engine can reach (raw memory addresses, `inotify`, the mount table) is left out. `SocketChannel` and `Selector` are Android's own classes (`sun.nio.ch.SocketChannelImpl`, `PollSelectorImpl`) on the engine's sockets: the files that reached for raw memory addresses read and write through byte arrays instead (`IOUtil`, `SocketDispatcher`, `PollArrayWrapper`; the direct-buffer helpers in `Util` throw `UnsupportedOperationException`), and the natives are in Rust. `ServerSocketChannel`, `DatagramChannel` and `Pipe` are not built yet: asking for one throws an `UnsupportedOperationException` that says so. The files cut down for ICU are only read by the compiler; their classes are not in `classes.dex`.
 
 `aesopfenestra.invoke.VarHandle` and `MethodHandles` are ours: field and array access with the calls `java.util.concurrent` makes, on top of `sun.misc.Unsafe`.
