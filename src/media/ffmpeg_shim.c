@@ -1,6 +1,8 @@
 #ifdef _WIN32
 #define COBJMACROS
 #define INITGUID
+#include <windows.h>
+#include <timeapi.h>
 #include <d3d11_4.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_d3d11va.h>
@@ -1377,6 +1379,7 @@ static void forget_sizes(WdChipScaler *scaler) {
 }
 
 static void free_scaler(AVHWDeviceContext *hw) {
+    timeEndPeriod(1);
     WdChipScaler *scaler = (WdChipScaler *)hw->user_opaque;
     forget_sizes(scaler);
     RELEASE(scaler->video_context);
@@ -1396,6 +1399,7 @@ static AVBufferRef *open_chip(void) {
     AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
     hw->user_opaque = scaler;
     hw->free = free_scaler;
+    timeBeginPeriod(1);
 
     ID3D11DeviceContext *context = NULL;
     ID3D11Multithread *multithread = NULL;
