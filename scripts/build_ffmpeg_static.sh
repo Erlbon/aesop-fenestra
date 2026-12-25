@@ -89,6 +89,9 @@ cpu_jobs() {
 }
 
 TARGET_TRIPLE="$(detect_target_triple)"
+if [[ -n "${VARIANT}" && "${TARGET_TRIPLE}" == *-windows-* ]]; then
+    FFMPEG_FLAGS+=(--enable-d3d11va --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2)
+fi
 FLAGS_CANONICAL="$(printf '%s\n' "${FFMPEG_FLAGS[@]}")"
 FLAGS_HASH="$(sha256_string "${FFMPEG_VERSION}:${TARGET_TRIPLE}:trimfile:${FLAGS_CANONICAL}" | cut -c1-12)"
 

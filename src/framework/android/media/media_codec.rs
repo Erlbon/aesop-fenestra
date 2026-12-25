@@ -1687,6 +1687,7 @@ fn codec_queue_input_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
             bytes,
             pts_us: pts,
             end_of_stream,
+            codec_config: (flags & BUFFER_FLAG_CODEC_CONFIG) != 0,
         });
         entry.input_eos = end_of_stream;
         return Ok(Some(DexExecutionResult::Void));

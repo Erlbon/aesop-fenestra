@@ -126,6 +126,7 @@ fn main() {
         }
         Ok("windows") => {
             println!("cargo:rustc-link-lib=bcrypt");
+            println!("cargo:rustc-link-lib=d3d11");
         }
         _ => {}
     }

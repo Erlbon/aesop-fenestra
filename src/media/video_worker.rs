@@ -16,6 +16,7 @@ pub(crate) struct VideoInput {
     pub(crate) bytes: Vec<u8>,
     pub(crate) pts_us: i64,
     pub(crate) end_of_stream: bool,
+    pub(crate) codec_config: bool,
 }
 
 #[derive(Default)]
@@ -136,10 +137,12 @@ fn next_work(shared: &Shared) -> Option<Work> {
     Some(Work::Decode(input, state.generation))
 }
 
-fn decode(decoder: &mut VideoDecoder, input: &VideoInput) -> Result<Vec<VideoOutput>, MediaError> {
+fn decode(decoder: &mut VideoDecoder, input: VideoInput) -> Result<Vec<VideoOutput>, MediaError> {
     let mut frames = Vec::new();
-    if !input.bytes.is_empty() {
-        frames = decoder.decode(&input.bytes, input.pts_us)?;
+    if input.codec_config {
+        decoder.decode_codec_config(input.bytes)?;
+    } else if !input.bytes.is_empty() {
+        frames = decoder.decode(input.bytes, input.pts_us)?;
     }
     if input.end_of_stream {
         frames.extend(decoder.finish()?);
@@ -156,13 +159,14 @@ fn run(mut decoder: VideoDecoder, shared: &Shared) {
         match work {
             Work::Flush => decoder.flush(),
             Work::Decode(input, generation) => {
-                let result = decode(&mut decoder, &input);
+                let slot = input.slot;
+                let result = decode(&mut decoder, input);
                 let mut state = shared.lock();
                 state.decoding = false;
                 if state.generation != generation {
                     continue;
                 }
-                state.consumed_slots.push(input.slot);
+                state.consumed_slots.push(slot);
                 match result {
                     Ok(outputs) => state.outputs.extend(outputs),
                     Err(error) => state.error = Some(error),

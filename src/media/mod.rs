@@ -15,11 +15,11 @@ pub(crate) use ffmpeg::{AudioDecoder, AudioEncoder, MediaExtractorReader, MediaM
 #[cfg(all(test, feature = "media-ffmpeg", not(target_family = "wasm")))]
 pub(crate) use ffmpeg_video::h264_test_access_units;
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
-pub(crate) use ffmpeg_video::{DecodedVideoFrame, VideoDecoder};
+pub(crate) use ffmpeg_video::{DecodedVideoFrame, ScalingVideoFrame, VideoDecoder};
 #[cfg(not(all(feature = "media-ffmpeg", not(target_family = "wasm"))))]
 pub(crate) use stub::{
     AudioDecoder, AudioEncoder, DecodedVideoFrame, MediaExtractorReader, MediaMuxerWriter,
-    VideoDecoder,
+    ScalingVideoFrame, VideoDecoder,
 };
 pub(crate) use video_worker::{VideoInput, VideoOutput, VideoWorker};
 

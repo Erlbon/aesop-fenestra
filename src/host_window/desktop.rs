@@ -261,6 +261,14 @@ impl DesktopApp {
         crate::ui::fit_fullscreen(width, height, surface.width, surface.height)
     }
 
+    fn window_pixel_scale(&self) -> Option<f32> {
+        let window = self.window.as_ref()?;
+        Some(
+            self.surface_fit()
+                .map_or(window.scale_factor() as f32, |fit| fit.scale),
+        )
+    }
+
     fn set_fullscreen(&mut self, fullscreen: bool) {
         let Some(window) = self.window.as_ref() else {
             return;
@@ -572,6 +580,9 @@ impl DesktopApp {
     }
 
     fn present(&mut self) -> Result<()> {
+        if let Some(scale) = self.window_pixel_scale() {
+            crate::framework::android::view::video_layer::set_window_pixel_scale(scale);
+        }
         let include_png = std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_some();
         if self.screenshot_flash.is_none() {
             if include_png {

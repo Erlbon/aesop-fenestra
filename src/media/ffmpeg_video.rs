@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
 
@@ -20,11 +21,19 @@ struct WdVideoFrameInfo {
     bit_depth: c_int,
     full_range: c_int,
     matrix: c_int,
+    on_chip: c_int,
+    key: c_int,
     pts_us: i64,
 }
 
 extern "C" {
     fn wd_video_decoder_available(hevc: c_int) -> c_int;
+    fn wd_video_decoder_chip_gone(dec: *const WdVideoDecoder) -> c_int;
+    fn wd_video_decoder_reopen_in_software(
+        dec: *mut WdVideoDecoder,
+        err_buf: *mut c_char,
+        err_cap: usize,
+    ) -> c_int;
     fn wd_video_decoder_create(
         hevc: c_int,
         threads: c_int,
@@ -53,14 +62,51 @@ extern "C" {
     fn wd_video_frame_free(frame: *mut c_void);
 }
 
+#[cfg(test)]
+extern "C" {
+    fn wd_video_decoder_pretend_chip_gone(dec: *mut WdVideoDecoder);
+}
+
+#[cfg(windows)]
+extern "C" {
+    fn wd_video_frame_start_scaling(
+        frame: *const c_void,
+        kept_width: c_int,
+        kept_height: c_int,
+        width: c_int,
+        height: c_int,
+        err_buf: *mut c_char,
+        err_cap: usize,
+    ) -> *mut c_void;
+    fn wd_chip_picture_read(
+        picture: *const c_void,
+        rgba: *mut u8,
+        err_buf: *mut c_char,
+        err_cap: usize,
+    ) -> c_int;
+    fn wd_chip_picture_free(picture: *mut c_void);
+}
+
 impl VideoCodec {
     pub(crate) fn is_available(self) -> bool {
         unsafe { wd_video_decoder_available(c_int::from(self == Self::Hevc)) != 0 }
     }
 }
 
+const MAX_KEPT_BYTES: usize = 64 * 1024 * 1024;
+
+struct Unit {
+    bytes: Vec<u8>,
+    pts_us: i64,
+}
+
 pub(crate) struct VideoDecoder {
     raw: NonNull<WdVideoDecoder>,
+    codec_config: Vec<Vec<u8>>,
+    kept: VecDeque<Unit>,
+    truncated: bool,
+    last_handed_out: Option<i64>,
+    skip_through: Option<i64>,
 }
 
 unsafe impl Send for VideoDecoder {}
@@ -83,29 +129,142 @@ impl VideoDecoder {
             )
         };
         NonNull::new(raw)
-            .map(|raw| Self { raw })
+            .map(|raw| Self {
+                raw,
+                codec_config: Vec::new(),
+                kept: VecDeque::new(),
+                truncated: false,
+                last_handed_out: None,
+                skip_through: None,
+            })
             .ok_or_else(|| MediaError::new(read_err_buf(&err_buf)))
     }
 
     pub(crate) fn decode(
         &mut self,
-        bytes: &[u8],
+        bytes: Vec<u8>,
         pts_us: i64,
     ) -> Result<Vec<DecodedVideoFrame>, MediaError> {
-        self.send(bytes.as_ptr(), bytes.len(), pts_us)?;
-        self.receive_all()
+        let sent = self.send(bytes.as_ptr(), bytes.len(), pts_us);
+        self.keep(Unit { bytes, pts_us });
+        let mut frames = Vec::new();
+        let received =
+            sent.and_then(|()| Self::receive_all(self.raw, &mut frames, &mut self.skip_through));
+        self.settle(received, frames, false)
+    }
+
+    pub(crate) fn decode_codec_config(&mut self, bytes: Vec<u8>) -> Result<(), MediaError> {
+        let sent = self.send(bytes.as_ptr(), bytes.len(), 0);
+        if !self.codec_config.contains(&bytes) {
+            self.codec_config.push(bytes);
+        }
+        self.settle(sent, Vec::new(), false).map(drop)
     }
 
     pub(crate) fn finish(&mut self) -> Result<Vec<DecodedVideoFrame>, MediaError> {
-        self.send(std::ptr::null(), 0, 0)?;
-        self.receive_all()
+        let mut frames = Vec::new();
+        let received = self
+            .send(std::ptr::null(), 0, 0)
+            .and_then(|()| Self::receive_all(self.raw, &mut frames, &mut self.skip_through));
+        self.settle(received, frames, true)
     }
 
     pub(crate) fn flush(&mut self) {
+        self.kept.clear();
+        self.truncated = false;
+        self.last_handed_out = None;
+        self.skip_through = None;
         unsafe { wd_video_decoder_flush(self.raw.as_ptr()) }
     }
 
-    fn send(&mut self, data: *const u8, len: usize, pts_us: i64) -> Result<(), MediaError> {
+    #[cfg(test)]
+    fn pretend_chip_gone(&mut self) {
+        unsafe { wd_video_decoder_pretend_chip_gone(self.raw.as_ptr()) }
+    }
+
+    fn keep(&mut self, unit: Unit) {
+        self.kept.push_back(unit);
+        while self.kept.len() > 1 && self.kept_bytes() > MAX_KEPT_BYTES {
+            self.kept.pop_front();
+            self.truncated = true;
+        }
+    }
+
+    fn kept_bytes(&self) -> usize {
+        self.kept.iter().map(|unit| unit.bytes.len()).sum()
+    }
+
+    fn forget_before(&mut self, key_frame_pts_us: i64) {
+        let Some(key_frame) = self
+            .kept
+            .iter()
+            .position(|unit| unit.pts_us == key_frame_pts_us)
+        else {
+            return;
+        };
+        self.kept.drain(..key_frame);
+        self.truncated = false;
+    }
+
+    fn chip_gone(&self) -> bool {
+        unsafe { wd_video_decoder_chip_gone(self.raw.as_ptr()) != 0 }
+    }
+
+    fn settle(
+        &mut self,
+        result: Result<(), MediaError>,
+        mut frames: Vec<DecodedVideoFrame>,
+        ended: bool,
+    ) -> Result<Vec<DecodedVideoFrame>, MediaError> {
+        if self.chip_gone() {
+            frames = self.replay_in_software(ended)?;
+        } else {
+            result?;
+        }
+        for key_frame in frames.iter().filter(|frame| frame.info.key != 0) {
+            self.forget_before(key_frame.info.pts_us);
+        }
+        if let Some(latest) = frames.iter().map(|frame| frame.info.pts_us).max() {
+            self.last_handed_out =
+                Some(self.last_handed_out.map_or(latest, |last| last.max(latest)));
+        }
+        Ok(frames)
+    }
+
+    fn replay_in_software(&mut self, ended: bool) -> Result<Vec<DecodedVideoFrame>, MediaError> {
+        if self.truncated {
+            return Err(MediaError::new(
+                "the graphics chip stopped and the video since the last key frame is too long to replay",
+            ));
+        }
+        let mut err_buf = [0 as c_char; 256];
+        let ret = unsafe {
+            wd_video_decoder_reopen_in_software(
+                self.raw.as_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if ret < 0 {
+            return Err(MediaError::new(read_err_buf(&err_buf)));
+        }
+        self.skip_through = self.last_handed_out;
+        let mut frames = Vec::new();
+        for config in &self.codec_config {
+            self.send(config.as_ptr(), config.len(), 0)?;
+        }
+        for unit in &self.kept {
+            self.send(unit.bytes.as_ptr(), unit.bytes.len(), unit.pts_us)?;
+            Self::receive_all(self.raw, &mut frames, &mut self.skip_through)?;
+        }
+        if ended {
+            self.send(std::ptr::null(), 0, 0)?;
+            Self::receive_all(self.raw, &mut frames, &mut self.skip_through)?;
+        }
+        Ok(frames)
+    }
+
+    fn send(&self, data: *const u8, len: usize, pts_us: i64) -> Result<(), MediaError> {
         let mut err_buf = [0 as c_char; 256];
         let ret = unsafe {
             wd_video_decoder_send(
@@ -123,8 +282,11 @@ impl VideoDecoder {
         Ok(())
     }
 
-    fn receive_all(&mut self) -> Result<Vec<DecodedVideoFrame>, MediaError> {
-        let mut frames = Vec::new();
+    fn receive_all(
+        decoder: NonNull<WdVideoDecoder>,
+        frames: &mut Vec<DecodedVideoFrame>,
+        skip_through: &mut Option<i64>,
+    ) -> Result<(), MediaError> {
         loop {
             let mut raw = std::ptr::null_mut();
             let mut info = WdVideoFrameInfo {
@@ -135,12 +297,14 @@ impl VideoDecoder {
                 bit_depth: 0,
                 full_range: 0,
                 matrix: 0,
+                on_chip: 0,
+                key: 0,
                 pts_us: 0,
             };
             let mut err_buf = [0 as c_char; 256];
             let ret = unsafe {
                 wd_video_decoder_receive(
-                    self.raw.as_ptr(),
+                    decoder.as_ptr(),
                     &mut raw,
                     &mut info,
                     err_buf.as_mut_ptr(),
@@ -151,9 +315,14 @@ impl VideoDecoder {
                 return Err(MediaError::new(read_err_buf(&err_buf)));
             }
             let Some(raw) = NonNull::new(raw) else {
-                return Ok(frames);
+                return Ok(());
             };
-            frames.push(DecodedVideoFrame { raw, info });
+            let frame = DecodedVideoFrame { raw, info };
+            if skip_through.is_some_and(|last| frame.info.pts_us <= last) {
+                continue;
+            }
+            *skip_through = None;
+            frames.push(frame);
         }
     }
 }
@@ -184,16 +353,45 @@ impl DecodedVideoFrame {
         self.info.pts_us
     }
 
-    pub(crate) fn middle_to_rgba(
+    pub(crate) fn start_scaling(
+        self,
+        kept: (u32, u32),
+        view: (u32, u32),
+        pixel_scale: f32,
+    ) -> Result<ScalingVideoFrame, MediaError> {
+        #[cfg(windows)]
+        if self.info.on_chip != 0 {
+            let in_window_pixels = |length: u32, video_pixels: u32| {
+                ((length as f32 * pixel_scale).round() as u32)
+                    .min(video_pixels)
+                    .max(1)
+            };
+            let size = (
+                in_window_pixels(view.0, kept.0),
+                in_window_pixels(view.1, kept.1),
+            );
+            return ChipPicture::start(&self, kept, size).map(ScalingVideoFrame::OnChip);
+        }
+        #[cfg(not(windows))]
+        let _ = pixel_scale;
+        Ok(ScalingVideoFrame::InMemory {
+            frame: self,
+            kept,
+            view,
+        })
+    }
+
+    fn middle_to_rgba(
         &self,
         (width, height): (u32, u32),
-        halved: bool,
+        (view_width, view_height): (u32, u32),
     ) -> (u32, u32, Vec<u8>) {
         const AVCOL_SPC_BT709: c_int = 1;
         const AVCOL_SPC_BT470BG: c_int = 5;
         const AVCOL_SPC_SMPTE170M: c_int = 6;
         const AVCOL_SPC_BT2020_NCL: c_int = 9;
         const HIGH_DEFINITION_ROWS: c_int = 720;
+        let halved = width >= 2 * view_width && height >= 2 * view_height;
         let (kr, kb) = match self.info.matrix {
             AVCOL_SPC_BT2020_NCL => (0.2627, 0.0593),
             AVCOL_SPC_BT470BG | AVCOL_SPC_SMPTE170M => (0.299, 0.114),
@@ -247,6 +445,87 @@ impl Drop for DecodedVideoFrame {
     }
 }
 
+pub(crate) enum ScalingVideoFrame {
+    InMemory {
+        frame: DecodedVideoFrame,
+        kept: (u32, u32),
+        view: (u32, u32),
+    },
+    #[cfg(windows)]
+    OnChip(ChipPicture),
+}
+
+impl ScalingVideoFrame {
+    pub(crate) fn finish(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
+        match self {
+            Self::InMemory { frame, kept, view } => Ok(frame.middle_to_rgba(kept, view)),
+            #[cfg(windows)]
+            Self::OnChip(picture) => picture.read(),
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) struct ChipPicture {
+    raw: NonNull<c_void>,
+    size: (u32, u32),
+}
+
+#[cfg(windows)]
+unsafe impl Send for ChipPicture {}
+
+#[cfg(windows)]
+impl ChipPicture {
+    fn start(
+        frame: &DecodedVideoFrame,
+        kept: (u32, u32),
+        size: (u32, u32),
+    ) -> Result<Self, MediaError> {
+        let mut err_buf = [0 as c_char; 256];
+        let raw = unsafe {
+            wd_video_frame_start_scaling(
+                frame.raw.as_ptr(),
+                kept.0 as c_int,
+                kept.1 as c_int,
+                size.0 as c_int,
+                size.1 as c_int,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        NonNull::new(raw)
+            .map(|raw| Self { raw, size })
+            .ok_or_else(|| MediaError::new(read_err_buf(&err_buf)))
+    }
+
+    fn read(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
+        let (width, height) = self.size;
+        let len = width as usize * height as usize * 4;
+        let mut rgba = Vec::with_capacity(len);
+        let mut err_buf = [0 as c_char; 256];
+        let ret = unsafe {
+            wd_chip_picture_read(
+                self.raw.as_ptr(),
+                rgba.as_mut_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if ret < 0 {
+            return Err(MediaError::new(read_err_buf(&err_buf)));
+        }
+        unsafe { rgba.set_len(len) };
+        Ok((width, height, rgba))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ChipPicture {
+    fn drop(&mut self) {
+        unsafe { wd_chip_picture_free(self.raw.as_ptr()) }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn h264_test_access_units() -> Vec<&'static [u8]> {
     tests::access_units(include_bytes!("fixtures/red_blue_66x34.h264"))
@@ -260,7 +539,31 @@ mod tests {
         let mut decoder = VideoDecoder::new(codec, &[]).unwrap();
         let mut frames = Vec::new();
         for (index, access_unit) in access_units(stream).into_iter().enumerate() {
-            frames.extend(decoder.decode(access_unit, index as i64 * 40_000).unwrap());
+            frames.extend(
+                decoder
+                    .decode(access_unit.to_vec(), index as i64 * 40_000)
+                    .unwrap(),
+            );
+        }
+        frames.extend(decoder.finish().unwrap());
+        frames
+    }
+
+    fn decode_fixture_losing_the_chip_after(
+        unit_count: usize,
+        stream: &[u8],
+    ) -> Vec<DecodedVideoFrame> {
+        let mut decoder = VideoDecoder::new(VideoCodec::Avc, &[]).unwrap();
+        let mut frames = Vec::new();
+        for (index, access_unit) in access_units(stream).into_iter().enumerate() {
+            if index == unit_count {
+                decoder.pretend_chip_gone();
+            }
+            frames.extend(
+                decoder
+                    .decode(access_unit.to_vec(), index as i64 * 40_000)
+                    .unwrap(),
+            );
         }
         frames.extend(decoder.finish().unwrap());
         frames
@@ -283,19 +586,21 @@ mod tests {
             .collect()
     }
 
-    fn assert_red_then_blue(frames: &[DecodedVideoFrame]) {
-        assert_eq!(frames.len(), 4);
-        for (index, frame) in frames.iter().enumerate() {
-            assert_eq!((frame.width(), frame.height()), (66, 34));
-            assert_eq!(frame.pts_us(), index as i64 * 40_000);
-            let expected = if index < 2 { [255, 0, 0] } else { [0, 0, 255] };
-            for (kept, halved, size) in [
-                ((66, 34), false, (66, 34)),
-                ((33, 34), false, (33, 34)),
-                ((66, 21), true, (33, 10)),
-            ] {
-                let (width, height, rgba) = frame.middle_to_rgba(kept, halved);
-                assert_eq!((width, height), size);
+    fn assert_red_then_blue(codec: VideoCodec, stream: &[u8]) {
+        for (kept, view) in [
+            ((66, 34), (66, 34)),
+            ((33, 34), (33, 34)),
+            ((66, 21), (33, 10)),
+        ] {
+            let frames = decode_fixture(codec, stream);
+            assert_eq!(frames.len(), 4);
+            for (index, frame) in frames.into_iter().enumerate() {
+                assert_eq!((frame.width(), frame.height()), (66, 34));
+                assert_eq!(frame.pts_us(), index as i64 * 40_000);
+                let expected = if index < 2 { [255, 0, 0] } else { [0, 0, 255] };
+                let scaling = frame.start_scaling(kept, view, 1.0).unwrap();
+                let (width, height, rgba) = scaling.finish().unwrap();
+                assert_eq!((width, height), view);
                 assert_eq!(rgba.len(), (width * height * 4) as usize);
                 for pixel in rgba.chunks_exact(4) {
                     for (actual, expected) in pixel.iter().zip(expected) {
@@ -307,14 +612,62 @@ mod tests {
     }
 
     #[test]
+    fn chip_picture_is_the_window_pixels_but_never_more_than_the_video_has() {
+        if !VideoCodec::Avc.is_available() {
+            return;
+        }
+        for (pixel_scale, on_chip_size) in [(1.75, (58, 30)), (4.0, (66, 34))] {
+            let frames = decode_fixture(
+                VideoCodec::Avc,
+                include_bytes!("fixtures/red_blue_66x34.h264"),
+            );
+            for frame in frames {
+                let on_chip = frame.info.on_chip != 0;
+                let scaling = frame
+                    .start_scaling((66, 34), (33, 17), pixel_scale)
+                    .unwrap();
+                let (width, height, rgba) = scaling.finish().unwrap();
+                let expected = if on_chip { on_chip_size } else { (33, 17) };
+                assert_eq!((width, height), expected);
+                assert_eq!(rgba.len(), (width * height * 4) as usize);
+            }
+        }
+    }
+
+    #[test]
+    fn stream_carries_on_in_software_in_order_when_the_chip_is_lost_part_way() {
+        if !VideoCodec::Avc.is_available() {
+            return;
+        }
+        let frames =
+            decode_fixture_losing_the_chip_after(2, include_bytes!("fixtures/red_blue_66x34.h264"));
+        assert_eq!(frames.len(), 4);
+        for (index, frame) in frames.into_iter().enumerate() {
+            assert_eq!(frame.pts_us(), index as i64 * 40_000);
+            if index >= 2 {
+                assert_eq!(frame.info.on_chip, 0);
+            }
+            let expected = if index < 2 { [255, 0, 0] } else { [0, 0, 255] };
+            let (_, _, rgba) = frame
+                .start_scaling((66, 34), (66, 34), 1.0)
+                .unwrap()
+                .finish()
+                .unwrap();
+            for (actual, expected) in rgba[..3].iter().zip(expected) {
+                assert!(actual.abs_diff(expected) <= 6, "frame {index}: {rgba:?}");
+            }
+        }
+    }
+
+    #[test]
     fn h264_stream_decodes_to_its_colours_in_order() {
         if !VideoCodec::Avc.is_available() {
             return;
         }
-        assert_red_then_blue(&decode_fixture(
+        assert_red_then_blue(
             VideoCodec::Avc,
             include_bytes!("fixtures/red_blue_66x34.h264"),
-        ));
+        );
     }
 
     #[test]
@@ -322,9 +675,9 @@ mod tests {
         if !VideoCodec::Hevc.is_available() {
             return;
         }
-        assert_red_then_blue(&decode_fixture(
+        assert_red_then_blue(
             VideoCodec::Hevc,
             include_bytes!("fixtures/red_blue_66x34_10bit.hevc"),
-        ));
+        );
     }
 }

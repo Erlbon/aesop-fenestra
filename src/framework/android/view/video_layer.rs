@@ -1,8 +1,15 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crate::framework::vm::FrameworkVm;
-use crate::media::DecodedVideoFrame;
+use crate::media::{DecodedVideoFrame, ScalingVideoFrame};
+
+static WINDOW_PIXEL_SCALE: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+
+pub(crate) fn set_window_pixel_scale(scale: f32) {
+    WINDOW_PIXEL_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+}
 
 pub(crate) struct ShownVideoFrame {
     pub(crate) width: u32,
@@ -12,7 +19,7 @@ pub(crate) struct ShownVideoFrame {
 
 #[derive(Default)]
 pub(crate) struct VideoLayer {
-    waiting: VecDeque<(i64, DecodedVideoFrame, VideoScaling)>,
+    waiting: VecDeque<(i64, ScalingVideoFrame)>,
     pub(crate) shown: Option<ShownVideoFrame>,
 }
 
@@ -43,14 +50,37 @@ pub(crate) fn present(
     let show_at = render_time_nanos
         .filter(|time| time.abs_diff(now) <= REASONABLY_CLOSE_NANOS)
         .unwrap_or(now);
-    vm.framework()
+    let view = vm
+        .framework()
         .gles
-        .borrow_mut()
-        .video_layers
-        .entry(view_key.to_owned())
-        .or_default()
-        .waiting
-        .push_back((show_at, frame, scaling));
+        .borrow()
+        .surface_holders
+        .get(view_key)
+        .map(|holder| holder.view.clone());
+    let Some(view) = view else {
+        return;
+    };
+    let length =
+        |from, to| (vm.read_view_bound(&view, to) - vm.read_view_bound(&view, from)).max(1) as u32;
+    let view_size = (length("left", "right"), length("top", "bottom"));
+    let frame_size = (frame.width(), frame.height());
+    let kept = match scaling {
+        VideoScaling::Crop => size_with_aspect_of(frame_size, view_size),
+        VideoScaling::Fit => frame_size,
+    };
+    let pixel_scale = f32::from_bits(WINDOW_PIXEL_SCALE.load(Ordering::Relaxed));
+    match frame.start_scaling(kept, view_size, pixel_scale) {
+        Ok(frame) => vm
+            .framework()
+            .gles
+            .borrow_mut()
+            .video_layers
+            .entry(view_key.to_owned())
+            .or_default()
+            .waiting
+            .push_back((show_at, frame)),
+        Err(error) => eprintln!("video frame dropped: {error}"),
+    }
 }
 
 pub(crate) fn show_due_video_frames(vm: &dyn FrameworkVm) -> usize {
@@ -66,36 +96,22 @@ pub(crate) fn show_due_video_frames(vm: &dyn FrameworkVm) -> usize {
             while layer
                 .waiting
                 .front()
-                .is_some_and(|(show_at, _, _)| *show_at <= now)
+                .is_some_and(|(show_at, _)| *show_at <= now)
             {
                 latest = layer.waiting.pop_front();
             }
-            latest.map(|(_, frame, scaling)| (view_key.clone(), frame, scaling))
+            latest.map(|(_, frame)| (view_key.clone(), frame))
         })
         .collect();
-    for (view_key, frame, scaling) in &due {
-        let view = vm
-            .framework()
-            .gles
-            .borrow()
-            .surface_holders
-            .get(view_key)
-            .map(|holder| holder.view.clone());
-        let Some(view) = view else {
-            continue;
+    let count = due.len();
+    for (view_key, frame) in due {
+        let (width, height, rgba) = match frame.finish() {
+            Ok(picture) => picture,
+            Err(error) => {
+                eprintln!("video frame dropped: {error}");
+                continue;
+            }
         };
-        let view_size = (
-            vm.read_view_bound(&view, "right") - vm.read_view_bound(&view, "left"),
-            vm.read_view_bound(&view, "bottom") - vm.read_view_bound(&view, "top"),
-        );
-        let frame_size = (frame.width(), frame.height());
-        let kept = match scaling {
-            VideoScaling::Crop => size_with_aspect_of(frame_size, view_size),
-            VideoScaling::Fit => frame_size,
-        };
-        let halved = i64::from(kept.0) >= 2 * i64::from(view_size.0)
-            && i64::from(kept.1) >= 2 * i64::from(view_size.1);
-        let (width, height, rgba) = frame.middle_to_rgba(kept, halved);
         let shown = ShownVideoFrame {
             width,
             height,
@@ -106,19 +122,19 @@ pub(crate) fn show_due_video_frames(vm: &dyn FrameworkVm) -> usize {
             .gles
             .borrow_mut()
             .video_layers
-            .get_mut(view_key)
+            .get_mut(&view_key)
         {
             layer.shown = Some(shown);
         }
     }
-    due.len()
+    count
 }
 
 fn size_with_aspect_of(
     (width, height): (u32, u32),
-    (view_width, view_height): (i32, i32),
+    (view_width, view_height): (u32, u32),
 ) -> (u32, u32) {
-    let (view_width, view_height) = (view_width.max(1) as u64, view_height.max(1) as u64);
+    let (view_width, view_height) = (u64::from(view_width), u64::from(view_height));
     (
         (u64::from(height) * view_width / view_height).clamp(1, width.into()) as u32,
         (u64::from(width) * view_height / view_width).clamp(1, height.into()) as u32,
