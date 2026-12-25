@@ -152,6 +152,7 @@ impl FrameworkRegistry {
                 let key = (*class, field.name, field.type_descriptor);
                 registry.instance_fields.insert(key, *field);
             }
+            registry.add_library_natives(java::net::channels::NATIVES);
             registry.add_library_natives(java::util::zip::NATIVES);
             registry.add_library_natives(org::expat::NATIVES);
             registry.add_library_natives(&[android::icu::library_natives::NATIVES]);

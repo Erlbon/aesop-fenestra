@@ -23,6 +23,8 @@
  * questions.
  */
 
+// Changed by the Aesop Fenestra project, December 2026 (last change 25 December 2026): the engine has no raw memory addresses and no native iovec, so buffers are read and written through byte arrays one buffer at a time, and the file descriptor number is read in Java.
+
 package sun.nio.ch;
 
 import java.io.FileDescriptor;
@@ -36,10 +38,7 @@ import java.nio.ByteBuffer;
 
 public class IOUtil {
 
-    /**
-     * Max number of iovec structures that readv/writev supports
-     */
-    static final int IOV_MAX;
+    static final int IOV_MAX = 1024;
 
     private IOUtil() { }                // No instantiation
 
@@ -47,53 +46,16 @@ public class IOUtil {
                      NativeDispatcher nd)
         throws IOException
     {
-        if (src instanceof DirectBuffer)
-            return writeFromNativeBuffer(fd, src, position, nd);
-
-        // Substitute a native buffer
         int pos = src.position();
-        int lim = src.limit();
-        assert (pos <= lim);
-        int rem = (pos <= lim ? lim - pos : 0);
-        ByteBuffer bb = Util.getTemporaryDirectBuffer(rem);
-        try {
-            bb.put(src);
-            bb.flip();
-            // Do not update src until we see how many bytes were written
-            src.position(pos);
-
-            int n = writeFromNativeBuffer(fd, bb, position, nd);
-            if (n > 0) {
-                // now update src
-                src.position(pos + n);
-            }
-            return n;
-        } finally {
-            Util.offerFirstTemporaryDirectBuffer(bb);
-        }
-    }
-
-    private static int writeFromNativeBuffer(FileDescriptor fd, ByteBuffer bb,
-                                             long position, NativeDispatcher nd)
-        throws IOException
-    {
-        int pos = bb.position();
-        int lim = bb.limit();
-        assert (pos <= lim);
-        int rem = (pos <= lim ? lim - pos : 0);
-
-        int written = 0;
+        int rem = src.remaining();
         if (rem == 0)
             return 0;
-        if (position != -1) {
-            written = nd.pwrite(fd,
-                                ((DirectBuffer)bb).address() + pos,
-                                rem, position);
-        } else {
-            written = nd.write(fd, ((DirectBuffer)bb).address() + pos, rem);
-        }
+        byte[] bytes = new byte[rem];
+        src.get(bytes);
+        src.position(pos);
+        int written = nd.write(fd, bytes, 0, rem);
         if (written > 0)
-            bb.position(pos + written);
+            src.position(pos + written);
         return written;
     }
 
@@ -107,79 +69,19 @@ public class IOUtil {
                       NativeDispatcher nd)
         throws IOException
     {
-        IOVecWrapper vec = IOVecWrapper.get(length);
-
-        boolean completed = false;
-        int iov_len = 0;
-        try {
-
-            // Iterate over buffers to populate native iovec array.
-            int count = offset + length;
-            int i = offset;
-            while (i < count && iov_len < IOV_MAX) {
-                ByteBuffer buf = bufs[i];
-                int pos = buf.position();
-                int lim = buf.limit();
-                assert (pos <= lim);
-                int rem = (pos <= lim ? lim - pos : 0);
-                if (rem > 0) {
-                    vec.setBuffer(iov_len, buf, pos, rem);
-
-                    // allocate shadow buffer to ensure I/O is done with direct buffer
-                    if (!(buf instanceof DirectBuffer)) {
-                        ByteBuffer shadow = Util.getTemporaryDirectBuffer(rem);
-                        shadow.put(buf);
-                        shadow.flip();
-                        vec.setShadow(iov_len, shadow);
-                        buf.position(pos);  // temporarily restore position in user buffer
-                        buf = shadow;
-                        pos = shadow.position();
-                    }
-
-                    vec.putBase(iov_len, ((DirectBuffer)buf).address() + pos);
-                    vec.putLen(iov_len, rem);
-                    iov_len++;
-                }
-                i++;
-            }
-            if (iov_len == 0)
-                return 0L;
-
-            long bytesWritten = nd.writev(fd, vec.address, iov_len);
-
-            // Notify the buffers how many bytes were taken
-            long left = bytesWritten;
-            for (int j=0; j<iov_len; j++) {
-                if (left > 0) {
-                    ByteBuffer buf = vec.getBuffer(j);
-                    int pos = vec.getPosition(j);
-                    int rem = vec.getRemaining(j);
-                    int n = (left > rem) ? rem : (int)left;
-                    buf.position(pos + n);
-                    left -= n;
-                }
-                // return shadow buffers to buffer pool
-                ByteBuffer shadow = vec.getShadow(j);
-                if (shadow != null)
-                    Util.offerLastTemporaryDirectBuffer(shadow);
-                vec.clearRefs(j);
-            }
-
-            completed = true;
-            return bytesWritten;
-
-        } finally {
-            // if an error occurred then clear refs to buffers and return any shadow
-            // buffers to cache
-            if (!completed) {
-                for (int j=0; j<iov_len; j++) {
-                    ByteBuffer shadow = vec.getShadow(j);
-                    if (shadow != null)
-                        Util.offerLastTemporaryDirectBuffer(shadow);
-                    vec.clearRefs(j);
-                }
-            }
+        long total = 0;
+        for (int i = offset; i < offset + length; i++) {
+            int rem = bufs[i].remaining();
+            if (rem == 0)
+                continue;
+            int n = write(fd, bufs[i], -1, nd);
+            if (n <= 0)
+                return total > 0 ? total : n;
+            total += n;
+            if (n < rem)
+                break;
         }
+        return total;
     }
 
     static int read(FileDescriptor fd, ByteBuffer dst, long position,
@@ -188,42 +90,13 @@ public class IOUtil {
     {
         if (dst.isReadOnly())
             throw new IllegalArgumentException("Read-only buffer");
-        if (dst instanceof DirectBuffer)
-            return readIntoNativeBuffer(fd, dst, position, nd);
-
-        // Substitute a native buffer
-        ByteBuffer bb = Util.getTemporaryDirectBuffer(dst.remaining());
-        try {
-            int n = readIntoNativeBuffer(fd, bb, position, nd);
-            bb.flip();
-            if (n > 0)
-                dst.put(bb);
-            return n;
-        } finally {
-            Util.offerFirstTemporaryDirectBuffer(bb);
-        }
-    }
-
-    private static int readIntoNativeBuffer(FileDescriptor fd, ByteBuffer bb,
-                                            long position, NativeDispatcher nd)
-        throws IOException
-    {
-        int pos = bb.position();
-        int lim = bb.limit();
-        assert (pos <= lim);
-        int rem = (pos <= lim ? lim - pos : 0);
-
+        int rem = dst.remaining();
         if (rem == 0)
             return 0;
-        int n = 0;
-        if (position != -1) {
-            n = nd.pread(fd, ((DirectBuffer)bb).address() + pos,
-                         rem, position);
-        } else {
-            n = nd.read(fd, ((DirectBuffer)bb).address() + pos, rem);
-        }
+        byte[] bytes = new byte[rem];
+        int n = nd.read(fd, bytes, 0, rem);
         if (n > 0)
-            bb.position(pos + n);
+            dst.put(bytes, 0, n);
         return n;
     }
 
@@ -237,83 +110,19 @@ public class IOUtil {
                      NativeDispatcher nd)
         throws IOException
     {
-        IOVecWrapper vec = IOVecWrapper.get(length);
-
-        boolean completed = false;
-        int iov_len = 0;
-        try {
-
-            // Iterate over buffers to populate native iovec array.
-            int count = offset + length;
-            int i = offset;
-            while (i < count && iov_len < IOV_MAX) {
-                ByteBuffer buf = bufs[i];
-                if (buf.isReadOnly())
-                    throw new IllegalArgumentException("Read-only buffer");
-                int pos = buf.position();
-                int lim = buf.limit();
-                assert (pos <= lim);
-                int rem = (pos <= lim ? lim - pos : 0);
-
-                if (rem > 0) {
-                    vec.setBuffer(iov_len, buf, pos, rem);
-
-                    // allocate shadow buffer to ensure I/O is done with direct buffer
-                    if (!(buf instanceof DirectBuffer)) {
-                        ByteBuffer shadow = Util.getTemporaryDirectBuffer(rem);
-                        vec.setShadow(iov_len, shadow);
-                        buf = shadow;
-                        pos = shadow.position();
-                    }
-
-                    vec.putBase(iov_len, ((DirectBuffer)buf).address() + pos);
-                    vec.putLen(iov_len, rem);
-                    iov_len++;
-                }
-                i++;
-            }
-            if (iov_len == 0)
-                return 0L;
-
-            long bytesRead = nd.readv(fd, vec.address, iov_len);
-
-            // Notify the buffers how many bytes were read
-            long left = bytesRead;
-            for (int j=0; j<iov_len; j++) {
-                ByteBuffer shadow = vec.getShadow(j);
-                if (left > 0) {
-                    ByteBuffer buf = vec.getBuffer(j);
-                    int rem = vec.getRemaining(j);
-                    int n = (left > rem) ? rem : (int)left;
-                    if (shadow == null) {
-                        int pos = vec.getPosition(j);
-                        buf.position(pos + n);
-                    } else {
-                        shadow.limit(shadow.position() + n);
-                        buf.put(shadow);
-                    }
-                    left -= n;
-                }
-                if (shadow != null)
-                    Util.offerLastTemporaryDirectBuffer(shadow);
-                vec.clearRefs(j);
-            }
-
-            completed = true;
-            return bytesRead;
-
-        } finally {
-            // if an error occurred then clear refs to buffers and return any shadow
-            // buffers to cache
-            if (!completed) {
-                for (int j=0; j<iov_len; j++) {
-                    ByteBuffer shadow = vec.getShadow(j);
-                    if (shadow != null)
-                        Util.offerLastTemporaryDirectBuffer(shadow);
-                    vec.clearRefs(j);
-                }
-            }
+        long total = 0;
+        for (int i = offset; i < offset + length; i++) {
+            int rem = bufs[i].remaining();
+            if (rem == 0)
+                continue;
+            int n = read(fd, bufs[i], -1, nd);
+            if (n <= 0)
+                return total > 0 ? total : n;
+            total += n;
+            if (n < rem)
+                break;
         }
+        return total;
     }
 
     public static FileDescriptor newFD(int i) {
@@ -321,8 +130,6 @@ public class IOUtil {
         setfdVal(fd, i);
         return fd;
     }
-
-    static native boolean randomBytes(byte[] someBytes);
 
     /**
      * Returns two file descriptors for a pipe encoded in a long.
@@ -333,44 +140,18 @@ public class IOUtil {
 
     static native boolean drain(int fd) throws IOException;
 
+    static native void closeIntFD(int fd) throws IOException;
+
     public static native void configureBlocking(FileDescriptor fd,
                                                 boolean blocking)
         throws IOException;
 
-    public static native int fdVal(FileDescriptor fd);
+    public static int fdVal(FileDescriptor fd) {
+        return fd.getInt$();
+    }
 
-    static native void setfdVal(FileDescriptor fd, int value);
-
-    static native int fdLimit();
-
-    static native int iovMax();
-
-    // Android-removed: Code to load native libraries, doesn't make sense on Android.
-    /*
-    static native void initIDs();
-
-    /**
-     * Used to trigger loading of native libraries
-     *
-    public static void load() { }
-    */
-
-    static {
-        // Android-removed: Code to load native libraries, doesn't make sense on Android.
-        /*
-        java.security.AccessController.doPrivileged(
-                new java.security.PrivilegedAction<Void>() {
-                    public Void run() {
-                        System.loadLibrary("net");
-                        System.loadLibrary("nio");
-                        return null;
-                    }
-                });
-
-        initIDs();
-        */
-
-        IOV_MAX = iovMax();
+    static void setfdVal(FileDescriptor fd, int value) {
+        fd.setInt$(value);
     }
 
 }

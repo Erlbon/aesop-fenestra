@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use crate::dex_interpreter::DexValue;
 use crate::framework::android::net::security_config::NetworkSecurityConfig;
+use crate::framework::java::net::channels::NioDescriptors;
 use crate::framework::java::net::http_exchange::{BodyStep, HttpExchange};
 
 use super::{TlsSession, TlsStep, TrustAnchors};
@@ -28,6 +29,7 @@ pub(crate) struct IoNetState {
     pub(crate) socket_input_streams: HashMap<String, String>,
     pub(crate) socket_output_streams: HashMap<String, String>,
     pub(crate) pending_ops: HashMap<String, PendingOp>,
+    pub(crate) nio_descriptors: NioDescriptors,
     pub(crate) pending_values: HashMap<String, DexValue>,
     pub(crate) tls_sessions: HashMap<String, TlsSession>,
     pub(crate) ssl_contexts: HashMap<String, SslContextState>,
@@ -82,6 +84,7 @@ impl IoNetState {
             socket_input_streams: HashMap::new(),
             socket_output_streams: HashMap::new(),
             pending_ops: HashMap::new(),
+            nio_descriptors: NioDescriptors::default(),
             pending_values: HashMap::new(),
             tls_sessions: HashMap::new(),
             ssl_contexts: HashMap::new(),
@@ -289,6 +292,7 @@ impl IoNetState {
             socket_input_streams,
             socket_output_streams,
             pending_ops,
+            nio_descriptors: _,
             pending_values,
             tls_sessions,
             ssl_contexts,

@@ -159,7 +159,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "blockedOn",
                 proto: "(Lsun/nio/ch/Interruptible;)V",
-                handler: |_| Ok(Some(DexExecutionResult::Void)),
+                handler: thread_blocked_on,
             },
             // cite: libcore Thread.java#interrupted, isInterrupted, interrupt
             MethodSpec {
@@ -657,12 +657,37 @@ fn thread_is_interrupted(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     Ok(Some(DexExecutionResult::Int(i32::from(val))))
 }
 
+fn thread_blocker_field() -> DexFieldId {
+    thread_field("blocker", "Lsun/nio/ch/Interruptible;")
+}
+
+// cite: libcore Thread.java#blockedOn
+fn thread_blocked_on(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(thread), Some(blocker)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    call.write_field(&thread, &thread_blocker_field(), blocker);
+    Ok(Some(DexExecutionResult::Void))
+}
+
 fn thread_interrupt(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(receiver) = call.arg(0).cloned() else {
         return Ok(Some(DexExecutionResult::Void));
     };
     call.write_field(&receiver, &thread_interrupted_field(), DexValue::Int(1));
     call.vm().unpark_thread(&receiver);
+    if let Some(blocker) = call.read_field(&receiver, &thread_blocker_field()) {
+        if blocker != DexValue::Null {
+            call.vm().call_java_method(
+                &blocker,
+                "interrupt",
+                &["Ljava/lang/Thread;"],
+                "V",
+                &[receiver],
+                call.depth(),
+            )?;
+        }
+    }
     Ok(Some(DexExecutionResult::Void))
 }
 

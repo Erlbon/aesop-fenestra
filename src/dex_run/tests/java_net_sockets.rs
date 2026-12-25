@@ -869,3 +869,507 @@ fn addresses_are_taken_apart_resolved_and_encoded() {
     );
     assert_eq!(decoded, string("å b&c"));
 }
+
+const SOCKET_CHANNEL: &str = "Ljava/nio/channels/SocketChannel;";
+const SELECTOR: &str = "Ljava/nio/channels/Selector;";
+const SELECTABLE_CHANNEL: &str = "Ljava/nio/channels/SelectableChannel;";
+const SELECTION_KEY: &str = "Ljava/nio/channels/SelectionKey;";
+const OP_READ: i32 = 1;
+const OP_CONNECT: i32 = 8;
+
+fn nio_call(
+    program: &DexProgram,
+    class: &str,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    call_library(program, class, signature, arguments)
+}
+
+fn nio_value(
+    program: &DexProgram,
+    class: &str,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> DexValue {
+    value_of(nio_call(program, class, signature, arguments))
+}
+
+fn nio_int(program: &DexProgram, class: &str, signature: &str, arguments: Vec<DexValue>) -> i32 {
+    match nio_call(program, class, signature, arguments) {
+        Some(DexExecutionResult::Int(value)) => value,
+        other => panic!("expected an int from {signature}, got {other:?}"),
+    }
+}
+
+fn nio_void(program: &DexProgram, class: &str, signature: &str, arguments: Vec<DexValue>) {
+    assert_eq!(
+        nio_call(program, class, signature, arguments),
+        Some(DexExecutionResult::Void),
+        "{signature} should return normally"
+    );
+}
+
+fn loopback_address(program: &DexProgram, port: u16) -> DexValue {
+    let address = program.allocate_object("Ljava/net/InetSocketAddress;".to_owned());
+    assert_eq!(
+        invoke(
+            program,
+            "Ljava/net/InetSocketAddress;",
+            "<init>",
+            "V",
+            &["Ljava/lang/String;", "I"],
+            vec![
+                address.clone(),
+                string("127.0.0.1"),
+                DexValue::Int(i32::from(port))
+            ],
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    address
+}
+
+fn wrapped_buffer(program: &DexProgram, bytes: &[u8], capacity: usize) -> (DexValue, DexValue) {
+    let array = program.allocate_filled_array(
+        "[B".to_owned(),
+        (0..capacity)
+            .map(|index| DexValue::Int(i32::from(bytes.get(index).copied().unwrap_or(0) as i8)))
+            .collect(),
+    );
+    let buffer = nio_value(
+        program,
+        "Ljava/nio/ByteBuffer;",
+        "wrap([B)Ljava/nio/ByteBuffer;",
+        vec![array.clone()],
+    );
+    (buffer, array)
+}
+
+fn array_prefix(program: &DexProgram, array: &DexValue, count: usize) -> Vec<u8> {
+    (0..count)
+        .map(|index| match program.array_get(array, index) {
+            Some(DexValue::Int(value)) => value as u8,
+            other => panic!("unexpected array element {other:?}"),
+        })
+        .collect()
+}
+
+fn select_ready_ops(program: &DexProgram, selector: &DexValue, key: &DexValue) -> i32 {
+    let timeout = DexValue::Long(3000);
+    let selected = nio_int(
+        program,
+        SELECTOR,
+        "select(J)I",
+        vec![selector.clone(), timeout.clone(), timeout],
+    );
+    assert_eq!(selected, 1, "the selector should report the one channel");
+    let ready = nio_int(program, SELECTION_KEY, "readyOps()I", vec![key.clone()]);
+    let keys = nio_value(
+        program,
+        SELECTOR,
+        "selectedKeys()Ljava/util/Set;",
+        vec![selector.clone()],
+    );
+    nio_void(program, "Ljava/util/Set;", "clear()V", vec![keys]);
+    ready
+}
+
+#[test]
+fn non_blocking_channel_connects_writes_and_reads_through_a_selector() {
+    // cite: libcore SocketChannelImpl.java#connect, finishConnect, read, write
+    // cite: libcore PollSelectorImpl.java#doSelect
+    let program = DexProgram::new(Vec::new());
+    let (listener, port) = local_listener();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request = [0u8; 5];
+        stream.read_exact(&mut request).expect("request");
+        assert_eq!(&request, b"hello");
+        stream.write_all(b"world").expect("reply");
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).expect("wait for close");
+    });
+    let channel = nio_value(
+        &program,
+        SOCKET_CHANNEL,
+        "open()Ljava/nio/channels/SocketChannel;",
+        vec![],
+    );
+    nio_value(
+        &program,
+        SELECTABLE_CHANNEL,
+        "configureBlocking(Z)Ljava/nio/channels/SelectableChannel;",
+        vec![channel.clone(), DexValue::Int(0)],
+    );
+    let selector = nio_value(
+        &program,
+        SELECTOR,
+        "open()Ljava/nio/channels/Selector;",
+        vec![],
+    );
+    let connected_at_once = nio_int(
+        &program,
+        SOCKET_CHANNEL,
+        "connect(Ljava/net/SocketAddress;)Z",
+        vec![channel.clone(), loopback_address(&program, port)],
+    );
+    assert_eq!(connected_at_once, 0, "a non-blocking connect is pending");
+    let key = nio_value(
+        &program,
+        SELECTABLE_CHANNEL,
+        "register(Ljava/nio/channels/Selector;I)Ljava/nio/channels/SelectionKey;",
+        vec![channel.clone(), selector.clone(), DexValue::Int(OP_CONNECT)],
+    );
+    assert_eq!(select_ready_ops(&program, &selector, &key), OP_CONNECT);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "finishConnect()Z",
+            vec![channel.clone()]
+        ),
+        1
+    );
+    nio_value(
+        &program,
+        SELECTION_KEY,
+        "interestOps(I)Ljava/nio/channels/SelectionKey;",
+        vec![key.clone(), DexValue::Int(OP_READ)],
+    );
+    let (request, _) = wrapped_buffer(&program, b"hello", 5);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "write(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), request]
+        ),
+        5
+    );
+    assert_eq!(select_ready_ops(&program, &selector, &key), OP_READ);
+    let (reply, reply_bytes) = wrapped_buffer(&program, b"", 16);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "read(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), reply]
+        ),
+        5
+    );
+    assert_eq!(array_prefix(&program, &reply_bytes, 5), b"world");
+    nio_void(
+        &program,
+        "Ljava/nio/channels/spi/AbstractInterruptibleChannel;",
+        "close()V",
+        vec![channel],
+    );
+    nio_void(&program, SELECTOR, "close()V", vec![selector]);
+    peer.join().expect("peer thread");
+}
+
+#[test]
+fn blocking_channel_writes_reads_and_sees_the_peer_close() {
+    // cite: libcore SocketChannelImpl.java#open, connect, read, write, isConnected
+    let program = DexProgram::new(Vec::new());
+    let (listener, port) = local_listener();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request = [0u8; 4];
+        stream.read_exact(&mut request).expect("request");
+        assert_eq!(&request, b"ping");
+        stream.write_all(b"pong").expect("reply");
+    });
+    let channel = nio_value(
+        &program,
+        SOCKET_CHANNEL,
+        "open(Ljava/net/SocketAddress;)Ljava/nio/channels/SocketChannel;",
+        vec![loopback_address(&program, port)],
+    );
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "isConnected()Z",
+            vec![channel.clone()]
+        ),
+        1
+    );
+    let (request, _) = wrapped_buffer(&program, b"ping", 4);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "write(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), request]
+        ),
+        4
+    );
+    let (reply, reply_bytes) = wrapped_buffer(&program, b"", 16);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "read(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), reply]
+        ),
+        4
+    );
+    assert_eq!(array_prefix(&program, &reply_bytes, 4), b"pong");
+    peer.join().expect("peer thread");
+    let (more, _) = wrapped_buffer(&program, b"", 16);
+    assert_eq!(
+        nio_int(
+            &program,
+            SOCKET_CHANNEL,
+            "read(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), more]
+        ),
+        -1
+    );
+    nio_void(
+        &program,
+        "Ljava/nio/channels/spi/AbstractInterruptibleChannel;",
+        "close()V",
+        vec![channel],
+    );
+}
+
+#[test]
+fn selector_wakeup_ends_a_parked_select_without_waiting_out_the_timeout() {
+    // cite: libcore Selector.java#wakeup
+    // cite: libcore PollSelectorImpl.java#doSelect, wakeup
+    let program = DexProgram::new(Vec::new());
+    let selector = nio_value(
+        &program,
+        SELECTOR,
+        "open()Ljava/nio/channels/Selector;",
+        vec![],
+    );
+    let worker = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:worker"));
+    let started = std::time::Instant::now();
+    let timeout = DexValue::Long(20_000);
+    let parked = program.with_current_guest_thread(worker.clone(), || {
+        nio_call(
+            &program,
+            SELECTOR,
+            "select(J)I",
+            vec![selector.clone(), timeout.clone(), timeout.clone()],
+        )
+    });
+    let Some(DexExecutionResult::Parked(execution)) = parked else {
+        panic!("an idle select on a worker thread must park, got {parked:?}");
+    };
+    nio_value(
+        &program,
+        SELECTOR,
+        "wakeup()Ljava/nio/channels/Selector;",
+        vec![selector.clone()],
+    );
+    let finished = program
+        .with_current_guest_thread(worker, || program.complete_parked_call(execution, 0))
+        .expect("the woken select finishes");
+    assert_eq!(finished, DexExecutionResult::Int(0));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "wakeup must end the select long before its timeout"
+    );
+    nio_void(&program, SELECTOR, "close()V", vec![selector]);
+}
+
+struct ParkedRead {
+    peer: std::thread::JoinHandle<()>,
+    channel: DexValue,
+    worker: DexValue,
+    execution: DexParkedExecution,
+}
+
+fn read_parked_on_worker(program: &DexProgram) -> ParkedRead {
+    let (listener, port) = local_listener();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).expect("wait for close");
+    });
+    let channel = nio_value(
+        program,
+        SOCKET_CHANNEL,
+        "open(Ljava/net/SocketAddress;)Ljava/nio/channels/SocketChannel;",
+        vec![loopback_address(program, port)],
+    );
+    let (buffer, _) = wrapped_buffer(program, b"", 16);
+    let worker = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:worker"));
+    let parked = program.with_current_guest_thread(worker.clone(), || {
+        nio_call(
+            program,
+            SOCKET_CHANNEL,
+            "read(Ljava/nio/ByteBuffer;)I",
+            vec![channel.clone(), buffer.clone()],
+        )
+    });
+    let Some(DexExecutionResult::Parked(execution)) = parked else {
+        panic!("an idle read on a worker thread must park, got {parked:?}");
+    };
+    ParkedRead {
+        peer,
+        channel,
+        worker,
+        execution,
+    }
+}
+
+fn finish_parked_read(program: &DexProgram, read: ParkedRead) -> String {
+    let finished = program
+        .with_current_guest_thread(read.worker, || {
+            program.complete_parked_call(read.execution, 0)
+        })
+        .expect("the read finishes");
+    read.peer.join().expect("peer thread");
+    thrown_class(Some(finished))
+}
+
+#[test]
+fn closing_a_channel_from_another_thread_ends_a_parked_read() {
+    // cite: libcore SocketChannelImpl.java#read, implCloseSelectableChannel
+    // cite: libcore AbstractInterruptibleChannel.java#end
+    let program = DexProgram::new(Vec::new());
+    let read = read_parked_on_worker(&program);
+    nio_void(
+        &program,
+        "Ljava/nio/channels/spi/AbstractInterruptibleChannel;",
+        "close()V",
+        vec![read.channel.clone()],
+    );
+    assert_eq!(
+        finish_parked_read(&program, read),
+        "Ljava/nio/channels/AsynchronousCloseException;"
+    );
+}
+
+#[test]
+fn interrupting_a_thread_closes_the_channel_it_is_blocked_on() {
+    // cite: libcore Thread.java#interrupt, blockedOn
+    // cite: libcore AbstractInterruptibleChannel.java#begin, end
+    let program = DexProgram::new(Vec::new());
+    let read = read_parked_on_worker(&program);
+    nio_void(
+        &program,
+        "Ljava/lang/Thread;",
+        "interrupt()V",
+        vec![read.worker.clone()],
+    );
+    assert_eq!(
+        finish_parked_read(&program, read),
+        "Ljava/nio/channels/ClosedByInterruptException;"
+    );
+}
+
+#[test]
+fn channels_without_an_engine_implementation_say_so() {
+    // cite: libcore SelectorProvider.java#openServerSocketChannel, openDatagramChannel, openPipe
+    let program = DexProgram::new(Vec::new());
+    for (class, signature) in [
+        (
+            "Ljava/nio/channels/ServerSocketChannel;",
+            "open()Ljava/nio/channels/ServerSocketChannel;",
+        ),
+        (
+            "Ljava/nio/channels/DatagramChannel;",
+            "open()Ljava/nio/channels/DatagramChannel;",
+        ),
+        ("Ljava/nio/channels/Pipe;", "open()Ljava/nio/channels/Pipe;"),
+    ] {
+        assert_eq!(
+            thrown_class(nio_call(&program, class, signature, vec![])),
+            "Ljava/lang/UnsupportedOperationException;",
+            "{class}"
+        );
+    }
+}
+
+#[test]
+fn the_socket_view_of_a_channel_reports_its_peer_and_streams_bytes() {
+    // cite: libcore SocketAdaptor.java#getPort, setTcpNoDelay, getTcpNoDelay, getInputStream, getOutputStream
+    let program = DexProgram::new(Vec::new());
+    let (listener, port) = local_listener();
+    let peer = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request = [0u8; 4];
+        stream.read_exact(&mut request).expect("request");
+        assert_eq!(&request, b"ping");
+        stream.write_all(b"pong").expect("reply");
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).expect("wait for close");
+    });
+    let channel = nio_value(
+        &program,
+        SOCKET_CHANNEL,
+        "open(Ljava/net/SocketAddress;)Ljava/nio/channels/SocketChannel;",
+        vec![loopback_address(&program, port)],
+    );
+    let socket = nio_value(
+        &program,
+        SOCKET_CHANNEL,
+        "socket()Ljava/net/Socket;",
+        vec![channel.clone()],
+    );
+    assert_eq!(
+        nio_int(
+            &program,
+            "Ljava/net/Socket;",
+            "getPort()I",
+            vec![socket.clone()]
+        ),
+        i32::from(port)
+    );
+    nio_void(
+        &program,
+        "Ljava/net/Socket;",
+        "setTcpNoDelay(Z)V",
+        vec![socket.clone(), DexValue::Int(1)],
+    );
+    assert_eq!(
+        nio_int(
+            &program,
+            "Ljava/net/Socket;",
+            "getTcpNoDelay()Z",
+            vec![socket.clone()]
+        ),
+        1
+    );
+    let output = nio_value(
+        &program,
+        "Ljava/net/Socket;",
+        "getOutputStream()Ljava/io/OutputStream;",
+        vec![socket.clone()],
+    );
+    assert_eq!(
+        write_all(&program, &output, b"ping"),
+        Some(DexExecutionResult::Void)
+    );
+    let input = nio_value(
+        &program,
+        "Ljava/net/Socket;",
+        "getInputStream()Ljava/io/InputStream;",
+        vec![socket.clone()],
+    );
+    assert_eq!(read_into(&program, &input, 16), (4, b"pong".to_vec()));
+    nio_void(&program, "Ljava/net/Socket;", "close()V", vec![socket]);
+    peer.join().expect("peer thread");
+}
+
+#[test]
+fn channel_connect_to_a_closed_port_throws_connect_exception() {
+    // cite: libcore SocketChannelImpl.java#connect
+    let program = DexProgram::new(Vec::new());
+    let (listener, port) = local_listener();
+    drop(listener);
+    let result = nio_call(
+        &program,
+        SOCKET_CHANNEL,
+        "open(Ljava/net/SocketAddress;)Ljava/nio/channels/SocketChannel;",
+        vec![loopback_address(&program, port)],
+    );
+    assert_eq!(thrown_class(result), "Ljava/net/ConnectException;");
+}
