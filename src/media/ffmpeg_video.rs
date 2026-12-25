@@ -472,6 +472,9 @@ pub(crate) struct ChipPicture {
 }
 
 #[cfg(windows)]
+unsafe impl Send for ChipPicture {}
+
+#[cfg(windows)]
 impl ChipPicture {
     fn start(
         frame: &DecodedVideoFrame,
