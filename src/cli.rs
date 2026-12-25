@@ -31,6 +31,7 @@ const FEATURES: &[&str] = &[
     "error-file",
     "fdroid",
     "docked",
+    "dream",
 ];
 
 #[derive(Debug, Default)]
@@ -479,13 +480,16 @@ fn run_clear_cache(program: &OsStr, args: Vec<OsString>) -> Result<()> {
 fn run_launch_installed(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
     let size_word = take_option(&mut args, "--size")?;
     let fullscreen_flag = take_flag(&mut args, "--fullscreen");
-    let (size, fullscreen) = parse_launch_window(size_word.as_deref(), fullscreen_flag)?;
+    let dream = take_flag(&mut args, "--dream");
     let docked = take_option(&mut args, "--docked")?
         .map(|place| DockedPlace::parse(&place))
         .transpose()?;
+    let fullscreen_flag = fullscreen_flag || (dream && docked.is_none());
+    let (size, fullscreen) = parse_launch_window(size_word.as_deref(), fullscreen_flag)?;
     let error_file = take_option(&mut args, "--error-file")?;
     let package_name = single_package_argument(program, "launch", &args)?;
-    let result = launch::launch_installed_with_window(package_name, size, fullscreen, docked);
+    let result =
+        launch::launch_installed_with_window(package_name, size, fullscreen, docked, dream);
     if let (Err(error), Some(path)) = (&result, error_file) {
         std::fs::write(&path, error.to_string()).map_err(|write_error| {
             FenestraError::with_source(format!("failed to write `{path}`"), write_error)
@@ -578,7 +582,7 @@ fn usage(program: &OsStr) -> String {
         "dex-run <apk> <class> <method>",
         "install <apk>",
         "list [--json]",
-        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] [--docked x,y,width,height] [--error-file path] <package>",
+        "launch [--size phone|large|tablet|fullscreen] [--fullscreen] [--docked x,y,width,height] [--dream] [--error-file path] <package>",
         "bind-service [--transact code [--parcel script] [--as package] [--then code:script]] <intent-action>",
         "uninstall [--keep-data] <package>",
         "icon <package> <out.png> [--size pixels]",

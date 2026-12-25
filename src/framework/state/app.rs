@@ -39,6 +39,8 @@ pub(crate) struct AppState {
     pub(crate) inflated_preferences: Vec<InflatedPreference>,
     pub(crate) host_actions: Vec<DexHostAction>,
     pub(crate) services: HashMap<String, RuntimeService>,
+    pub(crate) dream: Option<RuntimeDream>,
+    pub(crate) dream_ended: bool,
     pub(crate) service_bindings: Vec<(String, String)>,
     pub(crate) package_vms: HashMap<String, std::rc::Rc<dyn crate::framework::vm::FrameworkVm>>,
     pub(crate) remote_service_bindings: Vec<String>,
@@ -104,6 +106,14 @@ pub(crate) enum RemoteViewAction {
     SetCharSequence(i32, String, DexValue),
 }
 
+// cite: frameworks-base DreamController.java#DreamRecord
+#[derive(Debug, Clone)]
+pub(crate) struct RuntimeDream {
+    pub(crate) service: DexValue,
+    pub(crate) activity: DexValue,
+    pub(crate) finishing: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct RuntimeService {
     pub(crate) instance: DexValue,
@@ -147,6 +157,8 @@ impl AppState {
             inflated_preferences: Vec::new(),
             host_actions: Vec::new(),
             services: HashMap::new(),
+            dream: None,
+            dream_ended: false,
             service_bindings: Vec::new(),
             package_vms: HashMap::new(),
             remote_service_bindings: Vec::new(),
@@ -400,6 +412,7 @@ holds!(RegisteredReceiver { receiver_key, receiver, filter_key; });
 holds!(RemoteCallbackListEntry { callbacks, active_broadcast; killed });
 holds!(PendingIntentRecord { instance, intent, options; flags });
 holds!(RuntimeService { instance, binder; started, last_start_id });
+holds!(RuntimeDream { service, activity; finishing });
 holds!(ManagedFragment { key, value, view; state, added, container_id, tag, replace_container });
 holds!(FragmentTransactionDraft { manager_key, ops; back_stack_name, committed });
 holds!(FragmentTransactionRecord { ops; back_stack_name, back_stack_id });
@@ -569,6 +582,8 @@ impl AppState {
             inflated_preferences: _,
             host_actions: _,
             services,
+            dream,
+            dream_ended: _,
             service_bindings,
             package_vms: _,
             remote_service_bindings,
@@ -596,6 +611,7 @@ impl AppState {
         pass.roots(active_menu_overlays);
         pass.roots(active_dialog_overlays);
         pass.roots(services);
+        pass.roots(dream);
         pass.roots(service_bindings);
         pass.roots(remote_service_bindings);
         pass.roots(notification_channels);

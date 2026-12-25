@@ -51,7 +51,7 @@ impl SessionLoopHost for HeadlessHost {
     }
 
     fn is_alive(&self) -> bool {
-        true
+        !session::session_finished()
     }
 }
 
@@ -114,7 +114,7 @@ pub(in crate::host_window) fn run_headless_activity_session(
     let mut frame_clock = FrameClock::new(interval_nanos);
     let mut wants_frames = true;
 
-    while !session::should_autoclose(started_at, autoclose_after) {
+    while host.is_alive() && !session::should_autoclose(started_at, autoclose_after) {
         let this_wake_seconds = if wants_frames {
             let now_nanos = started_at.elapsed().as_nanos() as i64;
             (frame_clock.nanos_until_next_frame(now_nanos) as f64 / NANOS_PER_SECOND_F64)

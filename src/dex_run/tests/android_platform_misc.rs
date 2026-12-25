@@ -708,6 +708,51 @@ fn builtin_sparse_array_stores_values_by_int_key() {
     );
 }
 
+// cite: frameworks-base SparseArray.java#contentEquals
+#[test]
+fn aosp_sparse_array_content_equals_compares_keys_and_equal_values() {
+    const SPARSE_ARRAY: &str = "Landroid/util/SparseArray;";
+    let program = DexProgram::new(Vec::new());
+    let array_of = |pairs: &[(i32, i32)]| {
+        let array = construct(&program, SPARSE_ARRAY, &[], &[]);
+        for (key, value) in pairs {
+            let value = call_static(
+                &program,
+                "Ljava/lang/Integer;",
+                "valueOf",
+                &["I"],
+                "Ljava/lang/Integer;",
+                &[DexValue::Int(*value)],
+            );
+            call(
+                &program,
+                &array,
+                "put",
+                &["I", OBJECT],
+                "V",
+                &[DexValue::Int(*key), value],
+            );
+        }
+        array
+    };
+    let equals = |other: DexValue| {
+        call(
+            &program,
+            &array_of(&[(1, 10), (2, 2_000)]),
+            "contentEquals",
+            &[SPARSE_ARRAY],
+            "Z",
+            &[other],
+        )
+    };
+
+    assert_eq!(equals(array_of(&[(2, 2_000), (1, 10)])), DexValue::Int(1));
+    assert_eq!(equals(array_of(&[(1, 10), (2, 2_001)])), DexValue::Int(0));
+    assert_eq!(equals(array_of(&[(1, 10), (3, 2_000)])), DexValue::Int(0));
+    assert_eq!(equals(array_of(&[(1, 10)])), DexValue::Int(0));
+    assert_eq!(equals(DexValue::Null), DexValue::Int(0));
+}
+
 #[test]
 fn builtin_autofill_value_for_text_stores_trimmed_text_payload() {
     let program = DexProgram::new(Vec::new());

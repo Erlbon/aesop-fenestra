@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
 // cite: frameworks-base Context.java#getSystemService, POWER_SERVICE
@@ -2634,5 +2635,78 @@ fn frameworks_system_service_registry_returns_location_manager() {
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/location/LocationManager;:location")
         )))
+    );
+}
+
+// cite: frameworks-base AudioManager.java#registerAudioDeviceCallback, broadcastDeviceListChange_sync, NativeEventHandlerDelegate
+// cite: frameworks-base AudioDeviceInfo.java#getType, TYPE_BUILTIN_SPEAKER, TYPE_BUILTIN_MIC
+#[test]
+fn aosp_audio_manager_posts_the_current_devices_to_a_new_device_callback_once() {
+    const LISTENER: &str = "Ltest/DeviceListener;";
+    const DEVICES: &str = "[Landroid/media/AudioDeviceInfo;";
+    let class = TestClass {
+        descriptor: LISTENER,
+        superclass: "Landroid/media/AudioDeviceCallback;",
+        static_fields: &[("count", "I"), ("last", DEVICES)],
+        methods: vec![TestMethod {
+            name: "onAudioDevicesAdded",
+            return_type: "V",
+            parameters: &[DEVICES],
+            constructor: false,
+            registers: 3,
+            code: vec![
+                Op::SputObject(2, "last"),
+                Op::Sget(0, "count"),
+                Op::AddLit8(0, 0, 1),
+                Op::Sput(0, "count"),
+                Op::ReturnVoid,
+            ],
+        }],
+    };
+    let dex = crate::dex::parse_dex_file("devices.dex", build_dex(&class)).expect("dex");
+    let program = DexProgram::new(vec![dex]);
+    let recorded = |name: &str, type_descriptor: &str| {
+        program.read_static_field(&DexFieldId {
+            class_descriptor: LISTENER.to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
+            name: name.to_owned(),
+        })
+    };
+    let manager = DexValue::Reference(std::rc::Rc::from("Landroid/media/AudioManager;:audio"));
+    let listener = program.allocate_object(LISTENER.to_owned());
+    for _ in 0..2 {
+        call_library(
+            &program,
+            "Landroid/media/AudioManager;",
+            "registerAudioDeviceCallback(Landroid/media/AudioDeviceCallback;Landroid/os/Handler;)V",
+            vec![manager.clone(), listener.clone(), DexValue::Null],
+        );
+    }
+    assert!(matches!(
+        recorded("count", "I"),
+        None | Some(DexValue::Int(0))
+    ));
+
+    program
+        .fw()
+        .dispatch_pending_main_loop(100, 100, 0)
+        .expect("main loop");
+    assert_eq!(recorded("count", "I"), Some(DexValue::Int(1)));
+    let types: Vec<_> = recorded("last", DEVICES)
+        .and_then(|devices| program.fw().array_to_vec(&devices))
+        .expect("devices")
+        .into_iter()
+        .map(|device| {
+            call_library(
+                &program,
+                "Landroid/media/AudioDeviceInfo;",
+                "getType()I",
+                vec![device],
+            )
+        })
+        .collect();
+    assert_eq!(
+        types,
+        [2, 15].map(|kind| Some(DexExecutionResult::Int(kind)))
     );
 }

@@ -70,6 +70,7 @@ pub(crate) fn launch_apk_with_display_size(
         config,
         false,
         None,
+        false,
     )
 }
 
@@ -105,6 +106,7 @@ pub(crate) fn launch_installed_with_window(
     display_size: Option<DisplaySize>,
     fullscreen: bool,
     docked: Option<host_window::DockedPlace>,
+    dream: bool,
 ) -> Result<()> {
     let _span = trace::span("launch", "launch installed package");
     let prefix = {
@@ -134,6 +136,7 @@ pub(crate) fn launch_installed_with_window(
         config,
         fullscreen,
         docked,
+        dream,
     )
 }
 
@@ -221,6 +224,7 @@ fn run_installed(
     config: FenestraConfig,
     fullscreen: bool,
     docked: Option<host_window::DockedPlace>,
+    dream: bool,
 ) -> Result<()> {
     if installed_app.launch_activity != metadata.launch_activity {
         return Err(FenestraError::new(format!(
@@ -270,7 +274,7 @@ fn run_installed(
         };
         crate::apk::CachedApk::open_with_resources(&installed_app.source_apk, preloaded_resources)?
     };
-    let gui_back_button = config.gui_back_button();
+    let gui_back_button = config.gui_back_button() && !dream;
     let back_shortcut = config.back_shortcut();
     let preloaded_resources = cached_apk.resources()?;
     let activity_runtime = {
@@ -279,6 +283,7 @@ fn run_installed(
             apk_path: installed_app.source_apk.clone(),
             apk: Some(std::sync::Arc::clone(&cached_apk)),
             activity_name: installed_app.launch_activity.clone(),
+            dream,
             runtime_dir: Some(installed_app.runtime_dir.clone()),
             app_data_dir: Some(installed_app.data_dir.clone()),
             app_device_data_dir: Some(installed_app.device_data_dir.clone()),
@@ -299,7 +304,8 @@ fn run_installed(
     .with_gui_back_button(gui_back_button)
     .with_back_shortcut(back_shortcut)
     .with_fullscreen(fullscreen)
-    .with_docked(docked);
+    .with_docked(docked)
+    .with_dream(dream);
     window_request = apply_window_identity(window_request, &installed_app);
     {
         let _span = trace::span("ui", "settle runtime view frames");

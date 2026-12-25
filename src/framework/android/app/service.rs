@@ -914,7 +914,7 @@ pub(crate) fn context_stop_service(
     Ok(Some(DexExecutionResult::Int(i32::from(existed))))
 }
 
-fn destroy_service_if_present(
+pub(crate) fn destroy_service_if_present(
     vm: &dyn FrameworkVm,
     service_descriptor: &str,
     depth: usize,

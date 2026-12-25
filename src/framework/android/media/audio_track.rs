@@ -72,6 +72,32 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)Landroid/media/AudioAttributes$Builder;",
                 handler: return_self,
             },
+            // cite: frameworks-base AudioAttributes.java#setAllowedCapturePolicy, setHapticChannelsMuted, setIsContentSpatialized, setSpatializationBehavior, setFlags
+            MethodSpec {
+                name: "setAllowedCapturePolicy",
+                proto: "(I)Landroid/media/AudioAttributes$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "setHapticChannelsMuted",
+                proto: "(Z)Landroid/media/AudioAttributes$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "setIsContentSpatialized",
+                proto: "(Z)Landroid/media/AudioAttributes$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "setSpatializationBehavior",
+                proto: "(I)Landroid/media/AudioAttributes$Builder;",
+                handler: return_self,
+            },
+            MethodSpec {
+                name: "setFlags",
+                proto: "(I)Landroid/media/AudioAttributes$Builder;",
+                handler: audio_attributes_set_flags,
+            },
             // cite: frameworks-base AudioAttributes.java#setLegacyStreamType
             MethodSpec {
                 name: "setLegacyStreamType",
@@ -378,6 +404,14 @@ fn audio_attributes_set_usage(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         .attributes_streams
         .insert(key, usage_to_legacy_stream_type(*usage));
     Ok(Some(DexExecutionResult::Value(receiver)))
+}
+
+// cite: frameworks-base AudioAttributes.java#setFlags, FLAG_ALL_API_SET, toVolumeStreamType
+fn audio_attributes_set_flags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(0)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
 }
 
 // cite: frameworks-base AudioAttributes.java#setLegacyStreamType

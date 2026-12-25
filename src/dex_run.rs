@@ -132,6 +132,7 @@ pub(crate) struct ActivityRuntimeLaunchSpec {
     pub(crate) apk_path: PathBuf,
     pub(crate) apk: Option<std::sync::Arc<CachedApk>>,
     pub(crate) activity_name: String,
+    pub(crate) dream: bool,
     pub(crate) runtime_dir: Option<PathBuf>,
     pub(crate) app_data_dir: Option<PathBuf>,
     pub(crate) app_device_data_dir: Option<PathBuf>,
@@ -161,9 +162,12 @@ pub(crate) fn start_activity_on_create_runtime(
         program.installed_packages = spec.installed_packages;
         program.into_shared()
     };
-    let class_descriptor = normalize_class_name(&spec.activity_name);
-    let started = {
+    let started = if spec.dream {
+        let _span = trace::span("runtime", "start DreamService");
+        program.fw().start_dream(0)?
+    } else {
         let _span = trace::span("runtime", "run Activity.onCreate lifecycle");
+        let class_descriptor = normalize_class_name(&spec.activity_name);
         program
             .fw()
             .start_activity_on_create(&class_descriptor, None, 0)?
@@ -437,7 +441,18 @@ impl DexActivityRuntime {
     }
 
     pub fn close_window(&self) -> Result<()> {
-        self.program.fw().stop_active_activity(0)
+        let vm = self.program.fw();
+        if let Err(DexExecutionResult::Throw(exception)) = vm.stop_dream(0)? {
+            return Err(FenestraError::new(format!(
+                "the screensaver threw {} while it was stopped",
+                vm.describe_uncaught_throw(&exception)
+            )));
+        }
+        vm.stop_active_activity(0)
+    }
+
+    pub fn session_finished(&self) -> bool {
+        self.program.fw().dream_session_finished()
     }
 
     pub fn take_host_actions(&self) -> Vec<DexHostAction> {

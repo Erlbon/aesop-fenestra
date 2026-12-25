@@ -338,6 +338,7 @@ pub(crate) struct AudioState {
     pub(crate) playback_states: HashMap<String, PlaybackStateData>,
     pub(crate) media_metadata: HashMap<String, HashMap<String, DexValue>>,
     pub(crate) stream_volumes: HashMap<i32, i32>,
+    pub(crate) device_callbacks: Vec<DexValue>,
 }
 
 impl AudioState {
@@ -372,6 +373,7 @@ impl AudioState {
             playback_states: HashMap::new(),
             media_metadata: HashMap::new(),
             stream_volumes: HashMap::new(),
+            device_callbacks: Vec::new(),
         }
     }
 
@@ -528,7 +530,9 @@ impl AudioState {
             playback_states,
             media_metadata,
             stream_volumes: _,
+            device_callbacks,
         } = self;
+        pass.roots(device_callbacks);
         pass.owned_plain(attributes_streams);
         pass.owned_plain(formats);
         pass.owned_plain(audio_track_builders);

@@ -25,6 +25,7 @@ aesopfenestra icon org.example.app out.png --size 192
 aesopfenestra launch --size phone|large|tablet|fullscreen org.example.app
 aesopfenestra launch --fullscreen org.example.app
 aesopfenestra launch --docked 0,32,367,754 org.example.app
+aesopfenestra launch --dream org.example.app
 aesopfenestra uninstall --keep-data org.example.app
 aesopfenestra clear-data org.example.app
 aesopfenestra clear-cache org.example.app
@@ -33,8 +34,8 @@ aesopfenestra clear-cache org.example.app
 - `version --json` prints `{"version", "features"}`; the feature words are
   `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
   `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen`,
-  `error-file`, `fdroid` (all six `fdroid` commands below are there) and
-  `docked`.
+  `error-file`, `fdroid` (all six `fdroid` commands below are there),
+  `docked` and `dream`.
 - `list --json` and `inspect --json` give `package`, `label` (the app's own
   name as text, else the package), `version_name`, `version_code`,
   `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
@@ -67,6 +68,13 @@ aesopfenestra clear-cache org.example.app
   Windows, the window message registered as `AesopFenestra.Undock` (posted to the
   window) gives the window its title bar, its taskbar button, its own size and
   its full-screen button back, and ends the docked state.
+- `launch --dream` starts the app's screensaver (Android's `DreamService`)
+  instead of its launch activity: full screen on the landscape TV display,
+  without the nav bar and without a mouse cursor. `--size` and `--docked` work
+  as above. The screensaver ends as on Android: on a key, a click, a touch or
+  mouse movement, unless the app handles those itself, and always on Back. The
+  window then closes and the program ends. An app without a screensaver gives
+  an error.
 - `launch --error-file <path>` writes the error to that file when the app cannot
   start or stops on an error, for a program that starts apps without a console.
 - The window title is the app's label and its icon is the app's icon. The

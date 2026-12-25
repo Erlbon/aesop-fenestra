@@ -1,6 +1,8 @@
 use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::{FenestraError, Result};
+use crate::framework::android::service::dreams::active_dream;
+use crate::framework::android::view::impls::helpers::{runtime_view_root_value, view_reference};
 use crate::framework::android::view::key_event::{
     allocate_key_event, KEYCODE_A, KEYCODE_BACK, KEYCODE_C, KEYCODE_DEL, KEYCODE_DPAD_CENTER,
     KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_UP, KEYCODE_ENTER,
@@ -8,6 +10,7 @@ use crate::framework::android::view::key_event::{
     KEYCODE_V, KEYCODE_X, KEY_ACTION_DOWN, KEY_ACTION_UP, META_ALT_MASK, META_CTRL_MASK,
     META_META_MASK, META_SHIFT_MASK, SOURCE_KEYBOARD,
 };
+use crate::framework::constants::ANDROID_CONTENT_VIEW_ID;
 use crate::framework::helpers::{
     dex_value_is_object_like, map_identity_key, value_class_descriptor,
 };
@@ -502,7 +505,7 @@ fn dispatch_pointer_down(
         "input",
         format!("dispatch pointer down action={action} x={screen_x:.1} y={screen_y:.1}"),
     );
-    let handled = dispatch_view_touch_event(vm, &root_view, &motion, depth)?;
+    let handled = dispatch_window_touch_event(vm, &root_view, &motion, depth)?;
     Ok(InputDispatchOutcome {
         handled: i32::from(handled != 0 || outside_handled != 0),
         cursor: vm.framework().input.borrow().active_cursor,
@@ -573,7 +576,7 @@ fn dispatch_pointer_move(
             pointers,
         },
     );
-    let handled = dispatch_view_touch_event(vm, &root_view, &motion, depth)?;
+    let handled = dispatch_window_touch_event(vm, &root_view, &motion, depth)?;
     Ok(InputDispatchOutcome {
         handled,
         cursor: vm.framework().input.borrow().active_cursor,
@@ -651,7 +654,7 @@ fn dispatch_pointer_up(
             pointers,
         },
     );
-    let handled = dispatch_view_touch_event(vm, &root_view, &motion, depth)?;
+    let handled = dispatch_window_touch_event(vm, &root_view, &motion, depth)?;
     let _ = is_final;
     Ok(InputDispatchOutcome {
         handled,
@@ -706,7 +709,7 @@ fn dispatch_pointer_cancel(
             pointers,
         },
     );
-    let handled = dispatch_view_touch_event(vm, &root_view, &motion, depth)?;
+    let handled = dispatch_window_touch_event(vm, &root_view, &motion, depth)?;
     Ok(InputDispatchOutcome {
         handled,
         cursor: vm.framework().input.borrow().active_cursor,
@@ -774,7 +777,7 @@ fn dispatch_pointer_hover(
                         0.0,
                         now,
                     );
-                    handled |= dispatch_view_hover_event(vm, &root, &exit_event, depth)?;
+                    handled |= dispatch_window_hover_event(vm, &root, &exit_event, depth)?;
                 }
             }
         }
@@ -799,7 +802,7 @@ fn dispatch_pointer_hover(
                     0.0,
                     now,
                 );
-                handled |= dispatch_view_hover_event(vm, &root, &enter_event, depth)?;
+                handled |= dispatch_window_hover_event(vm, &root, &enter_event, depth)?;
             }
         }
     }
@@ -821,7 +824,7 @@ fn dispatch_pointer_hover(
                 0.0,
                 now,
             );
-            handled |= dispatch_view_hover_event(vm, &root, &move_event, depth)?;
+            handled |= dispatch_window_hover_event(vm, &root, &move_event, depth)?;
             cursor = resolve_cursor_for_view(vm, &root, &move_event);
         }
     }
@@ -874,7 +877,7 @@ fn dispatch_pointer_hover_exit(
                     0.0,
                     now,
                 );
-                handled = dispatch_view_hover_event(vm, &root, &exit_event, depth)?;
+                handled = dispatch_window_hover_event(vm, &root, &exit_event, depth)?;
             }
         }
     }
@@ -933,7 +936,10 @@ fn dispatch_scroll_event(
         delta_x,
         now,
     );
-    let handled = dispatch_view_generic_motion_event(vm, &root, &scroll_event, depth)?;
+    let handled = match dispatch_dream_generic_motion_event(vm, &scroll_event, depth)? {
+        Some(handled) => handled,
+        None => dispatch_view_generic_motion_event(vm, &root, &scroll_event, depth)?,
+    };
     Ok(InputDispatchOutcome {
         handled,
         cursor: vm.framework().input.borrow().active_cursor,
@@ -1061,7 +1067,10 @@ fn allocate_single_motion_event(
     )
 }
 
-fn resolve_dispatch_root(vm: &dyn FrameworkVm, preferred: Option<DexValue>) -> Option<DexValue> {
+pub(crate) fn resolve_dispatch_root(
+    vm: &dyn FrameworkVm,
+    preferred: Option<DexValue>,
+) -> Option<DexValue> {
     if let Some(view) = preferred {
         if dex_value_is_object_like(&view) {
             return Some(view);
@@ -1073,8 +1082,12 @@ fn resolve_dispatch_root(vm: &dyn FrameworkVm, preferred: Option<DexValue>) -> O
         .borrow()
         .runtime_view_roots
         .last()
-        .cloned()?;
-    crate::framework::android::view::impls::helpers::runtime_view_root_value(&root)
+        .cloned();
+    match root {
+        Some(root) => runtime_view_root_value(&root),
+        // cite: frameworks-base PhoneWindow.java#ID_ANDROID_CONTENT, mContentParent
+        None => active_dream(vm).map(|_| view_reference(ANDROID_CONTENT_VIEW_ID)),
+    }
 }
 
 // cite: frameworks-base View.java#onResolvePointerIcon
@@ -1268,6 +1281,72 @@ fn child_contains_event_point(
     let inside =
         x >= bounds.0 as f32 && x < bounds.2 as f32 && y >= bounds.1 as f32 && y < bounds.3 as f32;
     (inside, bounds.0 as f32, bounds.1 as f32)
+}
+
+fn dispatch_dream_event(
+    vm: &dyn FrameworkVm,
+    method: &str,
+    event_type: &str,
+    event: &DexValue,
+    depth: usize,
+) -> Result<Option<i32>> {
+    let Some(dream) = active_dream(vm) else {
+        return Ok(None);
+    };
+    let arguments = std::slice::from_ref(event);
+    match vm.call_java_method(&dream, method, &[event_type], "Z", arguments, depth)? {
+        DexValue::Int(handled) => Ok(Some(handled)),
+        other => Err(FenestraError::new(format!(
+            "DreamService.{method} returned {other}, not a boolean"
+        ))),
+    }
+}
+
+// cite: frameworks-base DecorView.java#dispatchGenericMotionEvent
+fn dispatch_dream_generic_motion_event(
+    vm: &dyn FrameworkVm,
+    event: &DexValue,
+    depth: usize,
+) -> Result<Option<i32>> {
+    dispatch_dream_event(
+        vm,
+        "dispatchGenericMotionEvent",
+        "Landroid/view/MotionEvent;",
+        event,
+        depth,
+    )
+}
+
+// cite: frameworks-base DecorView.java#dispatchTouchEvent
+pub(crate) fn dispatch_window_touch_event(
+    vm: &dyn FrameworkVm,
+    root: &DexValue,
+    event: &DexValue,
+    depth: usize,
+) -> Result<i32> {
+    match dispatch_dream_event(
+        vm,
+        "dispatchTouchEvent",
+        "Landroid/view/MotionEvent;",
+        event,
+        depth,
+    )? {
+        Some(handled) => Ok(handled),
+        None => dispatch_view_touch_event(vm, root, event, depth),
+    }
+}
+
+// cite: frameworks-base View.java#dispatchPointerEvent, dispatchGenericMotionEvent
+fn dispatch_window_hover_event(
+    vm: &dyn FrameworkVm,
+    root: &DexValue,
+    event: &DexValue,
+    depth: usize,
+) -> Result<i32> {
+    match dispatch_dream_generic_motion_event(vm, event, depth)? {
+        Some(handled) => Ok(handled),
+        None => dispatch_view_hover_event(vm, root, event, depth),
+    }
 }
 
 // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, onInterceptTouchEvent, requestDisallowInterceptTouchEvent
@@ -1987,6 +2066,17 @@ fn dispatch_host_key_event(
                 return Ok(InputDispatchOutcome { handled: 1, cursor });
             }
         }
+    } else if let Some(handled) = dispatch_dream_event(
+        vm,
+        "dispatchKeyEvent",
+        "Landroid/view/KeyEvent;",
+        &key_event,
+        depth,
+    )? {
+        // cite: frameworks-base DecorView.java#dispatchKeyEvent
+        if handled != 0 || key_code == KEYCODE_BACK {
+            return Ok(InputDispatchOutcome { handled, cursor });
+        }
     } else if let Some(activity) = vm.active_activity_receiver() {
         if let Some(desc) = value_class_descriptor(&activity) {
             if execute_guest_key_bool_method(
@@ -2655,6 +2745,8 @@ pub(crate) fn dispatch_window_focus_changed(
     }
     if let Some(dialog) = top_dialog.as_ref() {
         invoke_window_focus(dialog)?;
+    } else if let Some(dream) = active_dream(vm) {
+        invoke_window_focus(&dream)?;
     } else if let Some(activity) = vm.active_activity_receiver() {
         invoke_window_focus(&activity)?;
     }
@@ -2845,6 +2937,20 @@ pub(crate) fn dispatch_back_action(
         .borrow()
         .top_focusable_window()
         .map(|w| w.kind);
+    // cite: frameworks-base DreamService.java#dispatchKeyEvent
+    if active_dream(vm).is_some()
+        && !matches!(
+            top_window_kind,
+            Some(WindowKind::Popup | WindowKind::Dialog)
+        )
+    {
+        let down = dispatch_host_key_event(vm, KEY_ACTION_DOWN, KEYCODE_BACK, 0, 0, None, depth)?;
+        let up = dispatch_host_key_event(vm, KEY_ACTION_UP, KEYCODE_BACK, 0, 0, None, depth)?;
+        return Ok(InputDispatchOutcome {
+            handled: down.handled | up.handled,
+            cursor,
+        });
+    }
     let window_callback = vm
         .framework()
         .window

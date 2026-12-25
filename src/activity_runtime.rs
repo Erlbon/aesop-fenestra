@@ -17,6 +17,7 @@ pub(crate) struct DrivenFrameStatus {
     pub(crate) wants_more_frames: bool,
     pub(crate) main_thread_idle: bool,
     pub(crate) next_wake_delay_millis: Option<i64>,
+    pub(crate) session_finished: bool,
 }
 
 pub(crate) struct ActivitySurfaceSnapshot {
@@ -542,6 +543,7 @@ fn run_activity_runtime_worker(
                     wants_more_frames: runtime.wants_frames(),
                     main_thread_idle: runtime.main_thread_idle(),
                     next_wake_delay_millis: runtime.next_wake_delay_millis(),
+                    session_finished: runtime.session_finished(),
                 };
                 send_activity_runtime_response(response, Ok(status));
             }

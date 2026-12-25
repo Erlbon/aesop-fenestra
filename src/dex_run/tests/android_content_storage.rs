@@ -1815,6 +1815,17 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
         );
         assert_eq!(
             program.invoke_method(
+                &shared_preferences_editor_put_int_method(),
+                Some(&test_invocation(vec![
+                    editor.clone(),
+                    DexValue::String(std::rc::Rc::from("theme")),
+                    DexValue::Int(1),
+                ])),
+            ),
+            Some(DexExecutionResult::Value(editor.clone()))
+        );
+        assert_eq!(
+            program.invoke_method(
                 &shared_preferences_editor_commit_method(),
                 Some(&test_invocation(vec![editor])),
             ),
@@ -1825,6 +1836,31 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
     let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
         .expect("program should reload persisted app data");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
+    // cite: frameworks-base SharedPreferencesImpl.java#getAll, putBoolean, putInt
+    let all = call(
+        &program,
+        &preferences,
+        "getAll",
+        &[],
+        "Ljava/util/Map;",
+        &[],
+    );
+    for (key, boxed) in [
+        ("enabled", "Ljava/lang/Boolean;:true"),
+        ("theme", "Ljava/lang/Integer;:1"),
+    ] {
+        assert_eq!(
+            call(
+                &program,
+                &all,
+                "get",
+                &[OBJECT],
+                OBJECT,
+                &[string_value(key)]
+            ),
+            DexValue::Reference(boxed.into())
+        );
+    }
     assert_eq!(
         program.invoke_method(
             &shared_preferences_get_boolean_method(),

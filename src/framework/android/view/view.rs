@@ -1073,6 +1073,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()F",
                 handler: get_alpha,
             },
+            // cite: frameworks-base View.java#setRenderEffect
+            MethodSpec {
+                name: "setRenderEffect",
+                proto: "(Landroid/graphics/RenderEffect;)V",
+                handler: clear_render_effect,
+            },
             MethodSpec {
                 name: "setElevation",
                 proto: "(F)V",
@@ -3245,6 +3251,14 @@ fn get_alpha(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         .vm()
         .read_view_float_field(invocation, &view_field("F", "alpha"), 1.0)
         .map(|v| DexExecutionResult::Value(DexValue::Float(v))))
+}
+
+// cite: frameworks-base View.java#setRenderEffect
+fn clear_render_effect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::Null | DexValue::Int(0)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn set_elevation(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

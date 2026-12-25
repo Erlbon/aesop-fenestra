@@ -173,6 +173,8 @@ struct DesktopApp {
     modifiers: ModifiersState,
     screenshot_flash: Option<ScreenshotFlash>,
     interactive_input: bool,
+    dream: bool,
+    cursor_unreported: bool,
     alive: bool,
     error: Option<String>,
 }
@@ -214,6 +216,8 @@ impl DesktopApp {
             modifiers: ModifiersState::empty(),
             screenshot_flash: None,
             interactive_input,
+            dream: request.dream,
+            cursor_unreported: true,
             alive: true,
             error: None,
         }
@@ -774,7 +778,8 @@ impl DesktopApp {
         }
         let target =
             rendered_click_target_at(self.cursor, self.logical_size.0, self.logical_size.1);
-        let live_runtime_pointer = matches!(target, Some(RenderedClickTarget::Point { .. }));
+        let live_runtime_pointer =
+            self.dream || matches!(target, Some(RenderedClickTarget::Point { .. }));
         if live_runtime_pointer {
             if let Some(host) = self.window_host() {
                 let event = HostInputEvent::PointerDown {
@@ -1040,6 +1045,7 @@ impl ApplicationHandler for DesktopApp {
             keep_on_screen(&window, win_width, win_height);
         }
         window.set_ime_allowed(self.interactive_input);
+        window.set_cursor_visible(!self.dream);
         self.surface = Some(surface);
         self.last_surface_size = None;
         self.window = Some(window);
@@ -1067,6 +1073,9 @@ impl ApplicationHandler for DesktopApp {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = self.logical_point(position);
+                if std::mem::take(&mut self.cursor_unreported) && self.dream {
+                    return;
+                }
                 if self.gui_back_button {
                     let hovered = crate::ui::hit_test_gui_nav_bar_back(
                         self.cursor,
@@ -1430,7 +1439,9 @@ impl SessionLoopHost for DesktopSession {
     }
 
     fn is_alive(&self) -> bool {
-        self.alive.get() && self.app.borrow().alive
+        self.alive.get()
+            && self.app.borrow().alive
+            && !crate::host_window::session::session_finished()
     }
 }
 

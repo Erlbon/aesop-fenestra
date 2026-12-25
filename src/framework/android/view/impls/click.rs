@@ -763,7 +763,7 @@ impl dyn FrameworkVm + '_ {
             )));
         }
         let event = self.allocate_motion_event_with_times(action, x, y, down_time, event_time)?;
-        crate::input_dispatcher::dispatch_view_touch_event(self, view, &event, depth)
+        crate::input_dispatcher::dispatch_window_touch_event(self, view, &event, depth)
     }
 
     pub(crate) fn input_event_is_from_source(&self, invocation: &DexInvocation) -> Option<i32> {

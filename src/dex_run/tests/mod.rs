@@ -10,6 +10,7 @@ mod android_app_job;
 mod android_content_resources;
 mod android_content_storage;
 mod android_context_services;
+mod android_dream_service;
 mod android_graphics;
 mod android_layout_menu;
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
