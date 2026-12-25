@@ -157,39 +157,6 @@ pub(crate) fn read_verified_entry(
     }))
 }
 
-// cite: libcore JarFile.java#getManifest
-// cite: libcore JarEntry.java#getAttributes
-pub(crate) fn manifest_section_text(
-    archive: &[u8],
-    entry_name: &str,
-) -> Result<Option<String>, String> {
-    let mut zip = ZipArchive::new(Cursor::new(archive)).map_err(|error| error.to_string())?;
-    let Some(manifest) = read_member(&mut zip, MANIFEST_PATH)? else {
-        return Ok(None);
-    };
-    Ok(parse_sections(&manifest)
-        .iter()
-        .skip(1)
-        .find(|section| section.attribute("Name") == Some(entry_name))
-        .map(|section| String::from_utf8_lossy(section.raw).into_owned()))
-}
-
-// cite: libcore Attributes.java#getValue, keySet
-pub(crate) fn section_attribute_names(section_text: &str) -> Vec<String> {
-    section_from(section_text.as_bytes())
-        .attributes
-        .into_iter()
-        .map(|(name, _)| name)
-        .filter(|name| !name.eq_ignore_ascii_case("Name"))
-        .collect()
-}
-
-pub(crate) fn section_attribute(section_text: &str, name: &str) -> Option<String> {
-    section_from(section_text.as_bytes())
-        .attribute(name)
-        .map(str::to_owned)
-}
-
 fn read_member(zip: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<Vec<u8>>, String> {
     let mut member = match zip.by_name(name) {
         Ok(member) => member,

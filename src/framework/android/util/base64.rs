@@ -3,6 +3,10 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::io::streams::{
+    close_stream, unencoded_write_byte, unencoded_write_range, write_to_stream,
+};
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_PUBLIC,
 };
@@ -11,6 +15,7 @@ const FLAG_NO_PADDING: i32 = 1;
 const FLAG_NO_WRAP: i32 = 2;
 const FLAG_CRLF: i32 = 4;
 const FLAG_URL_SAFE: i32 = 8;
+const FLAG_NO_CLOSE: i32 = 16;
 
 const STD_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const URL_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -34,6 +39,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "<init>",
                 proto: "(Ljava/io/OutputStream;I)V",
                 handler: output_stream_init,
+            },
+            MethodSpec {
+                name: "write",
+                proto: "(I)V",
+                handler: unencoded_write_byte,
+            },
+            MethodSpec {
+                name: "write",
+                proto: "([BII)V",
+                handler: unencoded_write_range,
             },
             MethodSpec {
                 name: "flush",
@@ -157,7 +172,7 @@ fn output_stream_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     }
     let key = call.value_identity_key(&receiver);
     call.io_net_mut()
-        .byte_array_output_streams
+        .unencoded_stream_bytes
         .insert(key, Vec::new());
     Ok(Some(DexExecutionResult::Void))
 }
@@ -171,7 +186,7 @@ fn output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     let key = call.value_identity_key(&receiver);
-    let Some(plain) = call.io_net_mut().byte_array_output_streams.remove(&key) else {
+    let Some(plain) = call.io_net_mut().unencoded_stream_bytes.remove(&key) else {
         return Ok(Some(DexExecutionResult::Void));
     };
     let (Some(out), Some(DexValue::Int(flags))) = (
@@ -180,9 +195,11 @@ fn output_stream_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     ) else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .output_stream_write_slice(&out, &base64_encode(&plain, flags)))
+    export!(write_to_stream(call, &out, &base64_encode(&plain, flags)));
+    if (flags & FLAG_NO_CLOSE) == 0 {
+        export!(close_stream(call, &out));
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn read_byte_array(call: &FrameworkCall<'_>, array: &DexValue) -> Option<Vec<u8>> {

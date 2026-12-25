@@ -120,10 +120,7 @@ impl DexProgram {
         Some(array)
     }
 
-    pub(in crate::dex_run) fn clone_array_object(
-        &self,
-        invocation: &DexInvocation,
-    ) -> Option<DexValue> {
+    pub(in crate::dex_run) fn clone_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;
         }
@@ -132,7 +129,7 @@ impl DexProgram {
         // cite: art object.cc#Clone
         let descriptor = value_class_descriptor(receiver)?;
         if !descriptor.starts_with('[') {
-            return None;
+            return self.clone_fields(receiver);
         }
 
         let cloned = self
@@ -144,6 +141,44 @@ impl DexProgram {
             .clone();
 
         Some(self.allocate_runtime_array(descriptor.to_owned(), cloned))
+    }
+
+    pub(in crate::dex_run) fn nearest_framework_class(
+        &self,
+        class_descriptor: &str,
+    ) -> Option<String> {
+        let registry = crate::framework::FrameworkRegistry::global();
+        let mut class = class_descriptor.to_owned();
+        while !registry.is_framework_class(&class) {
+            class = self.superclass_descriptor(&class)?;
+        }
+        Some(class)
+    }
+
+    fn clone_fields(&self, receiver: &DexValue) -> Option<DexValue> {
+        let DexValue::Object(object) = receiver else {
+            return None;
+        };
+        if self.nearest_framework_class(&object.class_descriptor)? != "Ljava/lang/Object;" {
+            return None;
+        }
+        let cloned = self.allocate_object_descriptor(&object.class_descriptor);
+        let DexValue::Object(copy) = &cloned else {
+            return None;
+        };
+        let mut heap = self.runtime.heap.borrow_mut();
+        let fields: Vec<(String, DexValue)> = heap
+            .instance_fields
+            .fields_of_object(object.id)?
+            .iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+        for (name, value) in fields {
+            heap.instance_fields
+                .set_object_field_cached(copy.id, &name, value, &mut None);
+        }
+        drop(heap);
+        Some(cloned)
     }
 
     pub(super) fn store_constructor_argument_in_field(

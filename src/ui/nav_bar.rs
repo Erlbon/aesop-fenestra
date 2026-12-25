@@ -14,6 +14,7 @@ pub struct GuiNavBarState {
     pub fullscreen_pressed: bool,
     /// The window is full screen, so the button shows "leave full screen".
     pub fullscreen_active: bool,
+    pub fullscreen_hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +83,15 @@ pub fn hit_test_gui_nav_bar_fullscreen(
     )
 }
 
+pub fn hit_test_gui_nav_bar_fullscreen_button(
+    state: &GuiNavBarState,
+    point: (f64, f64),
+    surface_width: u32,
+    app_height: u32,
+) -> bool {
+    !state.fullscreen_hidden && hit_test_gui_nav_bar_fullscreen(point, surface_width, app_height)
+}
+
 fn hit_test_rect(point: (f64, f64), rect: ActivityRect) -> bool {
     if point.0 < 0.0 || point.1 < 0.0 {
         return false;
@@ -129,6 +139,28 @@ mod tests {
         assert!(!hit_test_gui_nav_bar_fullscreen((367.0, 780.0), 420, 760));
         assert!(!hit_test_gui_nav_bar_fullscreen((408.0, 780.0), 420, 760));
         assert!(!hit_test_gui_nav_bar_back((380.0, 780.0), 420, 760));
+    }
+
+    #[test]
+    fn a_docked_window_has_no_fullscreen_button_by_the_vm_try_of_24_dec_2026() {
+        let shown = GuiNavBarState::default();
+        let hidden = GuiNavBarState {
+            fullscreen_hidden: true,
+            ..GuiNavBarState::default()
+        };
+        assert!(hit_test_gui_nav_bar_fullscreen_button(
+            &shown,
+            (380.0, 780.0),
+            420,
+            760
+        ));
+        assert!(!hit_test_gui_nav_bar_fullscreen_button(
+            &hidden,
+            (380.0, 780.0),
+            420,
+            760
+        ));
+        assert!(hit_test_gui_nav_bar_back((210.0, 780.0), 420, 760));
     }
 
     // Truth origin: plain arithmetic. A 100-wide bar cannot hold the back

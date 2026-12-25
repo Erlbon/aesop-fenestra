@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, FrameworkNewInstanceKind,
     InstanceFieldSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT, ACC_FINAL,
@@ -1289,60 +1290,7 @@ fn manager_create_channels(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
             call.alloc_object("Ljava/lang/NullPointerException;"),
         )));
     }
-    let list = list.clone();
-    let list_key = call.value_identity_key(&list);
-    let mut channels = call
-        .collections()
-        .list_entries
-        .get(&list_key)
-        .cloned()
-        .unwrap_or_default();
-    if channels.is_empty() {
-        let size_method = crate::dex::DexMethodId {
-            class_descriptor: "Ljava/util/List;".to_owned(),
-            name: "size".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "I".to_owned(),
-                return_type: "I".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        let get_method = crate::dex::DexMethodId {
-            class_descriptor: "Ljava/util/List;".to_owned(),
-            name: "get".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "LI".to_owned(),
-                return_type: "Ljava/lang/Object;".to_owned(),
-                parameters: vec!["I".to_owned()],
-            },
-        };
-        if let Some(desc) = call.value_class_descriptor(&list).map(str::to_owned) {
-            if let (Some(size_res), Some(get_res)) = (
-                call.vm()
-                    .resolve_exact_method_in_class_hierarchy(&desc, &size_method)?,
-                call.vm()
-                    .resolve_exact_method_in_class_hierarchy(&desc, &get_method)?,
-            ) {
-                if let DexExecutionResult::Int(len) = call.vm().execute_method(
-                    None,
-                    &size_res,
-                    Some(&[list.clone()]),
-                    call.depth() + 1,
-                )? {
-                    for i in 0..len.max(0) {
-                        if let DexExecutionResult::Value(item) = call.vm().execute_method(
-                            None,
-                            &get_res,
-                            Some(&[list.clone(), DexValue::Int(i)]),
-                            call.depth() + 1,
-                        )? {
-                            channels.push(item);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let channels = export!(call.vm().java_collection_values(list, call.depth()));
     for channel in channels {
         if let Some(DexValue::String(id)) =
             call.read_field(&channel, &channel_field("mId", "Ljava/lang/String;"))

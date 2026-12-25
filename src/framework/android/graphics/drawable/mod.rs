@@ -8,7 +8,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_INTERFACE, ACC_PUBLIC,
+    ACC_ENUM, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
 
 // cite: frameworks-base Drawable.java#Drawable, Callback
@@ -262,6 +262,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC,
         new_instance: None,
         enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    // cite: frameworks-base GradientDrawable.java#Orientation
+    FrameworkClassSpec {
+        descriptor: "Landroid/graphics/drawable/GradientDrawable$Orientation;",
+        superclass: Some("Ljava/lang/Enum;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL | ACC_ENUM,
+        new_instance: None,
+        enum_constants: &[
+            "TOP_BOTTOM",
+            "TR_BL",
+            "RIGHT_LEFT",
+            "BR_TL",
+            "BOTTOM_TOP",
+            "BL_TR",
+            "LEFT_RIGHT",
+            "TL_BR",
+        ],
         static_fields: &[],
         instance_fields: &[],
         methods: &[],

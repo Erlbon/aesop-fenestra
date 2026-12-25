@@ -78,6 +78,37 @@ fn remove_dot_segments(path: &str) -> String {
     format!("/{}", kept.join("/"))
 }
 
+// cite: libcore URI.java#getHost, parseAuthority, parseServer
+pub(crate) fn uri_host_from_string(uri: &str) -> Option<String> {
+    let (_scheme, rest) = uri.split_once(':')?;
+    let rest = rest.strip_prefix("//")?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() {
+        return None;
+    }
+
+    let host_port = match authority.split_once('@') {
+        Some((_userinfo, host_port)) => host_port,
+        None => authority,
+    };
+
+    if let Some(bracketed) = host_port.strip_prefix('[') {
+        let end = bracketed.find(']')?;
+        return Some(format!("[{}]", &bracketed[..end]));
+    }
+
+    let host = match host_port.split_once(':') {
+        Some((host, _port)) => host,
+        None => host_port,
+    };
+    if host.is_empty() {
+        return None;
+    }
+
+    Some(host.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::resolve_url;

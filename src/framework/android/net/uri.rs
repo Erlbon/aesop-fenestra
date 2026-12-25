@@ -163,7 +163,7 @@ fn get_path_segments(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     };
     Ok(call
         .vm()
-        .uri_path_segments(invocation)
+        .uri_path_segments(invocation, call.depth())?
         .map(DexExecutionResult::Value))
 }
 
@@ -181,9 +181,9 @@ fn get_query_parameter_names(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
             names.push(value);
         }
     }
-    let set = call.alloc_object("Ljava/util/LinkedHashSet;");
-    let key = call.value_identity_key(&set);
-    call.collections_mut().list_entries.insert(key, names);
+    let set = call
+        .vm()
+        .new_java_collection("Ljava/util/LinkedHashSet;", names, call.depth())?;
     Ok(Some(DexExecutionResult::Value(set)))
 }
 
@@ -202,9 +202,7 @@ fn get_query_parameters(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         .filter(|(name, _)| name.as_str() == wanted.as_ref())
         .map(|(_, value)| DexValue::String(Rc::from(value)))
         .collect();
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    let key = call.value_identity_key(&list);
-    call.collections_mut().list_entries.insert(key, values);
+    let list = call.vm().new_array_list(values, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

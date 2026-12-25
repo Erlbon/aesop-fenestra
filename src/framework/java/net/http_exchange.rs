@@ -13,11 +13,10 @@ use crate::framework::java::security::cert::factory::read_certificates;
 use crate::framework::javax::net::ssl::SSL_HANDSHAKE_EXCEPTION;
 
 use super::errors::{
-    CONNECT_EXCEPTION, IO_EXCEPTION, PROTOCOL_EXCEPTION, SOCKET_TIMEOUT_EXCEPTION,
-    UNKNOWN_HOST_EXCEPTION,
+    CONNECT_EXCEPTION, IO_EXCEPTION, SOCKET_TIMEOUT_EXCEPTION, UNKNOWN_HOST_EXCEPTION,
 };
-use super::uri_host_from_string;
-use super::url_resolve::resolve_url;
+use super::url_resolve::{resolve_url, uri_host_from_string};
+use super::PROTOCOL_EXCEPTION;
 
 const CHUNK_BYTES: usize = 64 * 1024;
 const QUEUED_CHUNKS: usize = 16;
@@ -26,6 +25,7 @@ const HEAD_END: &[u8] = b"\r\n\r\n";
 const CURL_HOST_NOT_RESOLVED: i32 = 6;
 const CURL_CONNECT_FAILED: i32 = 7;
 const CURL_TIMED_OUT: i32 = 28;
+const CURL_SSL_CONNECT_ERROR: i32 = 35;
 const CURL_CERTIFICATE_UNTRUSTED: i32 = 60;
 
 #[derive(Debug, Clone)]
@@ -34,9 +34,10 @@ pub(crate) struct HttpRequest {
     pub(crate) method: String,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: Option<Vec<u8>>,
-    pub(crate) connect_timeout_millis: i32,
-    pub(crate) read_timeout_millis: i32,
+    pub(crate) connect_timeout_millis: Option<i32>,
+    pub(crate) read_timeout_millis: Option<i32>,
     pub(crate) follow_redirects: bool,
+    pub(crate) proxy: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +54,7 @@ pub(crate) struct HttpFailure {
 }
 
 pub(crate) enum HeadStep {
-    Ready,
+    Ready(HttpHead),
     WouldBlock,
     Failed(HttpFailure),
 }
@@ -98,12 +99,12 @@ impl HttpExchange {
         &self.request.url
     }
 
-    pub(crate) fn head(&self) -> Option<&HttpHead> {
-        self.head.as_ref()
+    pub(crate) fn redirected(&self) -> bool {
+        self.redirects > 0
     }
 
     pub(crate) fn read_timeout_millis(&self) -> i32 {
-        self.request.read_timeout_millis
+        self.request.read_timeout_millis.unwrap_or(0)
     }
 
     pub(crate) fn close(&mut self) {
@@ -155,8 +156,8 @@ impl HttpExchange {
             if let Some(failure) = &self.failure {
                 return HeadStep::Failed(failure.clone());
             }
-            if self.head.is_some() {
-                return HeadStep::Ready;
+            if let Some(head) = &self.head {
+                return HeadStep::Ready(head.clone());
             }
             if let Some(end) = find(&self.received, HEAD_END) {
                 let block: Vec<u8> = self.received.drain(..end + HEAD_END.len()).collect();
@@ -188,11 +189,13 @@ impl HttpExchange {
 
     // cite: libcore URLConnection.java#setConnectTimeout, setReadTimeout
     fn head_timed_out(&self) -> bool {
-        let connect = self.request.connect_timeout_millis;
-        let read = self.request.read_timeout_millis;
-        connect > 0
-            && read > 0
-            && self.waiting_since.elapsed() >= Duration::from_millis(connect as u64 + read as u64)
+        let (Some(connect), Some(read)) = (
+            self.request.connect_timeout_millis,
+            self.request.read_timeout_millis,
+        ) else {
+            return false;
+        };
+        self.waiting_since.elapsed() >= Duration::from_millis(connect as u64 + read as u64)
     }
 
     fn fail_transfer(&mut self, code: Option<i32>, message: String) {
@@ -200,7 +203,7 @@ impl HttpExchange {
             return;
         }
         let class_descriptor = match code {
-            Some(CURL_CERTIFICATE_UNTRUSTED) => SSL_HANDSHAKE_EXCEPTION,
+            Some(CURL_SSL_CONNECT_ERROR | CURL_CERTIFICATE_UNTRUSTED) => SSL_HANDSHAKE_EXCEPTION,
             Some(CURL_HOST_NOT_RESOLVED) => UNKNOWN_HOST_EXCEPTION,
             Some(CURL_CONNECT_FAILED) => CONNECT_EXCEPTION,
             Some(CURL_TIMED_OUT) => SOCKET_TIMEOUT_EXCEPTION,
@@ -291,11 +294,6 @@ impl HttpHead {
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
     }
-
-    // cite: libcore HttpURLConnection.java#getResponseMessage, getResponseCode
-    pub(crate) fn message(&self) -> Option<&str> {
-        self.status_line.splitn(3, ' ').nth(2)
-    }
 }
 
 // cite: libcore HttpURLConnection.java#getResponseCode
@@ -339,11 +337,13 @@ impl Transfer {
         command
             .args(["--silent", "--show-error", "--http1.1", "--no-buffer"])
             .args(["--globoff", "--suppress-connect-headers"]);
-        if request.connect_timeout_millis > 0 {
-            command.arg("--connect-timeout").arg(format!(
-                "{:.3}",
-                f64::from(request.connect_timeout_millis) / 1000.0
-            ));
+        if let Some(millis) = request.connect_timeout_millis {
+            command
+                .arg("--connect-timeout")
+                .arg(format!("{:.3}", f64::from(millis) / 1000.0));
+        }
+        if let Some(proxy) = &request.proxy {
+            command.arg("--proxy").arg(proxy);
         }
         if let Some(file) = &certificate_file {
             command.arg("--cacert").arg(&file.path);

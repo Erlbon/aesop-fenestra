@@ -49,8 +49,14 @@ fn execute_class_new_instance_contract_void_method(
         .expect("void contract method should exist");
 
     program
-        .execute_method(None, &resolved, None, 0)
+        .with_current_guest_thread(contract_worker(), || {
+            program.execute_method(None, &resolved, None, 0)
+        })
         .expect("void contract method should execute")
+}
+
+fn contract_worker() -> DexValue {
+    DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:contract-worker"))
 }
 
 fn contract_static_int(program: &DexProgram, class_descriptor: &str, field_name: &str) -> i32 {
@@ -86,11 +92,7 @@ fn resume_parked_contract_and_read(
         panic!("contract method should suspend, got {result:?}");
     };
     program
-        .resume_parked_thread(
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main")),
-            execution,
-            0,
-        )
+        .resume_parked_thread(contract_worker(), execution, 0)
         .expect("contract method should resume");
     contract_static_int(program, state_class_descriptor, "result")
 }
@@ -160,11 +162,7 @@ fn libcore_class_new_instance_returns_allocated_receiver_after_parked_constructo
     };
 
     program
-        .resume_parked_thread(
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main")),
-            execution,
-            0,
-        )
+        .resume_parked_thread(contract_worker(), execution, 0)
         .expect("parked constructor should resume");
 
     assert_eq!(
@@ -192,11 +190,7 @@ fn art_class_new_instance_resumes_superclass_initialization_before_constructor()
     };
 
     program
-        .resume_parked_thread(
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main")),
-            execution,
-            0,
-        )
+        .resume_parked_thread(contract_worker(), execution, 0)
         .expect("parked class initializer should resume");
 
     assert_eq!(
@@ -315,11 +309,7 @@ fn art_parked_class_initialization_host_error_clears_all_continuations() {
     };
 
     let error = program
-        .resume_parked_thread(
-            DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread;:main")),
-            execution,
-            0,
-        )
+        .resume_parked_thread(contract_worker(), execution, 0)
         .expect_err("missing native primitive should remain an explicit host error");
     assert!(
         error.to_string().contains("DEX method has no code item"),

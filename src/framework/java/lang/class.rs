@@ -1,12 +1,16 @@
 use std::rc::Rc;
 
-use crate::dex::{DexMethodId, DexProto};
+use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::util::log_handler::{LOGGING_PROPERTIES, LOGGING_PROPERTIES_NAME};
+use crate::framework::helpers::class_package_name;
+use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::java::lang::reflect_impl as reflection;
+use crate::framework::java::lang::reflect_impl::{APP_CLASS_LOADER, BOOT_CLASS_LOADER};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_FINAL, ACC_PUBLIC,
+    methods, FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, FrameworkRegistry,
+    MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
 
 // cite: libcore Class.java#Class
@@ -28,6 +32,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore Class.java#getPrimitiveClass
+            MethodSpec {
+                name: "getPrimitiveClass",
+                proto: "(Ljava/lang/String;)Ljava/lang/Class;",
+                handler: get_primitive_class,
+            },
             // cite: libcore Class.java#forName, newInstance
             MethodSpec {
                 name: "forName",
@@ -60,6 +70,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/String;",
                 handler: get_name,
             },
+            // cite: libcore Class.java#getTypeName
+            MethodSpec {
+                name: "getTypeName",
+                proto: "()Ljava/lang/String;",
+                handler: get_type_name,
+            },
             MethodSpec {
                 name: "getSimpleName",
                 proto: "()Ljava/lang/String;",
@@ -75,11 +91,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Ljava/lang/Package;",
                 handler: get_package,
             },
-            // cite: libcore Class.java#getConstructors, getDeclaredConstructor, getConstructor, getMethod, getDeclaredMethod, getField, getDeclaredField, getDeclaredFields, getDeclaredMethods
+            // cite: libcore Class.java#getPackageName, getResourceAsStream
+            MethodSpec {
+                name: "getPackageName",
+                proto: "()Ljava/lang/String;",
+                handler: get_package_name,
+            },
+            MethodSpec {
+                name: "getResourceAsStream",
+                proto: "(Ljava/lang/String;)Ljava/io/InputStream;",
+                handler: get_resource_as_stream,
+            },
+            // cite: libcore Class.java#getConstructors, getDeclaredConstructors, getDeclaredConstructor, getConstructor, getMethod, getDeclaredMethod, getField, getDeclaredField, getDeclaredFields, getDeclaredMethods
             MethodSpec {
                 name: "getConstructors",
                 proto: "()[Ljava/lang/reflect/Constructor;",
                 handler: get_constructors,
+            },
+            MethodSpec {
+                name: "getDeclaredConstructors",
+                proto: "()[Ljava/lang/reflect/Constructor;",
+                handler: get_declared_constructors,
             },
             MethodSpec {
                 name: "getDeclaredConstructor",
@@ -89,7 +121,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getConstructor",
                 proto: "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
-                handler: get_declared_constructor,
+                handler: get_constructor,
             },
             MethodSpec {
                 name: "getMethod",
@@ -135,6 +167,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             // cite: libcore Enum.java#enumValues
             MethodSpec {
                 name: "getEnumConstants",
+                proto: "()[Ljava/lang/Object;",
+                handler: get_enum_constants,
+            },
+            MethodSpec {
+                name: "getEnumConstantsShared",
                 proto: "()[Ljava/lang/Object;",
                 handler: get_enum_constants,
             },
@@ -261,7 +298,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()[Ljava/lang/Class;",
                 handler: get_permitted_subclasses,
             },
-            // cite: libcore Class.java#isRecord, getRecordComponents
+            // cite: libcore Class.java#isRecord, getRecordComponents, getRecordAnnotationElement
             MethodSpec {
                 name: "isRecord",
                 proto: "()Z",
@@ -271,6 +308,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getRecordComponents",
                 proto: "()[Ljava/lang/reflect/RecordComponent;",
                 handler: get_record_components,
+            },
+            MethodSpec {
+                name: "getRecordAnnotationElement",
+                proto: "(Ljava/lang/String;Ljava/lang/Class;)[Ljava/lang/Object;",
+                handler: get_record_annotation_element,
             },
             MethodSpec {
                 name: "isPrimitive",
@@ -306,6 +348,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    // cite: libcore Record.java#Record
+    FrameworkClassSpec {
+        descriptor: "Ljava/lang/Record;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_ABSTRACT,
+        new_instance: Some(FrameworkNewInstanceKind::Abstract),
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: methods!["<init>" "()V" => |_| Ok(Some(DexExecutionResult::Void))],
+    },
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ClassLoader;",
         superclass: Some("Ljava/lang/Object;"),
@@ -316,17 +370,53 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: libcore ClassLoader.java#ClassLoader, getParent
+            MethodSpec {
+                name: "<init>",
+                proto: "()V",
+                handler: class_loader_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Ljava/lang/ClassLoader;)V",
+                handler: class_loader_init_with_parent,
+            },
+            MethodSpec {
+                name: "getParent",
+                proto: "()Ljava/lang/ClassLoader;",
+                handler: class_loader_get_parent,
+            },
+            // cite: libcore ClassLoader.java#getResource, getResourceAsStream, getSystemResource, getSystemResourceAsStream
+            MethodSpec {
+                name: "getResource",
+                proto: "(Ljava/lang/String;)Ljava/net/URL;",
+                handler: class_loader_get_resource,
+            },
+            MethodSpec {
+                name: "getResources",
+                proto: "(Ljava/lang/String;)Ljava/util/Enumeration;",
+                handler: class_loader_get_resources,
+            },
+            MethodSpec {
+                name: "getResourceAsStream",
+                proto: "(Ljava/lang/String;)Ljava/io/InputStream;",
+                handler: class_loader_get_resource_as_stream,
+            },
+            MethodSpec {
+                name: "getSystemResource",
+                proto: "(Ljava/lang/String;)Ljava/net/URL;",
+                handler: get_system_resource,
+            },
+            MethodSpec {
+                name: "getSystemResourceAsStream",
+                proto: "(Ljava/lang/String;)Ljava/io/InputStream;",
+                handler: get_system_resource_as_stream,
+            },
             // cite: libcore ClassLoader.java#loadClass
             MethodSpec {
                 name: "loadClass",
                 proto: "(Ljava/lang/String;)Ljava/lang/Class;",
                 handler: load_class,
-            },
-            // cite: libcore ClassLoader.java#getResource
-            MethodSpec {
-                name: "getResource",
-                proto: "(Ljava/lang/String;)Ljava/net/URL;",
-                handler: get_resource,
             },
             // cite: libcore ClassLoader.java#getSystemClassLoader, createSystemClassLoader
             MethodSpec {
@@ -345,13 +435,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "getName",
-            proto: "()Ljava/lang/String;",
-            handler: package_get_name,
-        }],
+        methods: methods![
+            "getName" "()Ljava/lang/String;" => package_get_name,
+            // cite: libcore Package.java#getSpecificationTitle, getSpecificationVersion, getSpecificationVendor, getImplementationTitle, getImplementationVersion, getImplementationVendor
+            "getSpecificationTitle" "()Ljava/lang/String;" => return_null,
+            "getSpecificationVersion" "()Ljava/lang/String;" => return_null,
+            "getSpecificationVendor" "()Ljava/lang/String;" => return_null,
+            "getImplementationTitle" "()Ljava/lang/String;" => return_null,
+            "getImplementationVersion" "()Ljava/lang/String;" => return_null,
+            "getImplementationVendor" "()Ljava/lang/String;" => return_null,
+        ],
     },
 ];
+
+fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
@@ -403,6 +502,15 @@ fn get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
 }
 
+fn get_type_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let descriptor = call
+        .arg(0)
+        .and_then(crate::framework::prelude::class_reference_descriptor_from_value);
+    Ok(descriptor
+        .and_then(crate::framework::prelude::descriptor_to_pretty_name)
+        .map(|name| DexExecutionResult::Value(DexValue::String(Rc::from(name)))))
+}
+
 fn get_simple_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -412,22 +520,220 @@ fn get_simple_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
 }
 
 fn get_system_class_loader(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        std::rc::Rc::from("Ljava/lang/ClassLoader;.app"),
-    ))))
+    Ok(Some(DexExecutionResult::Value(system_class_loader())))
 }
 
-// cite: libcore ClassLoader.java#getResource, findResource
-fn get_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([_, DexValue::String(name)]) = call.args() else {
+fn system_class_loader() -> DexValue {
+    DexValue::Reference(Rc::from(APP_CLASS_LOADER))
+}
+
+fn class_loader_parent_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/lang/ClassLoader;".to_owned(),
+        type_descriptor: "Ljava/lang/ClassLoader;".to_owned(),
+        name: "parent".to_owned(),
+    }
+}
+
+// cite: libcore ClassLoader.java#ClassLoader, getSystemClassLoader
+fn class_loader_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(loader) = call.arg(0) else {
         return Ok(None);
     };
-    if let Some(apk) = call.vm().cached_apk() {
-        if apk.read_optional_file(name)?.is_some() {
-            return Ok(None);
+    call.write_field(loader, &class_loader_parent_field(), system_class_loader());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore ClassLoader.java#ClassLoader
+fn class_loader_init_with_parent(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([loader, parent]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(loader, &class_loader_parent_field(), parent.clone());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore ClassLoader.java#getParent, createSystemClassLoader, BootClassLoader
+pub(crate) fn class_loader_parent(call: &FrameworkCall<'_>, loader: &DexValue) -> Option<DexValue> {
+    match loader {
+        DexValue::Reference(name) if name.as_ref() == APP_CLASS_LOADER => {
+            Some(DexValue::Reference(Rc::from(BOOT_CLASS_LOADER)))
         }
+        DexValue::Reference(name) if name.as_ref() == BOOT_CLASS_LOADER => Some(DexValue::Null),
+        _ => call.read_field(loader, &class_loader_parent_field()),
     }
-    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
+
+// cite: libcore ClassLoader.java#getParent
+fn class_loader_get_parent(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(|loader| class_loader_parent(call, loader))
+        .map(DexExecutionResult::Value))
+}
+
+fn null_pointer_exception(call: &FrameworkCall<'_>) -> DexExecutionResult {
+    DexExecutionResult::Throw(call.alloc_object("Ljava/lang/NullPointerException;"))
+}
+
+// cite: libcore ClassLoader.java#getResource, getBootstrapResource, findResource
+fn find_resource(
+    call: &FrameworkCall<'_>,
+    loader: &DexValue,
+    name: &str,
+) -> Result<Option<Option<Vec<u8>>>> {
+    match loader {
+        DexValue::Reference(loader) if loader.as_ref() == BOOT_CLASS_LOADER => Ok(Some(
+            (name == LOGGING_PROPERTIES_NAME).then(|| LOGGING_PROPERTIES.to_vec()),
+        )),
+        DexValue::Reference(loader) if loader.as_ref() == APP_CLASS_LOADER => {
+            let Some(apk) = call.vm().cached_apk() else {
+                return Ok(Some(None));
+            };
+            Ok(Some(
+                apk.read_optional_file(name)?.map(|bytes| bytes.to_vec()),
+            ))
+        }
+        _ => Ok(None),
+    }
+}
+
+// cite: libcore ClassLoader.java#getResourceAsStream
+fn open_resource(
+    call: &FrameworkCall<'_>,
+    loader: &DexValue,
+    name: &str,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(resource) = find_resource(call, loader, name)? else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(match resource {
+        Some(bytes) => byte_array_input_stream(call, &bytes)?,
+        None => DexValue::Null,
+    })))
+}
+
+fn resource_stream(
+    call: &FrameworkCall<'_>,
+    loader: &DexValue,
+    name: &DexValue,
+) -> Result<Option<DexExecutionResult>> {
+    match call.vm().string_text(name) {
+        Some(name) => open_resource(call, loader, &name),
+        None => Ok(Some(null_pointer_exception(call))),
+    }
+}
+
+// cite: libcore ClassLoader.java#getResource
+fn resource_url(
+    call: &FrameworkCall<'_>,
+    loader: &DexValue,
+    name: &DexValue,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(name) = call.vm().string_text(name) else {
+        return Ok(Some(null_pointer_exception(call)));
+    };
+    Ok(match find_resource(call, loader, &name)? {
+        Some(None) => Some(DexExecutionResult::Value(DexValue::Null)),
+        _ => None,
+    })
+}
+
+// cite: libcore ClassLoader.java#getResource
+fn class_loader_get_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([loader, name]) = call.args() else {
+        return Ok(None);
+    };
+    resource_url(call, loader, name)
+}
+
+// cite: libcore ClassLoader.java#getResources
+fn class_loader_get_resources(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const COLLECTIONS: &str = "Ljava/util/Collections;";
+    const ENUMERATION: &str = "Ljava/util/Enumeration;";
+    let Some([loader, name]) = call.args() else {
+        return Ok(None);
+    };
+    match resource_url(call, loader, name)? {
+        Some(DexExecutionResult::Value(DexValue::Null)) => {
+            let (vm, depth) = (call.vm(), call.depth());
+            vm.call_java_static(
+                COLLECTIONS,
+                "emptyEnumeration",
+                &[],
+                ENUMERATION,
+                &[],
+                depth,
+            )
+            .map(|none| Some(DexExecutionResult::Value(none)))
+        }
+        thrown_or_missing => Ok(thrown_or_missing),
+    }
+}
+
+// cite: libcore ClassLoader.java#getResourceAsStream
+fn class_loader_get_resource_as_stream(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([loader, name]) = call.args() else {
+        return Ok(None);
+    };
+    resource_stream(call, loader, name)
+}
+
+// cite: libcore ClassLoader.java#getSystemResource
+fn get_system_resource(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(name) = call.arg(0) else {
+        return Ok(None);
+    };
+    resource_url(call, &system_class_loader(), name)
+}
+
+// cite: libcore ClassLoader.java#getSystemResourceAsStream
+fn get_system_resource_as_stream(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(name) = call.arg(0) else {
+        return Ok(None);
+    };
+    resource_stream(call, &system_class_loader(), name)
+}
+
+// cite: libcore Class.java#getPackageName
+fn get_package_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(reflection::class_reference_descriptor)
+        .map(|class| {
+            DexExecutionResult::Value(DexValue::String(Rc::from(class_package_name(class))))
+        }))
+}
+
+// cite: libcore Class.java#getResourceAsStream, resolveName
+fn get_resource_as_stream(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([class, name]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(class) = reflection::class_reference_descriptor_from_value(class) else {
+        return Ok(None);
+    };
+    let Some(name) = call.vm().string_text(name) else {
+        return Ok(Some(null_pointer_exception(call)));
+    };
+    let package = class_package_name(class);
+    let resolved = match name.strip_prefix('/') {
+        Some(absolute) => absolute.to_owned(),
+        None if package.is_empty() => name.to_string(),
+        None => format!("{}/{name}", package.replace('.', "/")),
+    };
+    let loader = match call.vm().class_loader_of(class) {
+        Some(DexValue::Null) => system_class_loader(),
+        Some(loader) => loader,
+        None => return Ok(None),
+    };
+    open_resource(call, &loader, &resolved)
 }
 
 fn get_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -453,15 +759,33 @@ fn get_constructors(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     };
     Ok(call
         .vm()
-        .class_get_constructors(invocation)
+        .class_get_constructors(invocation, true)
         .map(DexExecutionResult::Value))
+}
+
+// cite: libcore Class.java#getDeclaredConstructors
+fn get_declared_constructors(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .class_get_constructors(invocation, false)
+        .map(DexExecutionResult::Value))
+}
+
+fn get_constructor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    Ok(call.vm().class_get_constructor(invocation, true))
 }
 
 fn get_declared_constructor(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(reflection::class_get_declared_constructor(invocation).map(DexExecutionResult::Value))
+    Ok(call.vm().class_get_constructor(invocation, false))
 }
 
 fn get_method(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -533,6 +857,12 @@ fn is_enum(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .map(DexExecutionResult::Int))
 }
 
+pub(crate) fn enum_constant_reference(descriptor: &str, name: &str) -> DexValue {
+    DexValue::Reference(Rc::from(format!("{descriptor}.{name}")))
+}
+
+// cite: libcore Class.java#getEnumConstants, getEnumConstantsShared
+// cite: libcore Enum.java#getSharedConstants
 fn get_enum_constants(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -559,7 +889,17 @@ fn get_enum_constants(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .resolve_exact_method_in_class_hierarchy(&descriptor, &values)?
     else {
-        return Ok(None);
+        return Ok(FrameworkRegistry::global()
+            .enum_constants(&descriptor)
+            .map(|names| {
+                let constants = names
+                    .iter()
+                    .map(|name| enum_constant_reference(&descriptor, name))
+                    .collect();
+                DexExecutionResult::Value(
+                    call.alloc_filled_array(&format!("[{descriptor}"), constants),
+                )
+            }));
     };
     let depth = call.depth() + 1;
     Ok(Some(call.vm().execute_method(
@@ -782,20 +1122,58 @@ fn get_permitted_subclasses(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
 }
 
 // cite: libcore Class.java#isRecord
-fn record_superclass(call: &FrameworkCall<'_>) -> Option<bool> {
+// cite: art class_linker.cc#VerifyRecordClass
+fn declares_record(call: &FrameworkCall<'_>) -> Option<bool> {
     let descriptor =
         crate::framework::prelude::class_reference_descriptor_from_value(call.arg(0)?)?;
-    Some(call.vm().superclass_descriptor(descriptor).as_deref() == Some("Ljava/lang/Record;"))
+    let extends_record =
+        call.vm().superclass_descriptor(descriptor).as_deref() == Some("Ljava/lang/Record;");
+    let marked = call
+        .vm()
+        .class_has_annotation(descriptor, "Ldalvik/annotation/Record;")?;
+    Some(extends_record && marked)
 }
 
 fn is_record(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(record_superclass(call).map(|record| DexExecutionResult::Int(i32::from(record))))
+    Ok(declares_record(call).map(|record| DexExecutionResult::Int(i32::from(record))))
 }
 
 // cite: libcore Class.java#getRecordComponents
 fn get_record_components(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok((record_superclass(call) == Some(false))
-        .then_some(DexExecutionResult::Value(DexValue::Null)))
+    let (Some(is_record), Some(class)) = (declares_record(call), call.arg(0)) else {
+        return Ok(None);
+    };
+    let components = if is_record {
+        call.vm().call_java_static(
+            "Llibcore/reflect/RecordComponents;",
+            "of",
+            &["Ljava/lang/Class;"],
+            "[Ljava/lang/reflect/RecordComponent;",
+            std::slice::from_ref(class),
+            call.depth(),
+        )?
+    } else {
+        DexValue::Null
+    };
+    Ok(Some(DexExecutionResult::Value(components)))
+}
+
+fn get_record_annotation_element(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([class, name, array_class]) = call.args() else {
+        return Ok(None);
+    };
+    let descriptor = crate::framework::prelude::class_reference_descriptor_from_value;
+    let (Some(class), DexValue::String(name), Some(array)) =
+        (descriptor(class), name, descriptor(array_class))
+    else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .record_annotation_element(class, name, array)
+        .map(DexExecutionResult::Value))
 }
 
 fn is_primitive(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -868,4 +1246,26 @@ fn package_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     };
     Ok(reflection::package_get_name(invocation)
         .map(|value| DexExecutionResult::Value(DexValue::String(Rc::from(value)))))
+}
+
+fn get_primitive_class(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let name = call.arg(0).and_then(|name| call.vm().string_text(name));
+    let descriptor = name.and_then(|name| {
+        Some(match &*name {
+            "boolean" => "Z",
+            "byte" => "B",
+            "char" => "C",
+            "short" => "S",
+            "int" => "I",
+            "long" => "J",
+            "float" => "F",
+            "double" => "D",
+            "void" => "V",
+            _ => return None,
+        })
+    });
+    Ok(descriptor.map(|descriptor| {
+        let class = format!("Ljava/lang/Class;:{descriptor}");
+        DexExecutionResult::Value(DexValue::Reference(class.into()))
+    }))
 }

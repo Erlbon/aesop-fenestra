@@ -3679,7 +3679,10 @@ impl dyn FrameworkVm + '_ {
         Some(letter_spacing)
     }
 
-    pub(crate) fn paint_get_text_locale(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn paint_get_text_locale(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<Option<DexValue>> {
         if invocation.arguments.len() != 1 {
             return None;
         }
@@ -3688,10 +3691,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        Some(
-            self.read_stored_instance_field(&invocation.arguments[0], &paint_text_locale_field())
-                .unwrap_or_else(default_locale),
-        )
+        Some(self.read_stored_instance_field(&invocation.arguments[0], &paint_text_locale_field()))
     }
 
     pub(crate) fn paint_get_stroke_width(&self, invocation: &DexInvocation) -> Option<f32> {
@@ -4261,10 +4261,6 @@ fn default_paint_stroke_cap() -> DexValue {
 
 fn default_paint_stroke_join() -> DexValue {
     DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Paint$Join;.MITER"))
-}
-
-fn default_locale() -> DexValue {
-    DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:default"))
 }
 
 fn path_boolean_op_from_value(value: &DexValue) -> Option<PathBooleanOp> {

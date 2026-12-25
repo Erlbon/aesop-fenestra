@@ -1,1104 +1,595 @@
 use super::super::*;
-use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
-#[test]
-fn java_collection_interface_pre_dispatch_includes_map() {
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
+const MAP: &str = "Ljava/util/Map;";
+const HASH_MAP: &str = "Ljava/util/HashMap;";
+const LINKED_HASH_MAP: &str = "Ljava/util/LinkedHashMap;";
+const LINKED_HASH_SET: &str = "Ljava/util/LinkedHashSet;";
+const COLLECTIONS: &str = "Ljava/util/Collections;";
+const ENTRY: &str = "Ljava/util/Map$Entry;";
+const SET: &str = "Ljava/util/Set;";
+const ITERATOR: &str = "Ljava/util/Iterator;";
 
-    assert!(java_collection_interface_method(&method));
-}
-
-#[test]
-fn builtin_collections_synchronized_map_returns_same_map_reference() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "synchronizedMap".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/Map;".to_owned(),
-            parameters: vec!["Ljava/util/Map;".to_owned()],
-        },
-    };
-    let map = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/util/HashMap;"),
-    });
-    let invocation = test_invocation(vec![map.clone()]);
-
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(map))
-    );
-}
-
-#[test]
-fn builtin_collections_unmodifiable_map_returns_same_map_reference() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "unmodifiableMap".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/util/Map;".to_owned(),
-            parameters: vec!["Ljava/util/Map;".to_owned()],
-        },
-    };
-    let map = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/util/HashMap;"),
-    });
-    let invocation = test_invocation(vec![map.clone()]);
-
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        Some(DexExecutionResult::Value(map))
-    );
-}
-
-#[test]
-fn builtin_abstract_map_constructor_returns_void() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-
-    assert_eq!(
-        program.invoke_builtin_method(&method, None),
-        Some(DexExecutionResult::Void)
-    );
-}
-
-#[test]
-fn runtime_object_equals_compares_managed_map_entries() {
-    let program = DexProgram::new(Vec::new());
-    let put = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let left = DexValue::Object(DexObjectRef {
-        id: 1,
-        class_descriptor: std::rc::Rc::from("Ljava/util/LinkedHashMap;"),
-    });
-    let right = DexValue::Object(DexObjectRef {
-        id: 2,
-        class_descriptor: std::rc::Rc::from("Ljava/util/LinkedHashMap;"),
-    });
-
-    for map in [left.clone(), right.clone()] {
-        assert_eq!(
-            program.invoke_builtin_method(
-                &put,
-                Some(&test_invocation(vec![
-                    map,
-                    DexValue::String(std::rc::Rc::from("name")),
-                    DexValue::String(std::rc::Rc::from("TEXT")),
-                ])),
-            ),
-            Some(DexExecutionResult::Value(DexValue::Null))
-        );
-    }
-
-    assert_eq!(
-        program
-            .fw()
-            .runtime_object_equals(&test_invocation(vec![left.clone(), right.clone()]), 0)
-            .expect("map equality should run"),
-        1
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &put,
-            Some(&test_invocation(vec![
-                right.clone(),
-                DexValue::String(std::rc::Rc::from("name")),
-                DexValue::String(std::rc::Rc::from("INTEGER")),
-            ])),
-        ),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("TEXT")
-        )))
-    );
-    assert_eq!(
-        program
-            .fw()
-            .runtime_object_equals(&test_invocation(vec![left, right]), 0)
-            .expect("map equality should run"),
-        0
-    );
-}
-
-#[test]
-fn builtin_hash_map_contains_value_uses_equals_and_null() {
-    // cite: libcore HashMap.java#containsValue
-    let program = DexProgram::new(Vec::new());
-    let map = DexValue::Reference(std::rc::Rc::from("Ljava/util/HashMap;:contains-value"));
-    let put = test_method(
-        "Ljava/util/Map;",
-        "put",
-        "Ljava/lang/Object;",
-        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
-    );
-    let contains_value = test_method(
-        "Ljava/util/HashMap;",
-        "containsValue",
-        "Z",
-        &["Ljava/lang/Object;"],
-    );
-    let string = |text: &str| DexValue::String(std::rc::Rc::from(text));
-    for (key, value) in [("a", string("alpha")), ("b", DexValue::Null)] {
-        program.invoke_builtin_method(
-            &put,
-            Some(&test_invocation(vec![map.clone(), string(key), value])),
-        );
-    }
-    for (needle, expected) in [
-        (string("alpha"), 1),
-        (string("beta"), 0),
-        (DexValue::Null, 1),
-    ] {
-        assert_eq!(
-            program.invoke_builtin_method(
-                &contains_value,
-                Some(&test_invocation(vec![map.clone(), needle.clone()]))
-            ),
-            Some(DexExecutionResult::Int(expected)),
-            "needle {needle:?}"
-        );
-    }
-    let empty = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/HashMap;:empty-contains-value",
-    ));
-    assert_eq!(
-        program.invoke_builtin_method(
-            &contains_value,
-            Some(&test_invocation(vec![empty, DexValue::Null]))
-        ),
-        Some(DexExecutionResult::Int(0))
-    );
-}
-
-#[test]
-fn builtin_hash_map_put_stores_value_for_later_get() {
-    let program = DexProgram::new(Vec::new());
-    let get = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let put = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let weak_hash_map_get = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "get".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let weak_hash_map_put = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let weak_hash_map_is_empty = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "isEmpty".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let weak_hash_map_key_set = DexMethodId {
-        class_descriptor: "Ljava/util/WeakHashMap;".to_owned(),
-        name: "keySet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Set;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let iterator_next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let map_put = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let abstract_map_put = DexMethodId {
-        class_descriptor: "Ljava/util/AbstractMap;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
-    };
-    let contains_key = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "containsKey".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "ZL".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let map_size = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_map_size = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_map_remove = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "remove".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec!["Ljava/lang/Object;".to_owned()],
-        },
-    };
-    let hash_map_clear = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "clear".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "V".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_map_copy_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/Map;".to_owned()],
-        },
-    };
-    let linked_hash_map_copy_constructor = DexMethodId {
-        class_descriptor: "Ljava/util/LinkedHashMap;".to_owned(),
-        name: "<init>".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/Map;".to_owned()],
-        },
-    };
-    let hash_map_put_all = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "putAll".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "VL".to_owned(),
-            return_type: "V".to_owned(),
-            parameters: vec!["Ljava/util/Map;".to_owned()],
-        },
-    };
-    let map = DexValue::Reference(std::rc::Rc::from("map"));
-    let key = DexValue::Reference(std::rc::Rc::from("key"));
-    let value = DexValue::Reference(std::rc::Rc::from("value"));
-    let get_invocation = test_invocation(vec![map.clone(), key.clone()]);
-    let put_invocation = test_invocation(vec![map.clone(), key.clone(), value.clone()]);
-    let size_invocation = test_invocation(vec![map.clone()]);
-    let replace_invocation = test_invocation(vec![
+fn put(program: &DexProgram, map: &DexValue, key: &DexValue, value: &DexValue) -> DexValue {
+    call(
+        program,
         map,
-        key,
-        DexValue::Reference(std::rc::Rc::from("replacement")),
-    ]);
-    let linked_map = DexValue::Reference(std::rc::Rc::from("linked-map"));
-    let linked_key = DexValue::String(std::rc::Rc::from("enabled"));
-    let linked_value = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Boolean;:true"));
-    let linked_put_invocation = test_invocation(vec![
-        linked_map.clone(),
-        linked_key.clone(),
-        linked_value.clone(),
-    ]);
-    let linked_size_invocation = test_invocation(vec![linked_map.clone()]);
-    let linked_get_invocation = test_invocation(vec![linked_map.clone(), linked_key.clone()]);
-    let copied_map = DexValue::Reference(std::rc::Rc::from("copied-map"));
-    let copy_constructor_invocation = test_invocation(vec![copied_map.clone(), linked_map]);
-    let copied_size_invocation = test_invocation(vec![copied_map.clone()]);
-    let copied_get_invocation = test_invocation(vec![copied_map, linked_key.clone()]);
-    let copied_linked_map = DexValue::Reference(std::rc::Rc::from("copied-linked-map"));
-    let linked_copy_constructor_invocation = test_invocation(vec![
-        copied_linked_map.clone(),
-        DexValue::Reference(std::rc::Rc::from("map")),
-    ]);
-    let copied_linked_get_invocation = test_invocation(vec![
-        copied_linked_map.clone(),
-        DexValue::Reference(std::rc::Rc::from("key")),
-    ]);
-    let copied_linked_size_invocation = test_invocation(vec![copied_linked_map]);
-    let put_all_map = DexValue::Reference(std::rc::Rc::from("put-all-map"));
-    let put_all_invocation = test_invocation(vec![
-        put_all_map.clone(),
-        DexValue::Reference(std::rc::Rc::from("map")),
-    ]);
-    let put_all_get_invocation = test_invocation(vec![
-        put_all_map.clone(),
-        DexValue::Reference(std::rc::Rc::from("key")),
-    ]);
-    let put_all_size_invocation = test_invocation(vec![put_all_map.clone()]);
-    let put_all_remove_invocation = test_invocation(vec![
-        put_all_map,
-        DexValue::Reference(std::rc::Rc::from("key")),
-    ]);
-    let clear_invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from("map"))]);
-    let abstract_map = DexValue::Reference(std::rc::Rc::from("abstract-map-dispatch"));
-    let abstract_key = DexValue::Reference(std::rc::Rc::from("abstract-key"));
-    let abstract_value = DexValue::Reference(std::rc::Rc::from("abstract-value"));
-    let abstract_put_invocation = test_invocation(vec![
-        abstract_map.clone(),
-        abstract_key.clone(),
-        abstract_value.clone(),
-    ]);
-    let abstract_get_invocation = test_invocation(vec![abstract_map, abstract_key]);
-    let weak_map = DexValue::Reference(std::rc::Rc::from("weak-map"));
-    let weak_key = DexValue::Reference(std::rc::Rc::from("weak-key"));
-    let weak_value = DexValue::Reference(std::rc::Rc::from("weak-value"));
-    let weak_put_invocation =
-        test_invocation(vec![weak_map.clone(), weak_key.clone(), weak_value.clone()]);
-    let weak_get_invocation = test_invocation(vec![weak_map.clone(), weak_key.clone()]);
-    let weak_empty_invocation = test_invocation(vec![weak_map]);
+        "put",
+        &[OBJECT, OBJECT],
+        OBJECT,
+        &[key.clone(), value.clone()],
+    )
+}
 
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&contains_key, Some(&get_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&put, Some(&put_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&contains_key, Some(&get_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&hash_map_size, Some(&size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&put, Some(&replace_invocation)),
-        Some(DexExecutionResult::Value(value))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_put, Some(&linked_put_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&linked_get_invocation)),
-        Some(DexExecutionResult::Value(linked_value.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&linked_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &hash_map_copy_constructor,
-            Some(&copy_constructor_invocation),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&copied_get_invocation)),
-        Some(DexExecutionResult::Value(linked_value.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&copied_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(
-            &linked_hash_map_copy_constructor,
-            Some(&linked_copy_constructor_invocation),
-        ),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&copied_linked_get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("replacement")
-        )))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&copied_linked_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&hash_map_put_all, Some(&put_all_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&put_all_get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("replacement")
-        )))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&put_all_size_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&hash_map_remove, Some(&put_all_remove_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("replacement")
-        )))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&put_all_size_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&hash_map_clear, Some(&clear_invocation)),
-        Some(DexExecutionResult::Void)
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&size_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&get_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&abstract_map_put, Some(&abstract_put_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get, Some(&abstract_get_invocation)),
-        Some(DexExecutionResult::Value(abstract_value))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_put, Some(&weak_put_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_is_empty, Some(&weak_empty_invocation)),
-        Some(DexExecutionResult::Int(0))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&weak_hash_map_get, Some(&weak_get_invocation)),
-        Some(DexExecutionResult::Value(weak_value))
-    );
+fn get(program: &DexProgram, map: &DexValue, key: &DexValue) -> DexValue {
+    call(
+        program,
+        map,
+        "get",
+        &[OBJECT],
+        OBJECT,
+        std::slice::from_ref(key),
+    )
+}
 
-    let Some(DexExecutionResult::Value(key_set)) =
-        program.invoke_builtin_method(&weak_hash_map_key_set, Some(&weak_empty_invocation))
-    else {
-        panic!("WeakHashMap.keySet should return a set");
-    };
-    let Some(DexExecutionResult::Value(iterator)) =
-        program.invoke_builtin_method(&set_iterator, Some(&test_invocation(vec![key_set])))
-    else {
-        panic!("WeakHashMap keySet should return an iterator");
-    };
+fn size(program: &DexProgram, map: &DexValue) -> DexValue {
+    call(program, map, "size", &[], "I", &[])
+}
+
+fn map_of(program: &DexProgram, class_descriptor: &str, pairs: &[(&str, &str)]) -> DexValue {
+    let map = construct(program, class_descriptor, &[], &[]);
+    for (key, value) in pairs {
+        put(program, &map, &string_value(key), &string_value(value));
+    }
+    map
+}
+
+// cite: libcore Collections.java#synchronizedMap, unmodifiableMap, SynchronizedMap, UnmodifiableMap
+#[test]
+fn collections_map_wrappers_read_through_and_unmodifiable_rejects_writes() {
+    let program = DexProgram::new(Vec::new());
+    let map = map_of(&program, HASH_MAP, &[("a", "alpha")]);
+
+    for wrapper in ["synchronizedMap", "unmodifiableMap"] {
+        let view = call_static(&program, COLLECTIONS, wrapper, &[MAP], MAP, &[map.clone()]);
+        assert_ne!(view, map, "{wrapper}");
+        assert_eq!(
+            get(&program, &view, &string_value("a")),
+            string_value("alpha")
+        );
+    }
+    let view = call_static(
+        &program,
+        COLLECTIONS,
+        "unmodifiableMap",
+        &[MAP],
+        MAP,
+        &[map.clone()],
+    );
+    put(&program, &map, &string_value("b"), &string_value("beta"));
+    assert_eq!(size(&program, &view), DexValue::Int(2));
+    let outcome = program.invoke_method(
+        &test_method(MAP, "put", OBJECT, &[OBJECT, OBJECT]),
+        Some(&test_invocation(vec![
+            view,
+            string_value("c"),
+            string_value("gamma"),
+        ])),
+    );
     assert_eq!(
-        program.invoke_builtin_method(&iterator_next, Some(&test_invocation(vec![iterator]))),
-        Some(DexExecutionResult::Value(weak_key))
+        thrown_class(outcome),
+        "Ljava/lang/UnsupportedOperationException;"
     );
 }
 
+// cite: libcore AbstractMap.java#equals
 #[test]
-fn builtin_map_entry_set_iterates_stored_entries() {
+fn linked_hash_maps_are_equal_when_their_entries_are() {
     let program = DexProgram::new(Vec::new());
-    let map_put = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "put".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "LLL".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: vec![
-                "Ljava/lang/Object;".to_owned(),
-                "Ljava/lang/Object;".to_owned(),
-            ],
-        },
+    let left = map_of(&program, LINKED_HASH_MAP, &[("name", "TEXT")]);
+    let right = map_of(&program, LINKED_HASH_MAP, &[("name", "TEXT")]);
+    let equals = |first: &DexValue, second: &DexValue| {
+        call(
+            &program,
+            first,
+            "equals",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(second),
+        )
     };
-    let entry_set = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "entrySet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Set;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_map_entry_set = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "entrySet".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Set;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let hash_map_values = DexMethodId {
-        class_descriptor: "Ljava/util/HashMap;".to_owned(),
-        name: "values".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Collection;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let collection_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/Collection;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set_iterator = DexMethodId {
-        class_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "iterator".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Iterator;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let set_size = DexMethodId {
-        class_descriptor: "Ljava/util/Set;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let has_next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "hasNext".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let next = DexMethodId {
-        class_descriptor: "Ljava/util/Iterator;".to_owned(),
-        name: "next".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get_key = DexMethodId {
-        class_descriptor: "Ljava/util/Map$Entry;".to_owned(),
-        name: "getKey".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let get_value = DexMethodId {
-        class_descriptor: "Ljava/util/Map$Entry;".to_owned(),
-        name: "getValue".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/lang/Object;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let map = DexValue::Reference(std::rc::Rc::from("map"));
-    let key = DexValue::String(std::rc::Rc::from("isCompressed"));
-    let value = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Boolean;:true"));
-    let put_invocation = test_invocation(vec![map.clone(), key.clone(), value.clone()]);
-    let entry_set_invocation = test_invocation(vec![map]);
-    let set = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/Set;:mapEntrySet:reference:map",
-    ));
-    let iterator = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/Iterator;:iterator:5000000000000000000",
-    ));
-    let entry = DexValue::Reference(std::rc::Rc::from(
-        "Ljava/util/Map$Entry;:iterator:5000000000000000000:0",
-    ));
-    let set_iterator_invocation = test_invocation(vec![set.clone()]);
-    let iterator_invocation = test_invocation(vec![iterator.clone()]);
-    let entry_invocation = test_invocation(vec![entry.clone()]);
 
+    assert_eq!(equals(&left, &right), DexValue::Int(1));
     assert_eq!(
-        program.invoke_builtin_method(&map_put, Some(&put_invocation)),
-        Some(DexExecutionResult::Value(DexValue::Null))
+        put(
+            &program,
+            &right,
+            &string_value("name"),
+            &string_value("INTEGER")
+        ),
+        string_value("TEXT")
     );
+    assert_eq!(equals(&left, &right), DexValue::Int(0));
+}
+
+// cite: libcore HashMap.java#containsValue
+#[test]
+fn hash_map_contains_value_uses_equals_and_null() {
+    let program = DexProgram::new(Vec::new());
+    let map = construct(&program, HASH_MAP, &[], &[]);
+    put(&program, &map, &string_value("a"), &string_value("alpha"));
+    put(&program, &map, &string_value("b"), &DexValue::Null);
+    let contains = |map: &DexValue, needle: DexValue| {
+        call(&program, map, "containsValue", &[OBJECT], "Z", &[needle])
+    };
+
+    assert_eq!(contains(&map, string_value("alpha")), DexValue::Int(1));
+    assert_eq!(contains(&map, string_value("beta")), DexValue::Int(0));
+    assert_eq!(contains(&map, DexValue::Null), DexValue::Int(1));
+    let empty = construct(&program, HASH_MAP, &[], &[]);
+    assert_eq!(contains(&empty, DexValue::Null), DexValue::Int(0));
+}
+
+// cite: libcore HashMap.java#put, get, containsKey, remove, clear, putAll, HashMap
+// cite: libcore LinkedHashMap.java#LinkedHashMap
+// cite: libcore WeakHashMap.java#put, get, isEmpty, keySet
+#[test]
+fn hash_maps_store_copy_and_clear_entries() {
+    let program = DexProgram::new(Vec::new());
+    let map = construct(&program, HASH_MAP, &[], &[]);
+    let key = string_value("key");
+    let contains_key = |map: &DexValue| {
+        call(
+            &program,
+            map,
+            "containsKey",
+            &[OBJECT],
+            "Z",
+            std::slice::from_ref(&key),
+        )
+    };
+
+    assert_eq!(size(&program, &map), DexValue::Int(0));
+    assert_eq!(get(&program, &map, &key), DexValue::Null);
+    assert_eq!(contains_key(&map), DexValue::Int(0));
     assert_eq!(
-        program.invoke_builtin_method(&entry_set, Some(&entry_set_invocation)),
-        Some(DexExecutionResult::Value(set.clone()))
+        put(&program, &map, &key, &string_value("value")),
+        DexValue::Null
     );
+    assert_eq!(get(&program, &map, &key), string_value("value"));
+    assert_eq!(contains_key(&map), DexValue::Int(1));
+    assert_eq!(size(&program, &map), DexValue::Int(1));
     assert_eq!(
-        program.invoke_builtin_method(&hash_map_entry_set, Some(&entry_set_invocation)),
-        Some(DexExecutionResult::Value(set.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&set_size, Some(&set_iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&set_iterator, Some(&set_iterator_invocation)),
-        Some(DexExecutionResult::Value(iterator.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Value(entry))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get_key, Some(&entry_invocation)),
-        Some(DexExecutionResult::Value(key))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&get_value, Some(&entry_invocation)),
-        Some(DexExecutionResult::Value(value.clone()))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&iterator_invocation)),
-        Some(DexExecutionResult::Int(0))
+        put(&program, &map, &key, &string_value("replacement")),
+        string_value("value")
     );
 
-    let Some(DexExecutionResult::Value(values_collection)) =
-        program.invoke_builtin_method(&hash_map_values, Some(&entry_set_invocation))
-    else {
-        panic!("values should return a collection");
-    };
-    let Some(DexExecutionResult::Value(values_iterator)) = program.invoke_builtin_method(
-        &collection_iterator,
-        Some(&test_invocation(vec![values_collection])),
-    ) else {
-        panic!("collection iterator should return an iterator");
-    };
-    let values_iterator_invocation = test_invocation(vec![values_iterator]);
-
+    let linked = map_of(&program, LINKED_HASH_MAP, &[("enabled", "true")]);
+    let copied = construct(&program, HASH_MAP, &[MAP], std::slice::from_ref(&linked));
     assert_eq!(
-        program.invoke_builtin_method(&has_next, Some(&values_iterator_invocation)),
-        Some(DexExecutionResult::Int(1))
+        get(&program, &copied, &string_value("enabled")),
+        string_value("true")
+    );
+    assert_eq!(size(&program, &copied), DexValue::Int(1));
+    let copied_linked = construct(
+        &program,
+        LINKED_HASH_MAP,
+        &[MAP],
+        std::slice::from_ref(&map),
     );
     assert_eq!(
-        program.invoke_builtin_method(&next, Some(&values_iterator_invocation)),
-        Some(DexExecutionResult::Value(value))
+        get(&program, &copied_linked, &key),
+        string_value("replacement")
+    );
+    assert_eq!(size(&program, &copied_linked), DexValue::Int(1));
+
+    let target = construct(&program, HASH_MAP, &[], &[]);
+    call(
+        &program,
+        &target,
+        "putAll",
+        &[MAP],
+        "V",
+        std::slice::from_ref(&map),
+    );
+    assert_eq!(get(&program, &target, &key), string_value("replacement"));
+    assert_eq!(
+        call(
+            &program,
+            &target,
+            "remove",
+            &[OBJECT],
+            OBJECT,
+            std::slice::from_ref(&key)
+        ),
+        string_value("replacement")
+    );
+    assert_eq!(size(&program, &target), DexValue::Int(0));
+    call(&program, &map, "clear", &[], "V", &[]);
+    assert_eq!(size(&program, &map), DexValue::Int(0));
+    assert_eq!(get(&program, &map, &key), DexValue::Null);
+
+    let weak = construct(&program, "Ljava/util/WeakHashMap;", &[], &[]);
+    let weak_key = program.allocate_object("Ljava/lang/Object;".to_owned());
+    assert_eq!(
+        call(&program, &weak, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        put(&program, &weak, &weak_key, &string_value("weak-value")),
+        DexValue::Null
+    );
+    assert_eq!(
+        call(&program, &weak, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(0)
+    );
+    assert_eq!(get(&program, &weak, &weak_key), string_value("weak-value"));
+    let key_set = call(&program, &weak, "keySet", &[], SET, &[]);
+    assert_eq!(contents(&program, &key_set), vec![weak_key]);
+}
+
+// cite: libcore HashMap.java#entrySet, values
+// cite: libcore Map.java#Entry
+#[test]
+fn map_entry_set_and_values_iterate_stored_entries() {
+    let program = DexProgram::new(Vec::new());
+    let map = map_of(&program, HASH_MAP, &[("isCompressed", "true")]);
+    let entry_set = call(&program, &map, "entrySet", &[], SET, &[]);
+
+    assert_eq!(
+        call(&program, &entry_set, "size", &[], "I", &[]),
+        DexValue::Int(1)
+    );
+    let iterator = call(&program, &entry_set, "iterator", &[], ITERATOR, &[]);
+    assert_eq!(
+        call(&program, &iterator, "hasNext", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    let entry = call(&program, &iterator, "next", &[], OBJECT, &[]);
+    assert_eq!(
+        call(&program, &entry, "getKey", &[], OBJECT, &[]),
+        string_value("isCompressed")
+    );
+    assert_eq!(
+        call(&program, &entry, "getValue", &[], OBJECT, &[]),
+        string_value("true")
+    );
+    assert_eq!(
+        call(&program, &iterator, "hasNext", &[], "Z", &[]),
+        DexValue::Int(0)
+    );
+
+    let values = call(&program, &map, "values", &[], "Ljava/util/Collection;", &[]);
+    let values_iterator = call(&program, &values, "iterator", &[], ITERATOR, &[]);
+    assert_eq!(
+        call(&program, &values_iterator, "hasNext", &[], "Z", &[]),
+        DexValue::Int(1)
+    );
+    assert_eq!(
+        call(&program, &values_iterator, "next", &[], OBJECT, &[]),
+        string_value("true")
     );
 }
 
+// cite: libcore Collections.java#emptyMap
 #[test]
-fn builtin_collections_empty_map_returns_empty_map() {
+fn collections_empty_map_is_empty() {
     let program = DexProgram::new(Vec::new());
-    let empty_map = DexMethodId {
-        class_descriptor: "Ljava/util/Collections;".to_owned(),
-        name: "emptyMap".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "L".to_owned(),
-            return_type: "Ljava/util/Map;".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let map_size = DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "size".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let result = program.invoke_builtin_method(&empty_map, None);
-    let Some(DexExecutionResult::Value(map)) = result else {
-        panic!("emptyMap did not return a map reference");
-    };
+    let map = call_static(&program, COLLECTIONS, "emptyMap", &[], MAP, &[]);
 
-    assert_eq!(
-        program.invoke_builtin_method(&map_size, Some(&test_invocation(vec![map]))),
-        Some(DexExecutionResult::Int(0))
-    );
+    assert_eq!(size(&program, &map), DexValue::Int(0));
 }
 
 // cite: libcore TreeMap.java#ceilingEntry, floorEntry, higherEntry, lowerEntry, firstEntry, lastEntry, ceilingKey, floorKey, higherKey, lowerKey
 #[test]
 fn tree_map_navigable_entries_and_keys_match_libcore() {
     let program = DexProgram::new(Vec::new());
-    let invoke = |class_descriptor: &str,
-                  name: &str,
-                  return_type: &str,
-                  parameters: Vec<&str>,
-                  args: Vec<DexValue>| {
-        let mut shorty = String::new();
-        shorty.push(return_type.chars().next().unwrap_or('V'));
-        for p in &parameters {
-            shorty.push(p.chars().next().unwrap_or('L'));
-        }
-        let method = DexMethodId {
-            class_descriptor: class_descriptor.to_owned(),
-            name: name.to_owned(),
-            proto: crate::dex::DexProto {
-                shorty,
-                return_type: return_type.to_owned(),
-                parameters: parameters.into_iter().map(str::to_owned).collect(),
-            },
-        };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+    let integer = |value: i32| {
+        call_static(
+            &program,
+            "Ljava/lang/Integer;",
+            "valueOf",
+            &["I"],
+            "Ljava/lang/Integer;",
+            &[DexValue::Int(value)],
+        )
     };
-
-    let map = program.allocate_object("Ljava/util/TreeMap;".to_owned());
-    let k10 = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:10"));
-    let k20 = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:20"));
-    let k30 = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:30"));
-    let k15 = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Integer;:15"));
-    let v10 = DexValue::String(std::rc::Rc::from("ten"));
-    let v20 = DexValue::String(std::rc::Rc::from("twenty"));
-    let v30 = DexValue::String(std::rc::Rc::from("thirty"));
-
-    for (k, v) in [
-        (k30.clone(), v30.clone()),
-        (k10.clone(), v10.clone()),
-        (k20.clone(), v20.clone()),
-    ] {
-        invoke(
-            "Ljava/util/TreeMap;",
-            "put",
-            "Ljava/lang/Object;",
-            vec!["Ljava/lang/Object;", "Ljava/lang/Object;"],
-            vec![map.clone(), k, v],
-        );
+    let map = construct(&program, "Ljava/util/TreeMap;", &[], &[]);
+    let (k10, k15, k20, k30) = (integer(10), integer(15), integer(20), integer(30));
+    for (key, value) in [(&k30, "thirty"), (&k10, "ten"), (&k20, "twenty")] {
+        put(&program, &map, key, &string_value(value));
     }
-
-    let entry = match invoke(
-        "Ljava/util/TreeMap;",
-        "ceilingEntry",
-        "Ljava/util/Map$Entry;",
-        vec!["Ljava/lang/Object;"],
-        vec![map.clone(), k15.clone()],
-    ) {
-        Some(DexExecutionResult::Value(v)) => v,
-        other => panic!("expected ceilingEntry, got {other:?}"),
+    let navigate = |name: &str, return_type: &str, key: &DexValue| {
+        call(
+            &program,
+            &map,
+            name,
+            &[OBJECT],
+            return_type,
+            std::slice::from_ref(key),
+        )
     };
-    assert_eq!(
-        invoke(
-            "Ljava/util/Map$Entry;",
-            "getKey",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![entry.clone()],
-        ),
-        Some(DexExecutionResult::Value(k20.clone()))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/Map$Entry;",
-            "getValue",
-            "Ljava/lang/Object;",
-            vec![],
-            vec![entry],
-        ),
-        Some(DexExecutionResult::Value(v20))
-    );
 
+    let entry = navigate("ceilingEntry", ENTRY, &k15);
+    assert_eq!(call(&program, &entry, "getKey", &[], OBJECT, &[]), k20);
     assert_eq!(
-        invoke(
-            "Ljava/util/TreeMap;",
-            "floorKey",
-            "Ljava/lang/Object;",
-            vec!["Ljava/lang/Object;"],
-            vec![map.clone(), k15.clone()],
-        ),
-        Some(DexExecutionResult::Value(k10.clone()))
+        call(&program, &entry, "getValue", &[], OBJECT, &[]),
+        string_value("twenty")
     );
-    assert_eq!(
-        invoke(
-            "Ljava/util/TreeMap;",
-            "higherKey",
-            "Ljava/lang/Object;",
-            vec!["Ljava/lang/Object;"],
-            vec![map.clone(), k20.clone()],
-        ),
-        Some(DexExecutionResult::Value(k30.clone()))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/TreeMap;",
-            "lowerKey",
-            "Ljava/lang/Object;",
-            vec!["Ljava/lang/Object;"],
-            vec![map.clone(), k20],
-        ),
-        Some(DexExecutionResult::Value(k10))
-    );
-    assert_eq!(
-        invoke(
-            "Ljava/util/TreeMap;",
-            "higherEntry",
-            "Ljava/util/Map$Entry;",
-            vec!["Ljava/lang/Object;"],
-            vec![map, k30],
-        ),
-        Some(DexExecutionResult::Value(DexValue::Null))
-    );
+    assert_eq!(navigate("floorKey", OBJECT, &k15), k10);
+    assert_eq!(navigate("higherKey", OBJECT, &k20), k30);
+    assert_eq!(navigate("lowerKey", OBJECT, &k20), k10);
+    assert_eq!(navigate("higherEntry", ENTRY, &k30), DexValue::Null);
 }
 
 // cite: libcore HashMap.java#putIfAbsent, getOrDefault, replace
 #[test]
-fn builtin_hash_map_put_if_absent_get_or_default_and_replace_follow_map_contract() {
+fn map_put_if_absent_get_or_default_and_replace_follow_map_contract() {
     let program = DexProgram::new(Vec::new());
-    let object = "Ljava/lang/Object;";
-    for class in [
-        "Ljava/util/HashMap;",
-        "Ljava/util/Map;",
-        "Ljava/util/concurrent/ConcurrentHashMap;",
-    ] {
-        let put_if_absent = test_method(class, "putIfAbsent", object, &[object, object]);
-        let get_or_default = test_method(class, "getOrDefault", object, &[object, object]);
-        let replace = test_method(class, "replace", object, &[object, object]);
-        let get = test_method(class, "get", object, &[object]);
-        let map = DexValue::Reference(std::rc::Rc::from(format!("map-for-{class}")));
-        let key = DexValue::String(std::rc::Rc::from("plugin"));
-        let first = DexValue::String(std::rc::Rc::from("first"));
-        let second = DexValue::String(std::rc::Rc::from("second"));
-        let fallback = DexValue::String(std::rc::Rc::from("fallback"));
-        let call = |method: &DexMethodId, rest: Vec<DexValue>| {
-            let mut arguments = vec![map.clone()];
-            arguments.extend(rest);
-            program.invoke_builtin_method(method, Some(&test_invocation(arguments)))
+    for class in [HASH_MAP, "Ljava/util/concurrent/ConcurrentHashMap;"] {
+        let map = construct(&program, class, &[], &[]);
+        let key = string_value("plugin");
+        let (first, second, fallback) = (
+            string_value("first"),
+            string_value("second"),
+            string_value("fallback"),
+        );
+        let call_map = |name: &str, parameters: &[&str], rest: &[DexValue]| {
+            call(&program, &map, name, parameters, OBJECT, rest)
         };
+        let two = [OBJECT, OBJECT];
 
         assert_eq!(
-            call(&get_or_default, vec![key.clone(), fallback.clone()]),
-            Some(DexExecutionResult::Value(fallback.clone())),
+            call_map("getOrDefault", &two, &[key.clone(), fallback.clone()]),
+            fallback,
             "{class}: absent key gives the default"
         );
         assert_eq!(
-            call(&replace, vec![key.clone(), first.clone()]),
-            Some(DexExecutionResult::Value(DexValue::Null)),
+            call_map("replace", &two, &[key.clone(), first.clone()]),
+            DexValue::Null,
             "{class}: replace on an absent key does nothing"
         );
         assert_eq!(
-            call(&get, vec![key.clone()]),
-            Some(DexExecutionResult::Value(DexValue::Null)),
-            "{class}: replace did not store"
+            call_map("get", &[OBJECT], &[key.clone()]),
+            DexValue::Null,
+            "{class}"
         );
         assert_eq!(
-            call(&put_if_absent, vec![key.clone(), first.clone()]),
-            Some(DexExecutionResult::Value(DexValue::Null)),
+            call_map("putIfAbsent", &two, &[key.clone(), first.clone()]),
+            DexValue::Null,
             "{class}: first putIfAbsent returns null"
         );
         assert_eq!(
-            call(&put_if_absent, vec![key.clone(), second.clone()]),
-            Some(DexExecutionResult::Value(first.clone())),
+            call_map("putIfAbsent", &two, &[key.clone(), second.clone()]),
+            first,
             "{class}: second putIfAbsent returns the existing value"
         );
+        assert_eq!(call_map("get", &[OBJECT], &[key.clone()]), first, "{class}");
         assert_eq!(
-            call(&get, vec![key.clone()]),
-            Some(DexExecutionResult::Value(first.clone())),
-            "{class}: the existing value was kept"
-        );
-        assert_eq!(
-            call(&get_or_default, vec![key.clone(), fallback]),
-            Some(DexExecutionResult::Value(first.clone())),
+            call_map("getOrDefault", &two, &[key.clone(), fallback]),
+            first,
             "{class}: present key ignores the default"
         );
         assert_eq!(
-            call(&replace, vec![key.clone(), second.clone()]),
-            Some(DexExecutionResult::Value(first)),
+            call_map("replace", &two, &[key.clone(), second.clone()]),
+            first,
             "{class}: replace returns the previous value"
         );
-        assert_eq!(
-            call(&get, vec![key]),
-            Some(DexExecutionResult::Value(second)),
-            "{class}: replace stored the new value"
-        );
+        assert_eq!(call_map("get", &[OBJECT], &[key]), second, "{class}");
     }
 }
 
 // cite: libcore HashMap.java#getNode, putVal
 // cite: libcore Object.java#equals
 #[test]
-fn builtin_map_matches_guest_keys_by_their_equals_method_only() {
-    let init = || TestMethod {
-        name: "<init>",
-        return_type: "V",
-        parameters: &[],
-        constructor: true,
-        registers: 1,
-        code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
-    };
-    let always_equal = TestClass {
-        descriptor: "Ltest/AlwaysEqual;",
-        superclass: "Ljava/lang/Object;",
-        static_fields: &[],
-        methods: vec![
-            init(),
-            TestMethod {
-                name: "equals",
-                return_type: "Z",
-                parameters: &["Ljava/lang/Object;"],
-                constructor: false,
-                registers: 3,
-                code: vec![Op::Const4(0, 1), Op::Return(0)],
-            },
-        ],
-    };
-    let identity = TestClass {
-        descriptor: "Ltest/Identity;",
-        superclass: "Ljava/lang/Object;",
-        static_fields: &[],
-        methods: vec![init()],
-    };
-    let dex_file = crate::dex::parse_dex_file("always_equal.dex", build_dex(&always_equal))
-        .expect("always equal dex should parse");
-    let identity_file = crate::dex::parse_dex_file("identity.dex", build_dex(&identity))
-        .expect("identity dex should parse");
-    let program = DexProgram::new(vec![dex_file, identity_file]);
-    let map = DexValue::Reference(std::rc::Rc::from("map"));
-    let value = DexValue::Reference(std::rc::Rc::from("value"));
-    let method = |name: &str, shorty: &str, return_type: &str, parameters: &[&str]| DexMethodId {
-        class_descriptor: "Ljava/util/Map;".to_owned(),
-        name: name.to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: shorty.to_owned(),
-            return_type: return_type.to_owned(),
-            parameters: parameters.iter().map(|text| (*text).to_owned()).collect(),
-        },
-    };
-    let object = "Ljava/lang/Object;";
-    let put = method("put", "LLL", object, &[object, object]);
-    let get = method("get", "LL", object, &[object]);
+fn hash_map_matches_guest_keys_by_hash_code_and_equals() {
+    let program = guest_key_program();
+    let map = construct(&program, HASH_MAP, &[], &[]);
+    let value = string_value("value");
 
     for (class, expected) in [
-        (
-            "Ltest/AlwaysEqual;",
-            DexExecutionResult::Value(value.clone()),
-        ),
-        ("Ltest/Identity;", DexExecutionResult::Value(DexValue::Null)),
+        ("Ltest/AlwaysEqual;", value.clone()),
+        ("Ltest/Identity;", DexValue::Null),
     ] {
-        let stored = program.allocate_object(class.to_owned());
-        let lookup = program.allocate_object(class.to_owned());
-        program.invoke_builtin_method(
-            &put,
-            Some(&test_invocation(vec![map.clone(), stored, value.clone()])),
-        );
-        assert_eq!(
-            program.invoke_builtin_method(&get, Some(&test_invocation(vec![map.clone(), lookup]))),
-            Some(expected)
-        );
-        let clear = method("clear", "V", "V", &[]);
-        program.invoke_builtin_method(&clear, Some(&test_invocation(vec![map.clone()])));
+        let stored = construct(&program, class, &[], &[]);
+        let lookup = construct(&program, class, &[], &[]);
+        put(&program, &map, &stored, &value);
+        assert_eq!(get(&program, &map, &lookup), expected, "{class}");
+        call(&program, &map, "clear", &[], "V", &[]);
     }
 }
 
-// cite: libcore AbstractCollection.java#contains
-// cite: libcore HashSet.java#contains
+// cite: libcore HashSet.java#contains, add
 #[test]
-fn collection_contains_on_a_hash_set_uses_the_guest_equals_method() {
-    let always_equal = TestClass {
-        descriptor: "Ltest/AlwaysEqual;",
-        superclass: "Ljava/lang/Object;",
+fn hash_set_contains_uses_the_guest_hash_code_and_equals_methods() {
+    let program = guest_key_program();
+    let set = construct(&program, "Ljava/util/HashSet;", &[], &[]);
+    let stored = construct(&program, "Ltest/AlwaysEqual;", &[], &[]);
+    let lookup = construct(&program, "Ltest/AlwaysEqual;", &[], &[]);
+
+    call(&program, &set, "add", &[OBJECT], "Z", &[stored]);
+    assert_eq!(
+        call(&program, &set, "contains", &[OBJECT], "Z", &[lookup]),
+        DexValue::Int(1)
+    );
+}
+
+// cite: libcore AbstractMap.java#SimpleImmutableEntry
+#[test]
+fn simple_immutable_entry_answers_map_entry_key_and_value() {
+    let program = DexProgram::new(Vec::new());
+    let entry = construct(
+        &program,
+        "Ljava/util/AbstractMap$SimpleImmutableEntry;",
+        &[OBJECT, OBJECT],
+        &[string_value("key"), string_value("value")],
+    );
+
+    assert_eq!(
+        call(&program, &entry, "getKey", &[], OBJECT, &[]),
+        string_value("key")
+    );
+    assert_eq!(
+        call(&program, &entry, "getValue", &[], OBJECT, &[]),
+        string_value("value")
+    );
+}
+
+// cite: libcore LinkedHashMap.java#LinkedHashMap, linkNodeLast, afterNodeRemoval, afterNodeAccess
+#[test]
+fn linked_hash_map_orders_keys_by_insertion_and_optionally_by_access() {
+    let program = DexProgram::new(Vec::new());
+    let keys = |map: &DexValue| contents(&program, &call(&program, map, "keySet", &[], SET, &[]));
+    let map = construct(&program, LINKED_HASH_MAP, &[], &[]);
+    for key in ["z", "a", "m", "b"] {
+        put(&program, &map, &string_value(key), &string_value(key));
+    }
+    assert_eq!(
+        put(&program, &map, &string_value("a"), &string_value("again")),
+        string_value("a")
+    );
+
+    assert_eq!(keys(&map), strings(&["z", "a", "m", "b"]));
+    assert_eq!(size(&program, &map), DexValue::Int(4));
+    assert_eq!(
+        get(&program, &map, &string_value("a")),
+        string_value("again")
+    );
+    call(
+        &program,
+        &map,
+        "remove",
+        &[OBJECT],
+        OBJECT,
+        &[string_value("a")],
+    );
+    put(&program, &map, &string_value("a"), &string_value("a"));
+    assert_eq!(keys(&map), strings(&["z", "m", "b", "a"]));
+
+    let many = construct(&program, LINKED_HASH_MAP, &[], &[]);
+    for number in 0..100 {
+        put(
+            &program,
+            &many,
+            &string_value(&format!("k{number}")),
+            &string_value("v"),
+        );
+    }
+    for number in 0..90 {
+        call(
+            &program,
+            &many,
+            "remove",
+            &[OBJECT],
+            OBJECT,
+            &[string_value(&format!("k{number}"))],
+        );
+    }
+    let remaining: Vec<DexValue> = (90..100)
+        .map(|number| string_value(&format!("k{number}")))
+        .collect();
+    assert_eq!(keys(&many), remaining);
+    assert_eq!(size(&program, &many), DexValue::Int(10));
+    assert_eq!(
+        get(&program, &many, &string_value("k95")),
+        string_value("v")
+    );
+
+    let by_access = construct(
+        &program,
+        LINKED_HASH_MAP,
+        &["I", "F", "Z"],
+        &[DexValue::Int(4), DexValue::Float(0.75), DexValue::Int(1)],
+    );
+    for key in ["a", "b", "c"] {
+        put(&program, &by_access, &string_value(key), &string_value(key));
+    }
+    get(&program, &by_access, &string_value("a"));
+    assert_eq!(keys(&by_access), strings(&["b", "c", "a"]));
+}
+
+// cite: libcore HashMap.java#HashMap
+// cite: libcore HashSet.java#HashSet
+// cite: libcore Collections.java#emptyIterator
+#[test]
+fn map_and_set_constructors_build_empty_collections_that_accept_entries() {
+    let program = DexProgram::new(Vec::new());
+    let capacity = [DexValue::Int(4)];
+    let maps: [(&str, &[&str], &[DexValue]); 8] = [
+        (HASH_MAP, &[], &[]),
+        (LINKED_HASH_MAP, &[], &[]),
+        (LINKED_HASH_MAP, &["I"], &capacity),
+        ("Ljava/util/WeakHashMap;", &[], &[]),
+        ("Ljava/util/WeakHashMap;", &["I"], &capacity),
+        ("Ljava/util/IdentityHashMap;", &[], &[]),
+        ("Ljava/util/TreeMap;", &[], &[]),
+        ("Ljava/util/concurrent/ConcurrentHashMap;", &[], &[]),
+    ];
+    for (class, parameters, arguments) in maps {
+        let map = construct(&program, class, parameters, arguments);
+
+        assert_eq!(size(&program, &map), DexValue::Int(0), "{class}");
+        assert_eq!(
+            call(&program, &map, "isEmpty", &[], "Z", &[]),
+            DexValue::Int(1),
+            "{class}"
+        );
+        assert_eq!(
+            put(&program, &map, &string_value("k"), &string_value("v")),
+            DexValue::Null,
+            "{class}"
+        );
+        assert_eq!(size(&program, &map), DexValue::Int(1), "{class}");
+    }
+
+    let sets: [(&str, &[&str], &[DexValue]); 4] = [
+        ("Ljava/util/HashSet;", &[], &[]),
+        (LINKED_HASH_SET, &[], &[]),
+        (LINKED_HASH_SET, &["I"], &capacity),
+        ("Ljava/util/concurrent/CopyOnWriteArraySet;", &[], &[]),
+    ];
+    for (class, parameters, arguments) in sets {
+        let set = construct(&program, class, parameters, arguments);
+        let iterator = call(&program, &set, "iterator", &[], ITERATOR, &[]);
+
+        assert_eq!(
+            call(&program, &iterator, "hasNext", &[], "Z", &[]),
+            DexValue::Int(0),
+            "{class}"
+        );
+        assert_eq!(
+            call(&program, &set, "add", &[OBJECT], "Z", &[string_value("x")]),
+            DexValue::Int(1),
+            "{class}"
+        );
+        assert_eq!(
+            call(&program, &set, "size", &[], "I", &[]),
+            DexValue::Int(1),
+            "{class}"
+        );
+    }
+
+    let empty = call_static(
+        &program,
+        "Ljava/util/Collections;",
+        "emptyIterator",
+        &[],
+        ITERATOR,
+        &[],
+    );
+    assert_eq!(
+        call(&program, &empty, "hasNext", &[], "Z", &[]),
+        DexValue::Int(0)
+    );
+}
+
+// cite: libcore AbstractMap.java#AbstractMap, size, isEmpty, get, containsKey, equals, toString
+#[test]
+fn guest_subclass_of_abstract_map_inherits_the_library_methods() {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    let class = TestClass {
+        descriptor: "Ltest/EmptyMap;",
+        superclass: "Ljava/util/AbstractMap;",
         static_fields: &[],
         methods: vec![
             TestMethod {
@@ -1110,70 +601,51 @@ fn collection_contains_on_a_hash_set_uses_the_guest_equals_method() {
                 code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
             },
             TestMethod {
-                name: "equals",
-                return_type: "Z",
-                parameters: &["Ljava/lang/Object;"],
+                name: "entrySet",
+                return_type: SET,
+                parameters: &[],
                 constructor: false,
-                registers: 3,
-                code: vec![Op::Const4(0, 1), Op::Return(0)],
+                registers: 2,
+                code: vec![
+                    Op::InvokeStatic {
+                        owner: COLLECTIONS,
+                        name: "emptySet",
+                        return_type: SET,
+                        parameters: &[],
+                        registers: &[],
+                    },
+                    Op::MoveResultObject(0),
+                    Op::ReturnObject(0),
+                ],
             },
         ],
     };
-    let dex_file = crate::dex::parse_dex_file("always_equal.dex", build_dex(&always_equal))
-        .expect("always equal dex should parse");
+    let dex_file = crate::dex::parse_dex_file("empty_map.dex", build_dex(&class))
+        .expect("empty map dex should parse");
     let program = DexProgram::new(vec![dex_file]);
-    let object = "Ljava/lang/Object;";
-    let vm: &dyn crate::framework::vm::FrameworkVm = &program;
-    let set = program.allocate_object("Ljava/util/HashSet;".to_owned());
-    let stored = program.allocate_object("Ltest/AlwaysEqual;".to_owned());
-    let lookup = program.allocate_object("Ltest/AlwaysEqual;".to_owned());
-    vm.invoke_java_collection_equality_method(
-        &test_method("Ljava/util/HashSet;", "add", "Z", &[object]),
-        &test_invocation(vec![set.clone(), stored]),
-        0,
-    )
-    .expect("add");
+    let map = construct(&program, "Ltest/EmptyMap;", &[], &[]);
 
+    assert_eq!(size(&program, &map), DexValue::Int(0));
     assert_eq!(
-        vm.invoke_java_collection_equality_method(
-            &test_method("Ljava/util/Collection;", "contains", "Z", &[object]),
-            &test_invocation(vec![set, lookup]),
-            0,
-        )
-        .expect("contains"),
-        Some(DexExecutionResult::Int(1))
+        call(&program, &map, "isEmpty", &[], "Z", &[]),
+        DexValue::Int(1)
     );
-}
-
-// cite: libcore AbstractMap.java#SimpleImmutableEntry
-#[test]
-fn simple_immutable_entry_answers_map_entry_key_and_value() {
-    let program = DexProgram::new(Vec::new());
-    let object = "Ljava/lang/Object;";
-    let entry = program.allocate_object("Ljava/util/AbstractMap$SimpleImmutableEntry;".to_owned());
-    let key = DexValue::String(std::rc::Rc::from("key"));
-    let value = DexValue::String(std::rc::Rc::from("value"));
-    program.invoke_builtin_method(
-        &test_method(
-            "Ljava/util/AbstractMap$SimpleImmutableEntry;",
-            "<init>",
-            "V",
-            &[object, object],
+    assert_eq!(get(&program, &map, &string_value("key")), DexValue::Null);
+    assert_eq!(
+        call(
+            &program,
+            &map,
+            "containsKey",
+            &[OBJECT],
+            "Z",
+            &[string_value("key")]
         ),
-        Some(&test_invocation(vec![
-            entry.clone(),
-            key.clone(),
-            value.clone(),
-        ])),
+        DexValue::Int(0)
     );
-
-    for (name, expected) in [("getKey", key), ("getValue", value)] {
-        assert_eq!(
-            program.invoke_builtin_method(
-                &test_method("Ljava/util/Map$Entry;", name, object, &[]),
-                Some(&test_invocation(vec![entry.clone()])),
-            ),
-            Some(DexExecutionResult::Value(expected))
-        );
-    }
+    assert_eq!(text(&program, &map), "{}");
+    let other = construct(&program, HASH_MAP, &[], &[]);
+    assert_eq!(
+        call(&program, &map, "equals", &[OBJECT], "Z", &[other]),
+        DexValue::Int(1)
+    );
 }

@@ -16,7 +16,7 @@ fn builtin_ui_mode_manager_returns_normal_mode() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Int(1))
         );
     }
@@ -39,7 +39,7 @@ fn builtin_app_ops_permission_to_op_returns_null() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -64,7 +64,7 @@ fn builtin_location_manager_reports_providers_disabled() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -83,7 +83,7 @@ fn builtin_fragment_manager_find_fragment_by_tag_returns_null() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -135,12 +135,12 @@ fn builtin_fragment_transaction_flow_returns_expected_values() {
         },
     };
 
-    let tx = match program.invoke_builtin_method(&begin, Some(&test_invocation(vec![fm.clone()]))) {
+    let tx = match program.invoke_method(&begin, Some(&test_invocation(vec![fm.clone()]))) {
         Some(DexExecutionResult::Value(v)) => v,
         other => panic!("expected FragmentTransaction object, got {other:?}"),
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add,
             Some(&test_invocation(vec![
                 tx.clone(),
@@ -151,15 +151,15 @@ fn builtin_fragment_transaction_flow_returns_expected_values() {
         Some(DexExecutionResult::Value(tx.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&commit, Some(&test_invocation(vec![tx]))),
+        program.invoke_method(&commit, Some(&test_invocation(vec![tx]))),
         Some(DexExecutionResult::Int(-1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&execute, Some(&test_invocation(vec![fm.clone()]))),
+        program.invoke_method(&execute, Some(&test_invocation(vec![fm.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&execute, Some(&test_invocation(vec![fm]))),
+        program.invoke_method(&execute, Some(&test_invocation(vec![fm]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -178,7 +178,7 @@ fn builtin_fragment_constructor_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -227,22 +227,6 @@ fn bootstraps_android_sdk_int() {
     assert_eq!(
         bootstrap_static_field(&field),
         Some(DexValue::Int(BOOTSTRAP_ANDROID_SDK_INT))
-    );
-}
-
-#[test]
-fn bootstraps_locale_constants() {
-    let field = DexFieldId {
-        class_descriptor: "Ljava/util/Locale;".to_owned(),
-        type_descriptor: "Ljava/util/Locale;".to_owned(),
-        name: "ROOT".to_owned(),
-    };
-
-    assert_eq!(
-        bootstrap_static_field(&field),
-        Some(DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/Locale;:ROOT"
-        )))
     );
 }
 
@@ -566,37 +550,28 @@ fn bootstraps_kotlin_reflection_factory_singleton() {
 }
 
 #[test]
-fn bootstraps_kotlin_class_primitive_wrapper_map() {
-    let field = DexFieldId {
-        class_descriptor: "Lz1/d;".to_owned(),
-        type_descriptor: "Ljava/util/Map;".to_owned(),
-        name: "b".to_owned(),
+fn bootstraps_static_collections_and_locks() {
+    let field = |class_descriptor: &str, name: &str, type_descriptor: &str| DexFieldId {
+        class_descriptor: class_descriptor.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
     };
 
     assert_eq!(
-        bootstrap_static_field(&field),
+        bootstrap_static_library_class(&field("Lz1/d;", "b", "Ljava/util/Map;")),
+        Some("Ljava/util/HashMap;")
+    );
+    assert_eq!(
+        bootstrap_static_library_class(&field("Lg/t;", "g", "Ls/e;")),
+        Some("Ls/e;")
+    );
+    let lock = field("Lg/t;", "h", "Ljava/lang/Object;");
+    assert_eq!(
+        bootstrap_static_field(&lock),
         Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature()
+            lock.display_signature()
         )))
     );
-}
-
-#[test]
-fn bootstraps_appcompat_delegate_static_singletons() {
-    for (name, type_descriptor) in [("g", "Ls/e;"), ("h", "Ljava/lang/Object;")] {
-        let field = DexFieldId {
-            class_descriptor: "Lg/t;".to_owned(),
-            type_descriptor: type_descriptor.to_owned(),
-            name: name.to_owned(),
-        };
-
-        assert_eq!(
-            bootstrap_static_field(&field),
-            Some(DexValue::Reference(std::rc::Rc::from(
-                field.display_signature()
-            )))
-        );
-    }
 }
 
 #[test]
@@ -893,7 +868,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 left.clone(),
@@ -904,7 +879,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 right.clone(),
@@ -915,25 +890,25 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&ordinal, Some(&test_invocation(vec![right.clone()]))),
+        program.invoke_method(&ordinal, Some(&test_invocation(vec![right.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to,
             Some(&test_invocation(vec![left.clone(), right.clone()]))
         ),
         Some(DexExecutionResult::Int(-2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compare_to_object,
             Some(&test_invocation(vec![right.clone(), left.clone()]))
         ),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&name, Some(&test_invocation(vec![left]))),
+        program.invoke_method(&name, Some(&test_invocation(vec![left]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("LEFT")
         )))
@@ -944,7 +919,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         class_descriptor: std::rc::Rc::from("Lexample/State;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_of,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),
@@ -961,7 +936,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
     };
     program.write_stored_static_field(&right_field, right_field_value());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &value_of,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),
@@ -971,7 +946,7 @@ fn builtin_enum_constructor_stores_name_and_ordinal() {
         Some(DexExecutionResult::Value(right_field_value()))
     );
 
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &value_of,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lexample/State;")),
@@ -1010,18 +985,18 @@ fn bootstraps_reached_enum_static_fields() {
         "HOURS",
         "DAYS",
     ] {
-        let field = DexFieldId {
-            class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-            type_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-            name: unit.to_owned(),
-        };
+        let program = DexProgram::new(Vec::new());
+        let constant = program
+            .fw()
+            .java_static_field(
+                "Ljava/util/concurrent/TimeUnit;",
+                unit,
+                "Ljava/util/concurrent/TimeUnit;",
+                0,
+            )
+            .unwrap();
 
-        assert_eq!(
-            bootstrap_static_field(&field),
-            Some(DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/util/concurrent/TimeUnit;.{unit}"
-            ))))
-        );
+        assert_eq!(text(&program, &constant), unit);
     }
 
     let backoff_policy = DexFieldId {
@@ -1059,7 +1034,6 @@ fn bootstrap_hierarchy_and_reflection_contracts_remain_consistent() {
     assert!(is_bootstrap_class_descriptor("Ljava/lang/Object;"));
     assert!(is_bootstrap_class_descriptor("Landroid/app/Activity;"));
     assert!(is_bootstrap_class_descriptor("Landroid/text/BoringLayout;"));
-    assert!(is_bootstrap_class_descriptor("Ljava/util/ArrayList;"));
     assert!(!is_bootstrap_class_descriptor(
         "Lcom/example/UnknownAppClass;"
     ));
@@ -1078,10 +1052,6 @@ fn bootstrap_hierarchy_and_reflection_contracts_remain_consistent() {
         bootstrap_superclass_descriptor("Landroid/app/Activity;"),
         Some("Landroid/view/ContextThemeWrapper;")
     );
-    assert!(
-        bootstrap_direct_interface_descriptors("Ljava/util/ArrayList;")
-            .contains(&"Ljava/util/List;")
-    );
     assert!(is_bootstrap_interface_descriptor(
         "Ljava/lang/CharSequence;"
     ));
@@ -1090,7 +1060,7 @@ fn bootstrap_hierarchy_and_reflection_contracts_remain_consistent() {
     assert!(program.value_matches_type(&boring, "Landroid/text/Layout;"));
     assert!(program.value_matches_type(&boring, "Ljava/lang/Object;"));
 
-    let list = program.allocate_object("Ljava/util/ArrayList;".to_owned());
+    let list = list_of(&program, Vec::new());
     assert!(program.value_matches_type(&list, "Ljava/util/AbstractList;"));
     assert!(program.value_matches_type(&list, "Ljava/util/List;"));
     assert!(program.value_matches_type(&list, "Ljava/util/Collection;"));

@@ -1,4 +1,4 @@
-use crate::dex::{DexMethodId, DexProto};
+use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
@@ -117,21 +117,35 @@ fn load(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let loader = call
         .vm()
         .allocate_object("Ljava/util/ServiceLoader;".to_owned());
-    let loader_key = call.value_identity_key(&loader);
-    call.collections_mut()
-        .list_entries
-        .insert(loader_key, providers);
+    let list = call.vm().new_array_list(providers, call.depth())?;
+    call.write_field(&loader, &providers_field(), list);
     Ok(Some(DexExecutionResult::Value(loader)))
 }
 
+fn providers_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/util/ServiceLoader;".to_owned(),
+        name: "providers".to_owned(),
+        type_descriptor: "Ljava/util/List;".to_owned(),
+    }
+}
+
 fn iterator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
+    let Some(list) = call
+        .arg(0)
+        .and_then(|receiver| call.read_field(receiver, &providers_field()))
+    else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .collection_iterator(receiver)
-        .map(DexExecutionResult::Value))
+    let iterator = call.vm().call_java_method(
+        &list,
+        "iterator",
+        &[],
+        "Ljava/util/Iterator;",
+        &[],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Value(iterator)))
 }
 
 fn reload(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

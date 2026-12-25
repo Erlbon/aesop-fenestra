@@ -1,12 +1,10 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_PUBLIC,
 };
 
 // cite: libcore ThreadLocal.java#ThreadLocal
-// cite: libcore Iterable.java#Iterable
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Ljava/lang/ThreadLocal;",
@@ -58,21 +56,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             name: "<init>",
             proto: "()V",
             handler: void_noop,
-        }],
-    },
-    FrameworkClassSpec {
-        descriptor: "Ljava/lang/Iterable;",
-        superclass: None,
-        interfaces: &[],
-        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
-        new_instance: None,
-        enum_constants: &[],
-        static_fields: &[],
-        instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "iterator",
-            proto: "()Ljava/util/Iterator;",
-            handler: iterable_iterator,
         }],
     },
 ];
@@ -142,18 +125,4 @@ fn thread_local_remove(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Void))
-}
-
-fn iterable_iterator(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    // cite: libcore AbstractList.java#iterator, Itr
-    let Some(invocation) = call.invocation() else {
-        return Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Iterator;.empty"),
-        ))));
-    };
-    Ok(call
-        .vm()
-        .collection_iterator(&invocation.arguments[0])
-        .or_else(|| call.vm().abstract_list_snapshot_iterator(invocation))
-        .map(DexExecutionResult::Value))
 }

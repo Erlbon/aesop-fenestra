@@ -137,9 +137,7 @@ impl dyn FrameworkVm + '_ {
             .guest_filesystem()
             .as_ref()?
             .private_guest_path(storage, "");
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/File;:{path}"
-        ))))
+        Some(self.new_file(&path))
     }
 
     // cite: frameworks-base ContextImpl.java#getFilesDir, getNoBackupFilesDir, getCacheDir, getCodeCacheDir, getDataDir
@@ -150,9 +148,7 @@ impl dyn FrameworkVm + '_ {
     ) -> Option<DexValue> {
         let context = context_receiver(invocation)?;
         let path = self.ensure_context_private_directory(context, child)?;
-        Some(DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/File;:{path}"
-        ))))
+        Some(self.new_file(&path))
     }
 
     // cite: frameworks-base ContextImpl.java#getExternalFilesDirs
@@ -194,9 +190,7 @@ impl dyn FrameworkVm + '_ {
 
         Some(self.allocate_filled_array(
             "[Ljava/io/File;".to_owned(),
-            vec![DexValue::Reference(std::rc::Rc::from(format!(
-                "Ljava/io/File;:{guest_path}"
-            )))],
+            vec![self.new_file(&guest_path)],
         ))
     }
 
@@ -218,49 +212,45 @@ impl dyn FrameworkVm + '_ {
             ));
         }
         let directory = self.ensure_context_private_directory(context, "files")?;
-        let file = DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/File;:{directory}/{name}"
-        )));
-        let delete_invocation = DexInvocation {
-            arguments: smallvec::smallvec![file],
-            ..invocation.clone()
-        };
-        self.file_delete(&delete_invocation)
-            .map(DexExecutionResult::Int)
+        let deleted = self.delete_guest_file(&format!("{directory}/{name}"));
+        Some(DexExecutionResult::Int(i32::from(deleted)))
     }
 
     // cite: frameworks-base ContextImpl.java#openFileInput, makeFilename, getFilesDir
     pub(crate) fn context_open_file_input(
         &self,
         invocation: &DexInvocation,
-    ) -> Option<DexExecutionResult> {
+        depth: usize,
+    ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 2 {
-            return None;
+            return Ok(None);
         }
-        let context = context_receiver(invocation)?;
+        let Some(context) = context_receiver(invocation) else {
+            return Ok(None);
+        };
         let DexValue::String(name) = &invocation.arguments[1] else {
-            return None;
+            return Ok(None);
         };
         if name.contains('/') {
-            return Some(DexExecutionResult::Throw(
-                self.allocate_object("Ljava/lang/IllegalArgumentException;".to_owned()),
-            ));
+            return Ok(Some(DexExecutionResult::Throw(self.allocate_object(
+                "Ljava/lang/IllegalArgumentException;".to_owned(),
+            ))));
         }
-        let directory = self.ensure_context_private_directory(context, "files")?;
-        let stream = self.allocate_object("Ljava/io/FileInputStream;".to_owned());
-        let open_invocation = DexInvocation {
-            arguments: smallvec::smallvec![
-                stream.clone(),
-                DexValue::String(std::rc::Rc::from(format!("{directory}/{name}")))
-            ],
-            ..invocation.clone()
+        let Some(directory) = self.ensure_context_private_directory(context, "files") else {
+            return Ok(None);
         };
-        Some(
-            match self.initialize_file_input_stream_from_file(&open_invocation)? {
-                DexExecutionResult::Void => DexExecutionResult::Value(stream),
-                thrown => thrown,
+        let path = DexValue::String(std::rc::Rc::from(format!("{directory}/{name}")));
+        Ok(Some(
+            match self.try_new_java_object(
+                "Ljava/io/FileInputStream;",
+                &["Ljava/lang/String;"],
+                &[path],
+                depth,
+            )? {
+                Ok(stream) => DexExecutionResult::Value(stream),
+                Err(thrown) => thrown,
             },
-        )
+        ))
     }
 
     pub(crate) fn context_database_path_file(
@@ -294,9 +284,7 @@ impl dyn FrameworkVm + '_ {
             }
         };
 
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from(format!("Ljava/io/File;:{path}")),
-        )))
+        Some(DexExecutionResult::Value(self.new_file(&path)))
     }
 
     // cite: frameworks-base ContextImpl.java#getDatabasePath, getDatabasesDir, makeFilename
@@ -371,9 +359,7 @@ impl dyn FrameworkVm + '_ {
         let directory = self.ensure_context_private_directory(context, "shared_prefs")?;
         let path = format!("{directory}/{name}.xml");
 
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from(format!("Ljava/io/File;:{path}")),
-        )))
+        Some(DexExecutionResult::Value(self.new_file(&path)))
     }
 
     pub(crate) fn ensure_private_storage_directory(

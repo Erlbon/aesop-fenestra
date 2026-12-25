@@ -5,109 +5,66 @@ use std::rc::Rc;
 use super::super::*;
 use super::helpers::*;
 
-const URL: &str = "Ljava/net/URL;";
-const CONNECTION: &str = "Ljava/net/HttpURLConnection;";
 const STRING: &str = "Ljava/lang/String;";
 const INPUT_STREAM: &str = "Ljava/io/InputStream;";
-
-fn invoke(
-    program: &DexProgram,
-    class: &str,
-    name: &str,
-    return_type: &str,
-    parameters: &[&str],
-    arguments: Vec<DexValue>,
-) -> DexExecutionResult {
-    program
-        .invoke_builtin_method(
-            &test_method(class, name, return_type, parameters),
-            Some(&test_invocation(arguments)),
-        )
-        .unwrap_or_else(|| panic!("{class}.{name} is not implemented"))
-}
 
 fn string(text: &str) -> DexValue {
     DexValue::String(Rc::from(text))
 }
 
 fn open(program: &DexProgram, spec: &str) -> DexValue {
-    let url = program.allocate_object(URL.to_owned());
-    invoke(
+    let url = construct(program, "Ljava/net/URL;", &[STRING], &[string(spec)]);
+    call(
         program,
-        URL,
-        "<init>",
-        "V",
-        &[STRING],
-        vec![url.clone(), string(spec)],
-    );
-    match invoke(
-        program,
-        URL,
+        &url,
         "openConnection",
+        &[],
         "Ljava/net/URLConnection;",
         &[],
-        vec![url],
-    ) {
-        DexExecutionResult::Value(connection) => connection,
-        other => panic!("expected a connection, got {other:?}"),
-    }
+    )
 }
 
-fn header(program: &DexProgram, connection: &DexValue, name: &str) -> DexExecutionResult {
-    invoke(
+fn header(program: &DexProgram, connection: &DexValue, name: &str) -> DexValue {
+    call(
         program,
-        CONNECTION,
+        connection,
         "getHeaderField",
-        STRING,
         &[STRING],
-        vec![connection.clone(), string(name)],
+        STRING,
+        &[string(name)],
     )
 }
 
-fn response_code(program: &DexProgram, connection: &DexValue) -> DexExecutionResult {
-    invoke(
-        program,
-        CONNECTION,
-        "getResponseCode",
-        "I",
-        &[],
-        vec![connection.clone()],
-    )
+fn response_code(program: &DexProgram, connection: &DexValue) -> DexValue {
+    call(program, connection, "getResponseCode", &[], "I", &[])
 }
 
 fn input_stream(program: &DexProgram, connection: &DexValue) -> DexValue {
-    match invoke(
+    call(
         program,
-        CONNECTION,
+        connection,
         "getInputStream",
+        &[],
         INPUT_STREAM,
         &[],
-        vec![connection.clone()],
-    ) {
-        DexExecutionResult::Value(stream) => stream,
-        other => panic!("expected a stream, got {other:?}"),
-    }
+    )
 }
 
 fn read(program: &DexProgram, stream: &DexValue) -> std::result::Result<Vec<u8>, DexValue> {
     let buffer = program
         .allocate_array("[B".to_owned(), 64)
         .expect("byte array");
-    match invoke(
-        program,
-        INPUT_STREAM,
-        "read",
-        "I",
-        &["[B"],
-        vec![stream.clone(), buffer.clone()],
+    match program.invoke_method(
+        &test_method(INPUT_STREAM, "read", "I", &["[B"]),
+        Some(&test_invocation(vec![stream.clone(), buffer.clone()])),
     ) {
-        DexExecutionResult::Int(count) => Ok((0..count.max(0) as usize)
+        Some(DexExecutionResult::Int(count)) => Ok((0..count.max(0) as usize)
             .map(|index| match program.array_get(&buffer, index) {
                 Some(DexValue::Int(value)) => value as u8,
                 other => panic!("unexpected array element {other:?}"),
             })
             .collect()),
-        DexExecutionResult::Throw(exception) => Err(exception),
+        Some(DexExecutionResult::Throw(exception)) => Err(exception),
         other => panic!("expected a read result, got {other:?}"),
     }
 }
@@ -152,21 +109,18 @@ fn http_range_answer_is_readable_before_the_server_has_sent_all_of_it() {
     });
 
     let connection = open(&program, &format!("{origin}/video.mov"));
-    invoke(
+    call(
         &program,
-        CONNECTION,
+        &connection,
         "setRequestProperty",
-        "V",
         &[STRING, STRING],
-        vec![connection.clone(), string("Range"), string("bytes=100-107")],
+        "V",
+        &[string("Range"), string("bytes=100-107")],
     );
-    assert_eq!(
-        response_code(&program, &connection),
-        DexExecutionResult::Int(206)
-    );
+    assert_eq!(response_code(&program, &connection), DexValue::Int(206));
     assert_eq!(
         header(&program, &connection, "content-range"),
-        DexExecutionResult::Value(string("bytes 100-107/200"))
+        string("bytes 100-107/200")
     );
     let stream = input_stream(&program, &connection);
     assert_eq!(read(&program, &stream), Ok(b"abcd".to_vec()));
@@ -200,26 +154,6 @@ fn http_answer_cut_short_is_an_error_and_not_an_end_of_stream() {
     peer.join().expect("server");
 }
 
-// cite: libcore URL.java#toString, toExternalForm
-#[test]
-fn url_text_is_its_address() {
-    let program = DexProgram::new(Vec::new());
-    let url = program.allocate_object(URL.to_owned());
-    let spec = string("https://example.com/a/video.mov?x=1");
-    invoke(
-        &program,
-        URL,
-        "<init>",
-        "V",
-        &[STRING],
-        vec![url.clone(), spec.clone()],
-    );
-    assert_eq!(
-        invoke(&program, URL, "toString", STRING, &[], vec![url]),
-        DexExecutionResult::Value(spec)
-    );
-}
-
 // cite: libcore HttpURLConnection.java#setInstanceFollowRedirects
 #[test]
 fn http_redirect_is_followed_only_when_the_connection_asks_for_it() {
@@ -237,34 +171,26 @@ fn http_redirect_is_followed_only_when_the_connection_asks_for_it() {
     });
 
     let stopped = open(&program, &format!("{origin}/old/a"));
-    invoke(
+    call(
         &program,
-        CONNECTION,
+        &stopped,
         "setInstanceFollowRedirects",
-        "V",
         &["Z"],
-        vec![stopped.clone(), DexValue::Int(0)],
+        "V",
+        &[DexValue::Int(0)],
     );
-    assert_eq!(
-        response_code(&program, &stopped),
-        DexExecutionResult::Int(302)
-    );
-    assert_eq!(
-        header(&program, &stopped, "Location"),
-        DexExecutionResult::Value(string("../new"))
-    );
+    assert_eq!(response_code(&program, &stopped), DexValue::Int(302));
+    assert_eq!(header(&program, &stopped, "Location"), string("../new"));
 
     let followed = open(&program, &format!("{origin}/old/a"));
-    assert_eq!(
-        response_code(&program, &followed),
-        DexExecutionResult::Int(200)
-    );
+    assert_eq!(response_code(&program, &followed), DexValue::Int(200));
     let stream = input_stream(&program, &followed);
     assert_eq!(read(&program, &stream), Ok(b"new".to_vec()));
     peer.join().expect("server");
 }
 
 // cite: libcore InputStreamReader.java#read
+// cite: libcore StreamDecoder.java#implRead
 #[test]
 fn http_text_split_inside_a_character_is_read_whole() {
     let program = DexProgram::new(Vec::new());
@@ -280,22 +206,32 @@ fn http_text_split_inside_a_character_is_read_whole() {
 
     let connection = open(&program, &origin);
     let stream = input_stream(&program, &connection);
+    let reader = construct(
+        &program,
+        "Ljava/io/InputStreamReader;",
+        &[INPUT_STREAM, STRING],
+        &[stream, string("UTF-8")],
+    );
     let characters = program
         .allocate_array("[C".to_owned(), 4)
         .expect("char array");
-    assert_eq!(
-        program
-            .fw()
-            .reader_read_char_buffer(&stream, &characters, 0, 4),
-        Some(1)
-    );
+    let read_chars = |offset: i32, length: i32| {
+        call(
+            &program,
+            &reader,
+            "read",
+            &["[C", "I", "I"],
+            "I",
+            &[
+                characters.clone(),
+                DexValue::Int(offset),
+                DexValue::Int(length),
+            ],
+        )
+    };
+    assert_eq!(read_chars(0, 4), DexValue::Int(1));
     first_part_read.send(()).expect("signal server");
-    assert_eq!(
-        program
-            .fw()
-            .reader_read_char_buffer(&stream, &characters, 1, 3),
-        Some(1)
-    );
+    assert_eq!(read_chars(1, 3), DexValue::Int(1));
     assert_eq!(program.array_get(&characters, 1), Some(DexValue::Int(0xF8)));
     peer.join().expect("server");
 }

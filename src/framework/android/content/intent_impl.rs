@@ -268,28 +268,24 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: frameworks-base Uri.java#getPathSegments
-    pub(crate) fn uri_path_segments(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        let DexValue::String(path) = self.uri_component(invocation, "path")? else {
-            return Some(self.allocate_tracked_list(Vec::new()));
+    pub(crate) fn uri_path_segments(
+        &self,
+        invocation: &DexInvocation,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        let Some(path) = self.uri_component(invocation, "path") else {
+            return Ok(None);
         };
-        let segments: Vec<DexValue> = path
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .map(|segment| DexValue::String(std::rc::Rc::from(segment.to_owned())))
-            .collect();
+        let segments: Vec<DexValue> = match path {
+            DexValue::String(path) => path
+                .split('/')
+                .filter(|segment| !segment.is_empty())
+                .map(|segment| DexValue::String(std::rc::Rc::from(segment.to_owned())))
+                .collect(),
+            _ => Vec::new(),
+        };
 
-        Some(self.allocate_tracked_list(segments))
-    }
-
-    fn allocate_tracked_list(&self, values: Vec<DexValue>) -> DexValue {
-        let list = self.allocate_object("Ljava/util/ArrayList;".to_owned());
-        self.framework()
-            .collections
-            .borrow_mut()
-            .list_entries
-            .insert(map_identity_key(&list), values);
-
-        list
+        self.new_array_list(segments, depth).map(Some)
     }
 
     // cite: frameworks-base Uri.java#getQueryParameterNames, getQueryParameters

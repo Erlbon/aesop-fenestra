@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexGeneratedException, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::{export, guest, GuestFlow};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ENUM, ACC_FINAL,
     ACC_PUBLIC,
@@ -9,6 +10,7 @@ use crate::framework::{
 
 const JSON_TOKEN: &str = "Landroid/util/JsonToken;";
 const MALFORMED: &str = "Landroid/util/MalformedJsonException;";
+const READ_CHUNK: usize = 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum JsonEvent {
@@ -288,21 +290,42 @@ fn throw(call: &FrameworkCall<'_>, class: &str, message: &str) -> DexExecutionRe
     )
 }
 
+// cite: libcore Reader.java#read
+fn read_text(call: &FrameworkCall<'_>, reader: &DexValue) -> Result<GuestFlow<String>> {
+    let vm = call.vm();
+    let buffer = call.alloc_filled_array("[C", vec![DexValue::Int(0); READ_CHUNK]);
+    let arguments = [
+        buffer.clone(),
+        DexValue::Int(0),
+        DexValue::Int(READ_CHUNK as i32),
+    ];
+    let mut units = Vec::new();
+    loop {
+        let count = guest!(vm.try_java_method(
+            reader,
+            "read",
+            &["[C", "I", "I"],
+            "I",
+            &arguments,
+            call.depth()
+        ));
+        let end = match count {
+            DexValue::Int(count) if count >= 0 => count as usize,
+            _ => return Ok(Ok(String::from_utf16_lossy(&units))),
+        };
+        let chunk = vm.array_slice_values(&buffer, 0, end).unwrap_or_default();
+        units.extend(chunk.iter().map(|unit| match unit {
+            DexValue::Int(unit) => *unit as u16,
+            _ => 0,
+        }));
+    }
+}
+
 fn init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let (Some(receiver), Some(reader)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
         return Ok(None);
     };
-    let mut text = String::new();
-    loop {
-        match call.vm().reader_read_line(&reader) {
-            Some(DexValue::String(line)) => {
-                text.push_str(&line);
-                text.push('\n');
-            }
-            Some(DexValue::Null) => break,
-            _ => return Ok(None),
-        }
-    }
+    let text = export!(read_text(call, &reader));
     let key = call.value_identity_key(&receiver);
     call.io_net_mut().json_readers.insert(
         key,

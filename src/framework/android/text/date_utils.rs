@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::text::date_format::format_epoch_millis;
+use crate::framework::java::util::time_zone::local_millis;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 const SECOND_IN_MILLIS: i64 = 1000;
@@ -51,8 +52,10 @@ fn relative_time_span_default_flags(
         return Ok(None);
     };
     let flags = FORMAT_SHOW_DATE | FORMAT_SHOW_YEAR | FORMAT_ABBREV_MONTH;
-    Ok(relative_time_span_text(*time, *now, *min_resolution, flags)
-        .map(|text| DexExecutionResult::Value(DexValue::String(Rc::from(text.as_str())))))
+    Ok(
+        relative_time_span_text(call, *time, *now, *min_resolution, flags)
+            .map(|text| DexExecutionResult::Value(DexValue::String(Rc::from(text.as_str())))),
+    )
 }
 
 fn relative_time_span(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -63,7 +66,7 @@ fn relative_time_span(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         return Ok(None);
     };
     Ok(
-        relative_time_span_text(*time, *now, *min_resolution, *flags)
+        relative_time_span_text(call, *time, *now, *min_resolution, *flags)
             .map(|text| DexExecutionResult::Value(DexValue::String(Rc::from(text.as_str())))),
     )
 }
@@ -71,6 +74,7 @@ fn relative_time_span(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
 // cite: frameworks-base RelativeDateTimeFormatter.java#getRelativeTimeSpanString, dayDistance, Style, SHORT
 // cite: frameworks-base DateUtilsBridge.java#toSkeleton
 fn relative_time_span_text(
+    call: &FrameworkCall<'_>,
     time: i64,
     now: i64,
     min_resolution: i64,
@@ -78,6 +82,7 @@ fn relative_time_span_text(
 ) -> Option<String> {
     let duration = (now - time).abs();
     let past = now >= time;
+    let (local_time, local_now) = (local_millis(call, time)?, local_millis(call, now)?);
     let short_style = flags & (FORMAT_ABBREV_RELATIVE | FORMAT_ABBREV_ALL) != 0;
     let relative = |count: i64, unit: &str| {
         let abbreviation = match unit {
@@ -106,7 +111,8 @@ fn relative_time_span_text(
     } else if duration < DAY_IN_MILLIS && min_resolution < DAY_IN_MILLIS {
         relative(duration / HOUR_IN_MILLIS, "hour")
     } else if duration < WEEK_IN_MILLIS && min_resolution < WEEK_IN_MILLIS {
-        let count = (time.div_euclid(DAY_IN_MILLIS) - now.div_euclid(DAY_IN_MILLIS)).abs();
+        let day = |local: i64| local.div_euclid(DAY_IN_MILLIS);
+        let count = (day(local_time) - day(local_now)).abs();
         match count {
             0 => Some("Today".to_owned()),
             1 if past => Some("Yesterday".to_owned()),
@@ -122,8 +128,7 @@ fn relative_time_span_text(
             return None;
         }
         if flags & (FORMAT_NO_YEAR | FORMAT_SHOW_YEAR) == 0 {
-            let year_of = |millis: i64| year_of_epoch_millis(millis);
-            if year_of(time) != year_of(now) {
+            if year_of_epoch_millis(local_time) != year_of_epoch_millis(local_now) {
                 flags |= FORMAT_SHOW_YEAR;
             } else {
                 flags |= FORMAT_NO_YEAR;
@@ -136,7 +141,7 @@ fn relative_time_span_text(
         } else {
             format!("{month} d")
         };
-        Some(format_epoch_millis(&pattern, time))
+        Some(format_epoch_millis(&pattern, local_time))
     }
 }
 

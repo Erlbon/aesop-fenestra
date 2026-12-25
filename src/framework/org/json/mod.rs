@@ -1,6 +1,8 @@
+mod json_impl;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 const JSON_OBJECT_METHODS: &[MethodSpec] = &[
@@ -229,10 +231,10 @@ fn json_object_init_map(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some([object, map]) = call.args() else {
         return Ok(None);
     };
-    Ok(call
+    let done = export!(call
         .vm()
-        .initialize_json_object_from_map(object, map)
-        .map(|()| DexExecutionResult::Void))
+        .initialize_json_object_from_map(object, map, call.depth()));
+    Ok(done.map(|()| DexExecutionResult::Void))
 }
 
 fn json_object_put_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -391,14 +393,10 @@ fn json_array_init_collection(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    if call
+    let done = export!(call
         .vm()
-        .init_json_array_from_collection(invocation)
-        .is_none()
-    {
-        return Ok(None);
-    }
-    Ok(Some(DexExecutionResult::Void))
+        .init_json_array_from_collection(invocation, call.depth()));
+    Ok(done.map(|()| DexExecutionResult::Void))
 }
 
 fn json_array_init_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

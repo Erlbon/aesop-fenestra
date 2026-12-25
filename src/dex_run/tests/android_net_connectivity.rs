@@ -183,7 +183,7 @@ fn invoke(
     parameters: &[&str],
     arguments: Vec<DexValue>,
 ) -> Option<DexExecutionResult> {
-    program.invoke_builtin_method(
+    program.invoke_method(
         &test_method(class, name, return_type, parameters),
         Some(&test_invocation(arguments)),
     )

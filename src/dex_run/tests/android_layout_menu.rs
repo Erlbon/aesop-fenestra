@@ -51,19 +51,19 @@ fn builtin_view_group_remove_all_views_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&remove_all_views, None),
+        program.invoke_method(&remove_all_views, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_view, None),
+        program.invoke_method(&add_view, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&request_layout, None),
+        program.invoke_method(&request_layout, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_layout_transition,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Landroid/view/ViewGroup;:transition")),
@@ -73,7 +73,7 @@ fn builtin_view_group_remove_all_views_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_child_count, None),
+        program.invoke_method(&get_child_count, None),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -116,15 +116,15 @@ fn builtin_layout_transition_constructor_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&disable_transition_type, Some(&invocation)),
+        program.invoke_method(&disable_transition_type, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&animator_listener, None),
+        program.invoke_method(&animator_listener, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -173,18 +173,18 @@ fn builtin_over_scroller_abort_animation_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&constructor_invocation)),
+        program.invoke_method(&constructor, Some(&constructor_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &interpolator_constructor,
             Some(&interpolator_constructor_invocation)
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, None),
+        program.invoke_method(&method, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -215,7 +215,7 @@ fn builtin_edge_effect_constructors_return_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &context_constructor,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Landroid/widget/EdgeEffect;:main")),
@@ -225,7 +225,7 @@ fn builtin_edge_effect_constructors_return_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &attrs_constructor,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Landroid/widget/EdgeEffect;:main")),
@@ -323,17 +323,17 @@ fn builtin_layout_inflater_from_returns_bootstrap_reference() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&from, None),
+        program.invoke_method(&from, None),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/LayoutInflater;.bootstrap")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_factory, None),
+        program.invoke_method(&get_factory, None),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &clone_in_context,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Landroid/view/LayoutInflater;.bootstrap")),
@@ -345,24 +345,24 @@ fn builtin_layout_inflater_from_returns_bootstrap_reference() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_factory2, Some(&factory_invocation)),
+        program.invoke_method(&set_factory2, Some(&factory_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&inflate, Some(&invocation)),
+        program.invoke_method(&inflate, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/View;:layout/2131624225")
         )))
     );
     // cite: frameworks-base LayoutInflater.java#inflate
     assert_eq!(
-        program.invoke_builtin_method(&inflate_without_attach, Some(&no_attach_invocation)),
+        program.invoke_method(&inflate_without_attach, Some(&no_attach_invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/view/ViewGroup;.parent")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&inflate_without_attach, Some(&attached_content_invocation)),
+        program.invoke_method(&inflate_without_attach, Some(&attached_content_invocation)),
         Some(DexExecutionResult::Value(content_parent))
     );
     // cite: frameworks-base ViewGroup.java#addView
@@ -588,7 +588,7 @@ fn builtin_menu_inflater_constructor_returns_void() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&invocation)),
+        program.invoke_method(&constructor, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
 }
@@ -616,11 +616,11 @@ fn builtin_appcompat_decor_content_parent_set_window_callback_returns_void() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&set_window_callback, None),
+        program.invoke_method(&set_window_callback, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_window_title, None),
+        program.invoke_method(&set_window_title, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -642,7 +642,7 @@ fn builtin_menu_item_get_item_id_decodes_synthetic_action_bar_item() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![item]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![item]))),
         Some(DexExecutionResult::Int(2131034113))
     );
 }
@@ -659,7 +659,7 @@ fn menu_add_title_resource_returns_a_menu_item() {
     );
     let menu = DexValue::Reference(std::rc::Rc::from("Landroid/view/Menu;:options"));
 
-    let Some(DexExecutionResult::Value(DexValue::Object(item))) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(DexValue::Object(item))) = program.invoke_method(
         &add,
         Some(&test_invocation(vec![menu, DexValue::Int(0x7f05_0001)])),
     ) else {

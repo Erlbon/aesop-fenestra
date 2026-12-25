@@ -15,7 +15,7 @@ fn builtin_class_to_string_formats_class_kind_and_name() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/String;")
@@ -26,7 +26,7 @@ fn builtin_class_to_string_formats_class_kind_and_name() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/Runnable;")
@@ -37,7 +37,7 @@ fn builtin_class_to_string_formats_class_kind_and_name() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:I")
@@ -48,7 +48,7 @@ fn builtin_class_to_string_formats_class_kind_and_name() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:[Ljava/lang/String;")
@@ -77,7 +77,7 @@ fn builtin_class_get_name_returns_java_name_for_class_reference() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("androidx.work.Worker")
         )))
@@ -101,7 +101,7 @@ fn builtin_class_get_canonical_name_returns_java_name_for_class_reference() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("androidx.lifecycle.ViewModel")
         )))
@@ -122,7 +122,7 @@ fn builtin_class_get_simple_name_returns_leaf_name() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Landroid/view/View;")
@@ -133,7 +133,7 @@ fn builtin_class_get_simple_name_returns_leaf_name() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/SettingsActivity$a;")
@@ -242,7 +242,7 @@ fn builtin_class_loader_load_class_returns_loaded_class_reference() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Landroid/os/Build$VERSION;")
         )))
@@ -270,7 +270,7 @@ fn builtin_class_loader_load_class_throws_for_missing_class() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Throw(DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Ljava/lang/ClassNotFoundException;"),
@@ -297,7 +297,7 @@ fn builtin_class_loader_load_class_throws_for_null_name() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Throw(DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Ljava/lang/NullPointerException;"),
@@ -322,7 +322,7 @@ fn builtin_class_get_class_loader_returns_bootstrap_loader() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/ClassLoader;.bootstrap")
         )))
@@ -373,7 +373,7 @@ fn builtin_reflect_field_get_int_reads_bootstrap_static_field() {
     else {
         panic!("forName did not return a class reference");
     };
-    let Some(DexExecutionResult::Value(field_reference)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(field_reference)) = program.invoke_method(
         &get_field,
         Some(&test_invocation(vec![
             class_reference,
@@ -384,7 +384,7 @@ fn builtin_reflect_field_get_int_reads_bootstrap_static_field() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 field_reference.clone(),
@@ -394,7 +394,7 @@ fn builtin_reflect_field_get_int_reads_bootstrap_static_field() {
         Some(DexExecutionResult::Int(BOOTSTRAP_ANDROID_SDK_INT))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![field_reference, DexValue::Null])),
         ),
@@ -437,7 +437,7 @@ fn builtin_get_declared_field_reads_unsafe_singleton_field() {
     else {
         panic!("forName did not return Unsafe class reference");
     };
-    let Some(DexExecutionResult::Value(field_reference)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(field_reference)) = program.invoke_method(
         &get_declared_field,
         Some(&test_invocation(vec![
             class_reference,
@@ -448,7 +448,7 @@ fn builtin_get_declared_field_reads_unsafe_singleton_field() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![field_reference, DexValue::Null]))
         ),
@@ -471,7 +471,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
         },
     };
 
-    let Some(DexExecutionResult::Value(object_array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(object_array)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:LA0/a;")),
@@ -480,13 +480,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
     ) else {
         panic!("Array.newInstance should return an object array");
     };
-    assert_eq!(
-        object_array,
-        DexValue::Object(DexObjectRef {
-            id: 1,
-            class_descriptor: std::rc::Rc::from("[LA0/a;")
-        })
-    );
+    assert_eq!(value_class_descriptor(&object_array), Some("[LA0/a;"));
     assert_eq!(program.fw().array_length(&object_array), Some(2));
     assert_eq!(
         program
@@ -498,7 +492,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
         Some(vec![DexValue::Null, DexValue::Null])
     );
 
-    let Some(DexExecutionResult::Value(int_array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(int_array)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:I")),
@@ -507,13 +501,7 @@ fn builtin_reflect_array_new_instance_allocates_array_from_class_reference() {
     ) else {
         panic!("Array.newInstance should return a primitive array");
     };
-    assert_eq!(
-        int_array,
-        DexValue::Object(DexObjectRef {
-            id: 2,
-            class_descriptor: std::rc::Rc::from("[I")
-        })
-    );
+    assert_eq!(value_class_descriptor(&int_array), Some("[I"));
     assert_eq!(
         program
             .runtime
@@ -543,7 +531,7 @@ fn builtin_object_get_class_returns_receiver_class_reference() {
     })]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Foo;")
         )))
@@ -567,7 +555,7 @@ fn builtin_object_get_class_reads_descriptor_from_reference_receiver() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/Thread;")
         )))
@@ -592,7 +580,7 @@ fn builtin_object_get_class_supports_virtual_dispatch_descriptors() {
     })]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Foo;")
         )))
@@ -600,7 +588,7 @@ fn builtin_object_get_class_supports_virtual_dispatch_descriptors() {
 }
 
 #[test]
-fn builtin_object_get_class_returns_null_for_null_receiver_until_exceptions_exist() {
+fn object_get_class_on_null_throws_null_pointer_exception() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
         class_descriptor: "Ljava/lang/Object;".to_owned(),
@@ -613,8 +601,8 @@ fn builtin_object_get_class_returns_null_for_null_receiver_until_exceptions_exis
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![DexValue::Null]))),
-        Some(DexExecutionResult::Value(DexValue::Null))
+        thrown_class(program.invoke_method(&method, Some(&test_invocation(vec![DexValue::Null])))),
+        "Ljava/lang/NullPointerException;"
     );
 }
 
@@ -639,11 +627,11 @@ fn builtin_object_hash_code_returns_stable_identity_hash() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object_invocation)),
+        program.invoke_method(&method, Some(&object_invocation)),
         Some(DexExecutionResult::Int(stable_hash_i32("object:7")))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&reference_invocation)),
+        program.invoke_method(&method, Some(&reference_invocation)),
         Some(DexExecutionResult::Int(stable_hash_i32(
             "reference:Ljava/lang/Thread;:main"
         )))
@@ -675,7 +663,7 @@ fn builtin_objects_require_non_null_returns_non_null_object() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(value))
     );
 }
@@ -697,7 +685,7 @@ fn builtin_class_get_package_returns_package_reference() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Package;:androidx.lifecycle")
         )))
@@ -721,7 +709,7 @@ fn builtin_package_get_name_returns_package_name() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("androidx.lifecycle")
         )))
@@ -781,7 +769,7 @@ fn builtin_class_get_declared_fields_returns_dex_fields_and_reads_values() {
     let class_reference =
         DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Test;"));
 
-    let Some(DexExecutionResult::Value(field_array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(field_array)) = program.invoke_method(
         &get_declared_fields,
         Some(&test_invocation(vec![class_reference])),
     ) else {
@@ -820,7 +808,7 @@ fn builtin_class_get_declared_fields_returns_dex_fields_and_reads_values() {
 
     assert_eq!(fields.len(), 2);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_name,
             Some(&test_invocation(vec![static_field.clone()]))
         ),
@@ -829,7 +817,7 @@ fn builtin_class_get_declared_fields_returns_dex_fields_and_reads_values() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_type,
             Some(&test_invocation(vec![instance_field.clone()]))
         ),
@@ -838,14 +826,14 @@ fn builtin_class_get_declared_fields_returns_dex_fields_and_reads_values() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_modifiers,
             Some(&test_invocation(vec![instance_field.clone()]))
         ),
         Some(DexExecutionResult::Int(0x0002))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get,
             Some(&test_invocation(vec![static_field, DexValue::Null]))
         ),
@@ -854,7 +842,7 @@ fn builtin_class_get_declared_fields_returns_dex_fields_and_reads_values() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get, Some(&test_invocation(vec![instance_field, object]))),
+        program.invoke_method(&get, Some(&test_invocation(vec![instance_field, object]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("stored")
         )))
@@ -881,7 +869,7 @@ fn builtin_class_get_declared_constructor_returns_constructor_reference() {
     ]);
 
     assert_eq!(
-            program.invoke_builtin_method(&method, Some(&invocation)),
+            program.invoke_method(&method, Some(&invocation)),
             Some(DexExecutionResult::Value(DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/reflect/Constructor;:Landroidx/lifecycle/Foo;:reference:[Ljava/lang/Class;:params")
             )))
@@ -908,7 +896,7 @@ fn builtin_class_get_constructor_returns_constructor_reference() {
     ]);
 
     assert_eq!(
-            program.invoke_builtin_method(&method, Some(&invocation)),
+            program.invoke_method(&method, Some(&invocation)),
             Some(DexExecutionResult::Value(DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/reflect/Constructor;:Landroidx/preference/PreferenceScreen;:reference:[Ljava/lang/Class;:params")
             )))
@@ -933,7 +921,7 @@ fn builtin_class_get_declared_constructor_returns_null_for_missing_class_probe()
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -992,10 +980,10 @@ fn reflected_no_arg_constructor_allocates_existing_class_without_dex_constructor
             .fw()
             .reflect_constructor_new_instance(&invocation, 0)
             .expect("no-arg reflected construction should allocate"),
-        DexValue::Object(DexObjectRef {
+        DexExecutionResult::Value(DexValue::Object(DexObjectRef {
             id: 1,
             class_descriptor: std::rc::Rc::from("Lcom/example/Test;")
-        })
+        }))
     );
 }
 
@@ -1025,10 +1013,7 @@ fn builtin_reflect_method_invoke_of_unresolved_method_is_a_missing_primitive() {
         DexValue::Null,
     ]);
 
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        None
-    );
+    assert_eq!(program.invoke_method(&method, Some(&invocation)), None);
 }
 
 #[test]
@@ -1055,10 +1040,7 @@ fn builtin_reflect_method_invoke_of_unresolved_static_method_is_a_missing_primit
         DexValue::Int(0),
     ]);
 
-    assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
-        None
-    );
+    assert_eq!(program.invoke_method(&method, Some(&invocation)), None);
 }
 
 #[test]
@@ -1088,7 +1070,7 @@ fn builtin_reflect_method_invoke_dispatches_handler_create_async() {
     ]);
 
     let Some(DexExecutionResult::Value(handler)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+        program.invoke_method(&method, Some(&invocation))
     else {
         panic!("Method.invoke should return a handler");
     };
@@ -1135,7 +1117,7 @@ fn builtin_reflect_method_invoke_boxes_class_is_record_boolean() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Boolean;:false")
         )))
@@ -1159,7 +1141,7 @@ fn builtin_reflect_method_get_return_type_uses_bootstrap_signature() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:[Ljava/lang/reflect/RecordComponent;")
         )))
@@ -1181,8 +1163,7 @@ fn builtin_class_get_declared_methods_returns_empty_method_array() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(
         "Ljava/lang/Class;:Landroidx/lifecycle/Foo;",
     ))]);
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("getDeclaredMethods should return an array");
     };
@@ -1205,7 +1186,7 @@ fn builtin_class_name_shape_predicates_return_false() {
         };
 
         assert_eq!(
-            program.invoke_builtin_method(&method, None),
+            program.invoke_method(&method, None),
             Some(DexExecutionResult::Int(0))
         );
     }
@@ -1225,7 +1206,7 @@ fn builtin_class_is_member_class_reads_descriptor_shape() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/SettingsActivity;")
@@ -1234,7 +1215,7 @@ fn builtin_class_is_member_class_reads_descriptor_shape() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/SettingsActivity$a;")
@@ -1264,11 +1245,11 @@ fn builtin_class_is_array_reads_class_descriptor() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&class_invocation)),
+        program.invoke_method(&method, Some(&class_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&array_invocation)),
+        program.invoke_method(&method, Some(&array_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1293,11 +1274,11 @@ fn builtin_class_is_primitive_reads_class_descriptor() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&class_invocation)),
+        program.invoke_method(&method, Some(&class_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&int_invocation)),
+        program.invoke_method(&method, Some(&int_invocation)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1328,25 +1309,25 @@ fn builtin_class_get_component_type_returns_array_component_or_null() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object_array)),
+        program.invoke_method(&method, Some(&object_array)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/String;")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&primitive_array)),
+        program.invoke_method(&method, Some(&primitive_array)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:I")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&nested_array)),
+        program.invoke_method(&method, Some(&nested_array)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:[I")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&non_array)),
+        program.invoke_method(&method, Some(&non_array)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -1379,23 +1360,23 @@ fn builtin_class_get_modifiers_reads_bootstrap_and_dex_flags() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&dex_class)),
+        program.invoke_method(&method, Some(&dex_class)),
         Some(DexExecutionResult::Int(
             (JAVA_ACC_PUBLIC | JAVA_ACC_FINAL) as i32
         ))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&bootstrap_class)),
+        program.invoke_method(&method, Some(&bootstrap_class)),
         Some(DexExecutionResult::Int(JAVA_ACC_PUBLIC as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&bootstrap_interface)),
+        program.invoke_method(&method, Some(&bootstrap_interface)),
         Some(DexExecutionResult::Int(
             (JAVA_ACC_PUBLIC | JAVA_ACC_INTERFACE | JAVA_ACC_ABSTRACT) as i32
         ))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&nested_class)),
+        program.invoke_method(&method, Some(&nested_class)),
         Some(DexExecutionResult::Int(
             (JAVA_ACC_PUBLIC | DEX_ACC_STATIC) as i32
         ))
@@ -1407,6 +1388,7 @@ fn builtin_modifier_predicates_check_standard_bits() {
     let program = DexProgram::new(Vec::new());
 
     for (name, flag) in [
+        ("isInterface", JAVA_ACC_INTERFACE),
         ("isAbstract", JAVA_ACC_ABSTRACT),
         ("isStatic", DEX_ACC_STATIC),
         ("isTransient", JAVA_ACC_TRANSIENT),
@@ -1428,11 +1410,11 @@ fn builtin_modifier_predicates_check_standard_bits() {
         let unflagged_invocation = test_invocation(vec![DexValue::Int(0)]);
 
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&flagged_invocation)),
+            program.invoke_method(&method, Some(&flagged_invocation)),
             Some(DexExecutionResult::Int(1))
         );
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&unflagged_invocation)),
+            program.invoke_method(&method, Some(&unflagged_invocation)),
             Some(DexExecutionResult::Int(0))
         );
     }
@@ -1466,19 +1448,19 @@ fn builtin_class_is_interface_reads_dex_and_bootstrap_flags() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&dex_class)),
+        program.invoke_method(&method, Some(&dex_class)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&dex_interface)),
+        program.invoke_method(&method, Some(&dex_interface)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&bootstrap_interface)),
+        program.invoke_method(&method, Some(&bootstrap_interface)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&array_class)),
+        program.invoke_method(&method, Some(&array_class)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1505,15 +1487,15 @@ fn builtin_class_is_synthetic_and_annotation_read_dex_flags_and_leave_unknown_cl
             )))])
         };
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&class_invocation("Lcom/example/Test;"))),
+            program.invoke_method(&method, Some(&class_invocation("Lcom/example/Test;"))),
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&class_invocation("Lcom/example/Marker;"))),
+            program.invoke_method(&method, Some(&class_invocation("Lcom/example/Marker;"))),
             Some(DexExecutionResult::Int(0))
         );
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&class_invocation("Ljava/util/List;"))),
+            program.invoke_method(&method, Some(&class_invocation("Lcom/example/Missing;"))),
             None
         );
     }
@@ -1537,7 +1519,7 @@ fn builtin_class_get_annotation_returns_null_for_absent_annotation() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -1559,8 +1541,7 @@ fn builtin_class_get_interfaces_returns_parsed_interface_classes() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(
         "Ljava/lang/Class;:Lcom/example/Test;",
     ))]);
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("getInterfaces should return an array");
     };
@@ -1589,8 +1570,7 @@ fn builtin_class_get_generic_interfaces_returns_bootstrap_types() {
     let invocation = test_invocation(vec![DexValue::Reference(std::rc::Rc::from(
         "Ljava/lang/Class;:Ljava/util/ArrayList;",
     ))]);
-    let Some(DexExecutionResult::Value(array)) =
-        program.invoke_builtin_method(&method, Some(&invocation))
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, Some(&invocation))
     else {
         panic!("getGenericInterfaces should return an array");
     };
@@ -1639,7 +1619,7 @@ fn builtin_class_get_superclass_returns_null_for_object() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -1661,7 +1641,7 @@ fn builtin_class_get_superclass_uses_bootstrap_hierarchy() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Ljava/util/AbstractList;")
         )))
@@ -1685,7 +1665,7 @@ fn builtin_class_get_generic_superclass_uses_bootstrap_hierarchy() {
     ))]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&invocation)),
+        program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Ljava/lang/Class;:Ljava/util/AbstractList;")
         )))
@@ -1726,15 +1706,15 @@ fn builtin_class_is_assignable_from_handles_exact_object_and_null() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&exact)),
+        program.invoke_method(&method, Some(&exact)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object)),
+        program.invoke_method(&method, Some(&object)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&null_candidate)),
+        program.invoke_method(&method, Some(&null_candidate)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1771,19 +1751,19 @@ fn builtin_class_is_assignable_from_uses_bootstrap_collection_hierarchy() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&collection)),
+        program.invoke_method(&method, Some(&collection)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&list)),
+        program.invoke_method(&method, Some(&list)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&iterable)),
+        program.invoke_method(&method, Some(&iterable)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&map)),
+        program.invoke_method(&method, Some(&map)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1832,19 +1812,19 @@ fn builtin_class_is_assignable_from_uses_bootstrap_view_hierarchy() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&frame_layout_is_group)),
+        program.invoke_method(&method, Some(&frame_layout_is_group)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&linear_layout_is_view)),
+        program.invoke_method(&method, Some(&linear_layout_is_view)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&button_is_text_view)),
+        program.invoke_method(&method, Some(&button_is_text_view)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&text_view_is_group)),
+        program.invoke_method(&method, Some(&text_view_is_group)),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -1906,27 +1886,27 @@ fn builtin_class_is_instance_uses_runtime_value_type() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&exact)),
+        program.invoke_method(&method, Some(&exact)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object)),
+        program.invoke_method(&method, Some(&object)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&null_value)),
+        program.invoke_method(&method, Some(&null_value)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&serializable_float)),
+        program.invoke_method(&method, Some(&serializable_float)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&serializable_array_list)),
+        program.invoke_method(&method, Some(&serializable_array_list)),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&parcelable_bundle)),
+        program.invoke_method(&method, Some(&parcelable_bundle)),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -1983,35 +1963,35 @@ fn libcore_class_cast_returns_null_and_assignment_compatible_values() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&exact_array)),
+        program.invoke_method(&method, Some(&exact_array)),
         Some(DexExecutionResult::Value(string_array.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object_array)),
+        program.invoke_method(&method, Some(&object_array)),
         Some(DexExecutionResult::Value(string_array.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&object)),
+        program.invoke_method(&method, Some(&object)),
         Some(DexExecutionResult::Value(string_array))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&interface)),
+        program.invoke_method(&method, Some(&interface)),
         Some(DexExecutionResult::Value(list))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&exact_reference_array)),
+        program.invoke_method(&method, Some(&exact_reference_array)),
         Some(DexExecutionResult::Value(reference_array.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&reference_array_as_object)),
+        program.invoke_method(&method, Some(&reference_array_as_object)),
         Some(DexExecutionResult::Value(reference_array))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&null_value)),
+        program.invoke_method(&method, Some(&null_value)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&encoded_null)),
+        program.invoke_method(&method, Some(&encoded_null)),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -2053,7 +2033,7 @@ fn libcore_class_cast_throws_catchable_class_cast_exception_with_message() {
     };
 
     for (mismatch, expected_message) in mismatches {
-        let result = program.invoke_builtin_method(&method, Some(&mismatch));
+        let result = program.invoke_method(&method, Some(&mismatch));
         let Some(DexExecutionResult::Throw(exception)) = result else {
             panic!("Class.cast mismatch should throw a guest exception: {result:?}");
         };
@@ -2093,7 +2073,7 @@ fn builtin_class_get_name_returns_keyword_for_primitive_classes() {
             "Ljava/lang/Class;:{descriptor}"
         )))]);
         assert_eq!(
-            program.invoke_builtin_method(&method, Some(&invocation)),
+            program.invoke_method(&method, Some(&invocation)),
             Some(DexExecutionResult::Value(DexValue::String(
                 std::rc::Rc::from(expected)
             ))),
@@ -2118,7 +2098,7 @@ fn builtin_get_declared_field_missing_on_dex_class_throws_no_such_field() {
             parameters: vec!["Ljava/lang/String;".to_owned()],
         },
     };
-    let result = program.invoke_builtin_method(
+    let result = program.invoke_method(
         &get_declared_field,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Test;")),
@@ -2190,7 +2170,7 @@ impl DexInvocationHandler for ClassCastBuiltinThrowHandler<'_> {
         ]);
         let result = self
             .program
-            .invoke_builtin_method(&method, Some(&invocation))
+            .invoke_method(&method, Some(&invocation))
             .ok_or_else(|| FenestraError::new("Class.cast builtin did not handle invocation"))?;
 
         Ok(invocation_result_from_execution(result))
@@ -2275,93 +2255,76 @@ fn builtin_accessible_object_accessibility_methods_are_bootstrapped() {
     let set_accessible_invocation = test_invocation(vec![object.clone(), DexValue::Int(1)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&is_accessible, Some(&is_accessible_invocation)),
+        program.invoke_method(&is_accessible, Some(&is_accessible_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_accessible, Some(&set_accessible_invocation)),
+        program.invoke_method(&set_accessible, Some(&set_accessible_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_annotations, Some(&test_invocation(vec![object]))),
+        program.invoke_method(&get_annotations, Some(&test_invocation(vec![object]))),
         None
     );
 }
 
 #[test]
 fn builtin_time_unit_to_millis_converts_reached_units() {
+    const TIME_UNIT: &str = "Ljava/util/concurrent/TimeUnit;";
     let program = DexProgram::new(Vec::new());
-    let to_millis = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "toMillis".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJ".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let to_nanos = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "toNanos".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJ".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned()],
-        },
-    };
-    let invocation = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-        DexValue::Long(3),
-        DexValue::Long(3),
-    ]);
+    let seconds = program
+        .fw()
+        .java_static_field(TIME_UNIT, "SECONDS", TIME_UNIT, 0)
+        .unwrap();
 
     assert_eq!(
-        program.invoke_builtin_method(&to_millis, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Long(3_000)))
+        call(
+            &program,
+            &seconds,
+            "toMillis",
+            &["J"],
+            "J",
+            &[DexValue::Long(3)]
+        ),
+        DexValue::Long(3_000)
     );
     assert_eq!(
-        program.invoke_builtin_method(&to_nanos, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::Long(3_000_000_000)))
+        call(
+            &program,
+            &seconds,
+            "toNanos",
+            &["J"],
+            "J",
+            &[DexValue::Long(3)]
+        ),
+        DexValue::Long(3_000_000_000)
     );
 }
 
 #[test]
 fn builtin_time_unit_convert_converts_between_units() {
+    const TIME_UNIT: &str = "Ljava/util/concurrent/TimeUnit;";
     let program = DexProgram::new(Vec::new());
-    let convert = DexMethodId {
-        class_descriptor: "Ljava/util/concurrent/TimeUnit;".to_owned(),
-        name: "convert".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "JJL".to_owned(),
-            return_type: "J".to_owned(),
-            parameters: vec!["J".to_owned(), "Ljava/util/concurrent/TimeUnit;".to_owned()],
-        },
+    let unit = |name: &str| {
+        program
+            .fw()
+            .java_static_field(TIME_UNIT, name, TIME_UNIT, 0)
+            .unwrap()
     };
-    let millis_from_seconds = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
-        )),
-        DexValue::Long(2),
-        DexValue::Long(2),
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-    ]);
-    let seconds_from_millis = test_invocation(vec![
-        DexValue::Reference(std::rc::Rc::from("Ljava/util/concurrent/TimeUnit;.SECONDS")),
-        DexValue::Long(1_500),
-        DexValue::Long(1_500),
-        DexValue::Reference(std::rc::Rc::from(
-            "Ljava/util/concurrent/TimeUnit;.MILLISECONDS",
-        )),
-    ]);
+    let (millis, seconds) = (unit("MILLISECONDS"), unit("SECONDS"));
+    let convert = |target: &DexValue, amount: i64, source: &DexValue| {
+        call(
+            &program,
+            target,
+            "convert",
+            &["J", TIME_UNIT],
+            "J",
+            &[DexValue::Long(amount), source.clone()],
+        )
+    };
 
-    assert_eq!(
-        program.invoke_builtin_method(&convert, Some(&millis_from_seconds)),
-        Some(DexExecutionResult::Value(DexValue::Long(2_000)))
-    );
-    assert_eq!(
-        program.invoke_builtin_method(&convert, Some(&seconds_from_millis)),
-        Some(DexExecutionResult::Value(DexValue::Long(1)))
-    );
+    assert_eq!(convert(&millis, 2, &seconds), DexValue::Long(2_000));
+    assert_eq!(convert(&seconds, 1_500, &millis), DexValue::Long(1));
 }
 
 // cite: libcore Class.java#getAnnotation
@@ -2380,7 +2343,7 @@ fn class_get_annotation_returns_runtime_annotation_and_element_value() {
         },
     };
 
-    let result = program.invoke_builtin_method(
+    let result = program.invoke_method(
         &get_annotation,
         Some(&test_invocation(vec![
             DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Test;")),
@@ -2429,7 +2392,7 @@ fn accessible_object_is_annotation_present_reads_method_annotations() {
         "Ljava/lang/reflect/Method;:Lcom/example/Test;:tagged:()V",
     ));
     let present = |annotation: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_present,
             Some(&test_invocation(vec![
                 method.clone(),
@@ -2465,7 +2428,7 @@ fn class_get_annotation_returns_null_when_annotation_absent() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_annotation,
             Some(&test_invocation(vec![
                 DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Lcom/example/Test;")),
@@ -2502,7 +2465,7 @@ fn accessible_object_get_annotations_returns_the_runtime_annotations_of_a_method
         },
     };
     let annotations_of = |method: &str| {
-        let result = program.invoke_builtin_method(
+        let result = program.invoke_method(
             &get_annotations,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from(method),
@@ -2545,7 +2508,7 @@ fn annotation_type_and_class_is_annotation_present_follow_the_runtime_annotation
         &["Ljava/lang/Class;"],
     );
     let present = |annotation: &str| {
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_present,
             Some(&test_invocation(vec![
                 class("Lcom/example/Test;"),
@@ -2565,7 +2528,7 @@ fn annotation_type_and_class_is_annotation_present_follow_the_runtime_annotation
 
     let annotation = program.allocate_object_descriptor("Lcom/example/Name;");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &test_method(
                 "Ljava/lang/annotation/Annotation;",
                 "annotationType",
@@ -2578,23 +2541,355 @@ fn annotation_type_and_class_is_annotation_present_follow_the_runtime_annotation
     );
 }
 
-// cite: libcore Locale.java#toLanguageTag, getScript
+const SAMPLE_UNIT: &str = "Lcom/example/Unit;";
+const SAMPLE_UNIT_BODY: &str = "Lcom/example/Unit$1;";
+const SAMPLE_PARSER: &str = "Lcom/example/Parser;";
+
+fn enum_and_parser_program() -> DexProgram {
+    use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+    let method = |name, return_type, parameters, constructor, registers, code| TestMethod {
+        name,
+        return_type,
+        parameters,
+        constructor,
+        registers,
+        code,
+    };
+    let values = method(
+        "values",
+        "[Lcom/example/Unit;",
+        &[],
+        false,
+        1,
+        vec![
+            Op::InvokeStatic {
+                owner: "Ljava/math/RoundingMode;",
+                name: "values",
+                return_type: "[Ljava/math/RoundingMode;",
+                parameters: &[],
+                registers: &[],
+            },
+            Op::MoveResultObject(0),
+            Op::ReturnObject(0),
+        ],
+    );
+    let failing_constructor = method(
+        "<init>",
+        "V",
+        &[],
+        true,
+        2,
+        vec![
+            Op::InvokeDirectSuperInit(1),
+            Op::ConstString(0, "x"),
+            Op::InvokeStatic {
+                owner: "Ljava/lang/Integer;",
+                name: "parseInt",
+                return_type: "I",
+                parameters: &["Ljava/lang/String;"],
+                registers: &[0],
+            },
+            Op::ReturnVoid,
+        ],
+    );
+    let class = |descriptor, superclass, methods| {
+        let bytes = build_dex(&TestClass {
+            descriptor,
+            superclass,
+            static_fields: &[("count", "I")],
+            methods,
+        });
+        crate::dex::parse_dex_file("classes.dex", bytes).expect("dex")
+    };
+    DexProgram::new(vec![
+        class(SAMPLE_UNIT, "Ljava/lang/Enum;", vec![values]),
+        class(SAMPLE_UNIT_BODY, SAMPLE_UNIT, Vec::new()),
+        class(
+            SAMPLE_PARSER,
+            "Ljava/lang/Object;",
+            vec![failing_constructor],
+        ),
+    ])
+}
+
+fn class_object(descriptor: &str) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
+}
+
+// cite: libcore Class.java#getEnumConstantsShared
+// cite: libcore Enum.java#getDeclaringClass
 #[test]
-fn locale_language_tag_and_script_come_from_its_subtags() {
-    let program = DexProgram::new(Vec::new());
-    let call = |name: &str, locale: &str| {
-        let method = test_method("Ljava/util/Locale;", name, "Ljava/lang/String;", &[]);
-        let receiver =
-            DexValue::Reference(std::rc::Rc::from(format!("Ljava/util/Locale;:{locale}")));
-        match program.invoke_builtin_method(&method, Some(&test_invocation(vec![receiver]))) {
-            Some(DexExecutionResult::Value(DexValue::String(text))) => text.to_string(),
-            other => panic!("{name} should return a string, got {other:?}"),
+fn enum_constants_come_from_the_dex_values_method_and_from_our_enums() {
+    let program = enum_and_parser_program();
+    let constants = |class: &str| {
+        let outcome = call_builtin(
+            &program,
+            "Ljava/lang/Class;",
+            "getEnumConstantsShared()[Ljava/lang/Object;",
+            vec![class_object(class)],
+        );
+        match outcome {
+            Some(DexExecutionResult::Value(DexValue::Null)) => None,
+            Some(DexExecutionResult::Value(array)) => program.fw().array_to_vec(&array),
+            other => panic!("getEnumConstantsShared returned {other:?}"),
         }
     };
+    assert_eq!(constants(SAMPLE_UNIT).expect("DEX enum").len(), 8);
+    let states = constants("Ljava/lang/Thread$State;").expect("our enum");
+    assert_eq!(states.len(), 6);
+    assert_eq!(
+        states[5],
+        DexValue::Reference(std::rc::Rc::from("Ljava/lang/Thread$State;.TERMINATED"))
+    );
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/Enum;",
+            "ordinal()I",
+            vec![states[5].clone()]
+        ),
+        Some(DexExecutionResult::Int(5))
+    );
+    assert_eq!(constants("Ljava/lang/String;"), None);
 
-    assert_eq!(call("toLanguageTag", "CANADA_FRENCH"), "fr-CA");
-    assert_eq!(call("toLanguageTag", "ROOT"), "und");
-    assert_eq!(call("toLanguageTag", "zh_hant_tw"), "zh-Hant-TW");
-    assert_eq!(call("getScript", "zh-Hant-TW"), "Hant");
-    assert_eq!(call("getScript", "US"), "");
+    for constant in [
+        program.allocate_object_descriptor(SAMPLE_UNIT),
+        program.allocate_object_descriptor(SAMPLE_UNIT_BODY),
+    ] {
+        assert_eq!(
+            call_builtin(
+                &program,
+                "Ljava/lang/Enum;",
+                "getDeclaringClass()Ljava/lang/Class;",
+                vec![constant]
+            ),
+            Some(DexExecutionResult::Value(class_object(SAMPLE_UNIT)))
+        );
+    }
+}
+
+// cite: libcore Class.java#getDeclaredConstructors, getConstructor
+// cite: libcore Constructor.java#newInstance, getModifiers, getDeclaringClass, serializationCopy
+#[test]
+fn constructors_report_missing_ones_and_wrap_what_they_throw() {
+    let program = enum_and_parser_program();
+    let parser = class_object(SAMPLE_PARSER);
+    let empty = |element: &str| program.allocate_filled_array(element.to_owned(), Vec::new());
+    let strings = program.allocate_filled_array(
+        "[Ljava/lang/Class;".to_owned(),
+        vec![class_object("Ljava/lang/String;")],
+    );
+    let missing = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![parser.clone(), strings],
+    );
+    assert!(thrown_text(&program, missing).starts_with("java.lang.NoSuchMethodException"));
+
+    let Some(DexExecutionResult::Value(declared)) = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getDeclaredConstructors()[Ljava/lang/reflect/Constructor;",
+        vec![parser.clone()],
+    ) else {
+        panic!("getDeclaredConstructors returns an array");
+    };
+    let declared = program.fw().array_to_vec(&declared).expect("array");
+    assert_eq!(declared.len(), 1);
+    let ask = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Constructor;",
+            signature,
+            arguments,
+        )
+    };
+    assert_eq!(
+        ask("getModifiers()I", vec![declared[0].clone()]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        ask(
+            "getDeclaringClass()Ljava/lang/Class;",
+            vec![declared[0].clone()]
+        ),
+        Some(DexExecutionResult::Value(parser))
+    );
+
+    let new_instance = "newInstance([Ljava/lang/Object;)Ljava/lang/Object;";
+    let Some(DexExecutionResult::Throw(wrapper)) = ask(
+        new_instance,
+        vec![declared[0].clone(), empty("[Ljava/lang/Object;")],
+    ) else {
+        panic!("the constructor throws");
+    };
+    let target = call_builtin(
+        &program,
+        "Ljava/lang/reflect/InvocationTargetException;",
+        "getTargetException()Ljava/lang/Throwable;",
+        vec![wrapper],
+    );
+    let Some(DexExecutionResult::Value(target)) = target else {
+        panic!("InvocationTargetException has a target");
+    };
+    assert_eq!(
+        program.fw().string_value_of_object(&target, 0).unwrap(),
+        "java.lang.NumberFormatException: For input string: \"x\""
+    );
+
+    let Some(DexExecutionResult::Value(object_constructor)) = call_builtin(
+        &program,
+        "Ljava/lang/Class;",
+        "getDeclaredConstructor([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![
+            class_object("Ljava/lang/Object;"),
+            empty("[Ljava/lang/Class;"),
+        ],
+    ) else {
+        panic!("Object has a constructor");
+    };
+    let Some(DexExecutionResult::Value(copy)) = ask(
+        "serializationCopy(Ljava/lang/Class;Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+        vec![
+            object_constructor,
+            class_object("Ljava/lang/Object;"),
+            class_object(SAMPLE_PARSER),
+        ],
+    ) else {
+        panic!("serializationCopy returns a constructor");
+    };
+    let Some(DexExecutionResult::Value(instance)) =
+        ask(new_instance, vec![copy, empty("[Ljava/lang/Object;")])
+    else {
+        panic!("the copy skips the constructor that throws");
+    };
+    assert_eq!(value_class_descriptor(&instance), Some(SAMPLE_PARSER));
+}
+
+// cite: libcore Array.java#getLength
+// cite: libcore Field.java#getLong
+// cite: libcore Class.java#getPackageName
+// cite: libcore Modifier.java#isVolatile
+#[test]
+fn small_reflection_functions_match_libcore() {
+    let program = enum_and_parser_program();
+    let array = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(1); 3]);
+    let length = |value: DexValue| {
+        call_library(
+            &program,
+            "Ljava/lang/reflect/Array;",
+            "getLength(Ljava/lang/Object;)I",
+            vec![value],
+        )
+    };
+    assert_eq!(length(array), Some(DexExecutionResult::Int(3)));
+    assert_eq!(
+        thrown_text(&program, length(DexValue::Null)),
+        "java.lang.NullPointerException: array == null"
+    );
+    assert_eq!(
+        thrown_text(&program, length(string_value("x"))),
+        "java.lang.IllegalArgumentException: Not an array: class java.lang.String"
+    );
+    let class_call = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/Class;", signature, arguments)
+    };
+    for (class, package) in [("Ljava/util/TimeZone;", "java.util"), ("[[I", "java.lang")] {
+        assert_eq!(
+            class_call(
+                "getPackageName()Ljava/lang/String;",
+                vec![class_object(class)]
+            ),
+            string_outcome(package)
+        );
+    }
+    program.write_stored_static_field(
+        &DexFieldId {
+            class_descriptor: SAMPLE_PARSER.to_owned(),
+            type_descriptor: "I".to_owned(),
+            name: "count".to_owned(),
+        },
+        DexValue::Int(-3),
+    );
+    let Some(DexExecutionResult::Value(count)) = class_call(
+        "getDeclaredField(Ljava/lang/String;)Ljava/lang/reflect/Field;",
+        vec![class_object(SAMPLE_PARSER), string_value("count")],
+    ) else {
+        panic!("count is a field");
+    };
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Field;",
+            "getLong(Ljava/lang/Object;)J",
+            vec![count, DexValue::Null]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Long(-3)))
+    );
+    for (modifiers, volatile) in [(0x40, 1), (0x80, 0)] {
+        assert_eq!(
+            call_library(
+                &program,
+                "Ljava/lang/reflect/Modifier;",
+                "isVolatile(I)Z",
+                vec![DexValue::Int(modifiers)]
+            ),
+            Some(DexExecutionResult::Int(volatile))
+        );
+    }
+}
+
+// cite: libcore ClassLoader.java#getParent, getResourceAsStream, getSystemResourceAsStream, BootClassLoader
+// cite: libcore Proxy.java#getProxyClass
+#[test]
+fn class_loaders_have_parents_and_miss_resources_that_do_not_exist() {
+    let program = DexProgram::new(Vec::new());
+    let loader = |signature: &str, arguments: Vec<DexValue>| {
+        call_builtin(&program, "Ljava/lang/ClassLoader;", signature, arguments)
+    };
+    let app = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ClassLoader;.app"));
+    let boot = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ClassLoader;.bootstrap"));
+    let parent = "getParent()Ljava/lang/ClassLoader;";
+    let null = Some(DexExecutionResult::Value(DexValue::Null));
+    assert_eq!(
+        loader(parent, vec![app.clone()]),
+        Some(DexExecutionResult::Value(boot.clone()))
+    );
+    assert_eq!(loader(parent, vec![boot]), null);
+    assert_eq!(
+        loader(
+            "getResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream;",
+            vec![app.clone(), string_value("absent.properties")]
+        ),
+        null
+    );
+    assert_eq!(
+        loader(
+            "getSystemResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream;",
+            vec![string_value("absent.properties")]
+        ),
+        null
+    );
+    let interfaces = program.allocate_filled_array(
+        "[Ljava/lang/Class;".to_owned(),
+        vec![class_object("Ljava/lang/Runnable;")],
+    );
+    let Some(DexExecutionResult::Value(proxy)) = call_builtin(
+        &program,
+        "Ljava/lang/reflect/Proxy;",
+        "getProxyClass(Ljava/lang/ClassLoader;[Ljava/lang/Class;)Ljava/lang/Class;",
+        vec![app, interfaces],
+    ) else {
+        panic!("getProxyClass returns a class");
+    };
+    assert_eq!(
+        call_builtin(
+            &program,
+            "Ljava/lang/reflect/Proxy;",
+            "isProxyClass(Ljava/lang/Class;)Z",
+            vec![proxy]
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
 }

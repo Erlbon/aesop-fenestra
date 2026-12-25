@@ -194,12 +194,6 @@ impl DexRunInvocationHandler<'_> {
             }
         }
 
-        if java_collection_interface_method(method) {
-            if let Some(result) = self.invoke_receiver_dispatched_method(method, invocation)? {
-                return Ok(result);
-            }
-        }
-
         if view_group_should_delay_child_pressed_state_method(method)
             && matches!(
                 invocation.kind,
@@ -310,6 +304,23 @@ impl DexRunInvocationHandler<'_> {
             }
         }
 
+        // cite: art common_throws.cc#ThrowNullPointerExceptionForMethodAccess
+        let called_on_null = invocation.kind != DexInvokeKind::Static
+            && matches!(
+                invocation.arguments.first(),
+                Some(DexValue::Null | DexValue::Int(0))
+            );
+        let called_by_library = self
+            .current_class_descriptor
+            .as_deref()
+            .is_some_and(|class| self.program.is_library_class(class));
+        if called_on_null && called_by_library {
+            return Ok(DexInvocationResult::Throw(
+                self.program
+                    .allocate_object("Ljava/lang/NullPointerException;".to_owned()),
+            ));
+        }
+
         let resolved_direct_or_static = if invocation.kind == DexInvokeKind::Static {
             // cite: art class.cc#FindClassMethod
             self.program
@@ -385,14 +396,6 @@ impl DexRunInvocationHandler<'_> {
             self.depth,
             self.current_class_descriptor.as_deref(),
         )? {
-            return Ok(invocation_result_from_execution(result));
-        }
-
-        if let Some(result) = self
-            .program
-            .fw()
-            .dispatch_fallback_framework_method(method, invocation, self.depth)?
-        {
             return Ok(invocation_result_from_execution(result));
         }
 

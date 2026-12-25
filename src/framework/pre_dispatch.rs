@@ -153,26 +153,6 @@ impl dyn FrameworkVm + '_ {
             return Ok(Some(DexExecutionResult::Int(handled)));
         }
 
-        if arrays_sort_object_with_comparator_method(method) {
-            self.arrays_sort_object_with_comparator(invocation, depth)?;
-            return Ok(Some(DexExecutionResult::Void));
-        }
-
-        if arrays_sort_object_range_method(method) {
-            self.arrays_sort_object_range_with_comparator(invocation, depth)?;
-            return Ok(Some(DexExecutionResult::Void));
-        }
-
-        if collections_sort_list_with_comparator_method(method) {
-            self.collections_sort_list_with_comparator(invocation, depth)?;
-            return Ok(Some(DexExecutionResult::Void));
-        }
-
-        if self.tree_set_add_value_method(method, invocation) {
-            let added = self.tree_set_add_value(invocation, depth)?;
-            return Ok(Some(DexExecutionResult::Int(added)));
-        }
-
         if method.name == "finish"
             && proto_descriptor == "()V"
             && self.is_activity_class(&method.class_descriptor)
@@ -228,11 +208,6 @@ impl dyn FrameworkVm + '_ {
             return Ok(Some(DexExecutionResult::Void));
         }
 
-        if java_lang_object_equals_method(method) {
-            let value = self.runtime_object_equals(invocation, depth)?;
-            return Ok(Some(DexExecutionResult::Int(value)));
-        }
-
         Ok(None)
     }
 
@@ -277,20 +252,6 @@ impl dyn FrameworkVm + '_ {
             ))));
         }
 
-        if method.class_descriptor == "Ljava/util/ArrayList;"
-            && method.name == "<init>"
-            && proto_descriptor == "(Ljava/util/Collection;)V"
-        {
-            self.initialize_array_list_from_collection_iterating(invocation, depth + 1)?;
-            return Ok(Some(DexExecutionResult::Void));
-        }
-
-        if let Some(result) =
-            self.invoke_java_collection_equality_method(method, invocation, depth + 1)?
-        {
-            return Ok(Some(result));
-        }
-
         if method.class_descriptor == "Landroid/view/inputmethod/InputConnectionWrapper;"
             && !matches!(
                 (method.name.as_str(), proto_descriptor),
@@ -306,56 +267,6 @@ impl dyn FrameworkVm + '_ {
         }
 
         Ok(None)
-    }
-
-    pub(crate) fn dispatch_fallback_framework_method(
-        &self,
-        method: &DexMethodId,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<Option<DexExecutionResult>> {
-        // cite: libcore AbstractList.java#listIterator
-        if matches!(
-            method.class_descriptor.as_str(),
-            "Ljava/util/List;" | "Ljava/util/AbstractList;"
-        ) && method.name == "listIterator"
-            && method.proto.descriptor_is("(I)Ljava/util/ListIterator;")
-        {
-            if let Some(value) = self.dex_backed_list_iterator_at(invocation, depth + 1)? {
-                return Ok(Some(DexExecutionResult::Value(value)));
-            }
-        }
-
-        // cite: libcore AbstractList.java#iterator
-        if matches!(
-            method.class_descriptor.as_str(),
-            "Ljava/util/List;"
-                | "Ljava/util/AbstractList;"
-                | "Ljava/util/Collection;"
-                | "Ljava/util/AbstractCollection;"
-                | "Ljava/lang/Iterable;"
-        ) && method.name == "iterator"
-            && method.proto.descriptor_is("()Ljava/util/Iterator;")
-        {
-            if let Some(value) = self.dex_backed_list_iterator(invocation, depth + 1)? {
-                return Ok(Some(DexExecutionResult::Value(value)));
-            }
-        }
-
-        Ok(None)
-    }
-
-    fn tree_set_add_value_method(&self, method: &DexMethodId, invocation: &DexInvocation) -> bool {
-        if method.name != "add" || !method.proto.descriptor_is("(Ljava/lang/Object;)Z") {
-            return false;
-        }
-
-        invocation
-            .arguments
-            .first()
-            .and_then(value_class_descriptor)
-            .map(|descriptor| self.descriptor_matches_type(descriptor, "Ljava/util/TreeSet;"))
-            .unwrap_or(false)
     }
 
     // cite: frameworks-base AdapterView.java#AdapterDataSetObserver
@@ -1069,12 +980,6 @@ fn type_shorty(type_descriptor: &str) -> char {
     }
 }
 
-fn java_lang_object_equals_method(method: &DexMethodId) -> bool {
-    method.class_descriptor == "Ljava/lang/Object;"
-        && method.name == "equals"
-        && method.proto.descriptor_is("(Ljava/lang/Object;)Z")
-}
-
 fn activity_set_content_view_runtime_view_method(method: &DexMethodId) -> bool {
     matches!(
         method.class_descriptor.as_str(),
@@ -1125,28 +1030,4 @@ fn view_group_draw_child_method(method: &DexMethodId) -> bool {
         && method
             .proto
             .descriptor_is("(Landroid/graphics/Canvas;Landroid/view/View;J)Z")
-}
-
-fn arrays_sort_object_range_method(method: &DexMethodId) -> bool {
-    method.class_descriptor == "Ljava/util/Arrays;"
-        && method.name == "sort"
-        && method
-            .proto
-            .descriptor_is("([Ljava/lang/Object;IILjava/util/Comparator;)V")
-}
-
-fn arrays_sort_object_with_comparator_method(method: &DexMethodId) -> bool {
-    method.class_descriptor == "Ljava/util/Arrays;"
-        && method.name == "sort"
-        && method
-            .proto
-            .descriptor_is("([Ljava/lang/Object;Ljava/util/Comparator;)V")
-}
-
-fn collections_sort_list_with_comparator_method(method: &DexMethodId) -> bool {
-    method.class_descriptor == "Ljava/util/Collections;"
-        && method.name == "sort"
-        && method
-            .proto
-            .descriptor_is("(Ljava/util/List;Ljava/util/Comparator;)V")
 }

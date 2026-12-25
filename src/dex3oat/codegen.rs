@@ -19,7 +19,6 @@ use crate::jit::{
 pub enum NativeIntrinsic {
     NoopVoid,
     NullAssert(u8),
-    RequireNonNull,
     ConstZero,
     FloatToRawIntBits,
     FloatToIntBits,
@@ -91,16 +90,6 @@ pub fn native_intrinsic_consumes(
         }
         NativeIntrinsic::NullAssert(arg_idx) => {
             (*dex_kind == InvokeKind::Static && usize::from(arg_idx) < args.len()).then_some(1)
-        }
-        NativeIntrinsic::RequireNonNull => {
-            if *dex_kind != InvokeKind::Static || args.is_empty() || args.len() > 2 {
-                return None;
-            }
-            Some(if matches!(next, Some(WirOp::MoveResult { .. })) {
-                2
-            } else {
-                1
-            })
         }
         NativeIntrinsic::ConstZero => {
             (args.is_empty() && matches!(next, Some(WirOp::MoveResult { .. }))).then_some(2)
@@ -413,19 +402,6 @@ pub fn wir_to_object_ops_with_inlined_verified(
                         i += consumed;
                         continue;
                     }
-                    NativeIntrinsic::RequireNonNull => {
-                        ops.push(ObjectOp::CheckNonNull { reg: args[0], pc });
-                        if let Some(WirOp::MoveResult { dst, .. }) = next_op {
-                            if *dst != args[0] {
-                                ops.push(ObjectOp::Move {
-                                    dst: *dst,
-                                    src: args[0],
-                                });
-                            }
-                        }
-                        i += consumed;
-                        continue;
-                    }
                     other => {
                         if let Some(WirOp::MoveResult { dst, .. }) = next_op {
                             let emitted = match other {
@@ -714,9 +690,7 @@ pub fn wir_to_object_ops_with_inlined_verified(
                                     b: args[1],
                                     pc,
                                 },
-                                NativeIntrinsic::NoopVoid
-                                | NativeIntrinsic::NullAssert(_)
-                                | NativeIntrinsic::RequireNonNull => {
+                                NativeIntrinsic::NoopVoid | NativeIntrinsic::NullAssert(_) => {
                                     unreachable!()
                                 }
                             };

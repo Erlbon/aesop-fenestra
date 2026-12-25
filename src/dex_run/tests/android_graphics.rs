@@ -40,7 +40,7 @@ fn builtin_android_color_argb_packs_channels() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Int(230),
@@ -70,7 +70,7 @@ fn builtin_android_color_space_get_returns_named_color_space() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![named]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![named]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from(
                 "Landroid/graphics/ColorSpace;:reference:Landroid/graphics/ColorSpace$Named;.SRGB"
@@ -102,8 +102,7 @@ fn builtin_paint_style_values_returns_android_enum_order() {
         },
     };
 
-    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(&method, None)
-    else {
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, None) else {
         panic!("Paint.Style.values should return an array");
     };
     assert_eq!(
@@ -122,7 +121,7 @@ fn builtin_paint_style_values_returns_android_enum_order() {
         ])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ordinal,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Landroid/graphics/Paint$Style;.FILL_AND_STROKE")
@@ -154,8 +153,7 @@ fn builtin_paint_cap_values_returns_android_enum_order() {
         },
     };
 
-    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(&method, None)
-    else {
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, None) else {
         panic!("Paint.Cap.values should return an array");
     };
     assert_eq!(
@@ -172,13 +170,27 @@ fn builtin_paint_cap_values_returns_android_enum_order() {
         ])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ordinal,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Landroid/graphics/Paint$Cap;.SQUARE")
             )]))
         ),
         Some(DexExecutionResult::Int(2))
+    );
+}
+
+// cite: frameworks-base GradientDrawable.java#Orientation
+#[test]
+fn gradient_drawable_orientation_constants_keep_android_enum_order() {
+    let program = DexProgram::new(Vec::new());
+    let ordinal = test_method("Ljava/lang/Enum;", "ordinal", "I", &[]);
+    let bottom_top = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/graphics/drawable/GradientDrawable$Orientation;.BOTTOM_TOP",
+    ));
+    assert_eq!(
+        program.invoke_method(&ordinal, Some(&test_invocation(vec![bottom_top]))),
+        Some(DexExecutionResult::Int(4))
     );
 }
 
@@ -204,8 +216,7 @@ fn builtin_paint_join_values_returns_android_enum_order() {
         },
     };
 
-    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(&method, None)
-    else {
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, None) else {
         panic!("Paint.Join.values should return an array");
     };
     assert_eq!(
@@ -222,7 +233,7 @@ fn builtin_paint_join_values_returns_android_enum_order() {
         ])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &ordinal,
             Some(&test_invocation(vec![DexValue::Reference(
                 std::rc::Rc::from("Landroid/graphics/Paint$Join;.BEVEL")
@@ -327,32 +338,32 @@ fn builtin_paint_stroke_properties_default_and_track_setters() {
     let bevel_join = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Paint$Join;.BEVEL"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_stroke_width,
             Some(&test_invocation(vec![paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_stroke_miter,
             Some(&test_invocation(vec![paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(4.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_stroke_cap, Some(&test_invocation(vec![paint.clone()]))),
+        program.invoke_method(&get_stroke_cap, Some(&test_invocation(vec![paint.clone()]))),
         Some(DexExecutionResult::Value(default_cap.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_stroke_join,
             Some(&test_invocation(vec![paint.clone()]))
         ),
         Some(DexExecutionResult::Value(default_join.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![paint.clone(), DexValue::Int(3)]))
         ),
@@ -375,14 +386,14 @@ fn builtin_paint_stroke_properties_default_and_track_setters() {
         Some(default_join)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_stroke_width,
             Some(&test_invocation(vec![paint.clone(), DexValue::Float(2.5)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_stroke_width, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&get_stroke_width, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(DexValue::Float(2.5)))
     );
     let paint = DexValue::Object(DexObjectRef {
@@ -390,14 +401,14 @@ fn builtin_paint_stroke_properties_default_and_track_setters() {
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Paint;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_stroke_miter,
             Some(&test_invocation(vec![paint.clone(), DexValue::Float(8.0)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_stroke_miter, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&get_stroke_miter, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(DexValue::Float(8.0)))
     );
     let paint = DexValue::Object(DexObjectRef {
@@ -405,14 +416,14 @@ fn builtin_paint_stroke_properties_default_and_track_setters() {
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Paint;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_stroke_cap,
             Some(&test_invocation(vec![paint.clone(), round_cap.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_stroke_cap, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&get_stroke_cap, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(round_cap))
     );
     let paint = DexValue::Object(DexObjectRef {
@@ -420,14 +431,14 @@ fn builtin_paint_stroke_properties_default_and_track_setters() {
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Paint;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_stroke_join,
             Some(&test_invocation(vec![paint.clone(), bevel_join.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_stroke_join, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&get_stroke_join, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(bevel_join))
     );
 }
@@ -450,13 +461,13 @@ fn builtin_paint_get_text_locale_returns_stored_or_default_locale() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![paint.clone()]))),
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Ljava/util/Locale;:default")
-        )))
+        program.invoke_method(&method, Some(&test_invocation(vec![paint.clone()]))),
+        Some(DexExecutionResult::Value(
+            program.fw().default_locale(0).unwrap()
+        ))
     );
 
-    let locale = DexValue::Reference(std::rc::Rc::from("Ljava/util/Locale;:US"));
+    let locale = locale_value(&program, "en-US");
     assert!(program.write_stored_instance_field(
         &paint,
         &paint_text_locale_field(),
@@ -464,7 +475,7 @@ fn builtin_paint_get_text_locale_returns_stored_or_default_locale() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(locale))
     );
 }
@@ -534,7 +545,7 @@ fn builtin_android_bitmap_create_bitmap_allocates_bitmap_metadata() {
             .to_owned(),
     ));
 
-    let Some(DexExecutionResult::Value(bitmap)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(bitmap)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             display_metrics.clone(),
@@ -561,11 +572,11 @@ fn builtin_android_bitmap_create_bitmap_allocates_bitmap_metadata() {
         Some(DexValue::Int(32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_width, Some(&test_invocation(vec![bitmap.clone()]))),
+        program.invoke_method(&get_width, Some(&test_invocation(vec![bitmap.clone()]))),
         Some(DexExecutionResult::Int(24))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_height, Some(&test_invocation(vec![bitmap.clone()]))),
+        program.invoke_method(&get_height, Some(&test_invocation(vec![bitmap.clone()]))),
         Some(DexExecutionResult::Int(32))
     );
     assert_eq!(
@@ -594,11 +605,11 @@ fn builtin_android_bitmap_create_bitmap_allocates_bitmap_metadata() {
         Some(color_space)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_config, Some(&test_invocation(vec![bitmap.clone()]))),
+        program.invoke_method(&get_config, Some(&test_invocation(vec![bitmap.clone()]))),
         Some(DexExecutionResult::Value(config))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &prepare_to_draw,
             Some(&test_invocation(vec![bitmap.clone()]))
         ),
@@ -609,14 +620,14 @@ fn builtin_android_bitmap_create_bitmap_allocates_bitmap_metadata() {
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Bitmap;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_width,
             Some(&test_invocation(vec![unknown_bitmap.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_config, Some(&test_invocation(vec![unknown_bitmap]))),
+        program.invoke_method(&get_config, Some(&test_invocation(vec![unknown_bitmap]))),
         Some(DexExecutionResult::Value(DexValue::Reference(
             std::rc::Rc::from("Landroid/graphics/Bitmap$Config;.ARGB_8888")
         )))
@@ -668,7 +679,7 @@ fn builtin_canvas_bitmap_constructor_stores_bitmap_and_clip_bounds() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![canvas.clone(), bitmap.clone()]))
         ),
@@ -679,7 +690,7 @@ fn builtin_canvas_bitmap_constructor_stores_bitmap_and_clip_bounds() {
         Some(bitmap)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_clip_bounds,
             Some(&test_invocation(vec![canvas, clip_rect.clone()]))
         ),
@@ -732,7 +743,7 @@ fn builtin_canvas_draw_bitmap_at_records_full_bitmap_destination() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_bitmap_at,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -788,7 +799,7 @@ fn builtin_android_graphics_insets_of_stores_edges() {
             ],
         },
     };
-    let Some(DexExecutionResult::Value(insets)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(insets)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             DexValue::Int(1),
@@ -1098,11 +1109,11 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Region$Op;.INTERSECT"));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &translate,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1113,7 +1124,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &scale,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1132,7 +1143,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Float(3.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &scale,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1151,7 +1162,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Float(0.75))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &rotate,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1161,11 +1172,11 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&save, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&save, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&save, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&save, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
@@ -1173,7 +1184,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&restore, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&restore, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1181,7 +1192,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &save_layer,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1199,7 +1210,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(&enable_z, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&enable_z, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1207,7 +1218,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&disable_z, Some(&test_invocation(vec![canvas.clone()]))),
+        program.invoke_method(&disable_z, Some(&test_invocation(vec![canvas.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -1215,7 +1226,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_hardware_accelerated,
             Some(&test_invocation(vec![canvas.clone()]))
         ),
@@ -1223,7 +1234,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
     );
     // cite: frameworks-base Canvas.java#Canvas, getWidth, getHeight, getClipBounds
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_clip_bounds,
             Some(&test_invocation(vec![canvas.clone(), clip_rect.clone()]))
         ),
@@ -1238,14 +1249,14 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &concat,
             Some(&test_invocation(vec![canvas.clone(), matrix.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &clip_rect_with_op,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1259,7 +1270,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &clip_path,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1270,7 +1281,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_line,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1284,7 +1295,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_circle,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1297,7 +1308,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1311,7 +1322,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_round_rect,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1327,7 +1338,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_path,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1338,7 +1349,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_bitmap,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -1351,7 +1362,7 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_render_node,
             Some(&test_invocation(vec![canvas.clone(), render_node.clone()]))
         ),
@@ -2068,7 +2079,7 @@ fn view_snapshot_freezes_mutable_paint_at_draw_time() {
         DexValue::Reference(std::rc::Rc::from("Landroid/graphics/BlendMode;.CLEAR")),
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 canvas.clone(),
@@ -2316,7 +2327,7 @@ fn builtin_outline_no_arg_constructor_is_noop() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![outline]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![outline]))),
         Some(DexExecutionResult::Void)
     );
     let outline = DexValue::Object(DexObjectRef {
@@ -2324,7 +2335,7 @@ fn builtin_outline_no_arg_constructor_is_noop() {
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Outline;"),
     });
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_round_rect,
             Some(&test_invocation(vec![
                 outline.clone(),
@@ -2359,7 +2370,7 @@ fn builtin_outline_no_arg_constructor_is_noop() {
         Some(DexValue::Float(5.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_alpha,
             Some(&test_invocation(vec![
                 outline.clone(),
@@ -2485,7 +2496,7 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2495,14 +2506,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_clip_to_bounds,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_bounds,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2512,14 +2523,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_clip_to_bounds,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_position,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2532,43 +2543,43 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_left, Some(&test_invocation(vec![render_node.clone()]))),
+        program.invoke_method(&get_left, Some(&test_invocation(vec![render_node.clone()]))),
         Some(DexExecutionResult::Int(10))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_top, Some(&test_invocation(vec![render_node.clone()]))),
+        program.invoke_method(&get_top, Some(&test_invocation(vec![render_node.clone()]))),
         Some(DexExecutionResult::Int(20))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_right,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(110))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_bottom,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(70))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_width,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(100))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_height,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(50))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &offset_left_and_right,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2578,7 +2589,7 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &offset_top_and_bottom,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2588,14 +2599,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_left, Some(&test_invocation(vec![render_node.clone()]))),
+        program.invoke_method(&get_left, Some(&test_invocation(vec![render_node.clone()]))),
         Some(DexExecutionResult::Int(15))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_top, Some(&test_invocation(vec![render_node.clone()]))),
+        program.invoke_method(&get_top, Some(&test_invocation(vec![render_node.clone()]))),
         Some(DexExecutionResult::Int(10))
     );
-    let Some(DexExecutionResult::Value(first_unique_id)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(first_unique_id)) = program.invoke_method(
         &get_unique_id,
         Some(&test_invocation(vec![render_node.clone()])),
     ) else {
@@ -2603,14 +2614,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
     };
     assert_ne!(first_unique_id, DexValue::Long(0));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_unique_id,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Value(first_unique_id))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_translation_x,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2620,14 +2631,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_translation_x,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(3.5)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_rotation_z,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2637,14 +2648,14 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_rotation_z,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(45.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_ambient_shadow_color,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -2654,13 +2665,13 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_ambient_shadow_color,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(0xff12_3456u32 as i32))
     );
-    let Some(DexExecutionResult::Value(recording_canvas)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(recording_canvas)) = program.invoke_method(
         &begin_recording,
         Some(&test_invocation(vec![
             render_node.clone(),
@@ -2671,7 +2682,7 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         panic!("AOSP RenderNode.beginRecording(width,height) should return a RecordingCanvas");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_clip_bounds,
             Some(&test_invocation(vec![
                 recording_canvas.clone(),
@@ -2689,7 +2700,7 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexValue::Int(24))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 recording_canvas.clone(),
@@ -2703,21 +2714,21 @@ fn aosp_render_node_api29_layer_primitives_share_retained_display_list() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &end_recording,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_display_list,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_render_node,
             Some(&test_invocation(vec![
                 target_canvas.clone(),
@@ -2809,7 +2820,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Canvas;"),
     });
 
-    let Some(DexExecutionResult::Value(first_canvas)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(first_canvas)) = program.invoke_method(
         &begin_recording,
         Some(&test_invocation(vec![
             first.clone(),
@@ -2820,7 +2831,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         panic!("AndroidX GraphicsLayerV29.record should begin first layer recording");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 first_canvas,
@@ -2834,11 +2845,11 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&end_recording, Some(&test_invocation(vec![first.clone()]))),
+        program.invoke_method(&end_recording, Some(&test_invocation(vec![first.clone()]))),
         Some(DexExecutionResult::Void)
     );
 
-    let Some(DexExecutionResult::Value(second_canvas)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(second_canvas)) = program.invoke_method(
         &begin_recording,
         Some(&test_invocation(vec![
             second.clone(),
@@ -2849,7 +2860,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         panic!("AndroidX GraphicsLayerV29.record should begin second layer recording");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 second_canvas,
@@ -2863,7 +2874,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&end_recording, Some(&test_invocation(vec![second.clone()]))),
+        program.invoke_method(&end_recording, Some(&test_invocation(vec![second.clone()]))),
         Some(DexExecutionResult::Void)
     );
 
@@ -2891,14 +2902,14 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_render_node,
             Some(&test_invocation(vec![target_canvas.clone(), first.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_render_node,
             Some(&test_invocation(vec![
                 target_canvas.clone(),
@@ -2946,7 +2957,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_translation_x,
             Some(&test_invocation(vec![first.clone(), DexValue::Float(8.0)]))
         ),
@@ -2963,7 +2974,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         Some(&1)
     );
 
-    let Some(DexExecutionResult::Value(first_redraw_canvas)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(first_redraw_canvas)) = program.invoke_method(
         &begin_recording,
         Some(&test_invocation(vec![
             first.clone(),
@@ -2974,7 +2985,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         panic!("AndroidX GraphicsLayerOwnerLayer.updateDisplayList should rerecord dirty layer");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw_rect,
             Some(&test_invocation(vec![
                 first_redraw_canvas,
@@ -2988,7 +2999,7 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&end_recording, Some(&test_invocation(vec![first.clone()]))),
+        program.invoke_method(&end_recording, Some(&test_invocation(vec![first.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3044,14 +3055,14 @@ fn androidx_graphics_layer_update_display_list_records_only_dirty_render_node() 
         }])
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &discard_display_list,
             Some(&test_invocation(vec![second.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&has_display_list, Some(&test_invocation(vec![second]))),
+        program.invoke_method(&has_display_list, Some(&test_invocation(vec![second]))),
         Some(DexExecutionResult::Int(0))
     );
     assert!(!program
@@ -3260,7 +3271,7 @@ fn builtin_render_node_constructor_stores_name() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3274,13 +3285,13 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::String(std::rc::Rc::from("Compose")))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_display_list,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
-    let Some(DexExecutionResult::Value(recording_canvas)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(recording_canvas)) = program.invoke_method(
         &begin_recording,
         Some(&test_invocation(vec![render_node.clone()])),
     ) else {
@@ -3300,7 +3311,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(recording_canvas.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_hardware_accelerated,
             Some(&test_invocation(vec![recording_canvas.clone()]))
         ),
@@ -3321,7 +3332,7 @@ fn builtin_render_node_constructor_stores_name() {
         .canvas_draw_ops
         .insert(map_identity_key(&recording_canvas), recorded_ops.clone());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &end_recording,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
@@ -3339,14 +3350,14 @@ fn builtin_render_node_constructor_stores_name() {
         Some(recorded_ops)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_display_list,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &discard_display_list,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
@@ -3360,14 +3371,14 @@ fn builtin_render_node_constructor_stores_name() {
         .render_node_draw_ops
         .contains_key(&map_identity_key(&render_node)));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &has_display_list,
             Some(&test_invocation(vec![render_node.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_matrix,
             Some(&test_invocation(vec![render_node.clone(), matrix.clone()]))
         ),
@@ -3388,7 +3399,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Null)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_bounds,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3398,7 +3409,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_bounds,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3412,7 +3423,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_bounds,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3422,7 +3433,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_use_compositing_layer,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3433,7 +3444,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_use_compositing_layer,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3454,7 +3465,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(paint)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_outline,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3468,7 +3479,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_clip_to_outline,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3478,7 +3489,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_elevation,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3492,7 +3503,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(4.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_elevation,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3502,7 +3513,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_alpha,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3512,7 +3523,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_alpha,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3526,7 +3537,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(0.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_alpha,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3536,7 +3547,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_scale_x,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3546,7 +3557,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_scale_x,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3560,7 +3571,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(0.8))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_scale_y,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3570,7 +3581,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_scale_y,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3584,7 +3595,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(0.8))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_position,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3602,7 +3613,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Int(3))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_position,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3615,7 +3626,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_pivot_x,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3629,7 +3640,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(5.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_pivot_x,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3639,7 +3650,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_pivot_y,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3653,7 +3664,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Float(6.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_pivot_y,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3663,7 +3674,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_has_overlapping_rendering,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3673,7 +3684,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_has_overlapping_rendering,
             Some(&test_invocation(vec![
                 render_node.clone(),
@@ -3690,7 +3701,7 @@ fn builtin_render_node_constructor_stores_name() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_outline,
             Some(&test_invocation(vec![render_node.clone(), outline.clone()]))
         ),
@@ -3854,15 +3865,15 @@ fn builtin_path_no_arg_constructor_is_noop() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_fill_type, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&get_fill_type, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Value(default_fill_type))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_fill_type,
             Some(&test_invocation(vec![path.clone(), fill_type.clone()]))
         ),
@@ -3873,11 +3884,11 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(fill_type.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_fill_type, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&get_fill_type, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Value(fill_type))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &move_to,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3888,7 +3899,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &line_to,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3899,7 +3910,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &r_line_to,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3910,7 +3921,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &quad_to,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3923,7 +3934,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_rect,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3934,7 +3945,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &add_round_rect,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -3946,7 +3957,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&close, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&close, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -3986,7 +3997,7 @@ fn builtin_path_no_arg_constructor_is_noop() {
         ])
     );
     assert_eq!(
-        program.invoke_builtin_method(&rewind, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&rewind, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert!(!program
@@ -4047,7 +4058,7 @@ fn builtin_path_op_clones_source_ops_into_receiver() {
     }
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 receiver.clone(),
@@ -4104,7 +4115,7 @@ fn builtin_blend_mode_color_filter_constructor_stores_color_and_mode() {
     let mode = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/BlendMode;.SRC_IN"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 filter.clone(),
@@ -4176,7 +4187,7 @@ fn builtin_matrix_no_arg_constructor_stores_identity_state() {
         .expect("float array should allocate");
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![matrix.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![matrix.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4190,7 +4201,7 @@ fn builtin_matrix_no_arg_constructor_stores_identity_state() {
         Some(&AndroidMatrixState::identity())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &translate,
             Some(&test_invocation(vec![
                 matrix.clone(),
@@ -4214,7 +4225,7 @@ fn builtin_matrix_no_arg_constructor_stores_identity_state() {
         Some(&translated)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &post_translate,
             Some(&test_invocation(vec![
                 matrix.clone(),
@@ -4237,7 +4248,7 @@ fn builtin_matrix_no_arg_constructor_stores_identity_state() {
         Some(&translated)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_values,
             Some(&test_invocation(vec![matrix.clone(), values.clone()]))
         ),
@@ -4253,7 +4264,7 @@ fn builtin_matrix_no_arg_constructor_stores_identity_state() {
         Some(translated.values.map(DexValue::Float).to_vec())
     );
     assert_eq!(
-        program.invoke_builtin_method(&reset, Some(&test_invocation(vec![matrix.clone()]))),
+        program.invoke_method(&reset, Some(&test_invocation(vec![matrix.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4319,7 +4330,7 @@ fn builtin_view_transform_matrix_translates_by_view_global_offset() {
         .insert(map_identity_key(&child), parent);
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &transform_global,
             Some(&test_invocation(vec![child.clone(), matrix.clone()]))
         ),
@@ -4339,7 +4350,7 @@ fn builtin_view_transform_matrix_translates_by_view_global_offset() {
         Some(&translated)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &transform_local,
             Some(&test_invocation(vec![child, matrix.clone()]))
         ),
@@ -4389,7 +4400,7 @@ fn builtin_rectf_no_arg_constructor_stores_zero_edges() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Void)
     );
     for name in ["left", "top", "right", "bottom"] {
@@ -4399,7 +4410,7 @@ fn builtin_rectf_no_arg_constructor_stores_zero_edges() {
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set,
             Some(&test_invocation(vec![
                 rect.clone(),
@@ -4586,7 +4597,7 @@ fn builtin_rect_set_stores_edges() {
     ]);
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&constructor, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4594,7 +4605,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&edge_constructor, Some(&invocation)),
+        program.invoke_method(&edge_constructor, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4606,7 +4617,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set, Some(&invocation)),
+        program.invoke_method(&set, Some(&invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4626,19 +4637,19 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(&width, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&width, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&height, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&height, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&edge_constructor, Some(&source_invocation)),
+        program.invoke_method(&edge_constructor, Some(&source_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_rect,
             Some(&test_invocation(vec![rect.clone(), source_rect.clone()]))
         ),
@@ -4653,7 +4664,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(40))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_empty, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&set_empty, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4665,7 +4676,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text_bounds, Some(&text_bounds_invocation)),
+        program.invoke_method(&get_text_bounds, Some(&text_bounds_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4677,7 +4688,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&width, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&width, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert!(program.write_stored_instance_field(
@@ -4686,7 +4697,7 @@ fn builtin_rect_set_stores_edges() {
         DexValue::Float(20.0),
     ));
     assert_eq!(
-        program.invoke_builtin_method(&get_text_bounds, Some(&sized_text_bounds_invocation)),
+        program.invoke_method(&get_text_bounds, Some(&sized_text_bounds_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -4694,7 +4705,7 @@ fn builtin_rect_set_stores_edges() {
         Some(DexValue::Int(-20))
     );
     assert_eq!(
-        program.invoke_builtin_method(&width, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&width, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(40))
     );
     assert!(program.write_stored_instance_field(
@@ -4703,22 +4714,22 @@ fn builtin_rect_set_stores_edges() {
         DexValue::Float(0.0),
     ));
     assert_eq!(
-        program.invoke_builtin_method(&get_text_bounds, Some(&nonempty_text_bounds_invocation)),
+        program.invoke_method(&get_text_bounds, Some(&nonempty_text_bounds_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&width, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&width, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_char_sequence_bounds,
             Some(&char_sequence_bounds_invocation)
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&width, Some(&test_invocation(vec![rect.clone()]))),
+        program.invoke_method(&width, Some(&test_invocation(vec![rect.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -4789,7 +4800,7 @@ fn builtin_drawable_set_bounds_copies_rect_edges() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_rect,
             Some(&test_invocation(vec![
                 rect.clone(),
@@ -4802,7 +4813,7 @@ fn builtin_drawable_set_bounds_copies_rect_edges() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_bounds,
             Some(&test_invocation(vec![drawable.clone(), rect]))
         ),
@@ -4815,7 +4826,7 @@ fn builtin_drawable_set_bounds_copies_rect_edges() {
         );
     }
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_hotspot,
             Some(&test_invocation(vec![
                 drawable.clone(),
@@ -4834,7 +4845,7 @@ fn builtin_drawable_set_bounds_copies_rect_edges() {
         Some(DexValue::Float(9.5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_state,
             Some(&test_invocation(vec![drawable.clone(), state.clone()]))
         ),
@@ -4844,7 +4855,7 @@ fn builtin_drawable_set_bounds_copies_rect_edges() {
         .read_stored_instance_field(&drawable, &drawable_state_field())
         .expect("drawable state should be stored");
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_state,
             Some(&test_invocation(vec![drawable.clone(), state.clone()]))
         ),
@@ -4878,12 +4889,12 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
     let is_empty = build("isEmpty", Vec::new(), "Z");
 
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
 
     let move_to = build("moveTo", vec!["F".to_owned(), "F".to_owned()], "V");
-    program.invoke_builtin_method(
+    program.invoke_method(
         &move_to,
         Some(&test_invocation(vec![
             path.clone(),
@@ -4892,7 +4903,7 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
         ])),
     );
     let cubic_to = build("cubicTo", vec!["F".to_owned(); 6], "V");
-    program.invoke_builtin_method(
+    program.invoke_method(
         &cubic_to,
         Some(&test_invocation(vec![
             path.clone(),
@@ -4906,7 +4917,7 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
     );
 
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![path.clone()]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![path.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
 
@@ -4916,7 +4927,7 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
         "V",
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &compute_bounds,
             Some(&test_invocation(vec![
                 path.clone(),
@@ -4950,9 +4961,9 @@ fn path_is_empty_and_compute_bounds_track_recorded_ops() {
     );
 
     let reset = build("reset", Vec::new(), "V");
-    program.invoke_builtin_method(&reset, Some(&test_invocation(vec![path.clone()])));
+    program.invoke_method(&reset, Some(&test_invocation(vec![path.clone()])));
     assert_eq!(
-        program.invoke_builtin_method(&is_empty, Some(&test_invocation(vec![path]))),
+        program.invoke_method(&is_empty, Some(&test_invocation(vec![path]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -5012,20 +5023,20 @@ fn frameworks_color_state_list_matches_states_and_returns_default_color() {
     );
     let csl = program.allocate_object("Landroid/content/res/ColorStateList;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![csl.clone(), specs, colors]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_stateful, Some(&test_invocation(vec![csl.clone()]))),
+        program.invoke_method(&is_stateful, Some(&test_invocation(vec![csl.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     let enabled_state =
         program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(16842910)]);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_for_state,
             Some(&test_invocation(vec![
                 csl.clone(),
@@ -5037,7 +5048,7 @@ fn frameworks_color_state_list_matches_states_and_returns_default_color() {
     );
     let disabled_state = program.allocate_filled_array("[I".to_owned(), Vec::new());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_for_state,
             Some(&test_invocation(vec![
                 csl,
@@ -5089,7 +5100,7 @@ fn frameworks_porter_duff_color_filter_stores_color_and_mode_and_rejects_null_mo
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 filter.clone(),
@@ -5100,14 +5111,14 @@ fn frameworks_porter_duff_color_filter_stores_color_and_mode_and_rejects_null_mo
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&test_invocation(vec![filter.clone()]))),
+        program.invoke_method(&get_color, Some(&test_invocation(vec![filter.clone()]))),
         Some(DexExecutionResult::Int(0xff1a_73e8u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_mode, Some(&test_invocation(vec![filter.clone()]))),
+        program.invoke_method(&get_mode, Some(&test_invocation(vec![filter.clone()]))),
         Some(DexExecutionResult::Value(mode))
     );
-    let null_res = program.invoke_builtin_method(
+    let null_res = program.invoke_method(
         &init,
         Some(&test_invocation(vec![
             filter.clone(),
@@ -5117,7 +5128,7 @@ fn frameworks_porter_duff_color_filter_stores_color_and_mode_and_rejects_null_mo
     );
     assert_eq!(null_res, Some(DexExecutionResult::Void));
     assert_eq!(
-        program.invoke_builtin_method(&get_mode, Some(&test_invocation(vec![filter]))),
+        program.invoke_method(&get_mode, Some(&test_invocation(vec![filter]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
 }
@@ -5143,7 +5154,7 @@ fn aosp_porter_duff_multiply_and_color_state_list_default_color_and_inset_drawab
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
 
     let f1 = program.allocate_object("Landroid/graphics/PorterDuffColorFilter;".to_owned());
@@ -5403,7 +5414,7 @@ fn builtin_color_to_hsv_follows_skia_rgb_to_hsv() {
     ] {
         let hsv = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(9.0); 3]);
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &color_to_hsv,
                 Some(&test_invocation(vec![DexValue::Int(color), hsv.clone()]))
             ),
@@ -5420,7 +5431,7 @@ fn builtin_color_to_hsv_rejects_short_and_null_arrays() {
     let color_to_hsv = graphics_method("Landroid/graphics/Color;", "colorToHSV", "V", &["I", "[F"]);
     let short = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(0.0); 2]);
 
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &color_to_hsv,
         Some(&test_invocation(vec![DexValue::Int(-1), short])),
     ) else {
@@ -5443,7 +5454,7 @@ fn builtin_color_to_hsv_rejects_short_and_null_arrays() {
             "3 components required for hsv"
         )))
     );
-    let Some(DexExecutionResult::Throw(exception)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Throw(exception)) = program.invoke_method(
         &color_to_hsv,
         Some(&test_invocation(vec![DexValue::Int(-1), DexValue::Null])),
     ) else {
@@ -5499,7 +5510,7 @@ fn builtin_drawable_get_padding_base_class_zeroes_rect_and_returns_false() {
             drawable_get_padding_method("Landroid/graphics/drawable/Drawable;")
         };
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &method,
                 Some(&test_invocation(vec![drawable, rect.clone()]))
             ),
@@ -5522,7 +5533,7 @@ fn builtin_drawable_get_padding_leaves_unresolved_and_layered_drawables_missing(
         "Landroid/graphics/drawable/Drawable;:resource:2131230888",
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &drawable_get_padding_method("Landroid/graphics/drawable/Drawable;"),
             Some(&test_invocation(vec![unresolved, rect.clone()]))
         ),
@@ -5534,7 +5545,7 @@ fn builtin_drawable_get_padding_leaves_unresolved_and_layered_drawables_missing(
     ] {
         let drawable = program.allocate_object(class_descriptor.to_owned());
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &drawable_get_padding_method(class_descriptor),
                 Some(&test_invocation(vec![drawable, rect.clone()]))
             ),
@@ -5555,7 +5566,7 @@ fn builtin_inset_drawable_get_padding_adds_insets_to_wrapped_padding() {
     let inner = program.allocate_object("Landroid/graphics/drawable/ColorDrawable;".to_owned());
     let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &graphics_method(
                 "Landroid/graphics/drawable/InsetDrawable;",
                 "<init>",
@@ -5575,7 +5586,7 @@ fn builtin_inset_drawable_get_padding_adds_insets_to_wrapped_padding() {
     );
     let rect = rect_with_marker(&program);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
             Some(&test_invocation(vec![inset, rect.clone()]))
         ),
@@ -5588,7 +5599,7 @@ fn builtin_inset_drawable_get_padding_adds_insets_to_wrapped_padding() {
 
     let zero_inset =
         program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &graphics_method(
             "Landroid/graphics/drawable/InsetDrawable;",
             "<init>",
@@ -5603,7 +5614,7 @@ fn builtin_inset_drawable_get_padding_adds_insets_to_wrapped_padding() {
     );
     let rect = rect_with_marker(&program);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
             Some(&test_invocation(vec![zero_inset, rect.clone()]))
         ),
@@ -5621,7 +5632,7 @@ fn builtin_inset_drawable_get_padding_with_fractions_is_missing() {
     let program = DexProgram::new(Vec::new());
     let inner = program.allocate_object("Landroid/graphics/drawable/ColorDrawable;".to_owned());
     let inset = program.allocate_object("Landroid/graphics/drawable/InsetDrawable;".to_owned());
-    program.invoke_builtin_method(
+    program.invoke_method(
         &graphics_method(
             "Landroid/graphics/drawable/InsetDrawable;",
             "<init>",
@@ -5636,7 +5647,7 @@ fn builtin_inset_drawable_get_padding_with_fractions_is_missing() {
     );
     let rect = rect_with_marker(&program);
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &drawable_get_padding_method("Landroid/graphics/drawable/InsetDrawable;"),
             Some(&test_invocation(vec![inset, rect]))
         ),
@@ -5673,7 +5684,7 @@ fn builtin_bitmap_drawable_get_padding_is_missing_for_nine_patch_chunks() {
             .insert(map_identity_key(&bitmap), encoded);
         let rect = rect_with_marker(&program);
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &drawable_get_padding_method("Landroid/graphics/drawable/BitmapDrawable;"),
                 Some(&test_invocation(vec![drawable, rect]))
             ),
@@ -5701,7 +5712,7 @@ fn builtin_canvas_clip_rect_without_op_records_an_intersect_clip() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &clip_rect,
             Some(&test_invocation(vec![
                 canvas.clone(),

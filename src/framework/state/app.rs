@@ -1,5 +1,5 @@
 use crate::framework::reachability::{holds, Holds, Pass};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use crate::dex_interpreter::DexValue;
 use crate::framework::model::{DexAdapterRows, DexHostAction, DexPreferenceKind};
@@ -47,9 +47,6 @@ pub(crate) struct AppState {
     pub(crate) notifications: HashMap<(Option<String>, i32), DexValue>,
     pub(crate) pending_intents: HashMap<PendingIntentKey, PendingIntentRecord>,
     pub(crate) remote_views_actions: HashMap<String, Vec<RemoteViewAction>>,
-    pub(crate) executor_workers: HashMap<String, Vec<DexValue>>,
-    pub(crate) busy_executor_workers: HashSet<String>,
-    pub(crate) shutdown_executors: HashSet<String>,
     pub(crate) remote_callback_lists: HashMap<String, RemoteCallbackListEntry>,
     pub(crate) component_enabled_settings: HashMap<String, i32>,
 }
@@ -158,9 +155,6 @@ impl AppState {
             notifications: HashMap::new(),
             pending_intents: HashMap::new(),
             remote_views_actions: HashMap::new(),
-            executor_workers: HashMap::new(),
-            busy_executor_workers: HashSet::new(),
-            shutdown_executors: HashSet::new(),
             remote_callback_lists: HashMap::new(),
             component_enabled_settings: HashMap::new(),
         }
@@ -583,9 +577,6 @@ impl AppState {
             notifications,
             pending_intents,
             remote_views_actions,
-            executor_workers,
-            busy_executor_workers,
-            shutdown_executors,
             remote_callback_lists,
             component_enabled_settings: _,
         } = self;
@@ -613,9 +604,6 @@ impl AppState {
             pass.roots(record);
         }
         pass.owned(remote_views_actions);
-        pass.owned(executor_workers);
-        pass.owned_keys(busy_executor_workers);
-        pass.owned_keys(shutdown_executors);
         pass.owned(remote_callback_lists);
     }
 }

@@ -4,7 +4,6 @@ use super::helpers::*;
 use crate::vm_abi::object_slot;
 
 const OBJECT: &str = "Ljava/lang/Object;";
-const ARRAY_LIST: &str = "Ljava/util/ArrayList;";
 const ITERATOR: &str = "Ljava/util/Iterator;";
 const THREAD: &str = "Ljava/lang/Thread;";
 const LOCK_SUPPORT: &str = "Ljava/util/concurrent/locks/LockSupport;";
@@ -55,20 +54,6 @@ fn is_alive(program: &DexProgram, value: &DexValue) -> bool {
     program.runtime.heap.borrow().is_current(number(value))
 }
 
-fn list_of(program: &DexProgram, element: DexValue) -> DexValue {
-    let list = program.allocate_object_descriptor(ARRAY_LIST);
-    invoke(program, ARRAY_LIST, "<init>", "V", &[], vec![list.clone()]);
-    invoke(
-        program,
-        ARRAY_LIST,
-        "add",
-        "Z",
-        &[OBJECT],
-        vec![list.clone(), element],
-    );
-    list
-}
-
 // cite: art heap.cc#CollectGarbageInternal
 // cite: art mark_sweep.cc#Sweep
 #[test]
@@ -77,7 +62,7 @@ fn unreachable_objects_leave_with_their_entries_and_their_slots_are_used_again()
     let element = program
         .allocate_array("[I".to_owned(), 1000)
         .expect("array");
-    let list = list_of(&program, element.clone());
+    let list = list_of(&program, vec![element.clone()]);
 
     program.collect_garbage();
 
@@ -92,8 +77,6 @@ fn unreachable_objects_leave_with_their_entries_and_their_slots_are_used_again()
             .allocated_bytes(),
         0
     );
-    let collections = program.runtime.framework.collections.borrow();
-    assert!(!collections.list_entries.contains_id(number(&list)));
 
     let reusing = program.allocate_object_descriptor(OBJECT);
     assert_eq!(object_slot(number(&reusing)), object_slot(number(&element)));
@@ -131,39 +114,24 @@ fn an_array_that_changed_its_storage_does_not_upset_the_count_of_used_bytes() {
 // cite: art class_linker.cc#VisitClassRoots
 // cite: libcore ArrayList.java#Itr
 #[test]
-fn objects_held_by_a_static_field_a_side_table_or_a_name_survive() {
+fn objects_reached_from_a_static_field_survive_until_it_lets_go() {
     let program = DexProgram::new(Vec::new());
     let element = program.allocate_object_descriptor(OBJECT);
-    let list = list_of(&program, element.clone());
-    let DexExecutionResult::Value(iterator) = invoke(
-        &program,
-        ARRAY_LIST,
-        "iterator",
-        ITERATOR,
-        &[],
-        vec![list.clone()],
-    ) else {
-        panic!("ArrayList.iterator returned no iterator");
-    };
-    assert!(matches!(iterator, DexValue::Reference(_)));
+    let list = list_of(&program, vec![element.clone()]);
+    let iterator = call(&program, &list, "iterator", &[], ITERATOR, &[]);
     hold_in_static_field(&program, iterator.clone());
 
     program.collect_garbage();
 
     assert!(is_alive(&program, &list));
     assert!(is_alive(&program, &element));
-    assert_eq!(
-        invoke(&program, ITERATOR, "next", OBJECT, &[], vec![iterator]),
-        DexExecutionResult::Value(element.clone())
-    );
+    assert_eq!(call(&program, &iterator, "next", &[], OBJECT, &[]), element);
 
     hold_in_static_field(&program, DexValue::Null);
     program.collect_garbage();
 
     assert!(!is_alive(&program, &list));
     assert!(!is_alive(&program, &element));
-    let collections = program.runtime.framework.collections.borrow();
-    assert!(collections.iterator_entries.is_empty());
 }
 
 // cite: art thread.cc#VisitRoots
@@ -260,17 +228,14 @@ fn a_weak_reference_to_a_dead_object_returns_null_and_a_soft_one_keeps_it() {
     let cached = program.allocate_object_descriptor(OBJECT);
     let weak_reference = referring(weak, &referent);
     let soft_reference = referring(soft, &cached);
-    let holders = list_of(&program, weak_reference.clone());
-    for element in [&soft_reference, &referent] {
-        invoke(
-            &program,
-            ARRAY_LIST,
-            "add",
-            "Z",
-            &[OBJECT],
-            vec![holders.clone(), element.clone()],
-        );
-    }
+    let holders = list_of(
+        &program,
+        vec![
+            weak_reference.clone(),
+            soft_reference.clone(),
+            referent.clone(),
+        ],
+    );
     hold_in_static_field(&program, holders.clone());
 
     program.collect_garbage();
@@ -279,13 +244,13 @@ fn a_weak_reference_to_a_dead_object_returns_null_and_a_soft_one_keeps_it() {
         DexExecutionResult::Value(referent.clone())
     );
 
-    invoke(
+    call(
         &program,
-        ARRAY_LIST,
+        &holders,
         "remove",
-        "Z",
         &[OBJECT],
-        vec![holders, referent.clone()],
+        "Z",
+        &[referent.clone()],
     );
     program.collect_garbage();
     assert!(!is_alive(&program, &referent));

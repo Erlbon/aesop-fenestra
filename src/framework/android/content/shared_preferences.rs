@@ -1,6 +1,7 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::content::storage_impl::stored_string_set;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -157,22 +158,17 @@ fn prefs_get_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .iter()
         .filter_map(|((store, k), v)| (store == &pref_key).then(|| (k.clone(), v.clone())))
         .collect();
-    let pairs: Vec<(String, DexValue)> = pairs
-        .into_iter()
-        .map(|(key, value)| match stored_string_set(&value) {
-            Some(elements) => (key, call.vm().new_string_set(elements)),
-            None => (key, value),
-        })
-        .collect();
-    let map = call.alloc_object("Ljava/util/HashMap;");
-    let map_key = call.value_identity_key(&map);
-    let mut entries = crate::framework::state::OrderedEntries::default();
-    for (k, v) in pairs {
-        let key_val = DexValue::String(std::rc::Rc::from(k.as_str()));
-        let entry_key = call.value_identity_key(&key_val);
-        entries.insert(entry_key, (key_val, v));
+    let mut entries = Vec::with_capacity(pairs.len());
+    for (key, value) in pairs {
+        let value = match stored_string_set(&value) {
+            Some(elements) => call.vm().new_string_set(elements, call.depth())?,
+            None => value,
+        };
+        entries.push((DexValue::String(std::rc::Rc::from(key.as_str())), value));
     }
-    call.collections_mut().map_entries.insert(map_key, entries);
+    let map = call
+        .vm()
+        .new_java_map("Ljava/util/HashMap;", entries, call.depth())?;
     Ok(Some(DexExecutionResult::Value(map)))
 }
 
@@ -212,7 +208,7 @@ fn prefs_get_string_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     };
     Ok(call
         .vm()
-        .shared_preferences_get_string_set(invocation)
+        .shared_preferences_get_string_set(invocation, call.depth())?
         .map(DexExecutionResult::Value))
 }
 
@@ -220,10 +216,10 @@ fn editor_put_string_set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(call
+    let value = export!(call
         .vm()
-        .shared_preferences_editor_put_string_set(invocation)?
-        .map(DexExecutionResult::Value))
+        .shared_preferences_editor_put_string_set(invocation, call.depth()));
+    Ok(value.map(DexExecutionResult::Value))
 }
 
 fn prefs_get_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

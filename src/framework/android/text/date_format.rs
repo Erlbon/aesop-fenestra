@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
-use crate::error::Result;
+use crate::error::{FenestraError, Result};
+use crate::framework::java::util::time_zone::local_millis;
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 // cite: frameworks-base DateFormat.java#DateFormat, is24HourFormat, getBestDateTimePattern, format
@@ -85,10 +87,18 @@ fn format_millis(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
     let Some(pattern) = call.char_sequence_text(format_arg) else {
         return Ok(None);
     };
-    let formatted = format_epoch_millis(&pattern, millis);
-    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        formatted,
-    )))))
+    formatted(call, &pattern, millis)
+}
+
+fn formatted(
+    call: &FrameworkCall<'_>,
+    pattern: &str,
+    millis: i64,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(local_millis(call, millis).map(|millis| {
+        let text = format_epoch_millis(pattern, millis);
+        DexExecutionResult::Value(DexValue::String(Rc::from(text)))
+    }))
 }
 
 // cite: frameworks-base DateFormat.java#format
@@ -104,20 +114,24 @@ fn format_date(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     let Some(pattern) = call.char_sequence_text(format_arg) else {
         return Ok(None);
     };
-    let millis = call
-        .read_field(
-            date_arg,
-            &crate::framework::java::text::date_format::date_millis_field(),
-        )
-        .and_then(|v| match v {
-            DexValue::Long(ms) => Some(ms),
-            _ => None,
-        })
-        .unwrap_or(0);
-    let formatted = format_epoch_millis(&pattern, millis);
-    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        formatted,
-    )))))
+    let millis = match read_date_millis(call, date_arg)? {
+        Ok(millis) => millis,
+        Err(thrown) => return Ok(Some(thrown)),
+    };
+    formatted(call, &pattern, millis)
+}
+
+// cite: libcore Date.java#getTime
+fn read_date_millis(call: &FrameworkCall<'_>, date: &DexValue) -> Result<GuestFlow<i64>> {
+    let millis = guest!(call
+        .vm()
+        .try_java_method(date, "getTime", &[], "J", &[], call.depth()));
+    match millis {
+        DexValue::Long(millis) => Ok(Ok(millis)),
+        other => Err(FenestraError::new(format!(
+            "Date.getTime returned {other:?}, not a long"
+        ))),
+    }
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {

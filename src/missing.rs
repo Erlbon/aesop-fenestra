@@ -28,7 +28,7 @@ fn registry() -> &'static Mutex<BTreeMap<String, MissingPrimitiveEntry>> {
 }
 
 pub(crate) fn strict_enabled() -> bool {
-    env::var("AESOP_FENESTRA_STRICT").is_ok_and(|value| value == "1")
+    cfg!(test) || env::var("AESOP_FENESTRA_STRICT").is_ok_and(|value| value == "1")
 }
 
 pub(crate) fn primitive_from_message(message: &str) -> Option<&str> {

@@ -16,9 +16,25 @@ and in the browser. This version is developed and tested on Windows 11 x64.
 Please report problems with it here, not to the original project.
 
 **Early development.** Some apps run, others start and then fail in places.
-Expect missing Android functions.
+Many Android functions are still missing.
+
+## Download
+
+Get `aesopfenestra-<version>-win64.zip` from the
+[latest release](https://github.com/Erlbon/aesop-fenestra/releases/latest), and
+unpack it into a folder of its own. You need Windows 11 x64 and nothing else.
+
+The programs are not signed, so Windows can ask before it runs them. The release
+page tells which apps have been tried, and what does not work yet.
 
 ## Use it
+
+Only install APK files from a source you trust. The signature inside an APK file
+is read, not verified.
+
+> [!WARNING]
+> `uninstall` also deletes the app's data. It does not ask first, and you can't
+> undo it. To keep the data, use `uninstall --keep-data`.
 
 ```powershell
 aesopfenestra install C:\path\to\app.apk
@@ -30,19 +46,25 @@ aesopfenestra uninstall org.example.app
 `aesopfenestraw.exe` is the same program without a console window, for
 shortcuts.
 
-App data lives in `%USERPROFILE%\.aesopfenestra\default`. Set
-`AESOP_FENESTRA_PREFIX` to use another folder. See [usage](docs/usage.md) for all
-commands, window sizes and settings.
+Your apps and their data are in `%USERPROFILE%\.aesopfenestra\default`.
 
-The signature inside an APK is read, not verified. Only install APKs from a
-source you trust.
+- [Use Aesop Fenestra](docs/usage.md): all the commands, F-Droid, window sizes,
+  keys and settings.
+- [Commands for other programs](docs/commands-for-programs.md): for a program
+  that starts Aesop Fenestra, as [Roda](https://github.com/Erlbon/Roda) does.
 
 ## Build it
 
 See [the Windows build guide](docs/windows-port.md) and
-[the architecture](docs/architecture.md). Read the
+[the architecture](docs/architecture.md). There is also a
+[browser build](docs/web-build.md). Read the
 [contributing guide](CONTRIBUTING.md) and the
 [agent instructions](AGENTS.md) before changing how apps run.
+
+## Questions and problems
+
+[Open an issue](https://github.com/Erlbon/aesop-fenestra/issues). Name the app
+and its version, and what you did.
 
 ## Licence
 

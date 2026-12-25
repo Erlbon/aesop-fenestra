@@ -183,6 +183,7 @@ pub(crate) trait FrameworkVm {
         token: &DexValue,
     );
     fn unpark_thread(&self, thread: &DexValue) -> Option<bool>;
+    fn thread_park_is_timed(&self, thread: &DexValue) -> Option<bool>;
     fn wake_io_waiter(&self, thread: &DexValue) -> bool;
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>);
     fn set_handler_looper(&self, handler_key: String, looper: DexValue);
@@ -228,12 +229,6 @@ pub(crate) trait FrameworkVm {
         invocation: DexInvocation,
         stream_key: String,
         buffer: DexValue,
-    );
-    fn append_parked_digest_update(
-        &self,
-        execution: &mut DexParkedExecution,
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
     );
     fn invoke_virtual_to_string(
         &self,
@@ -299,6 +294,11 @@ pub(crate) trait FrameworkVm {
         execution: DexParkedExecution,
         depth: usize,
     ) -> Result<()>;
+    fn complete_parked_call(
+        &self,
+        execution: DexParkedExecution,
+        depth: usize,
+    ) -> Result<DexExecutionResult>;
     fn append_parked_invoke_exact_void(
         &self,
         execution: &mut DexParkedExecution,
@@ -319,18 +319,7 @@ pub(crate) trait FrameworkVm {
     fn enum_compare_to(&self, arguments: &[DexValue]) -> Option<i32>;
     fn enum_ordinal(&self, invocation: &DexInvocation) -> Option<i32>;
     fn enum_name(&self, invocation: &DexInvocation) -> Option<String>;
-    fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue>;
-    fn future_task_get(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult>;
-    fn future_task_run(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult>;
-    fn value_uses_direct_map_key_only(&self, value: &DexValue) -> bool;
+    fn clone_object(&self, invocation: &DexInvocation) -> Option<DexValue>;
 
     fn display_size(&self) -> DisplaySize;
     fn config(&self) -> &FenestraConfig;
@@ -342,6 +331,8 @@ pub(crate) trait FrameworkVm {
     ) -> Option<&crate::install::InstalledPackageArtifact>;
     fn installed_packages(&self) -> &[crate::install::InstalledPackageArtifact];
     fn process_uid(&self) -> i32;
+    fn target_sdk_version(&self) -> i32;
+    fn first_app_class(&self) -> Option<&str>;
     fn start_package_vm(&self, package_name: &str) -> Result<Option<Rc<dyn FrameworkVm>>>;
     fn shared(&self) -> Option<Rc<dyn FrameworkVm>>;
     fn bootstrap_process_name(&self) -> String;
@@ -350,7 +341,7 @@ pub(crate) trait FrameworkVm {
     fn default_private_storage(&self) -> PrivateStorageKind;
     fn resources(&self) -> Option<&[u8]>;
     fn resource_table(&self) -> Option<&std::sync::Arc<crate::resource_table::ResourceTable>>;
-    fn dex_files(&self) -> &[DexFile];
+    fn dex_files(&self) -> &[std::sync::Arc<DexFile>];
     fn manifest_providers(&self) -> &[crate::manifest::Provider];
     fn manifest_services(&self) -> &[crate::manifest::Service];
     fn manifest_receivers(&self) -> &[crate::manifest::Service];

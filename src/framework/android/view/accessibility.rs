@@ -136,11 +136,14 @@ fn get_enabled_accessibility_service_list(
     {
         return Ok(None);
     }
-    let list = DexValue::Reference(std::rc::Rc::from("Ljava/util/List;:collections:emptyList"));
-    call.collections_mut()
-        .list_entries
-        .entry(call.value_identity_key(&list))
-        .or_default();
+    let list = call.vm().call_java_static(
+        "Ljava/util/Collections;",
+        "emptyList",
+        &[],
+        "Ljava/util/List;",
+        &[],
+        call.depth(),
+    )?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

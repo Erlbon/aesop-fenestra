@@ -220,6 +220,27 @@ fn waiting_looper_thread_lets_other_loopers_run_but_not_its_own_messages() {
     );
 }
 
+// cite: libcore Object.java#wait
+// cite: libcore LockSupport.java#park, unpark
+#[test]
+fn waiting_looper_thread_lets_an_unparked_thread_run() {
+    let program = program();
+    let worker = DexValue::Object(DexObjectRef {
+        id: 45,
+        class_descriptor: std::rc::Rc::from("Ljava/lang/Thread;"),
+    });
+    program
+        .runtime
+        .store_parked_thread(&worker, DexParkedExecution::empty())
+        .expect("parked");
+    program.runtime.unpark_thread(&worker);
+    assert!(program.runtime.thread_is_waiting(&worker));
+
+    program.run_while_looper_waits(None, 0).expect("wait");
+
+    assert!(!program.runtime.thread_is_waiting(&worker));
+}
+
 // cite: frameworks-base Message.java#obtain, recycleUnchecked
 // cite: frameworks-base Looper.java#loopOnce
 // cite: frameworks-base MessageQueue.java#removeMessages

@@ -13,19 +13,6 @@ pub(in crate::dex_run) fn android_os_ibinder_method(method: &DexMethodId) -> boo
         )
 }
 
-pub(in crate::dex_run) fn java_collection_interface_method(method: &DexMethodId) -> bool {
-    matches!(
-        method.class_descriptor.as_str(),
-        "Ljava/lang/Iterable;"
-            | "Ljava/util/Collection;"
-            | "Ljava/util/Iterator;"
-            | "Ljava/util/List;"
-            | "Ljava/util/ListIterator;"
-            | "Ljava/util/Map;"
-            | "Ljava/util/Set;"
-    )
-}
-
 pub(in crate::dex_run) fn java_lang_object_virtual_method(method: &DexMethodId) -> bool {
     method.class_descriptor == "Ljava/lang/Object;"
         && matches!(

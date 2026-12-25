@@ -107,10 +107,7 @@ fn my_memory_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
 fn running_app_processes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let process = call.alloc_object(RUNNING_APP_PROCESS_INFO);
     write_own_process_state(call, &process);
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, vec![process]);
+    let list = call.vm().new_array_list(vec![process], call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 
@@ -140,10 +137,7 @@ fn init_running_app_process_info(
 fn historical_process_exit_reasons(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, Vec::new());
+    let list = call.vm().new_array_list(Vec::new(), call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

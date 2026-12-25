@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use crate::dex_interpreter::DexInvokeKind;
 pub(super) fn test_invocation(arguments: Vec<DexValue>) -> DexInvocation {
     DexInvocation {
@@ -7,6 +8,59 @@ pub(super) fn test_invocation(arguments: Vec<DexValue>) -> DexInvocation {
         method_index: 0,
         argument_registers: Default::default(),
         arguments: arguments.into_iter().collect(),
+    }
+}
+
+pub(super) const BIG_DECIMAL: &str = "Ljava/math/BigDecimal;";
+pub(super) const BIG_INTEGER: &str = "Ljava/math/BigInteger;";
+pub(super) const STRING: &str = "Ljava/lang/String;";
+
+pub(super) fn number(program: &DexProgram, class_descriptor: &str, text: &str) -> DexValue {
+    let text = DexValue::String(std::rc::Rc::from(text));
+    program
+        .fw()
+        .new_java_object(class_descriptor, &[STRING], &[text], 0)
+        .unwrap()
+}
+
+impl DexProgram {
+    // cite: art interpreter_common.h#DoInvoke, FindMethodToCall
+    pub(super) fn invoke_method(
+        &self,
+        method: &DexMethodId,
+        invocation: Option<&DexInvocation>,
+    ) -> Option<DexExecutionResult> {
+        let arguments = invocation.map_or(&[][..], |invocation| &invocation.arguments);
+        let fixed = self
+            .resolve_exact_method(method)
+            .unwrap()
+            .filter(|resolved| {
+                method.name == "<init>"
+                    || resolved.encoded_method.access_flags & DEX_ACC_STATIC != 0
+            });
+        let resolved = fixed.or_else(|| {
+            let receiver = arguments.first().and_then(value_class_descriptor)?;
+            self.resolve_exact_method_in_class_hierarchy(receiver, method)
+                .unwrap()
+                .or_else(|| {
+                    self.resolve_interface_method_in_class_hierarchy(receiver, method)
+                        .unwrap()
+                })
+        });
+        match resolved.filter(|resolved| {
+            resolved.dex_file_index == self.library_dex_index()
+                && resolved.encoded_method.code_offset != 0
+        }) {
+            Some(resolved) => {
+                self.ensure_class_initialized(&resolved.method.class_descriptor, 0)
+                    .unwrap();
+                Some(
+                    self.execute_method(None, &resolved, Some(arguments), 1)
+                        .unwrap(),
+                )
+            }
+            None => self.invoke_builtin_method(method, invocation),
+        }
     }
 }
 
@@ -27,6 +81,219 @@ pub(super) fn test_method(
                 .map(|parameter| (*parameter).to_owned())
                 .collect(),
         },
+    }
+}
+
+pub(super) const OBJECT: &str = "Ljava/lang/Object;";
+
+pub(super) fn strings(items: &[&str]) -> Vec<DexValue> {
+    items.iter().map(|item| string_value(item)).collect()
+}
+
+pub(super) fn set_default_zone(program: &DexProgram, id: &str) {
+    const ZONE: &str = "Ljava/util/TimeZone;";
+    let id = [string_value(id)];
+    let zone = call_static(
+        program,
+        ZONE,
+        "getTimeZone",
+        &["Ljava/lang/String;"],
+        ZONE,
+        &id,
+    );
+    call_static(program, ZONE, "setDefault", &[ZONE], "V", &[zone]);
+}
+
+pub(super) fn locale_value(program: &DexProgram, tag: &str) -> DexValue {
+    program.fw().locale_for_tag(tag, 0).unwrap()
+}
+
+pub(super) fn set_default_locale(program: &DexProgram, tag: &str) {
+    const LOCALE: &str = "Ljava/util/Locale;";
+    let locale = [locale_value(program, tag)];
+    call_static(program, LOCALE, "setDefault", &[LOCALE], "V", &locale);
+}
+
+pub(super) fn construct(
+    program: &DexProgram,
+    class_descriptor: &str,
+    parameters: &[&str],
+    arguments: &[DexValue],
+) -> DexValue {
+    program
+        .fw()
+        .new_java_object(class_descriptor, parameters, arguments, 0)
+        .unwrap()
+}
+
+pub(super) fn call(
+    program: &DexProgram,
+    receiver: &DexValue,
+    name: &str,
+    parameters: &[&str],
+    return_type: &str,
+    arguments: &[DexValue],
+) -> DexValue {
+    program
+        .fw()
+        .call_java_method(receiver, name, parameters, return_type, arguments, 0)
+        .unwrap()
+}
+
+pub(super) fn call_static(
+    program: &DexProgram,
+    class_descriptor: &str,
+    name: &str,
+    parameters: &[&str],
+    return_type: &str,
+    arguments: &[DexValue],
+) -> DexValue {
+    program
+        .fw()
+        .call_java_static(
+            class_descriptor,
+            name,
+            parameters,
+            return_type,
+            arguments,
+            0,
+        )
+        .unwrap()
+}
+
+pub(super) fn text(program: &DexProgram, value: &DexValue) -> String {
+    match call(program, value, "toString", &[], STRING, &[]) {
+        DexValue::String(text) => text.to_string(),
+        other => panic!("toString returned {other}"),
+    }
+}
+
+pub(super) fn list_of(program: &DexProgram, values: Vec<DexValue>) -> DexValue {
+    program.fw().new_array_list(values, 0).unwrap()
+}
+
+pub(super) fn contents(program: &DexProgram, collection: &DexValue) -> Vec<DexValue> {
+    program
+        .fw()
+        .java_collection_values(collection, 0)
+        .unwrap()
+        .unwrap_or_else(|thrown| panic!("toArray threw {thrown:?}"))
+}
+
+pub(super) fn thrown_class(outcome: Option<DexExecutionResult>) -> String {
+    match outcome {
+        Some(DexExecutionResult::Throw(exception)) => value_class_descriptor(&exception)
+            .expect("exception object")
+            .to_owned(),
+        other => panic!("nothing was thrown: {other:?}"),
+    }
+}
+
+pub(super) fn guest_key_program() -> DexProgram {
+    let init = || TestMethod {
+        name: "<init>",
+        return_type: "V",
+        parameters: &[],
+        constructor: true,
+        registers: 1,
+        code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+    };
+    let always_equal = TestClass {
+        descriptor: "Ltest/AlwaysEqual;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![
+            init(),
+            TestMethod {
+                name: "equals",
+                return_type: "Z",
+                parameters: &["Ljava/lang/Object;"],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::Const4(0, 1), Op::Return(0)],
+            },
+            TestMethod {
+                name: "hashCode",
+                return_type: "I",
+                parameters: &[],
+                constructor: false,
+                registers: 2,
+                code: vec![Op::Const4(0, 1), Op::Return(0)],
+            },
+        ],
+    };
+    let identity = TestClass {
+        descriptor: "Ltest/Identity;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![init()],
+    };
+    let dex_file = crate::dex::parse_dex_file("always_equal.dex", build_dex(&always_equal))
+        .expect("always equal dex should parse");
+    let identity_file = crate::dex::parse_dex_file("identity.dex", build_dex(&identity))
+        .expect("identity dex should parse");
+    DexProgram::new(vec![dex_file, identity_file])
+}
+
+pub(super) fn call_library(
+    program: &DexProgram,
+    class_descriptor: &str,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    let method = signature_method(class_descriptor, signature);
+    program.invoke_method(&method, Some(&test_invocation(arguments)))
+}
+
+pub(super) fn call_builtin(
+    program: &DexProgram,
+    class_descriptor: &str,
+    signature: &str,
+    arguments: Vec<DexValue>,
+) -> Option<DexExecutionResult> {
+    let method = signature_method(class_descriptor, signature);
+    program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+}
+
+fn signature_method(class_descriptor: &str, signature: &str) -> DexMethodId {
+    let (name, proto) = signature.split_once('(').expect("signature");
+    let (mut rest, return_type) = proto.split_once(')').expect("signature");
+    let mut parameters = Vec::new();
+    while !rest.is_empty() {
+        let element = rest.trim_start_matches('[');
+        let element_length = match element.strip_prefix('L') {
+            Some(_) => element.find(';').expect("signature") + 1,
+            None => 1,
+        };
+        let (parameter, tail) = rest.split_at(rest.len() - element.len() + element_length);
+        parameters.push(parameter);
+        rest = tail;
+    }
+    test_method(class_descriptor, name, return_type, &parameters)
+}
+
+pub(super) fn string_value(text: &str) -> DexValue {
+    DexValue::String(std::rc::Rc::from(text))
+}
+
+pub(super) fn string_outcome(text: &str) -> Option<DexExecutionResult> {
+    Some(DexExecutionResult::Value(string_value(text)))
+}
+
+pub(super) fn wide_arguments(values: &[i64]) -> Vec<DexValue> {
+    values
+        .iter()
+        .flat_map(|value| [DexValue::Long(*value), DexValue::Long(*value)])
+        .collect()
+}
+
+pub(super) fn thrown_text(program: &DexProgram, outcome: Option<DexExecutionResult>) -> String {
+    match outcome {
+        Some(DexExecutionResult::Throw(exception)) => program
+            .fw()
+            .string_value_of_object(&exception, 0)
+            .expect("exception text"),
+        other => panic!("nothing was thrown: {other:?}"),
     }
 }
 

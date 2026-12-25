@@ -6,6 +6,7 @@ use crate::framework::android::os::impls::{
     message_handler_field, message_int_field, message_object_field,
 };
 use crate::framework::android::os::message_pool;
+use crate::framework::java_calls::export;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 // cite: frameworks-base Handler.java#Handler
@@ -405,9 +406,94 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: frameworks-base HandlerExecutor.java#HandlerExecutor, execute
+    FrameworkClassSpec {
+        descriptor: HANDLER_EXECUTOR,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/util/concurrent/Executor;"],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/os/Handler;)V",
+                handler: handler_executor_init,
+            },
+            MethodSpec {
+                name: "execute",
+                proto: "(Ljava/lang/Runnable;)V",
+                handler: handler_executor_execute,
+            },
+        ],
+    },
 ];
 
 const MESSENGER_IMPL: &str = "Landroid/os/Handler$MessengerImpl;";
+const HANDLER_EXECUTOR: &str = "Landroid/os/HandlerExecutor;";
+
+fn handler_executor_field() -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: HANDLER_EXECUTOR.to_owned(),
+        name: "mHandler".to_owned(),
+        type_descriptor: "Landroid/os/Handler;".to_owned(),
+    }
+}
+
+fn handler_executor_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([executor, handler]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(handler) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    call.write_field(executor, &handler_executor_field(), handler.clone());
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn handler_executor_execute(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([executor, command]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(handler) = call.read_field(executor, &handler_executor_field()) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let posted = export!(vm.try_java_method(
+        &handler,
+        "post",
+        &["Ljava/lang/Runnable;"],
+        "Z",
+        &[command.clone()],
+        depth
+    ));
+    if matches!(posted, DexValue::Int(0)) {
+        let handler_text = export!(vm.try_java_method(
+            &handler,
+            "toString",
+            &[],
+            "Ljava/lang/String;",
+            &[],
+            depth
+        ));
+        let message = format!(
+            "{} is shutting down",
+            vm.string_text(&handler_text).unwrap_or_default()
+        );
+        let exception = vm.new_java_object(
+            "Ljava/util/concurrent/RejectedExecutionException;",
+            &["Ljava/lang/String;"],
+            &[DexValue::String(message.into())],
+            depth,
+        )?;
+        return Ok(Some(DexExecutionResult::Throw(exception)));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn messenger_field(name: &str, type_descriptor: &str) -> crate::dex::DexFieldId {
     crate::dex::DexFieldId {
@@ -490,6 +576,23 @@ fn messenger_send(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: libcore Thread.java#start
+fn handler_thread_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .invocation()
+        .and_then(|invocation| call.vm().thread_start(invocation))
+        .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base HandlerThread.java#quit, quitSafely
+fn handler_thread_quit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(thread) = call.arg(0) else {
+        return Ok(None);
+    };
+    call.vm().mark_thread_terminated(thread);
+    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn return_one(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -940,17 +1043,7 @@ pub(crate) fn looper_thread_field() -> crate::dex::DexFieldId {
     }
 }
 
-// cite: frameworks-base HandlerThread.java#run, getLooper, quit
-fn handler_thread_start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
-        return Ok(None);
-    };
-    Ok(call
-        .vm()
-        .thread_start(invocation)
-        .map(|()| DexExecutionResult::Void))
-}
-
+// cite: frameworks-base HandlerThread.java#run, getLooper
 fn handler_thread_looper(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([thread]) = call.args() else {
         return Ok(None);
@@ -962,14 +1055,6 @@ fn handler_thread_looper(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     call.write_field(&looper, &looper_thread_field(), thread.clone());
     call.write_field(thread, &thread_looper_field(), looper.clone());
     Ok(Some(DexExecutionResult::Value(looper)))
-}
-
-fn handler_thread_quit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some([thread]) = call.args() else {
-        return Ok(None);
-    };
-    call.vm().thread_terminated(thread);
-    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn uptime_millis(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

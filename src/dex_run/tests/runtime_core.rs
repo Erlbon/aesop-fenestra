@@ -1573,12 +1573,12 @@ fn builtin_array_clone_copies_values_to_distinct_array() {
     let invocation = test_invocation(vec![array.clone()]);
 
     let Some(DexExecutionResult::Value(cloned)) =
-        program.invoke_builtin_method(&array_clone, Some(&invocation))
+        program.invoke_method(&array_clone, Some(&invocation))
     else {
         panic!("array clone did not return a cloned array");
     };
     let Some(DexExecutionResult::Value(object_cloned)) =
-        program.invoke_builtin_method(&object_clone, Some(&invocation))
+        program.invoke_method(&object_clone, Some(&invocation))
     else {
         panic!("Object.clone did not return a cloned array");
     };
@@ -1612,7 +1612,7 @@ fn art_array_clone_preserves_receiver_runtime_class() {
     );
 
     let Some(DexExecutionResult::Value(cloned)) =
-        program.invoke_builtin_method(&array_clone, Some(&test_invocation(vec![array.clone()])))
+        program.invoke_method(&array_clone, Some(&test_invocation(vec![array.clone()])))
     else {
         panic!("array clone did not return a cloned array");
     };
@@ -1697,10 +1697,10 @@ fn art_class_linker_linkfields_resolves_instance_field_layout_metadata() {
     assert_eq!(array.type_descriptor, "[Ljava/lang/Object;");
     assert_eq!(array.access_flags, JAVA_ACC_PUBLIC);
     assert!(!array.is_volatile);
-    assert_eq!(array.slot, 0);
+    assert_eq!(array.slot, 1);
     assert_eq!(array.default_value, Some(DexValue::Null));
     assert_eq!(size.type_descriptor, "I");
-    assert_eq!(size.slot, 1);
+    assert_eq!(size.slot, 2);
     assert_eq!(size.default_value, Some(DexValue::Int(0)));
 }
 

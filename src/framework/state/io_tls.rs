@@ -256,6 +256,17 @@ pub(crate) fn verify_chain_at(
     }
 }
 
+pub(crate) fn is_named_in(host: &str, certificate: &[u8]) -> bool {
+    let certificate = CertificateDer::from(certificate);
+    let certificate = rustls::server::ParsedCertificate::try_from(&certificate);
+    certificate
+        .ok()
+        .zip(server_name(host).ok())
+        .is_some_and(|(certificate, host)| {
+            rustls::client::verify_server_name(&certificate, &host).is_ok()
+        })
+}
+
 fn server_name(host: &str) -> Result<ServerName<'static>, String> {
     ServerName::try_from(host.to_owned()).map_err(|error| format!("invalid host name: {error}"))
 }

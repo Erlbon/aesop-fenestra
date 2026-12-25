@@ -17,7 +17,7 @@ fn builtin_image_view_set_adjust_view_bounds_stores_flag() {
     let view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ImageView;:icon"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![view.clone(), DexValue::Int(1)]))
         ),
@@ -45,7 +45,7 @@ fn builtin_text_view_set_width_stores_value_and_requests_layout() {
     let view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/TextView;:label"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![view.clone(), DexValue::Int(240)]))
         ),
@@ -82,14 +82,14 @@ fn builtin_image_view_set_max_width_and_height_store_values() {
     let view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/ImageView;:icon"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_max_width,
             Some(&test_invocation(vec![view.clone(), DexValue::Int(64)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_max_height,
             Some(&test_invocation(vec![view.clone(), DexValue::Int(48)]))
         ),
@@ -124,7 +124,7 @@ fn builtin_image_view_set_scale_type_stores_value_and_requests_layout() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![view.clone(), fit_center.clone()]))
         ),
@@ -152,7 +152,7 @@ fn builtin_text_view_set_text_size_no_unit_defaults_to_sp() {
     let view = DexValue::Reference(std::rc::Rc::from("Landroid/widget/TextView;:label"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![view.clone(), DexValue::Float(18.0)]))
         ),
@@ -303,11 +303,11 @@ fn builtin_text_view_set_typeface_returns_void() {
         test_invocation(vec![watched_view.clone(), DexValue::Int(2131886335)]);
 
     assert_eq!(
-        program.invoke_builtin_method(&typeface, None),
+        program.invoke_method(&typeface, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &create_typeface,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("sans-serif")),
@@ -322,7 +322,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         "Landroid/graphics/Typeface;:family/sans-serif:style/0",
     ));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &create_typeface_weight,
             Some(&test_invocation(vec![
                 base_typeface.clone(),
@@ -338,7 +338,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &enabled,
             Some(&test_invocation(vec![
                 view_reference(0x7f09_0001),
@@ -348,11 +348,11 @@ fn builtin_text_view_set_typeface_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&min_width, None),
+        program.invoke_method(&min_width, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_text_size, Some(&set_text_size_invocation)),
+        program.invoke_method(&set_text_size, Some(&set_text_size_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -360,7 +360,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         Some(DexValue::Float(16.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_text_color, Some(&set_text_color_invocation)),
+        program.invoke_method(&set_text_color, Some(&set_text_color_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -368,7 +368,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         Some(DexValue::Int(0xff112233u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(&set_text_appearance, Some(&set_text_appearance_invocation)),
+        program.invoke_method(&set_text_appearance, Some(&set_text_appearance_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -376,7 +376,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         Some(DexValue::Int(2131886334))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_text_appearance_legacy,
             Some(&set_text_appearance_legacy_invocation)
         ),
@@ -387,7 +387,7 @@ fn builtin_text_view_set_typeface_returns_void() {
         Some(DexValue::Int(2131886335))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_paint,
             Some(&test_invocation(vec![watched_view.clone()]))
         ),
@@ -399,11 +399,11 @@ fn builtin_text_view_set_typeface_returns_void() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&show_soft_input_on_focus, None),
+        program.invoke_method(&show_soft_input_on_focus, None),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&add_text_watcher, Some(&add_text_watcher_invocation)),
+        program.invoke_method(&add_text_watcher, Some(&add_text_watcher_invocation)),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -637,7 +637,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(3)]))
         ),
@@ -648,40 +648,40 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(0x503))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_flags, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_flags, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(0x503))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(255))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_filter_bitmap,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_flags,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(5)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_flags, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_flags, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_filter_bitmap,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_hinting,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(1)]))
         ),
@@ -692,7 +692,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_color,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -710,11 +710,11 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(0xff))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(0xff))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_long,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
@@ -723,7 +723,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_alpha,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -737,7 +737,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(0x80))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(0x80))
     );
     assert_eq!(
@@ -745,7 +745,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(0x80445566u32 as i32))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_long,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
@@ -755,7 +755,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
     );
     let color_long = ((0xaa102030u32 as u64) << 32) as i64;
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_color_long,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -778,11 +778,11 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Int(0xaa))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
+        program.invoke_method(&get_alpha, Some(&test_invocation(vec![text_paint.clone()]))),
         Some(DexExecutionResult::Int(0xaa))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_color_long,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
@@ -793,14 +793,14 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Float(16.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_size,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(16.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_text_size,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -814,21 +814,21 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Float(18.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_size,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(18.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_scale_x,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(1.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_text_scale_x,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -842,21 +842,21 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Float(1.25))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_text_scale_x,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(1.25)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_letter_spacing,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_letter_spacing,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -870,14 +870,14 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Float(0.05))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_letter_spacing,
             Some(&test_invocation(vec![text_paint.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.05)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_shader,
             Some(&test_invocation(vec![text_paint.clone(), shader.clone()]))
         ),
@@ -888,7 +888,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(shader.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_shader,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -902,7 +902,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(replacement_shader)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_shader,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(0)]))
         ),
@@ -915,7 +915,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Null)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_style,
             Some(&test_invocation(vec![text_paint.clone(), style.clone()]))
         ),
@@ -926,7 +926,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(style)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_blend_mode,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -940,7 +940,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(blend_mode)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_blend_mode,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(0)]))
         ),
@@ -951,7 +951,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Null)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_color_filter,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -965,7 +965,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(color_filter)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_color_filter,
             Some(&test_invocation(vec![text_paint.clone(), DexValue::Int(0)]))
         ),
@@ -976,7 +976,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(DexValue::Null)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_typeface,
             Some(&test_invocation(vec![text_paint.clone(), typeface.clone()]))
         ),
@@ -987,7 +987,7 @@ fn builtin_text_paint_constructor_stores_flags_and_default_text_size() {
         Some(typeface.clone())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_typeface,
             Some(&test_invocation(vec![
                 text_paint.clone(),
@@ -1016,7 +1016,7 @@ fn builtin_character_style_constructor_is_noop() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&constructor, None),
+        program.invoke_method(&constructor, None),
         Some(DexExecutionResult::Void)
     );
 }
@@ -1063,18 +1063,18 @@ fn builtin_foreground_color_span_stores_color_and_updates_text_paint() {
 
     assert!(program.value_matches_type(&span, "Landroid/text/style/CharacterStyle;"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![span.clone(), DexValue::Int(color)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&test_invocation(vec![span.clone()]))),
+        program.invoke_method(&get_color, Some(&test_invocation(vec![span.clone()]))),
         Some(DexExecutionResult::Int(color))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &update_draw_state,
             Some(&test_invocation(vec![span, text_paint.clone()]))
         ),
@@ -1132,18 +1132,18 @@ fn builtin_background_color_span_stores_color_and_updates_text_paint() {
 
     assert!(program.value_matches_type(&span, "Landroid/text/style/CharacterStyle;"));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![span.clone(), DexValue::Int(color)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_color, Some(&test_invocation(vec![span.clone()]))),
+        program.invoke_method(&get_color, Some(&test_invocation(vec![span.clone()]))),
         Some(DexExecutionResult::Int(color))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &update_draw_state,
             Some(&test_invocation(vec![span, text_paint.clone()]))
         ),
@@ -1191,7 +1191,7 @@ fn builtin_spannable_string_constructor_stores_char_sequence_text() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 spannable.clone(),
@@ -1211,7 +1211,7 @@ fn builtin_spannable_string_constructor_stores_char_sequence_text() {
         Some(&"timer".to_owned())
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_span,
             Some(&test_invocation(vec![
                 spannable.clone(),
@@ -1273,7 +1273,7 @@ fn builtin_paint_constructors_match_frameworks_base_paint_defaults() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &flags_constructor,
             Some(&test_invocation(vec![paint.clone(), DexValue::Int(7)]))
         ),
@@ -1288,7 +1288,7 @@ fn builtin_paint_constructors_match_frameworks_base_paint_defaults() {
         Some(DexValue::Float(16.0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &default_constructor,
             Some(&test_invocation(vec![default_paint.clone()]))
         ),
@@ -1312,7 +1312,7 @@ fn builtin_paint_constructors_match_frameworks_base_paint_defaults() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_color_long, Some(&test_invocation(vec![paint]))),
+        program.invoke_method(&get_color_long, Some(&test_invocation(vec![paint]))),
         Some(DexExecutionResult::Value(DexValue::Long(
             ((0xff000000u32 as u64) << 32) as i64
         )))
@@ -1352,7 +1352,7 @@ fn builtin_boring_layout_is_boring_writes_metrics_for_simple_text() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("timer")),
@@ -1411,7 +1411,7 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("a\u{1f600}bc\ndef")),
@@ -1425,7 +1425,7 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("a\u{1f600}bc\ndef")),
@@ -1439,7 +1439,7 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::String(std::rc::Rc::from("timer")),
@@ -1451,7 +1451,7 @@ fn builtin_layout_get_desired_width_measures_utf16_range_with_text_paint() {
         None
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 DexValue::Null,
@@ -1487,35 +1487,35 @@ fn builtin_layout_get_line_for_offset_uses_utf16_line_starts() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(5)]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout, DexValue::Int(6)]))
         ),
@@ -1561,14 +1561,14 @@ fn builtin_layout_get_primary_horizontal_measures_from_line_start() {
     assert!(program.write_stored_instance_field(&layout, &text_layout_paint_field(), paint,));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(1)]))
         ),
@@ -1577,14 +1577,14 @@ fn builtin_layout_get_primary_horizontal_measures_from_line_start() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(2)]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(5)]))
         ),
@@ -1593,7 +1593,7 @@ fn builtin_layout_get_primary_horizontal_measures_from_line_start() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![layout, DexValue::Int(6)]))
         ),
@@ -1614,8 +1614,7 @@ fn builtin_layout_alignment_values_returns_android_enum_order() {
         },
     };
 
-    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(&method, None)
-    else {
+    let Some(DexExecutionResult::Value(array)) = program.invoke_method(&method, None) else {
         panic!("Layout.Alignment.values should return an array");
     };
     assert_eq!(
@@ -1662,7 +1661,7 @@ fn builtin_static_layout_builder_obtain_stores_text_layout_defaults() {
         class_descriptor: std::rc::Rc::from("Landroid/text/TextPaint;"),
     });
 
-    let Some(DexExecutionResult::Value(builder)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(builder)) = program.invoke_method(
         &method,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("xTimerz")),
@@ -1760,7 +1759,7 @@ fn builtin_static_layout_builder_set_text_direction_returns_builder() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), heuristic.clone()]))
         ),
@@ -1799,7 +1798,7 @@ fn builtin_static_layout_builder_set_alignment_returns_builder() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), alignment.clone()]))
         ),
@@ -1832,7 +1831,7 @@ fn builtin_static_layout_builder_set_max_lines_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(3)]))
         ),
@@ -1864,7 +1863,7 @@ fn builtin_static_layout_builder_set_ellipsize_returns_builder() {
         DexValue::Reference(std::rc::Rc::from("Landroid/text/TextUtils$TruncateAt;.END"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), ellipsize.clone()]))
         ),
@@ -1878,7 +1877,7 @@ fn builtin_static_layout_builder_set_ellipsize_returns_builder() {
         Some(ellipsize)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Null]))
         ),
@@ -1911,7 +1910,7 @@ fn builtin_static_layout_builder_set_ellipsized_width_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(96)]))
         ),
@@ -1944,7 +1943,7 @@ fn builtin_static_layout_builder_set_line_spacing_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -1986,7 +1985,7 @@ fn builtin_static_layout_builder_set_include_pad_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(0)]))
         ),
@@ -1998,7 +1997,7 @@ fn builtin_static_layout_builder_set_include_pad_returns_builder() {
         Some(DexValue::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder, DexValue::Int(2)]))
         ),
@@ -2024,7 +2023,7 @@ fn builtin_static_layout_builder_set_break_strategy_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(1)]))
         ),
@@ -2057,7 +2056,7 @@ fn builtin_static_layout_builder_set_hyphenation_frequency_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(2)]))
         ),
@@ -2091,7 +2090,7 @@ fn builtin_static_layout_builder_set_indents_returns_builder() {
     let left = DexValue::Reference(std::rc::Rc::from("[I:left"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![
                 builder.clone(),
@@ -2135,7 +2134,7 @@ fn builtin_static_layout_builder_set_justification_mode_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(1)]))
         ),
@@ -2168,7 +2167,7 @@ fn builtin_static_layout_builder_set_use_line_spacing_from_fallbacks_returns_bui
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(1)]))
         ),
@@ -2205,7 +2204,7 @@ fn builtin_static_layout_builder_set_line_break_config_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), config.clone()]))
         ),
@@ -2241,7 +2240,7 @@ fn builtin_static_layout_builder_set_use_bounds_for_width_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(1)]))
         ),
@@ -2360,7 +2359,7 @@ fn builtin_static_layout_builder_build_creates_static_layout_state() {
     ));
 
     let Some(DexExecutionResult::Value(layout)) =
-        program.invoke_builtin_method(&build, Some(&test_invocation(vec![builder])))
+        program.invoke_method(&build, Some(&test_invocation(vec![builder])))
     else {
         panic!("StaticLayout.Builder.build should return a layout");
     };
@@ -2396,14 +2395,14 @@ fn builtin_static_layout_builder_build_creates_static_layout_state() {
         Some(line_break_config)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_count,
             Some(&test_invocation(vec![layout.clone()]))
         ),
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_height, Some(&test_invocation(vec![layout]))),
+        program.invoke_method(&get_height, Some(&test_invocation(vec![layout]))),
         Some(DexExecutionResult::Int(48))
     );
 }
@@ -2426,7 +2425,7 @@ fn builtin_static_layout_is_fallback_line_spacing_enabled_reads_layout_state() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![layout.clone()]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![layout.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert!(program.write_stored_instance_field(
@@ -2435,7 +2434,7 @@ fn builtin_static_layout_is_fallback_line_spacing_enabled_reads_layout_state() {
         DexValue::Int(1),
     ));
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![layout]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![layout]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -2458,7 +2457,7 @@ fn builtin_line_break_config_builder_constructor_sets_defaults() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![builder.clone()]))),
+        program.invoke_method(&method, Some(&test_invocation(vec![builder.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
@@ -2502,7 +2501,7 @@ fn builtin_line_break_config_builder_set_line_break_style_returns_builder() {
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(2)]))
         ),
@@ -2535,7 +2534,7 @@ fn builtin_line_break_config_builder_set_line_break_word_style_returns_builder()
     });
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &method,
             Some(&test_invocation(vec![builder.clone(), DexValue::Int(1)]))
         ),
@@ -2583,7 +2582,7 @@ fn builtin_line_break_config_builder_build_copies_builder_state() {
     ));
 
     let Some(DexExecutionResult::Value(config)) =
-        program.invoke_builtin_method(&method, Some(&test_invocation(vec![builder])))
+        program.invoke_method(&method, Some(&test_invocation(vec![builder])))
     else {
         panic!("LineBreakConfig.Builder.build should return a config");
     };
@@ -2834,7 +2833,7 @@ fn builtin_boring_layout_constructor_stores_layout_state() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &constructor,
             Some(&test_invocation(vec![
                 layout.clone(),
@@ -2878,119 +2877,119 @@ fn builtin_boring_layout_constructor_stores_layout_state() {
         Some(DexValue::Int(20))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_count,
             Some(&test_invocation(vec![layout.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_height, Some(&test_invocation(vec![layout.clone()]))),
+        program.invoke_method(&get_height, Some(&test_invocation(vec![layout.clone()]))),
         Some(DexExecutionResult::Int(20))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_start,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_start,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_end,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(5))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_top,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_top,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(1)]))
         ),
         Some(DexExecutionResult::Int(20))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_ascent,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(-12))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_descent,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(4))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_baseline,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(15))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_bottom,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(20))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_left,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Value(DexValue::Float(0.0)))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_ellipsis_count,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_top_padding,
             Some(&test_invocation(vec![layout.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_bottom_padding,
             Some(&test_invocation(vec![layout.clone()]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&test_invocation(vec![layout.clone()]))),
+        program.invoke_method(&get_text, Some(&test_invocation(vec![layout.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("timer")
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_paint, Some(&test_invocation(vec![layout.clone()]))),
+        program.invoke_method(&get_paint, Some(&test_invocation(vec![layout.clone()]))),
         Some(DexExecutionResult::Value(paint.clone()))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw,
             Some(&test_invocation(vec![layout.clone(), canvas.clone()]))
         ),
@@ -3018,7 +3017,7 @@ fn builtin_boring_layout_constructor_stores_layout_state() {
         .borrow_mut()
         .active_canvas_key = Some(map_identity_key(&canvas));
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &draw,
             Some(&test_invocation(vec![layout.clone(), text_canvas.clone()]))
         ),
@@ -3054,7 +3053,7 @@ fn builtin_boring_layout_constructor_stores_layout_state() {
         .canvas_draw_ops
         .contains_key(&map_identity_key(&text_canvas)));
     assert_eq!(
-        program.invoke_builtin_method(&fallback_line_spacing, Some(&test_invocation(vec![layout]))),
+        program.invoke_method(&fallback_line_spacing, Some(&test_invocation(vec![layout]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -3089,7 +3088,7 @@ fn builtin_layout_get_line_for_vertical_uses_line_tops() {
 
     for (vertical, expected_line) in [(-1, 0), (0, 0), (19, 0), (20, 1), (59, 2), (60, 2)] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &get_line_for_vertical,
                 Some(&test_invocation(vec![
                     layout.clone(),
@@ -3146,7 +3145,7 @@ fn builtin_layout_get_offset_for_horizontal_returns_nearest_line_offset() {
         (1, ui_text_width("e", 20.0) + 0.1, 6),
     ] {
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &get_offset_for_horizontal,
                 Some(&test_invocation(vec![
                     layout.clone(),
@@ -3228,13 +3227,13 @@ fn builtin_text_view_stores_and_reads_text() {
     let text_view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:id/2131296745"));
 
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&test_invocation(vec![text_view.clone()]))),
+        program.invoke_method(&get_text, Some(&test_invocation(vec![text_view.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from(String::new())
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_text,
             Some(&test_invocation(vec![
                 text_view.clone(),
@@ -3245,14 +3244,14 @@ fn builtin_text_view_stores_and_reads_text() {
     );
     // cite: frameworks-base TextView.java#getText
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&test_invocation(vec![text_view.clone()]))),
+        program.invoke_method(&get_text, Some(&test_invocation(vec![text_view.clone()]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("7")
         )))
     );
     // cite: frameworks-base EditText.java#getText
     let edit_text_value = program
-        .invoke_builtin_method(
+        .invoke_method(
             &edit_text_get_text,
             Some(&test_invocation(vec![text_view.clone()])),
         )
@@ -3261,7 +3260,7 @@ fn builtin_text_view_stores_and_reads_text() {
         panic!("EditText.getText should return a Value");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &DexMethodId {
                 class_descriptor: "Landroid/text/Editable;".to_owned(),
                 name: "toString".to_owned(),
@@ -3278,23 +3277,23 @@ fn builtin_text_view_stores_and_reads_text() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_text, Some(&test_invocation(vec![text_view]))),
+        program.invoke_method(&get_text, Some(&test_invocation(vec![text_view]))),
         Some(DexExecutionResult::Value(editable))
     );
     let text_view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:id/2131296745"));
     assert_eq!(
-        program.invoke_builtin_method(&length, Some(&test_invocation(vec![text_view.clone()]))),
+        program.invoke_method(&length, Some(&test_invocation(vec![text_view.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_selection_start,
             Some(&test_invocation(vec![text_view.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_selection,
             Some(&test_invocation(vec![text_view.clone(), DexValue::Int(0)]))
         ),
@@ -3420,21 +3419,21 @@ fn builtin_text_view_stores_and_reads_cursor_visible() {
     let text_view = DexValue::Reference(std::rc::Rc::from("Landroid/view/View;:id/2131296745"));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &is_cursor_visible,
             Some(&test_invocation(vec![text_view.clone()]))
         ),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_cursor_visible,
             Some(&test_invocation(vec![text_view.clone(), DexValue::Int(0)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_cursor_visible, Some(&test_invocation(vec![text_view]))),
+        program.invoke_method(&is_cursor_visible, Some(&test_invocation(vec![text_view]))),
         Some(DexExecutionResult::Int(0))
     );
 }
@@ -3530,14 +3529,14 @@ fn builtin_image_view_set_visibility_returns_void() {
     ));
 
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_visibility,
             Some(&test_invocation(vec![image_view.clone(), DexValue::Int(4)]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_resource,
             Some(&test_invocation(vec![
                 image_view.clone(),
@@ -3547,7 +3546,7 @@ fn builtin_image_view_set_visibility_returns_void() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_drawable,
             Some(&test_invocation(vec![image_view.clone()]))
         ),
@@ -3556,7 +3555,7 @@ fn builtin_image_view_set_visibility_returns_void() {
         )))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_resource,
             Some(&test_invocation(vec![
                 id_backed_image,
@@ -3573,67 +3572,67 @@ fn builtin_image_view_set_visibility_returns_void() {
         }]
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_drawable,
             Some(&test_invocation(vec![image_view.clone(), drawable.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_drawable,
             Some(&test_invocation(vec![image_view.clone()]))
         ),
         Some(DexExecutionResult::Value(drawable))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_drawable,
             Some(&test_invocation(vec![image_button.clone(), DexValue::Null]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&get_drawable, Some(&test_invocation(vec![image_button]))),
+        program.invoke_method(&get_drawable, Some(&test_invocation(vec![image_button]))),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_image_tint_list,
             Some(&test_invocation(vec![image_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_tint_list,
             Some(&test_invocation(vec![image_view.clone(), tint.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_image_tint_list,
             Some(&test_invocation(vec![image_view.clone()]))
         ),
         Some(DexExecutionResult::Value(tint))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_image_tint_mode,
             Some(&test_invocation(vec![image_view.clone()]))
         ),
         Some(DexExecutionResult::Value(DexValue::Null))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_image_tint_mode,
             Some(&test_invocation(vec![image_view.clone(), mode.clone()]))
         ),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_image_tint_mode,
             Some(&test_invocation(vec![image_view]))
         ),
@@ -3669,7 +3668,7 @@ fn builtin_bitmapdrawable_getbitmap_returns_decoded_bitmap_field() {
 
     // cite: frameworks-base BitmapDrawable.java#getBitmap
     assert_eq!(
-        program.invoke_builtin_method(&get_bitmap, Some(&test_invocation(vec![drawable]))),
+        program.invoke_method(&get_bitmap, Some(&test_invocation(vec![drawable]))),
         Some(DexExecutionResult::Value(bitmap))
     );
 }
@@ -3689,7 +3688,7 @@ fn builtin_spanned_get_spans_and_next_span_transition_match_aosp_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 spannable.clone(),
@@ -3715,7 +3714,7 @@ fn builtin_spanned_get_spans_and_next_span_transition_match_aosp_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &set_span,
             Some(&test_invocation(vec![
                 spannable.clone(),
@@ -3743,7 +3742,7 @@ fn builtin_spanned_get_spans_and_next_span_transition_match_aosp_contract() {
     };
     let object_class =
         DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Ljava/lang/Object;"));
-    let Some(DexExecutionResult::Value(spans_array)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(spans_array)) = program.invoke_method(
         &get_spans,
         Some(&test_invocation(vec![
             spannable.clone(),
@@ -3771,7 +3770,7 @@ fn builtin_spanned_get_spans_and_next_span_transition_match_aosp_contract() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &next_transition,
             Some(&test_invocation(vec![
                 spannable.clone(),
@@ -3783,7 +3782,7 @@ fn builtin_spanned_get_spans_and_next_span_transition_match_aosp_contract() {
         Some(DexExecutionResult::Int(2))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &next_transition,
             Some(&test_invocation(vec![
                 spannable,
@@ -3830,14 +3829,14 @@ fn builtin_layout_get_line_bottom_negative_one_returns_zero() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_bottom,
             Some(&test_invocation(vec![layout.clone(), DexValue::Int(-1)]))
         ),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_line_bottom,
             Some(&test_invocation(vec![layout, DexValue::Int(0)]))
         ),
@@ -3869,7 +3868,7 @@ fn builtin_path_measure_computes_length_and_slices_segment() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &move_to,
             Some(&test_invocation(vec![
                 src_path.clone(),
@@ -3880,7 +3879,7 @@ fn builtin_path_measure_computes_length_and_slices_segment() {
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &line_to,
             Some(&test_invocation(vec![
                 src_path.clone(),
@@ -3902,7 +3901,7 @@ fn builtin_path_measure_computes_length_and_slices_segment() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &init,
             Some(&test_invocation(vec![
                 measure.clone(),
@@ -3923,7 +3922,7 @@ fn builtin_path_measure_computes_length_and_slices_segment() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&get_length, Some(&test_invocation(vec![measure.clone()]))),
+        program.invoke_method(&get_length, Some(&test_invocation(vec![measure.clone()]))),
         Some(DexExecutionResult::Value(DexValue::Float(5.0)))
     );
 
@@ -3943,7 +3942,7 @@ fn builtin_path_measure_computes_length_and_slices_segment() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &get_segment,
             Some(&test_invocation(vec![
                 measure,
@@ -3991,11 +3990,11 @@ fn builtin_edge_effect_pull_distance_clamps_and_finishes() {
     };
 
     assert_eq!(
-        program.invoke_builtin_method(&is_finished, Some(&test_invocation(vec![effect.clone()]))),
+        program.invoke_method(&is_finished, Some(&test_invocation(vec![effect.clone()]))),
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &on_pull_distance,
             Some(&test_invocation(vec![
                 effect.clone(),
@@ -4006,15 +4005,15 @@ fn builtin_edge_effect_pull_distance_clamps_and_finishes() {
         Some(DexExecutionResult::Value(DexValue::Float(0.25)))
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_finished, Some(&test_invocation(vec![effect.clone()]))),
+        program.invoke_method(&is_finished, Some(&test_invocation(vec![effect.clone()]))),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
-        program.invoke_builtin_method(&finish, Some(&test_invocation(vec![effect.clone()]))),
+        program.invoke_method(&finish, Some(&test_invocation(vec![effect.clone()]))),
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&is_finished, Some(&test_invocation(vec![effect]))),
+        program.invoke_method(&is_finished, Some(&test_invocation(vec![effect]))),
         Some(DexExecutionResult::Int(1))
     );
 }
@@ -4070,20 +4069,20 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
             parameters: Vec::new(),
         },
     };
-    let Some(DexExecutionResult::Value(ed1)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(ed1)) = program.invoke_method(
         &et_get_text,
         Some(&test_invocation(vec![edit_text.clone()])),
     ) else {
         panic!("EditText.getText should return Editable");
     };
-    let Some(DexExecutionResult::Value(ed2)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(ed2)) = program.invoke_method(
         &et_get_text,
         Some(&test_invocation(vec![edit_text.clone()])),
     ) else {
         panic!("EditText.getText should return Editable");
     };
     assert_eq!(ed1, ed2);
-    program.invoke_builtin_method(
+    program.invoke_method(
         &editable_append,
         Some(&test_invocation(vec![
             ed1.clone(),
@@ -4091,12 +4090,12 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         ])),
     );
     assert_eq!(
-        program.invoke_builtin_method(&tv_length, Some(&test_invocation(vec![edit_text.clone()]))),
+        program.invoke_method(&tv_length, Some(&test_invocation(vec![edit_text.clone()]))),
         Some(DexExecutionResult::Int(3))
     );
-    program.invoke_builtin_method(&editable_clear, Some(&test_invocation(vec![ed1])));
+    program.invoke_method(&editable_clear, Some(&test_invocation(vec![ed1])));
     assert_eq!(
-        program.invoke_builtin_method(&tv_length, Some(&test_invocation(vec![edit_text]))),
+        program.invoke_method(&tv_length, Some(&test_invocation(vec![edit_text]))),
         Some(DexExecutionResult::Int(0))
     );
 
@@ -4110,21 +4109,19 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         },
     };
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &date_format,
             Some(&test_invocation(vec![DexValue::Null, DexValue::Long(0)]))
         ),
         Some(DexExecutionResult::Throw(_))
     ));
-    let Some(DexExecutionResult::Value(DexValue::String(formatted))) = program
-        .invoke_builtin_method(
-            &date_format,
-            Some(&test_invocation(vec![
-                DexValue::String(std::rc::Rc::from("yy K")),
-                DexValue::Long(0),
-            ])),
-        )
-    else {
+    let Some(DexExecutionResult::Value(DexValue::String(formatted))) = program.invoke_method(
+        &date_format,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("yy K")),
+            DexValue::Long(0),
+        ])),
+    ) else {
         panic!("DateFormat.format should return formatted string");
     };
     assert_eq!(formatted.len(), 4);
@@ -4140,7 +4137,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         },
     };
     assert!(matches!(
-        program.invoke_builtin_method(&ar_start, Some(&test_invocation(vec![audio_record]))),
+        program.invoke_method(&ar_start, Some(&test_invocation(vec![audio_record]))),
         Some(DexExecutionResult::Throw(_))
     ));
 
@@ -4155,7 +4152,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         },
     };
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &mf_get_int,
             Some(&test_invocation(vec![
                 mf,
@@ -4228,7 +4225,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
             parameters: vec!["I".to_owned(), "Z".to_owned()],
         },
     };
-    let Some(DexExecutionResult::Value(codec)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(codec)) = program.invoke_method(
         &create_encoder,
         Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
             "audio/mp4a-latm",
@@ -4237,14 +4234,14 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         panic!("MediaCodec.createEncoderByType should return codec");
     };
     assert!(matches!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &dequeue_in,
             Some(&test_invocation(vec![codec.clone(), DexValue::Long(0)]))
         ),
         Some(DexExecutionResult::Throw(_))
     ));
     assert!(matches!(
-        program.invoke_builtin_method(&start_codec, Some(&test_invocation(vec![codec.clone()]))),
+        program.invoke_method(&start_codec, Some(&test_invocation(vec![codec.clone()]))),
         Some(DexExecutionResult::Throw(_))
     ));
     let create_audio_fmt = DexMethodId {
@@ -4274,7 +4271,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
             ],
         },
     };
-    let Some(DexExecutionResult::Value(enc_fmt)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(enc_fmt)) = program.invoke_method(
         &create_audio_fmt,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("audio/mp4a-latm")),
@@ -4285,7 +4282,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         panic!("MediaFormat.createAudioFormat should return format");
     };
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &configure_codec,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -4298,11 +4295,11 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         Some(DexExecutionResult::Void)
     );
     assert_eq!(
-        program.invoke_builtin_method(&start_codec, Some(&test_invocation(vec![codec.clone()]))),
+        program.invoke_method(&start_codec, Some(&test_invocation(vec![codec.clone()]))),
         Some(DexExecutionResult::Void)
     );
     for i in 0..6 {
-        let Some(DexExecutionResult::Int(slot)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Int(slot)) = program.invoke_method(
             &dequeue_in,
             Some(&test_invocation(vec![codec.clone(), DexValue::Long(0)])),
         ) else {
@@ -4311,7 +4308,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
         let flags = if i == 5 { 4 } else { 0 };
         let byte_size = if i == 5 { 0 } else { 2048 };
         assert_eq!(
-            program.invoke_builtin_method(
+            program.invoke_method(
                 &queue_in,
                 Some(&test_invocation(vec![
                     codec.clone(),
@@ -4327,7 +4324,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
     }
     let info = program.allocate_object("Landroid/media/MediaCodec$BufferInfo;".to_owned());
     assert_eq!(
-        program.invoke_builtin_method(
+        program.invoke_method(
             &dequeue_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -4340,7 +4337,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
     let mut saw_csd = false;
     let mut saw_eos = false;
     for _ in 0..32 {
-        let Some(DexExecutionResult::Int(out_slot)) = program.invoke_builtin_method(
+        let Some(DexExecutionResult::Int(out_slot)) = program.invoke_method(
             &dequeue_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -4367,7 +4364,7 @@ fn edit_text_live_editable_date_format_audio_record_and_media_codec_contracts() 
                 saw_eos = true;
             }
         }
-        program.invoke_builtin_method(
+        program.invoke_method(
             &release_out,
             Some(&test_invocation(vec![
                 codec.clone(),
@@ -4402,7 +4399,7 @@ fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
                 parameters: params.into_iter().map(str::to_owned).collect(),
             },
         };
-        program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+        program.invoke_method(&method, Some(&test_invocation(args)))
     };
     let layout = DexValue::Object(DexObjectRef {
         id: 301,
@@ -4496,7 +4493,7 @@ fn builtin_static_layout_ellipsizes_start_and_middle_on_one_line() {
                     },
                 },
             };
-            program.invoke_builtin_method(&method, Some(&test_invocation(args)))
+            program.invoke_method(&method, Some(&test_invocation(args)))
         };
         let layout = DexValue::Object(DexObjectRef {
             id: 311,
@@ -4581,7 +4578,7 @@ fn builtin_html_from_html_with_tag_handler_builds_spannable_builder_text() {
         },
     };
     let tag_handler = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Object;:handler"));
-    let Some(DexExecutionResult::Value(spanned)) = program.invoke_builtin_method(
+    let Some(DexExecutionResult::Value(spanned)) = program.invoke_method(
         &from_html,
         Some(&test_invocation(vec![
             DexValue::String(std::rc::Rc::from("<p>Hi &amp;   <b>bye</b></p><br>x")),
@@ -4603,7 +4600,7 @@ fn builtin_html_from_html_with_tag_handler_builds_spannable_builder_text() {
         },
     };
     assert_eq!(
-        program.invoke_builtin_method(&to_string, Some(&test_invocation(vec![spanned]))),
+        program.invoke_method(&to_string, Some(&test_invocation(vec![spanned]))),
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("Hi & bye\n\nx")
         )))

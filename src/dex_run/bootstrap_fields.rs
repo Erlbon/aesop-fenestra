@@ -58,15 +58,6 @@ pub(in crate::dex_run) fn bootstrap_instance_field_with_display_size(
     }
 
     if field.class_descriptor == "Landroidx/activity/contextaware/ContextAwareHelper;"
-        && field.name == "listeners"
-        && field.type_descriptor == "Ljava/util/Set;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
-    if field.class_descriptor == "Landroidx/activity/contextaware/ContextAwareHelper;"
         && field.name == "context"
         && field.type_descriptor == "Landroid/content/Context;"
     {
@@ -170,24 +161,6 @@ pub(in crate::dex_run) fn bootstrap_instance_field_with_display_size(
         return Some(DexValue::Null);
     }
 
-    if field.class_descriptor == "Landroidx/viewpager2/widget/CompositeOnPageChangeCallback;"
-        && field.name == "mCallbacks"
-        && field.type_descriptor == "Ljava/util/List;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
-    if field.class_descriptor == "Lcom/google/android/material/tabs/TabLayout;"
-        && field.name == "selectedListeners"
-        && field.type_descriptor == "Ljava/util/ArrayList;"
-    {
-        return Some(DexValue::Reference(std::rc::Rc::from(
-            field.display_signature(),
-        )));
-    }
-
     if field.class_descriptor == "Landroidx/lifecycle/LifecycleRegistry;"
         && field.name == "enforceMainThread"
         && field.type_descriptor == "Z"
@@ -246,6 +219,39 @@ pub(in crate::dex_run) fn bootstrap_instance_field_with_display_size(
     }
 
     legacy_r8_fields::bootstrap_instance_field(field)
+}
+
+pub(in crate::dex_run) fn bootstrap_instance_library_class(
+    field: &DexFieldId,
+) -> Option<&'static str> {
+    match (
+        field.class_descriptor.as_str(),
+        field.name.as_str(),
+        field.type_descriptor.as_str(),
+    ) {
+        // cite: androidx ContextAwareHelper.kt#listeners
+        ("Landroidx/activity/contextaware/ContextAwareHelper;", "listeners", "Ljava/util/Set;") => {
+            Some("Ljava/util/concurrent/CopyOnWriteArraySet;")
+        }
+        // cite: androidx CompositeOnPageChangeCallback.java#mCallbacks
+        (
+            "Landroidx/viewpager2/widget/CompositeOnPageChangeCallback;",
+            "mCallbacks",
+            "Ljava/util/List;",
+        ) => Some("Ljava/util/ArrayList;"),
+        (
+            "Lcom/google/android/material/tabs/TabLayout;",
+            "selectedListeners",
+            "Ljava/util/ArrayList;",
+        ) => Some("Ljava/util/ArrayList;"),
+        _ => legacy_r8_fields::bootstrap_instance_library_class(field),
+    }
+}
+
+pub(in crate::dex_run) fn bootstrap_static_library_class(
+    field: &DexFieldId,
+) -> Option<&'static str> {
+    legacy_r8_fields::bootstrap_static_library_class(field)
 }
 
 pub(in crate::dex_run) fn bootstrap_instance_field_for_object(
@@ -335,10 +341,9 @@ pub(in crate::dex_run) fn bootstrap_enum_static_field(
         return None;
     }
 
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
-        "{}.{}",
-        class_descriptor, field.name
-    ))))
+    Some(
+        crate::framework::java::lang::class::enum_constant_reference(class_descriptor, &field.name),
+    )
 }
 
 pub(in crate::dex_run) fn bootstrap_enum_names(

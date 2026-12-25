@@ -1,169 +1,129 @@
-# Usage
+# Use Aesop Fenestra
 
 [Back to README](../README.md)
 
-The commands below assume `aesopfenestra` is on your `PATH`; when running from a
-source checkout, use `./target/release/aesopfenestra` instead.
+You use Aesop Fenestra from a terminal. Open one in the folder that holds `aesopfenestra.exe`. In PowerShell, write
+`.\aesopfenestra` instead of `aesopfenestra`, or add the folder to your `PATH`.
 
-Commands
---------
+## Install and start an app
 
-Inspect an APK:
+Only install APK files from a source you trust. When you install an APK file yourself, its signature is read, not verified.
 
-```sh
-aesopfenestra inspect /path/to/app.apk
+| To do this | Use this command |
+|---|---|
+| Look at an APK file without installing it | `aesopfenestra inspect C:\path\to\app.apk` |
+| Install an app | `aesopfenestra install C:\path\to\app.apk` |
+| See your apps, with their package names | `aesopfenestra list` |
+| Start an app | `aesopfenestra launch org.example.app` |
+| Install and start in one step | `aesopfenestra C:\path\to\app.apk` |
+
+To update an app, install the newer APK file. The app keeps its data. If someone else signed the new file, the update is refused.
+
+> [!WARNING]
+> Don't install an older version from a file over a newer one. Nothing stops you, and the older version may not be able to
+> read the app's data.
+
+`aesopfenestraw.exe` is the same program without a console window. Use it for shortcuts.
+
+## Get apps from F-Droid
+
+[F-Droid](https://f-droid.org) is a collection of free and open-source Android apps.
+
+1. Get the list of apps. It is a download of about 80 MB:
+
+   ```powershell
+   aesopfenestra fdroid refresh
+   ```
+
+2. Search the list:
+
+   ```powershell
+   aesopfenestra fdroid search calculator
+   ```
+
+3. Install an app, or update it:
+
+   ```powershell
+   aesopfenestra fdroid get org.example.app
+   ```
+
+The app is checked against F-Droid's signed list before it is installed. `aesopfenestra fdroid updates` shows which of your
+apps have a newer version. The answers are in JSON, because other programs read them too.
+
+Only `refresh`, `get` and `images` contact f-droid.org. For all the options, see
+[the commands for other programs](commands-for-programs.md#f-droid).
+
+## Remove an app or its data
+
+> [!WARNING]
+> `uninstall` and `clear-data` delete the app's data at once. They don't ask first, and you can't undo them.
+> To remove an app but keep its data, use `uninstall --keep-data`.
+
+| To do this | Use this command |
+|---|---|
+| Remove an app **and its data** | `aesopfenestra uninstall org.example.app` |
+| Remove an app and keep its data for a later install | `aesopfenestra uninstall --keep-data org.example.app` |
+| Delete an app's data and keep the app | `aesopfenestra clear-data org.example.app` |
+| Delete only an app's temporary files | `aesopfenestra clear-cache org.example.app` |
+
+Files that an app saved in the shared storage stay there. You can delete them yourself: see
+[Where your files are](#where-your-files-are).
+
+## Choose the window size
+
+```powershell
+aesopfenestra launch --size tablet org.example.app
 ```
 
-Run an APK (installs into the default prefix, then launches):
+| Size | What the app sees |
+|---|---|
+| `phone` | 420 x 760 (the default) |
+| `large` | 480 x 900 |
+| `tablet` | 800 x 1280 |
+| `fullscreen` | 960 x 540, like a TV, on the full screen |
 
-```sh
-aesopfenestra /path/to/app.apk
-```
+`--fullscreen` with another size keeps that size, and opens the window on the full screen. Press **F11** in the window to go
+to the full screen or back.
 
-Install an APK without launching it:
+If the window is too large for your screen, it opens smaller in the same proportions. When you maximise it, the picture grows
+with it.
 
-```sh
-aesopfenestra install /path/to/app.apk
-```
+## Keys
 
-List installed packages:
+| Key | What it does |
+|---|---|
+| **F11** | Full screen on or off |
+| **Windows key + Backspace** | Back. You can choose another key in the settings |
 
-```sh
-aesopfenestra list
-```
+The shortcut that saves a picture of the app (**Command + S**) is made for macOS.
 
-Launch an already-installed package from the prefix store:
+## Where your files are
 
-```sh
-aesopfenestra launch com.example.app
-```
+Everything is in `%USERPROFILE%\.aesopfenestra\default`:
 
-Commands for Roda (the Windows shell that runs Aesop Fenestra as an outside engine)
------------------------------------------------------------------------------
+| Folder or file | What it holds |
+|---|---|
+| `apps\<package>` | One app and its data |
+| `storage` | The shared storage of all apps: `Download`, `Documents`, `DCIM` and so on |
+| `storage\Android\data\<package>` | Files that one app saved in the shared storage |
+| `fdroid` | F-Droid's list and pictures |
+| `config.json` | The settings |
 
-A global `--prefix <dir>` goes before the command and wins over
-`AESOP_FENESTRA_PREFIX`:
+An app sees only the shared storage, never your own Windows folders.
 
-```sh
-aesopfenestra --prefix "C:\Roda\Android" launch org.example.app
-```
+To use another folder, set the environment variable `AESOP_FENESTRA_PREFIX`. For one command, write `--prefix <folder>`
+before the command. `--prefix` wins over the variable.
 
-```sh
-aesopfenestra version --json
-aesopfenestra list --json
-aesopfenestra inspect --json /path/to/app.apk
-aesopfenestra icon org.example.app out.png --size 192
-aesopfenestra launch --size phone|large|tablet|fullscreen org.example.app
-aesopfenestra launch --fullscreen org.example.app
-aesopfenestra uninstall --keep-data org.example.app
-aesopfenestra clear-data org.example.app
-aesopfenestra clear-cache org.example.app
-```
+## Settings
 
-- `version --json` prints `{"version", "features"}`; the feature words are
-  `prefix`, `list-json`, `inspect-json`, `icon`, `keep-data`, `size`,
-  `app-identity`, `signer-check`, `clear-data`, `clear-cache`, `fullscreen`,
-  `error-file` and `fdroid` (all six `fdroid` commands below are there).
-- `list --json` and `inspect --json` give `package`, `label` (the app's own
-  name as text, else the package), `version_name`, `version_code`,
-  `launch_activity` and `source_size`. `list` adds `data_size` (bytes in the
-  app's data folders, cache included). `inspect` adds `signer_sha256` (the
-  SHA-256 of the signing certificate, as read from the APK's v3.1, v3, v2 or
-  v1 signature) and `signer_scheme`. The signature is read, not verified.
-- `icon` writes the launcher icon as PNG. Adaptive icons are drawn as a circle
-  from their background and foreground layers; a legacy PNG or WebP icon is
-  scaled. Vector layers support solid fills, strokes, groups and clip paths;
-  gradient paths and framework icon resources are not drawn.
-- `launch --size` sets the logical display of this run: `phone` is 420x760,
-  `large` 480x900, `tablet` 800x1280.
-- `launch --size fullscreen` (or `--fullscreen` alone) uses the landscape TV
-  display, 960x540, and opens the window full screen. `--fullscreen` next to a
-  named size keeps that size. The app window, nav bar included, is scaled
-  evenly to fit the monitor and centred on black. `F11` or the button at the
-  right of the nav bar switches between windowed and full screen at any time;
-  the app's own display size does not change, only how it is shown. A maximised
-  window is scaled the same way, and on Windows a window that is taller or wider
-  than the free part of the screen opens smaller, in the same proportions. A
-  scaled window does not use the direct-GPU present path, and the screenshot
-  flash is skipped.
-- `launch --error-file <path>` writes the error to that file when the app cannot
-  start or stops on an error, for a program that starts apps without a console.
-- The window title is the app's label and its icon is the app's icon. The
-  process gets the Windows app identity `Roda.Android.<package>`.
-- Installing an APK over a package signed by a different certificate is
-  refused, with both certificate digests in the message.
-- `uninstall --keep-data` removes the app but leaves its `data` and
-  `data_de` folders, which a later install of the same package picks up.
-- `aesopfenestraw.exe` is the same program built for the Windows GUI subsystem
-  (no console window), for shortcuts.
-
-F-Droid
--------
-
-`aesopfenestra fdroid` searches F-Droid's list of apps and installs from it.
-The list is downloaded once with `refresh` and kept under the prefix in
-`fdroid/`; `search`, `info` and `updates` read that copy and never use the
-network. Only `refresh`, `get` and `images` talk to f-droid.org, so a caller can
-ask the user before it runs one of them.
-
-```sh
-aesopfenestra fdroid refresh
-aesopfenestra fdroid search [words] [--locale nb-NO] [--limit 50] [--offset 0]
-aesopfenestra fdroid info org.example.app [--locale nb-NO]
-aesopfenestra fdroid updates [--locale nb-NO]
-aesopfenestra fdroid get org.example.app [--version-code 12]
-aesopfenestra fdroid images org.example.app org.example.other [--screenshots] [--locale nb-NO]
-```
-
-- Every command answers with JSON. The first line of stdout is the whole
-  answer; read only that line. A failure prints
-  `{"error":{"code","message"}}` on stdout and exits with status 1, and the
-  last line on stderr is `error: <message>`.
-- The error `code` is one of: `offline`, `server`, `gone`, `truncated`,
-  `index_signature`, `index_rollback`, `index_stale`, `index_format`,
-  `hash_mismatch`, `apk_mismatch`, `signer_mismatch`, `not_found`,
-  `incompatible`, `downgrade`, `no_launcher`, `no_index`, `busy`, `disk`,
-  `install_failed` and `usage`.
-- `refresh`, `get` and `images` print progress on stderr, one JSON line each,
-  at most ten a second: `{"progress":"download","done":1,"total":9}`. The
-  steps are `download`, `check`, `store` and `install`. `get` is safe to stop
-  until its `install` line; after it, the app is being written.
-- The list is verified against F-Droid's signing key before it is used. A
-  second `refresh`, `get` or `images` while one runs gets `busy`.
-- `search` and `info` give the local path of the icon (`icon`) and of each
-  screenshot (`path`) once `images` has stored it, otherwise `null`.
-- `get` picks the newest stable version that fits this Android level and the
-  installed app's signing key, or the version in `--version-code`. It refuses
-  before downloading when the version is blocked (`incompatible`, or
-  `signer_mismatch` when the installed app's key is not one F-Droid lists for
-  that version), older than the installed one (`downgrade`) or the list is too
-  old (`index_stale`). The downloaded file must match the list's size and
-  SHA-256, be the package and version code asked for, be signed by a key the
-  list names and by the installed app's key, and have one launch activity.
-  Only then is it installed; if any check fails the installed app is not
-  touched, and the downloaded file is deleted either way. An update keeps the
-  app's data. The answer is `package`, `label`, `version_name`,
-  `version_code`, `updated_from` (the version code that was installed, else
-  `null`), `changed` (false when the same version code was installed again),
-  `signer_sha256` and `google_services` (`none_found` or `possible`).
-- `images` takes one or more packages and answers
-  `{"images":[{"package","kind","id","path"}],"failed":[]}`. `kind` is `icon`
-  or `screenshot` and `id` is the picture's SHA-256. A picture that cannot be
-  fetched or fails its hash goes in `failed` as
-  `{"package","kind","id","error":{"code","message"}}` and the others still
-  come through; a package F-Droid does not list is there with `kind` and `id`
-  `null`. Pictures already stored are not downloaded again.
-
-Display configuration
----------------------
-
-The prefix config at `~/.aesopfenestra/default/config.json` owns the logical Android
-display size. Both dimensions are required when `display` is present:
+The settings are in `config.json`. For example:
 
 ```json
 {
   "ui_mode": "system",
   "frame_rate": "host",
+  "gui_back_button": true,
+  "back_shortcut": "ctrl+backspace",
   "display": {
     "width": 420,
     "height": 760
@@ -171,82 +131,12 @@ display size. Both dimensions are required when `display` is present:
 }
 ```
 
-The default is `420x760`. Width and height must each be from 1 through 4096,
-and their product must not exceed 2,097,152 logical pixels. The configured size
-drives Android display metrics, configuration and resource selection, layout,
-input coordinates, rendering, and the host surface as one immutable session
-value.
+| Setting | Values | Default |
+|---|---|---|
+| `ui_mode` | `system`, `light` or `dark`. For now, `system` is the same as `light` | `system` |
+| `frame_rate` | `host`, or a number of frames for each second | `host` |
+| `gui_back_button` | `true` or `false`: show the back button | `true` |
+| `back_shortcut` | A key, alone or with `ctrl`, `alt`, `shift` or `super` (the Windows key). `none` turns it off | `super+backspace` |
+| `display` | `width` and `height`, each from 1 to 4096. Together at most 2,097,152 pixels | 420 x 760 |
 
-Uninstall a package:
-
-```sh
-aesopfenestra uninstall com.example.app
-```
-
-Browser build
--------------
-
-The browser target uses Emscripten so the existing Skia renderer can run on
-WebAssembly. Install Emscripten with `emcc` on `PATH`, then install the Rust
-target and build the web bundle:
-
-```sh
-rustup target add wasm32-unknown-emscripten
-scripts/build_web.sh
-```
-
-The build script downloads rust-skia's matching Emscripten archive on its first
-run and writes `aesopfenestra.js` and `aesopfenestra_web.wasm` under `web/dist`. Serve
-the directory over HTTP and open the printed local URL:
-
-```sh
-python3 -m http.server 4173 --directory web
-```
-
-Choose or drop an APK in the page. The browser build runs DEX through the
-interpreter, presents Skia frames on the canvas, and routes pointer, wheel, and
-keyboard input through the same activity session used by native hosts. App data
-currently lives in Emscripten's in-memory filesystem and is lost on reload.
-Cranelift JIT and Android native `.so` execution are not available in the
-browser; reaching native code returns an explicit missing-primitive error.
-The browser phone defaults to a `420x910` logical display. Add a display query,
-for example `?display=360x800`, to choose another valid size without adding page
-controls.
-
-Run the generated-module smoke, or include an APK for the end-to-end APK path:
-
-```sh
-node scripts/test_web_runtime.mjs
-node scripts/test_web_runtime.mjs /path/to/app.apk
-```
-
-Installed packages live under the prefix (`~/.aesopfenestra/default/apps/<package>`).
-Apps also share an emulated external storage volume at
-`~/.aesopfenestra/default/storage` (the guest `/storage/emulated/0`), holding the
-standard public directories (`Download`, `Documents`, `DCIM`, ...) plus per-app
-`Android/data/<package>` directories. An app only ever sees this volume, never
-the host's real home directory.
-
-While an app window is focused, pressing the screenshot shortcut (Command+S on
-macOS) saves the current frame as a PNG into the emulated
-`Pictures/Screenshots` directory, mirroring Android, and plays a brief on-top
-confirmation flash. The capture is the clean app frame and the flash never
-touches the running app. (Currently implemented on the macOS window backend.)
-
-Profile an APK launch with runtime timing traces:
-
-```sh
-scripts/profile_apk.sh /path/to/app.apk
-```
-
-Check runtime prerequisites:
-
-```sh
-aesopfenestra runtime-check
-```
-
-Probe host ART availability:
-
-```sh
-aesopfenestra art-probe
-```
+Give both `width` and `height`. A setting with another name stops the program with an error.

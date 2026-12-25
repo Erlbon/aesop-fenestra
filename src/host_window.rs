@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::error::Result;
+use crate::error::{FenestraError, Result};
 use crate::input::{HostInputEvent, InputDispatchOutcome, InputKey};
 
 mod headless;
@@ -13,6 +13,38 @@ pub struct WindowIcon {
     pub rgba: Vec<u8>,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DockedPlace {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl DockedPlace {
+    pub fn parse(text: &str) -> Result<Self> {
+        let invalid = || {
+            FenestraError::new(format!(
+                "--docked `{text}` is not x,y,width,height (whole numbers; width and height above 0)"
+            ))
+        };
+        let parts: Vec<&str> = text.split(',').map(str::trim).collect();
+        let [x, y, width, height] = parts.as_slice() else {
+            return Err(invalid());
+        };
+        let place = Self {
+            x: x.parse().map_err(|_| invalid())?,
+            y: y.parse().map_err(|_| invalid())?,
+            width: width.parse().map_err(|_| invalid())?,
+            height: height.parse().map_err(|_| invalid())?,
+        };
+        if place.width == 0 || place.height == 0 {
+            return Err(invalid());
+        }
+        Ok(place)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +69,7 @@ pub struct ActivityWindowRequest {
     pub gui_back_button: bool,
     pub back_shortcut: crate::config::BackShortcut,
     pub fullscreen: bool,
+    pub docked: Option<DockedPlace>,
 }
 
 pub struct FrameDriveOutcome {
@@ -173,11 +206,17 @@ impl ActivityWindowRequest {
             gui_back_button: true,
             back_shortcut: crate::config::BackShortcut::default(),
             fullscreen: false,
+            docked: None,
         }
     }
 
     pub fn with_fullscreen(mut self, fullscreen: bool) -> Self {
         self.fullscreen = fullscreen;
+        self
+    }
+
+    pub fn with_docked(mut self, docked: Option<DockedPlace>) -> Self {
+        self.docked = docked;
         self
     }
 
@@ -274,6 +313,38 @@ pub fn open_activity_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn docked_place_reads_x_y_width_height_and_allows_a_negative_position() {
+        assert_eq!(
+            DockedPlace::parse("0,32,367,754").unwrap(),
+            DockedPlace {
+                x: 0,
+                y: 32,
+                width: 367,
+                height: 754
+            }
+        );
+        assert_eq!(
+            DockedPlace::parse("-1920, 0, 400, 800").unwrap(),
+            DockedPlace {
+                x: -1920,
+                y: 0,
+                width: 400,
+                height: 800
+            }
+        );
+    }
+
+    #[test]
+    fn docked_place_refuses_a_missing_part_a_word_and_an_empty_size() {
+        assert!(DockedPlace::parse("0,32,367").is_err());
+        assert!(DockedPlace::parse("0,32,367,754,1").is_err());
+        assert!(DockedPlace::parse("left,32,367,754").is_err());
+        assert!(DockedPlace::parse("0,32,0,754").is_err());
+        assert!(DockedPlace::parse("0,32,367,0").is_err());
+        assert!(DockedPlace::parse("0,32,-367,754").is_err());
+    }
 
     #[test]
     fn ui_dump_matches_the_api36_uiautomator_hierarchy_recorded_for_open_calculator() {

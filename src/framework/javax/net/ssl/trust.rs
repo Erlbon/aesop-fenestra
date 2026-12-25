@@ -4,18 +4,21 @@ use crate::framework::java::net::errors;
 use crate::framework::java::security::cert::{certificate_chain_der, CERTIFICATE_EXCEPTION};
 use crate::framework::java::security::key_store::key_store_trust_anchors;
 use crate::framework::java::security::NO_SUCH_ALGORITHM_EXCEPTION;
-use crate::framework::state::{verify_chain_native, TrustAnchors};
+use crate::framework::state::{is_named_in, verify_chain_native, TrustAnchors};
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, MethodSpec, StaticFieldSpec, StaticFieldValue, ACC_ABSTRACT,
+    ACC_INTERFACE, ACC_PUBLIC,
 };
 
-use super::values::{is_null_reference, string_value, text_of};
+use super::values::{boolean, is_null_reference, string_value, text_of};
 
 pub(crate) const X509_TRUST_MANAGER: &str = "Ljavax/net/ssl/X509TrustManager;";
 pub(crate) const TRUST_MANAGER_IMPL: &str = "Ljavax/net/ssl/DefaultX509TrustManager;";
 const TRUST_MANAGER: &str = "Ljavax/net/ssl/TrustManager;";
 const TRUST_MANAGER_FACTORY: &str = "Ljavax/net/ssl/TrustManagerFactory;";
 const DEFAULT_ALGORITHM: &str = "PKIX";
+const HOSTNAME_VERIFIER: &str = "Ljavax/net/ssl/HostnameVerifier;";
+const OK_HOSTNAME_VERIFIER: &str = "Lcom/android/okhttp/internal/tls/OkHostnameVerifier;";
 
 const fn interface(
     descriptor: &'static str,
@@ -43,7 +46,30 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     interface(TRUST_MANAGER, &[]),
     interface(X509_TRUST_MANAGER, &[TRUST_MANAGER]),
     interface("Ljavax/net/ssl/KeyManager;", &[]),
-    interface("Ljavax/net/ssl/HostnameVerifier;", &[]),
+    interface(HOSTNAME_VERIFIER, &[]),
+    // cite: libcore HttpsURLConnection.java#NoPreloadHolder, getDefaultHostnameVerifier
+    FrameworkClassSpec {
+        descriptor: OK_HOSTNAME_VERIFIER,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[HOSTNAME_VERIFIER],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[StaticFieldSpec {
+            name: "INSTANCE",
+            type_descriptor: OK_HOSTNAME_VERIFIER,
+            value: StaticFieldValue::Dynamic(|_| {
+                let name = format!("{OK_HOSTNAME_VERIFIER}:INSTANCE");
+                Some(DexValue::Reference(name.into()))
+            }),
+        }],
+        instance_fields: &[],
+        methods: &[MethodSpec {
+            name: "verify",
+            proto: "(Ljava/lang/String;Ljavax/net/ssl/SSLSession;)Z",
+            handler: verify_host_name,
+        }],
+    },
     FrameworkClassSpec {
         descriptor: TRUST_MANAGER_IMPL,
         superclass: Some("Ljava/lang/Object;"),
@@ -120,6 +146,31 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+// cite: libcore HostnameVerifier.java#verify
+// cite: libcore SSLSession.java#getPeerCertificates
+fn verify_host_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const CERTIFICATES: &str = "[Ljava/security/cert/Certificate;";
+    let (Some(host), Some(session)) = (call.arg(1), call.arg(2)) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth());
+    let chain = vm.try_java_method(
+        session,
+        "getPeerCertificates",
+        &[],
+        CERTIFICATES,
+        &[],
+        depth,
+    )?;
+    let chain = chain
+        .ok()
+        .and_then(|chain| certificate_chain_der(call, &chain));
+    let matches = text_of(call, host)
+        .zip(chain)
+        .is_some_and(|(host, chain)| chain.first().is_some_and(|leaf| is_named_in(&host, leaf)));
+    Ok(boolean(matches))
+}
 
 fn factory_get_default_algorithm(
     _call: &mut FrameworkCall<'_>,
@@ -235,10 +286,7 @@ fn extensions_check_server_trusted(
     let Some(certificates) = call.vm().array_to_vec(chain_value) else {
         return Ok(None);
     };
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, certificates);
+    let list = call.vm().new_array_list(certificates, call.depth())?;
     Ok(Some(DexExecutionResult::Value(list)))
 }
 

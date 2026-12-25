@@ -3,9 +3,12 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
+
+const OBJECT: &str = "Ljava/lang/Object;";
 
 // cite: frameworks-base Filterable.java#Filterable
 // cite: frameworks-base ThemedSpinnerAdapter.java#ThemedSpinnerAdapter
@@ -184,12 +187,8 @@ fn store_array_adapter_fields(
     );
 }
 
-fn new_backing_list(call: &mut FrameworkCall<'_>, initial: Vec<DexValue>) -> DexValue {
-    let list = call.alloc_object("Ljava/util/ArrayList;");
-    call.collections_mut()
-        .list_entries
-        .insert_value(&list, initial);
-    list
+fn new_backing_list(call: &FrameworkCall<'_>, initial: Vec<DexValue>) -> Result<DexValue> {
+    call.vm().new_array_list(initial, call.depth())
 }
 
 // cite: frameworks-base ArrayAdapter.java#ArrayAdapter
@@ -198,7 +197,7 @@ fn init_ctx_res(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
         return Ok(None);
     };
     let (receiver, context, resource) = (receiver.clone(), context.clone(), *resource);
-    let list = new_backing_list(call, Vec::new());
+    let list = new_backing_list(call, Vec::new())?;
     store_array_adapter_fields(call, &receiver, context, resource, 0, list);
     Ok(Some(DexExecutionResult::Void))
 }
@@ -211,7 +210,7 @@ fn init_ctx_res_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     };
     let (receiver, context, resource, field_id) =
         (receiver.clone(), context.clone(), *resource, *field_id);
-    let list = new_backing_list(call, Vec::new());
+    let list = new_backing_list(call, Vec::new())?;
     store_array_adapter_fields(call, &receiver, context, resource, field_id, list);
     Ok(Some(DexExecutionResult::Void))
 }
@@ -228,7 +227,7 @@ fn init_ctx_res_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         objects.clone(),
     );
     let items = call.vm().array_to_vec(&objects).unwrap_or_default();
-    let list = new_backing_list(call, items);
+    let list = new_backing_list(call, items)?;
     store_array_adapter_fields(call, &receiver, context, resource, 0, list);
     Ok(Some(DexExecutionResult::Void))
 }
@@ -248,7 +247,7 @@ fn init_ctx_res_field_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
         objects.clone(),
     );
     let items = call.vm().array_to_vec(&objects).unwrap_or_default();
-    let list = new_backing_list(call, items);
+    let list = new_backing_list(call, items)?;
     store_array_adapter_fields(call, &receiver, context, resource, field_id, list);
     Ok(Some(DexExecutionResult::Void))
 }
@@ -299,12 +298,10 @@ fn get_count(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     let Some(list) = objects_list_value(call, receiver) else {
         return Ok(Some(DexExecutionResult::Int(0)));
     };
-    let len = call
-        .collections()
-        .list_entries
-        .get_value(&list)
-        .map_or(0, Vec::len);
-    Ok(Some(DexExecutionResult::Int(len as i32)))
+    let size = export!(call
+        .vm()
+        .try_java_method(&list, "size", &[], "I", &[], call.depth()));
+    Ok(Some(DexExecutionResult::Value(size)))
 }
 
 // cite: frameworks-base ArrayAdapter.java#getItem
@@ -312,27 +309,20 @@ fn get_item(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     let Some([receiver, DexValue::Int(position)]) = call.args() else {
         return Ok(None);
     };
-    let Ok(index) = usize::try_from(*position) else {
-        return Ok(Some(DexExecutionResult::Throw(
-            call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"),
-        )));
-    };
     let Some(list) = objects_list_value(call, receiver) else {
         return Ok(Some(DexExecutionResult::Throw(
             call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"),
         )));
     };
-    let item = call
-        .collections()
-        .list_entries
-        .get_value(&list)
-        .and_then(|entries| entries.get(index).cloned());
-    match item {
-        Some(value) => Ok(Some(DexExecutionResult::Value(value))),
-        None => Ok(Some(DexExecutionResult::Throw(
-            call.alloc_object("Ljava/lang/IndexOutOfBoundsException;"),
-        ))),
-    }
+    let item = export!(call.vm().try_java_method(
+        &list,
+        "get",
+        &["I"],
+        OBJECT,
+        &[DexValue::Int(*position)],
+        call.depth()
+    ));
+    Ok(Some(DexExecutionResult::Value(item)))
 }
 
 // cite: frameworks-base ArrayAdapter.java#getPosition
@@ -344,21 +334,11 @@ fn get_position(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     let Some(list) = objects_list_value(call, &receiver) else {
         return Ok(Some(DexExecutionResult::Int(-1)));
     };
-    let entries = call
-        .collections()
-        .list_entries
-        .get_value(&list)
-        .cloned()
-        .unwrap_or_default();
-    for (idx, candidate) in entries.iter().enumerate() {
-        if call
+    let index =
+        export!(call
             .vm()
-            .runtime_values_equal(candidate, &item, call.depth() + 1, true)?
-        {
-            return Ok(Some(DexExecutionResult::Int(idx as i32)));
-        }
-    }
-    Ok(Some(DexExecutionResult::Int(-1)))
+            .try_java_method(&list, "indexOf", &[OBJECT], "I", &[item], call.depth()));
+    Ok(Some(DexExecutionResult::Value(index)))
 }
 
 // cite: frameworks-base ArrayAdapter.java#getItemId
@@ -435,14 +415,22 @@ fn create_view_from_resource(
         }
     };
 
-    let item = objects_list_value(call, &receiver).and_then(|list| {
-        usize::try_from(position).ok().and_then(|idx| {
-            call.collections()
-                .list_entries
-                .get_value(&list)
-                .and_then(|entries| entries.get(idx).cloned())
-        })
-    });
+    let mut item = None;
+    if let Some(list) = objects_list_value(call, &receiver) {
+        let size = export!(call
+            .vm()
+            .try_java_method(&list, "size", &[], "I", &[], call.depth()));
+        if matches!(size, DexValue::Int(size) if (0..size).contains(&position)) {
+            item = Some(export!(call.vm().try_java_method(
+                &list,
+                "get",
+                &["I"],
+                OBJECT,
+                &[DexValue::Int(position)],
+                call.depth()
+            )));
+        }
+    }
     let text = match item {
         None | Some(DexValue::Null) | Some(DexValue::Int(0)) => String::new(),
         Some(value) => match call.vm().char_sequence_text(&value) {
@@ -487,10 +475,9 @@ fn add_item(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     };
     let (receiver, item) = (receiver.clone(), item.clone());
     if let Some(list) = objects_list_value(call, &receiver) {
-        call.collections_mut()
-            .list_entries
-            .entry_or_default_value(&list)
-            .push(item);
+        export!(call
+            .vm()
+            .try_java_method(&list, "add", &[OBJECT], "Z", &[item], call.depth()));
         call.vm()
             .notify_adapter_changed(&receiver, call.depth() + 1)?;
     }
@@ -504,9 +491,9 @@ fn clear_items(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     };
     let receiver = receiver.clone();
     if let Some(list) = objects_list_value(call, &receiver) {
-        if let Some(entries) = call.collections_mut().list_entries.get_value_mut(&list) {
-            entries.clear();
-        }
+        export!(call
+            .vm()
+            .try_java_method(&list, "clear", &[], "V", &[], call.depth()));
         call.vm()
             .notify_adapter_changed(&receiver, call.depth() + 1)?;
     }

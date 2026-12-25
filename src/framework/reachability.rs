@@ -3,11 +3,11 @@ use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
 use crate::collection_check;
-use crate::dex_interpreter::{DexParkedExecution, DexValue};
+use crate::dex_interpreter::{DexExecutionResult, DexParkedExecution, DexValue};
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::vm_abi::{object_slot, FIRST_NAME_NUMBER};
 
-use super::state::{ObjectMap, OrderedEntries};
+use super::state::ObjectMap;
 
 const OBJECT_PREFIX: &str = "object:";
 const NAME_NUMBER_PREFIX: &str = "50000";
@@ -125,15 +125,19 @@ impl<K: Holds, V: Holds, S> Holds for HashMap<K, V, S> {
     }
 }
 
-impl Holds for OrderedEntries {
-    fn held(&self, numbers: &mut Vec<u64>) {
-        self.values().for_each(|entry| entry.held(numbers));
-    }
-}
-
 impl Holds for DexParkedExecution {
     fn held(&self, numbers: &mut Vec<u64>) {
         self.held_numbers(numbers);
+    }
+}
+
+impl Holds for DexExecutionResult {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Void | Self::Int(_) => {}
+            Self::Value(value) | Self::Throw(value) => value.held(numbers),
+            Self::Parked(execution) => execution.held(numbers),
+        }
     }
 }
 

@@ -41,6 +41,15 @@ impl DexProgram {
             let Some(invocation) = invocation else {
                 return Ok(None);
             };
+            // cite: art common_throws.cc#ThrowNullPointerExceptionForMethodAccess
+            if matches!(
+                invocation.arguments.first(),
+                Some(DexValue::Null | DexValue::Int(0))
+            ) {
+                return Ok(Some(DexExecutionResult::Throw(
+                    self.allocate_object("Ljava/lang/NullPointerException;".to_owned()),
+                )));
+            }
             return Ok(
                 crate::framework::java::lang::reflect_impl::object_get_class(invocation)
                     .map(DexExecutionResult::Value),
@@ -56,7 +65,7 @@ impl DexProgram {
             };
             return Ok(self
                 .fw()
-                .clone_array_object(invocation)
+                .clone_object(invocation)
                 .map(DexExecutionResult::Value));
         }
 
@@ -90,18 +99,22 @@ impl DexProgram {
                 return Ok(Some(result));
             }
         }
-        let platform_call = self.load_class(&method.class_descriptor).is_none();
+        let platform_call = self.load_class(&method.class_descriptor).is_none()
+            || self.is_library_class(&method.class_descriptor);
+        // cite: art class.cc#FindClassMethod
         let inherited = receiver_class
             .filter(|_| platform_call)
             .and_then(|receiver| {
                 let mut class = receiver.to_owned();
                 for _ in 0..64 {
                     if registry.is_framework_class(&class) {
-                        break;
+                        if let Some(handler) = owned_by(&class) {
+                            return Some(handler);
+                        }
                     }
                     class = self.superclass_descriptor(&class)?;
                 }
-                owned_by(&class)
+                None
             });
         if let Some(handler) = inherited {
             if let Some(result) = handler(&mut call)? {
@@ -800,6 +813,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.runtime.unpark_thread(thread)
     }
 
+    fn thread_park_is_timed(&self, thread: &DexValue) -> Option<bool> {
+        self.runtime.thread_park_is_timed(thread)
+    }
+
     fn wake_io_waiter(&self, thread: &DexValue) -> bool {
         self.runtime.wake_io_waiter(thread)
     }
@@ -978,19 +995,6 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         );
     }
 
-    fn append_parked_digest_update(
-        &self,
-        execution: &mut crate::dex_interpreter::DexParkedExecution,
-        digest: DexValue,
-        range: Option<(DexValue, DexValue)>,
-    ) {
-        DexProgram::append_parked_runtime_action(
-            self,
-            execution,
-            super::runtime::ParkedRuntimeAction::DigestUpdateAfterRead { digest, range },
-        );
-    }
-
     fn invoke_virtual_to_string(
         &self,
         receiver: &DexValue,
@@ -1011,11 +1015,16 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(receiver_descriptor, &to_string)?
         else {
-            if let Some((owner, _)) = FrameworkRegistry::global().resolve_method_owner(
-                receiver_descriptor,
-                "toString",
-                "()Ljava/lang/String;",
-            ) {
+            let found = self
+                .nearest_framework_class(receiver_descriptor)
+                .and_then(|class| {
+                    FrameworkRegistry::global().resolve_method_owner(
+                        &class,
+                        "toString",
+                        "()Ljava/lang/String;",
+                    )
+                });
+            if let Some((owner, _)) = found {
                 if owner != "Ljava/lang/Object;" {
                     let method = DexMethodId {
                         class_descriptor: owner.to_owned(),
@@ -1185,6 +1194,14 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::complete_parked_current_thread(self, execution, depth)
     }
 
+    fn complete_parked_call(
+        &self,
+        execution: crate::dex_interpreter::DexParkedExecution,
+        depth: usize,
+    ) -> Result<DexExecutionResult> {
+        DexProgram::complete_parked_call(self, execution, depth)
+    }
+
     fn append_parked_invoke_exact_void(
         &self,
         execution: &mut crate::dex_interpreter::DexParkedExecution,
@@ -1247,28 +1264,8 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         DexProgram::enum_name(self, invocation)
     }
 
-    fn clone_array_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
-        DexProgram::clone_array_object(self, invocation)
-    }
-
-    fn future_task_get(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        DexProgram::future_task_get(self, invocation, depth)
-    }
-
-    fn future_task_run(
-        &self,
-        invocation: &DexInvocation,
-        depth: usize,
-    ) -> Result<DexExecutionResult> {
-        DexProgram::future_task_run_invocation(self, invocation, depth)
-    }
-
-    fn value_uses_direct_map_key_only(&self, value: &DexValue) -> bool {
-        DexProgram::value_uses_direct_map_key_only(self, value)
+    fn clone_object(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        DexProgram::clone_object(self, invocation)
     }
 
     fn display_size(&self) -> DisplaySize {
@@ -1285,6 +1282,15 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn package_name(&self) -> Option<&str> {
         self.package_name.as_deref()
+    }
+
+    fn target_sdk_version(&self) -> i32 {
+        self.target_sdk_version
+    }
+
+    fn first_app_class(&self) -> Option<&str> {
+        let class = self.dex_files.first()?.classes().first()?;
+        Some(class.descriptor.as_str())
     }
 
     fn installed_package(
@@ -1363,7 +1369,7 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.resources.as_ref()
     }
 
-    fn dex_files(&self) -> &[crate::dex::DexFile] {
+    fn dex_files(&self) -> &[std::sync::Arc<crate::dex::DexFile>] {
         &self.dex_files
     }
 

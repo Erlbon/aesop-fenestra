@@ -13,8 +13,6 @@ pub(crate) const JAVA_ACC_TRANSIENT: u32 = 0x0080;
 pub(crate) const JAVA_ACC_INTERFACE: u32 = 0x0200;
 pub(crate) const JAVA_ACC_ABSTRACT: u32 = 0x0400;
 pub(crate) const JAVA_ACC_SYNTHETIC: u32 = 0x1000;
-#[cfg(test)]
-pub(crate) const ANDROID_CALENDAR_HOUR_OF_DAY: i32 = 11;
 pub(crate) const BOOTSTRAP_ANDROID_SDK_INT: i32 = 35;
 pub(crate) const ANDROID_PERMISSION_GRANTED: i32 = 0;
 pub(crate) const ANDROID_PERMISSION_DENIED: i32 = -1;

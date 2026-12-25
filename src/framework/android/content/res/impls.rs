@@ -2064,28 +2064,14 @@ impl dyn FrameworkVm + '_ {
         })
     }
 
-    pub(crate) fn open_raw_resource(&self, invocation: &DexInvocation) -> Option<DexValue> {
+    pub(crate) fn raw_resource_bytes(&self, invocation: &DexInvocation) -> Option<Vec<u8>> {
         if invocation.arguments.len() != 2 {
             return None;
         }
         let DexValue::Int(resource_id) = invocation.arguments[1] else {
             return None;
         };
-
-        let bytes = self.read_raw_resource_bytes(resource_id).ok()?;
-        let id = self.alloc_object_id();
-        let reference = DexValue::Reference(std::rc::Rc::from(format!(
-            "Ljava/io/InputStream;:raw/{resource_id}/{id}"
-        )));
-        self.framework()
-            .io_net
-            .borrow_mut()
-            .input_stream_values
-            .insert(
-                map_identity_key(&reference),
-                InputStreamState::from_bytes(bytes),
-            );
-        Some(reference)
+        self.read_raw_resource_bytes(resource_id).ok()
     }
 
     pub(crate) fn read_raw_resource_with_path(
@@ -2125,46 +2111,6 @@ impl dyn FrameworkVm + '_ {
                 ))
             })?;
         Ok(apk.read_required_file(&resource.path)?.to_vec())
-    }
-
-    pub(crate) fn xml_new_pull_parser(&self) -> DexValue {
-        let id = self.alloc_object_id();
-        let reference = DexValue::Reference(std::rc::Rc::from(format!(
-            "Lorg/xmlpull/v1/XmlPullParser;:parser/{id}"
-        )));
-        self.framework().resources.borrow_mut().xml_parsers.insert(
-            map_identity_key(&reference),
-            XmlParserState {
-                resource_id: 0,
-                events: Vec::new(),
-                position: XmlParserPosition::StartDocument,
-                closed: false,
-            },
-        );
-        reference
-    }
-
-    pub(crate) fn xml_pull_parser_set_input(&self, invocation: &DexInvocation) -> Option<()> {
-        let parser_key = map_identity_key(invocation.arguments.first()?);
-        let stream_key = map_identity_key(invocation.arguments.get(1)?);
-        let bytes = self
-            .framework()
-            .io_net
-            .borrow()
-            .input_stream_values
-            .get(&stream_key)
-            .map(|stream| stream.bytes[stream.position.min(stream.bytes.len())..].to_vec())?;
-        let events = binary_xml::parse_plain_xml(&bytes).ok()?;
-        self.framework().resources.borrow_mut().xml_parsers.insert(
-            parser_key,
-            XmlParserState {
-                resource_id: 0,
-                events,
-                position: XmlParserPosition::StartDocument,
-                closed: false,
-            },
-        );
-        Some(())
     }
 
     pub(crate) fn record_menu_inflate(&self, invocation: &DexInvocation) -> Result<()> {
@@ -2221,7 +2167,7 @@ impl dyn FrameworkVm + '_ {
             };
             menu.items.clone()
         };
-        let item_values = self.menu_item_values_for_menu(&menu_key);
+        let item_values = self.menu_item_values_for_menu(&menu_key, 0)?;
 
         for (item_value, parsed_item) in item_values.into_iter().zip(parsed_items) {
             self.write_menu_item_bootstrap_fields(&item_value, &parsed_item);
@@ -2279,23 +2225,27 @@ impl dyn FrameworkVm + '_ {
         Ok(apk.read_xml_events(&resource.path)?.to_vec())
     }
 
-    pub(crate) fn menu_item_values_for_menu(&self, menu_key: &str) -> Vec<DexValue> {
-        let collections = self.framework().collections.borrow();
+    pub(crate) fn menu_item_values_for_menu(
+        &self,
+        menu_key: &str,
+        depth: usize,
+    ) -> Result<Vec<DexValue>> {
         let mut candidate_lists = Vec::new();
 
         if let Some(fields) = self.raw_fields_of_owner(menu_key) {
             for (_field, value) in fields {
-                let list_key = map_identity_key(&value);
-                if let Some(values) = collections.list_entries.get(&list_key) {
-                    candidate_lists.push(values.clone());
+                if self.value_matches_type(&value, "Ljava/util/List;") {
+                    candidate_lists.push(self.java_collection_values(&value, depth)?.map_err(
+                        |thrown| FenestraError::new(format!("menu item list {thrown}")),
+                    )?);
                 }
             }
         }
 
-        candidate_lists
+        Ok(candidate_lists
             .into_iter()
             .max_by_key(Vec::len)
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
     pub(crate) fn write_menu_item_bootstrap_fields(
@@ -3841,7 +3791,7 @@ impl dyn FrameworkVm + '_ {
         &self,
         invocation: &DexInvocation,
         depth: usize,
-    ) -> Result<Option<DexValue>> {
+    ) -> Result<Option<DexExecutionResult>> {
         if invocation.arguments.len() != 3 {
             return Ok(None);
         }
@@ -3857,14 +3807,13 @@ impl dyn FrameworkVm + '_ {
                 .collect(),
             arguments: invocation.arguments[..2].iter().cloned().collect(),
         };
-        let Some(DexValue::String(raw)) = self.context_string_resource(&lookup)? else {
+        let Some(raw) = self.context_string_resource(&lookup)? else {
             return Ok(None);
         };
-        let args = self
-            .format_arguments(&invocation.arguments[2], depth)?
-            .unwrap_or_default();
-        let formatted = format_java_string(&raw, &args).unwrap_or_else(|| raw.to_string());
-        Ok(Some(DexValue::String(std::rc::Rc::from(formatted))))
+        let formatted = self.format_java_string(None, &raw, &invocation.arguments[2], depth)?;
+        Ok(Some(
+            formatted.map_or_else(|thrown| thrown, DexExecutionResult::Value),
+        ))
     }
 
     fn styleable_entries(&self, styleable: &DexValue) -> Option<Vec<DexValue>> {
@@ -3927,17 +3876,17 @@ fn resource_primitive_coerce_to_string(
         resource_table::ResourcePrimitive::Reference(value) => Some(format!("@{value}")),
         resource_table::ResourcePrimitive::Attribute(value) => Some(format!("?{value}")),
         resource_table::ResourcePrimitive::Float(value) => {
-            java_float_to_string(f32::from_bits(*value))
+            Some(java_float_to_string(f32::from_bits(*value)))
         }
         resource_table::ResourcePrimitive::Dimension(value) => {
             let unit = ["px", "dip", "sp", "pt", "in", "mm"].get((value & 0x0f) as usize)?;
-            java_float_to_string(android_complex_to_float(*value))
-                .map(|value| format!("{value}{unit}"))
+            let text = java_float_to_string(android_complex_to_float(*value));
+            Some(format!("{text}{unit}"))
         }
         resource_table::ResourcePrimitive::Fraction(value) => {
             let unit = ["%", "%p"].get((value & 0x0f) as usize)?;
-            java_float_to_string(android_complex_to_float(*value) * 100.0)
-                .map(|value| format!("{value}{unit}"))
+            let text = java_float_to_string(android_complex_to_float(*value) * 100.0);
+            Some(format!("{text}{unit}"))
         }
         resource_table::ResourcePrimitive::Integer(value) => Some(value.to_string()),
         resource_table::ResourcePrimitive::Hex(value) => Some(format!("0x{value:x}")),
