@@ -170,9 +170,15 @@ impl VideoDecoder {
 
     pub(crate) fn decode(
         &mut self,
-        _bytes: &[u8],
+        _bytes: Vec<u8>,
         _pts_us: i64,
     ) -> Result<Vec<DecodedVideoFrame>, MediaError> {
+        Err(MediaError::new(
+            "media-ffmpeg backend is disabled on this target",
+        ))
+    }
+
+    pub(crate) fn decode_codec_config(&mut self, _bytes: Vec<u8>) -> Result<(), MediaError> {
         Err(MediaError::new(
             "media-ffmpeg backend is disabled on this target",
         ))
