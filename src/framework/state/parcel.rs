@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, holds_nothing, Pass};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -304,4 +305,27 @@ pub(crate) struct ParcelState {
     pub(crate) local_binders: HashMap<u64, DexValue>,
     pub(crate) hub: Rc<BinderHub>,
     pub(crate) calling_uid: Option<i32>,
+}
+
+holds!(BinderState { owner, descriptor; host_callback });
+holds_nothing!(Rc<str>);
+
+impl ParcelState {
+    // cite: frameworks-base android_util_Binder.cpp#JavaBBinder, mObject
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            host_inbox: _,
+            parcels,
+            binders,
+            local_binders,
+            hub,
+            calling_uid: _,
+        } = self;
+        pass.owned_plain_objects(parcels);
+        pass.owned_objects(binders);
+        for binder in local_binders.values() {
+            pass.roots(binder);
+        }
+        pass.roots(hub.as_ref());
+    }
 }

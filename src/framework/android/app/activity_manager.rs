@@ -24,6 +24,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: return_false,
             },
+            // cite: frameworks-base ActivityManager.java#isRunningInTestHarness
+            MethodSpec {
+                name: "isRunningInTestHarness",
+                proto: "()Z",
+                handler: return_false,
+            },
             // cite: frameworks-base ActivityManager.java#getMemoryClass
             MethodSpec {
                 name: "getMemoryClass",

@@ -616,6 +616,7 @@ pub(super) fn activity_dialog_overlays(
             view_text_cursors: activity_snapshot.view_text_cursors.clone(),
             view_images,
             view_visibilities,
+            transparent_view_ids: activity_snapshot.transparent_view_ids.clone(),
             view_enabled_states,
             click_listeners,
             declared_on_click_handlers: activity_snapshot.declared_on_click_handlers.clone(),

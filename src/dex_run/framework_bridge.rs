@@ -2,10 +2,12 @@ use crate::config::DisplaySize;
 use crate::dex::{DexFieldId, DexMethodId};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
+use crate::framework::android::os::message_pool;
+use crate::framework::android::view::choreographer::VsyncCallbackFrame;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
 use std::rc::Rc;
 
-use super::{map_identity_key, value_class_descriptor, DexProgram};
+use super::{map_identity_key, value_class_descriptor, DexProgram, HandlerPost};
 
 impl DexProgram {
     pub(crate) fn into_shared(self) -> Rc<Self> {
@@ -129,14 +131,15 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     }
 
     fn next_object_id_peek(&self) -> u64 {
-        self.runtime.heap.borrow().next_object_id
+        self.runtime.heap.borrow().numbers.peek_object()
+    }
+
+    fn collect_garbage_if_due(&self) {
+        DexProgram::collect_garbage_if_due(self);
     }
 
     fn alloc_object_id(&self) -> u64 {
-        let mut heap = self.runtime.heap.borrow_mut();
-        let id = heap.next_object_id;
-        heap.next_object_id += 1;
-        id
+        self.runtime.heap.borrow_mut().numbers.take_name()
     }
 
     fn allocate_object(&self, class_descriptor: String) -> DexValue {
@@ -145,6 +148,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn allocate_array(&self, class_descriptor: String, size: i32) -> Option<DexValue> {
         DexProgram::allocate_array(self, class_descriptor, size)
+    }
+
+    fn allocated_array_bytes(&self) -> usize {
+        self.runtime.heap.borrow().array_entries.allocated_bytes()
     }
 
     fn allocate_filled_array(&self, class_descriptor: String, values: Vec<DexValue>) -> DexValue {
@@ -181,6 +188,16 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn clear_stored_reference_fields(&self, object: &DexValue) {
         DexProgram::clear_stored_reference_fields(self, object)
+    }
+
+    fn reset_stored_instance_fields(&self, object: &DexValue) {
+        if let DexValue::Object(object) = object {
+            self.runtime
+                .heap
+                .borrow_mut()
+                .instance_fields
+                .reset_object_fields(object.id);
+        }
     }
 
     fn read_bootstrap_instance_field(
@@ -368,8 +385,11 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match (&mut *arr, &value) {
-            (super::vm_heap::RuntimeArray::Int(slice), DexValue::Int(v)) => {
-                slice[from..to].fill(*v);
+            (
+                super::vm_heap::RuntimeArray::Byte(_) | super::vm_heap::RuntimeArray::Int(_),
+                DexValue::Int(v),
+            ) => {
+                arr.fill_int_range(from..to, *v);
                 return true;
             }
             (super::vm_heap::RuntimeArray::Int(slice), DexValue::Float(v)) => {
@@ -448,12 +468,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 return false;
             }
             match arr {
-                super::vm_heap::RuntimeArray::Int(slice) => {
-                    slice.copy_within(src_pos..src_end, dst_pos);
-                    return true;
-                }
-                super::vm_heap::RuntimeArray::Long(slice) => {
-                    slice.copy_within(src_pos..src_end, dst_pos);
+                super::vm_heap::RuntimeArray::Byte(_)
+                | super::vm_heap::RuntimeArray::Int(_)
+                | super::vm_heap::RuntimeArray::Long(_) => {
+                    arr.copy_within(src_pos..src_end, dst_pos);
                     return true;
                 }
                 super::vm_heap::RuntimeArray::Object { .. } => {
@@ -482,6 +500,7 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             }
         }
         enum CopiedSlice {
+            Byte(Vec<i8>),
             Int(Vec<i32>),
             Long(Vec<i64>),
             Object(Vec<DexValue>),
@@ -494,6 +513,9 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 return false;
             }
             match src_arr {
+                super::vm_heap::RuntimeArray::Byte(v) => {
+                    CopiedSlice::Byte(v[src_pos..src_end].to_vec())
+                }
                 super::vm_heap::RuntimeArray::Int(v) => {
                     CopiedSlice::Int(v[src_pos..src_end].to_vec())
                 }
@@ -515,6 +537,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match (copied, dst_arr) {
+            (CopiedSlice::Byte(src), super::vm_heap::RuntimeArray::Byte(dst)) => {
+                dst[dst_pos..dst_end].copy_from_slice(&src);
+                true
+            }
             (CopiedSlice::Int(src), super::vm_heap::RuntimeArray::Int(dst)) => {
                 dst[dst_pos..dst_end].copy_from_slice(&src);
                 true
@@ -523,36 +549,17 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
                 dst[dst_pos..dst_end].copy_from_slice(&src);
                 true
             }
-            (CopiedSlice::Int(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
-                    let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
-                        dst_descriptor,
-                        DexValue::Int(val),
-                    ) else {
-                        return false;
-                    };
-                    if dst_arr.set_value(dst_pos + offset, val).is_none() {
-                        return false;
-                    }
-                }
-                true
-            }
-            (CopiedSlice::Long(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
-                    let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
-                        dst_descriptor,
-                        DexValue::Long(val),
-                    ) else {
-                        return false;
-                    };
-                    if dst_arr.set_value(dst_pos + offset, val).is_none() {
-                        return false;
-                    }
-                }
-                true
-            }
-            (CopiedSlice::Object(src), dst_arr) => {
-                for (offset, val) in src.into_iter().enumerate() {
+            (copied, dst_arr) => {
+                let values: Vec<DexValue> = match copied {
+                    CopiedSlice::Byte(src) => src
+                        .into_iter()
+                        .map(|value| DexValue::Int(i32::from(value)))
+                        .collect(),
+                    CopiedSlice::Int(src) => src.into_iter().map(DexValue::Int).collect(),
+                    CopiedSlice::Long(src) => src.into_iter().map(DexValue::Long).collect(),
+                    CopiedSlice::Object(src) => src,
+                };
+                for (offset, val) in values.into_iter().enumerate() {
                     let Some(val) = crate::framework::helpers::normalize_array_value_for_descriptor(
                         dst_descriptor,
                         val,
@@ -577,12 +584,13 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             return false;
         }
         match arr {
-            super::vm_heap::RuntimeArray::Int(slice) => {
+            super::vm_heap::RuntimeArray::Long(slice) => {
                 slice[from..to].sort_unstable();
                 true
             }
-            super::vm_heap::RuntimeArray::Object { .. } => arr.sort_int_range(from..to),
-            super::vm_heap::RuntimeArray::Long(_) => false,
+            super::vm_heap::RuntimeArray::Byte(_)
+            | super::vm_heap::RuntimeArray::Int(_)
+            | super::vm_heap::RuntimeArray::Object { .. } => arr.sort_int_range(from..to),
         }
     }
 
@@ -657,11 +665,9 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         predicate: &dyn Fn(&str) -> bool,
         index: usize,
     ) -> Option<DexValue> {
-        self.runtime
-            .heap
-            .borrow()
-            .array_entries
-            .find_matching_key(predicate)?
+        let heap = self.runtime.heap.borrow();
+        heap.array_entries
+            .find_matching_key(&heap.instance_fields, predicate)?
             .get_value(index)
     }
 
@@ -766,6 +772,18 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.runtime.remove_choreographer_frame_callback(callback);
     }
 
+    fn vm_post_choreographer_vsync_callback(&self, callback: DexValue) {
+        self.runtime.post_choreographer_vsync_callback(callback);
+    }
+
+    fn vm_remove_choreographer_vsync_callback(&self, callback: &DexValue) {
+        self.runtime.remove_choreographer_vsync_callback(callback);
+    }
+
+    fn vsync_callback_frame(&self) -> Option<VsyncCallbackFrame> {
+        self.runtime.vm.borrow().vsync_callback_frame
+    }
+
     fn post_choreographer_runnable_callback(
         &self,
         callback_type: i32,
@@ -804,20 +822,38 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     }
 
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>) {
-        let mut vm = self.runtime.vm.borrow_mut();
-        match runnable {
-            Some(runnable) => {
-                let runnable_key = map_identity_key(runnable);
-                vm.handler_posts.retain(|post| {
-                    post.handler_key != handler_key
-                        || map_identity_key(&post.runnable) != runnable_key
-                });
-            }
-            None => {
-                vm.handler_posts
-                    .retain(|post| post.handler_key != handler_key);
-            }
+        let runnable_key = runnable.map(map_identity_key);
+        let removed: Vec<HandlerPost> = {
+            let mut vm = self.runtime.vm.borrow_mut();
+            let (removed, kept) =
+                std::mem::take(&mut vm.handler_posts)
+                    .into_iter()
+                    .partition(|post| {
+                        post.handler_key == handler_key
+                            && runnable_key
+                                .as_ref()
+                                .is_none_or(|key| map_identity_key(&post.runnable) == *key)
+                    });
+            vm.handler_posts = kept;
+            removed
+        };
+        // cite: frameworks-base MessageQueue.java#removeMessages, removeCallbacksAndMessages
+        for post in &removed {
+            message_pool::recycle_if_message(self, &post.runnable);
         }
+    }
+
+    fn queued_handler_runnables(&self, handler_key: &str) -> Vec<DexValue> {
+        let vm = self.runtime.vm.borrow();
+        vm.handler_posts
+            .iter()
+            .filter(|post| post.handler_key == handler_key)
+            .map(|post| post.runnable.clone())
+            .collect()
+    }
+
+    fn wait_on_looper_thread(&self, millis: Option<i64>, depth: usize) -> Result<()> {
+        self.run_while_looper_waits(millis, depth)
     }
 
     fn set_handler_looper(&self, handler_key: String, looper: DexValue) {
@@ -1361,6 +1397,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
 
     fn application_theme(&self) -> Option<u32> {
         self.application_theme
+    }
+
+    fn network_security_config(&self) -> Option<u32> {
+        self.network_security_config
     }
 
     fn application_label(&self) -> Option<u32> {

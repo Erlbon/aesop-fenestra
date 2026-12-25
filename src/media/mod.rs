@@ -2,13 +2,26 @@ use std::fmt;
 
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
 mod ffmpeg;
+#[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
+mod ffmpeg_video;
 #[cfg(not(all(feature = "media-ffmpeg", not(target_family = "wasm"))))]
 mod stub;
+mod video_worker;
+#[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
+mod yuv;
 
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
 pub(crate) use ffmpeg::{AudioDecoder, AudioEncoder, MediaExtractorReader, MediaMuxerWriter};
+#[cfg(all(test, feature = "media-ffmpeg", not(target_family = "wasm")))]
+pub(crate) use ffmpeg_video::h264_test_access_units;
+#[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
+pub(crate) use ffmpeg_video::{DecodedVideoFrame, VideoDecoder};
 #[cfg(not(all(feature = "media-ffmpeg", not(target_family = "wasm"))))]
-pub(crate) use stub::{AudioDecoder, AudioEncoder, MediaExtractorReader, MediaMuxerWriter};
+pub(crate) use stub::{
+    AudioDecoder, AudioEncoder, DecodedVideoFrame, MediaExtractorReader, MediaMuxerWriter,
+    VideoDecoder,
+};
+pub(crate) use video_worker::{VideoInput, VideoOutput, VideoWorker};
 
 #[derive(Debug, Clone)]
 pub(crate) struct MediaError(String);
@@ -82,6 +95,12 @@ pub(crate) struct AudioDecoderConfig {
     pub(crate) sample_rate: u32,
     pub(crate) channels: u16,
     pub(crate) csd0: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VideoCodec {
+    Avc,
+    Hevc,
 }
 
 #[derive(Debug, Clone)]

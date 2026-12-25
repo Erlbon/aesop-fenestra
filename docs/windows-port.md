@@ -34,6 +34,15 @@ cargo test --no-default-features --features jit,gpu,audio,media-ffmpeg
 Without FFmpeg, turn the default features off and name the rest:
 `--no-default-features --features jit,gpu,audio`.
 
+Apps get H.264 and HEVC video decoders only in a build of your own. Releases
+leave them out, and `package_windows.ps1` refuses an exe that holds one. Build
+the second FFmpeg, then turn the feature on:
+
+```powershell
+.\scripts\build_ffmpeg_static.ps1 --video
+cargo build --release --features media-video --bin aesopfenestra
+```
+
 App data lives in `%USERPROFILE%\.aesopfenestra\default`. `HOME` is ignored on
 Windows, so the folder does not move with the shell that starts Aesop Fenestra
 (Git Bash, Cygwin, or a `HOME` set to a network drive). Set

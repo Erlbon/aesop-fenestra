@@ -374,6 +374,22 @@ impl dyn FrameworkVm + '_ {
             initialization_depth,
             instance_id,
         )?;
+        // cite: frameworks-base LayoutInflater.java#inflate
+        if let Some(parent) = invocation
+            .arguments
+            .get(2)
+            .filter(|parent| dex_value_is_object_like(parent))
+        {
+            let element = self.layout_xml_events(layout_id)?.and_then(|events| {
+                events.into_iter().find_map(|event| match event {
+                    XmlEvent::Start(element) => Some(element),
+                    XmlEvent::End(_) => None,
+                })
+            });
+            if let Some(element) = element {
+                self.generate_inflated_layout_params(parent, &root, &element)?;
+            }
+        }
         if expected_argument_count == 4
             && invocation
                 .arguments
@@ -841,6 +857,7 @@ impl dyn FrameworkVm + '_ {
                     if let Some(parent) = parent {
                         if map_identity_key(&parent) != map_identity_key(&view) {
                             self.append_view_child(&parent, &view);
+                            self.generate_inflated_layout_params(&parent, &view, &element)?;
                         }
                     }
                     stack.push((view, true));
@@ -860,6 +877,120 @@ impl dyn FrameworkVm + '_ {
         }
 
         Ok(())
+    }
+
+    // cite: frameworks-base LayoutInflater.java#rInflate
+    // cite: frameworks-base ViewGroup.java#generateLayoutParams, setBaseAttributes
+    fn generate_inflated_layout_params(
+        &self,
+        parent: &DexValue,
+        view: &DexValue,
+        element: &crate::binary_xml::XmlStartElement,
+    ) -> Result<()> {
+        if self
+            .read_stored_instance_field(view, &view_layout_params_field())
+            .is_some()
+        {
+            return Ok(());
+        }
+        let parent_class = value_class_descriptor(parent).unwrap_or_default();
+        let class = [
+            "Landroid/widget/FrameLayout;",
+            "Landroid/widget/LinearLayout;",
+            "Landroid/widget/RelativeLayout;",
+        ]
+        .into_iter()
+        .find(|group| self.descriptor_matches_type(parent_class, group))
+        .map_or_else(
+            || "Landroid/view/ViewGroup$MarginLayoutParams;".to_owned(),
+            |group| format!("{}$LayoutParams;", group.trim_end_matches(';')),
+        );
+        let params = self.allocate_object(class);
+        for (attribute_name, field_name) in [("layout_width", "width"), ("layout_height", "height")]
+        {
+            let Some(size) = self.xml_element_layout_size(element, attribute_name)? else {
+                return Ok(());
+            };
+            let _ = self.write_stored_instance_field(
+                &params,
+                &view_group_layout_params_int_field(field_name),
+                DexValue::Int(size),
+            );
+        }
+        // cite: frameworks-base ViewGroup.java#MarginLayoutParams
+        let all_sides = self.xml_element_layout_size(element, "layout_margin")?;
+        for (attribute_name, field_name) in [
+            ("layout_marginLeft", "leftMargin"),
+            ("layout_marginTop", "topMargin"),
+            ("layout_marginRight", "rightMargin"),
+            ("layout_marginBottom", "bottomMargin"),
+            ("layout_marginStart", "leftMargin"),
+            ("layout_marginEnd", "rightMargin"),
+        ] {
+            let margin = match all_sides {
+                Some(margin) => Some(margin),
+                None => self.xml_element_layout_size(element, attribute_name)?,
+            };
+            if let Some(margin) = margin {
+                let _ = self.write_stored_instance_field(
+                    &params,
+                    &view_group_margin_layout_params_int_field(field_name),
+                    DexValue::Int(margin),
+                );
+            }
+        }
+        // cite: frameworks-base FrameLayout.java#LayoutParams, gravity
+        if self.value_matches_type(&params, "Landroid/widget/FrameLayout$LayoutParams;") {
+            let gravity = element
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "layout_gravity")
+                .and_then(|attribute| match attribute.value {
+                    crate::binary_xml::XmlValue::Hex(gravity) => Some(gravity as i32),
+                    crate::binary_xml::XmlValue::Integer(gravity) => Some(gravity),
+                    _ => None,
+                });
+            if let Some(gravity) = gravity {
+                let _ = self.write_stored_instance_field(
+                    &params,
+                    &frame_layout_params_gravity_field(),
+                    DexValue::Int(gravity),
+                );
+            }
+        }
+        let _ = self.write_stored_instance_field(view, &view_layout_params_field(), params);
+        Ok(())
+    }
+
+    fn xml_element_layout_size(
+        &self,
+        element: &crate::binary_xml::XmlStartElement,
+        name: &str,
+    ) -> Result<Option<i32>> {
+        use crate::binary_xml::XmlValue;
+        use crate::resource_table::ResourcePrimitive;
+        let Some(value) = element
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == name)
+            .map(|attribute| attribute.value.clone())
+        else {
+            return Ok(None);
+        };
+        Ok(match value {
+            XmlValue::Integer(size) => Some(size),
+            XmlValue::Dimension(size) => Some(android_complex_dimension_to_pixel_size(size)),
+            XmlValue::Reference(id) => {
+                match self.resolve_resource_primitive_references(id, None)? {
+                    Some(ResourcePrimitive::Dimension(size)) => {
+                        Some(android_complex_dimension_to_pixel_size(size))
+                    }
+                    Some(ResourcePrimitive::Integer(size)) => Some(size),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
     }
 
     pub(crate) fn finish_inflated_layout_root(&self, root: &DexValue, depth: usize) -> Result<()> {

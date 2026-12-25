@@ -212,6 +212,101 @@ fn libcore_string_region_matches_follows_the_javadoc_bounds() {
     }
 }
 
+// cite: libcore String.java#startsWith
+#[test]
+fn libcore_string_starts_with_counts_the_offset_in_utf16_units() {
+    let program = DexProgram::new(Vec::new());
+    let method = test_method(
+        "Ljava/lang/String;",
+        "startsWith",
+        "Z",
+        &["Ljava/lang/String;", "I"],
+    );
+    for (text, prefix, offset, expected) in [
+        ("video.mov", ".mov", 5, 1),
+        ("video.mov", ".mov", 4, 0),
+        ("\u{1f600}ab", "ab", 2, 1),
+        ("abc", "", 3, 1),
+        ("abc", "", 4, 0),
+        ("abc", "a", -1, 0),
+    ] {
+        let arguments = vec![
+            string_value(text),
+            string_value(prefix),
+            DexValue::Int(offset),
+        ];
+        assert_eq!(
+            invoke_int(&program, &method, arguments),
+            Some(expected),
+            "{text:?}.startsWith({prefix:?}, {offset})"
+        );
+    }
+}
+
+// cite: libcore Locale.java#getISOLanguages, getISO3Language
+#[test]
+fn libcore_every_iso_language_has_its_own_three_letter_code() {
+    let program = DexProgram::new(Vec::new());
+    let locale = "Ljava/util/Locale;";
+    let string = "Ljava/lang/String;";
+    let list = test_method(locale, "getISOLanguages", "[Ljava/lang/String;", &[]);
+    let languages = invoke_value(&program, &list, Vec::new()).expect("languages");
+    let mut codes = std::collections::HashMap::new();
+    for language in program.array_to_vec(&languages).expect("array") {
+        let instance = construct(&program, locale, &[string], &[language.clone()]);
+        let DexValue::String(code) = call(&program, &instance, "getISO3Language", &[], string, &[])
+        else {
+            panic!("{language:?} has no three-letter code");
+        };
+        assert_eq!(codes.insert(code.to_string(), language), None);
+    }
+    assert_eq!(codes.get("heb"), Some(&string_value("he")));
+    assert_eq!(codes.get("eng"), Some(&string_value("en")));
+}
+
+// cite: frameworks-base LongSparseArray.java#put, get, keyAt, valueAt, removeAt, size
+#[test]
+fn long_sparse_array_keeps_its_entries_in_key_order() {
+    let program = DexProgram::new(Vec::new());
+    let class = "Landroid/util/LongSparseArray;";
+    let object = "Ljava/lang/Object;";
+    let array = program.allocate_object(class.to_owned());
+    let call = |name: &str, returns: &str, parameters: &[&str], arguments: &[DexValue]| {
+        let mut all = vec![array.clone()];
+        all.extend_from_slice(arguments);
+        program
+            .invoke_builtin_method(
+                &test_method(class, name, returns, parameters),
+                Some(&test_invocation(all)),
+            )
+            .expect(name)
+    };
+    let far = i64::from(i32::MAX) + 7;
+    for (key, text) in [(far, "far"), (-1, "old"), (3, "near"), (-1, "first")] {
+        let arguments = [DexValue::Long(key), DexValue::Long(key), string_value(text)];
+        call("put", "V", &["J", object], &arguments);
+    }
+    assert_eq!(call("size", "I", &[], &[]), DexExecutionResult::Int(3));
+    call("removeAt", "V", &["I"], &[DexValue::Int(1)]);
+    assert_eq!(
+        call("keyAt", "J", &["I"], &[DexValue::Int(1)]),
+        DexExecutionResult::Value(DexValue::Long(far))
+    );
+    assert_eq!(
+        call("valueAt", object, &["I"], &[DexValue::Int(0)]),
+        DexExecutionResult::Value(string_value("first"))
+    );
+    assert_eq!(
+        call(
+            "get",
+            object,
+            &["J"],
+            &[DexValue::Long(3), DexValue::Long(3)]
+        ),
+        DexExecutionResult::Value(DexValue::Null)
+    );
+}
+
 #[test]
 fn libcore_arrays_copy_of_char_truncates_and_pads_with_nul() {
     // cite: libcore Arrays.java#copyOf
@@ -360,6 +455,121 @@ fn libcore_soft_reference_returns_its_referent() {
     assert_eq!(
         invoke_value(&program, &get, vec![reference]),
         Some(referent)
+    );
+}
+
+#[test]
+fn log_stack_trace_text_names_the_causes_and_hides_unknown_hosts() {
+    // cite: frameworks-base Log.java#getStackTraceString
+    let program = DexProgram::new(Vec::new());
+    let stack_text = test_method(
+        "Landroid/util/Log;",
+        "getStackTraceString",
+        "Ljava/lang/String;",
+        &["Ljava/lang/Throwable;"],
+    );
+    let init = test_method(
+        "Ljava/lang/RuntimeException;",
+        "<init>",
+        "V",
+        &["Ljava/lang/String;", "Ljava/lang/Throwable;"],
+    );
+    let caused_by = |cause: &str| {
+        let exception = program.allocate_object("Ljava/lang/RuntimeException;".to_owned());
+        let cause = program.allocate_object(cause.to_owned());
+        assert_eq!(
+            program.invoke_builtin_method(
+                &init,
+                Some(&test_invocation(vec![
+                    exception.clone(),
+                    string_value("boom"),
+                    cause
+                ]))
+            ),
+            Some(DexExecutionResult::Void)
+        );
+        exception
+    };
+
+    assert_eq!(
+        invoke_value(
+            &program,
+            &stack_text,
+            vec![caused_by("Ljava/lang/IllegalStateException;")]
+        ),
+        Some(string_value(
+            "java.lang.RuntimeException: boom\nCaused by: java.lang.IllegalStateException\n"
+        ))
+    );
+    assert_eq!(
+        invoke_value(
+            &program,
+            &stack_text,
+            vec![caused_by("Ljava/net/UnknownHostException;")]
+        ),
+        Some(string_value(""))
+    );
+    assert_eq!(
+        invoke_value(&program, &stack_text, vec![DexValue::Null]),
+        Some(string_value(""))
+    );
+}
+
+#[test]
+fn display_manager_has_only_the_default_display() {
+    // cite: frameworks-base DisplayManager.java#getDisplay
+    // cite: frameworks-base Display.java#getMode, getSupportedModes
+    let program = DexProgram::new(Vec::new());
+    let context = program.allocate_object("Landroid/app/Application;".to_owned());
+    let get_service = test_method(
+        "Landroid/content/Context;",
+        "getSystemService",
+        "Ljava/lang/Object;",
+        &["Ljava/lang/String;"],
+    );
+    let get_display = test_method(
+        "Landroid/hardware/display/DisplayManager;",
+        "getDisplay",
+        "Landroid/view/Display;",
+        &["I"],
+    );
+    let display_class = "Landroid/view/Display;";
+    let mode_class = "Landroid/view/Display$Mode;";
+
+    let manager = invoke_value(
+        &program,
+        &get_service,
+        vec![context, string_value("display")],
+    )
+    .expect("display service");
+    let display = invoke_value(
+        &program,
+        &get_display,
+        vec![manager.clone(), DexValue::Int(0)],
+    )
+    .expect("default display");
+    assert_eq!(
+        invoke_value(&program, &get_display, vec![manager, DexValue::Int(1)]),
+        Some(DexValue::Null)
+    );
+
+    let mode = invoke_value(
+        &program,
+        &test_method(display_class, "getMode", mode_class, &[]),
+        vec![display.clone()],
+    )
+    .expect("mode");
+    assert_eq!(
+        invoke_int(
+            &program,
+            &test_method(mode_class, "getPhysicalWidth", "I", &[]),
+            vec![mode]
+        ),
+        invoke_int(
+            &program,
+            &test_method(display_class, "getWidth", "I", &[]),
+            vec![display]
+        )
     );
 }
 

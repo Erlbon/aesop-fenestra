@@ -1,8 +1,10 @@
+use crate::framework::reachability::{holds, holds_nothing, Holds, Pass};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::dex_interpreter::DexValue;
+use crate::framework::android::view::video_layer::VideoLayer;
 use crate::gles2::Gles2Context;
 
 pub(crate) const GLSURFACEVIEW_RENDERMODE_WHEN_DIRTY: i32 = 0;
@@ -100,6 +102,7 @@ pub(crate) fn surface_events(
 
 pub(crate) struct GlesState {
     pub(crate) surface_holders: BTreeMap<String, SurfaceHolderState>,
+    pub(crate) video_layers: BTreeMap<String, VideoLayer>,
     pub(crate) gl_surface_views: HashMap<String, GlSurfaceViewState>,
     pub(crate) active_surface_key: Option<String>,
     pub(crate) default_context: Gles2Context,
@@ -109,6 +112,7 @@ impl GlesState {
     pub(crate) fn new() -> Self {
         Self {
             surface_holders: BTreeMap::new(),
+            video_layers: BTreeMap::new(),
             gl_surface_views: HashMap::new(),
             active_surface_key: None,
             default_context: Gles2Context::new(0, 0),
@@ -146,6 +150,44 @@ impl GlesState {
             }
         }
         &mut self.default_context
+    }
+}
+
+holds!(GlSurfaceViewState {
+    view, config_chooser, renderer, egl_config, gl_thread, gl10, queued_events, context,
+    framebuffer_rgba;
+    client_version, render_mode, resumed, dirty, surface_created, in_flight_draw, last_width,
+    last_height, direct_gpu_generation, framebuffer_width, framebuffer_height,
+});
+holds_nothing!(Gles2Context, Arc<[u8]>);
+
+impl Holds for SurfaceHolderState {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        let Self {
+            view,
+            follows_attachment: _,
+            callbacks,
+        } = self;
+        view.held(numbers);
+        for (callback, _) in callbacks {
+            callback.held(numbers);
+        }
+    }
+}
+
+impl GlesState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            surface_holders,
+            video_layers,
+            gl_surface_views,
+            active_surface_key,
+            default_context: _,
+        } = self;
+        pass.owned(surface_holders);
+        pass.owned_plain(video_layers);
+        pass.owned(gl_surface_views);
+        pass.roots(active_surface_key);
     }
 }
 

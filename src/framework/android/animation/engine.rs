@@ -314,6 +314,21 @@ fn notify(
     Ok(())
 }
 
+fn run_action(call: &FrameworkCall<'_>, action: &DexValue) -> Result<()> {
+    call.vm().dispatch_optional_object_void_method(
+        action,
+        "run",
+        DexProto {
+            shorty: "V".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: Vec::new(),
+        },
+        Vec::new(),
+        call.depth(),
+    )?;
+    Ok(())
+}
+
 fn schedule_frame(call: &FrameworkCall<'_>, animator: &DexValue) {
     if with_state(call, animator, |state| {
         std::mem::replace(&mut state.scheduled, true)
@@ -325,12 +340,17 @@ fn schedule_frame(call: &FrameworkCall<'_>, animator: &DexValue) {
 }
 
 fn notify_start(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
-    let listeners = with_state(call, animator, |state| {
-        (!std::mem::replace(&mut state.start_notified, true)).then(|| state.listeners.clone())
+    let started = with_state(call, animator, |state| {
+        (!std::mem::replace(&mut state.start_notified, true))
+            .then(|| (state.start_action.take(), state.listeners.clone()))
     });
-    let Some(listeners) = listeners else {
+    let Some((start_action, listeners)) = started else {
         return Ok(());
     };
+    // cite: frameworks-base ViewPropertyAnimator.java#onAnimationStart, mAnimatorOnStartMap
+    if let Some(action) = start_action {
+        run_action(call, &action)?;
+    }
     notify(
         call,
         &listeners,
@@ -351,17 +371,32 @@ pub(crate) fn begin(call: &FrameworkCall<'_>, animator: &DexValue) {
 }
 
 // cite: frameworks-base ValueAnimator.java#start, startAnimation, notifyStartListeners
+// cite: frameworks-base AnimatorSet.java#start, updateAnimatorsDuration
+fn start_animator(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
+    begin(call, animator);
+    let Some(state) = state_of(call, animator) else {
+        return Ok(());
+    };
+    if state.start_delay_millis == 0 && !matches!(state.kind, AnimatorKind::ViewProperty { .. }) {
+        notify_start(call, animator)?;
+    }
+    if let AnimatorKind::Set { children } = &state.kind {
+        let duration = call.read_field(animator, &duration_field());
+        for child in children {
+            if let Some(duration) = &duration {
+                call.write_field(child, &duration_field(), duration.clone());
+            }
+            start_animator(call, child)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(animator) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    begin(call, &animator);
-    let state = state_of(call, &animator);
-    if state.is_some_and(|state| {
-        state.start_delay_millis == 0 && !matches!(state.kind, AnimatorKind::ViewProperty { .. })
-    }) {
-        notify_start(call, &animator)?;
-    }
+    start_animator(call, &animator)?;
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -396,7 +431,7 @@ fn apply_fraction(
         return Ok(false);
     };
     match &state.kind {
-        AnimatorKind::Value => {}
+        AnimatorKind::Value | AnimatorKind::Set { .. } => {}
         AnimatorKind::Object { target, property } => {
             let value = value_at(&state.values, eased);
             if !set_property(call, target, property, value, int_value(state, value))? {
@@ -426,6 +461,15 @@ pub(crate) fn do_frame(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     let Some(state) = state_of(call, &animator).filter(|state| state.running) else {
         return Ok(Some(DexExecutionResult::Void));
     };
+    if let AnimatorKind::Set { children } = &state.kind {
+        let running = |child| state_of(call, child).is_some_and(|state| state.running);
+        if children.iter().any(running) {
+            schedule_frame(call, &animator);
+        } else {
+            finish(call, &animator, false)?;
+        }
+        return Ok(Some(DexExecutionResult::Void));
+    }
     let start_nanos = state.start_nanos.unwrap_or(frame_nanos);
     if state.start_nanos.is_none() {
         with_state(call, &animator, |state| {
@@ -520,48 +564,117 @@ fn finish(call: &FrameworkCall<'_>, animator: &DexValue, cancelled: bool) -> Res
     if let (AnimatorKind::ViewProperty { .. }, Some(action), false) =
         (&state.kind, &state.end_action, cancelled)
     {
-        call.vm().dispatch_optional_object_void_method(
-            action,
-            "run",
-            DexProto {
-                shorty: "V".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: Vec::new(),
-            },
-            Vec::new(),
-            call.depth(),
-        )?;
+        run_action(call, action)?;
     }
     Ok(())
 }
 
 // cite: frameworks-base ValueAnimator.java#cancel
+// cite: frameworks-base AnimatorSet.java#cancel, end
+fn cancel_animator(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
+    let Some(state) = state_of(call, animator).filter(|state| state.running) else {
+        return Ok(());
+    };
+    if let AnimatorKind::Set { children } = &state.kind {
+        for child in children {
+            cancel_animator(call, child)?;
+        }
+    }
+    finish(call, animator, true)
+}
+
 pub(crate) fn cancel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(animator) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    if state_of(call, &animator).is_some_and(|state| state.running) {
-        finish(call, &animator, true)?;
-    }
+    cancel_animator(call, &animator)?;
     Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base ValueAnimator.java#end
+fn end_animator(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<bool> {
+    let Some(state) = state_of(call, animator).filter(|state| state.running) else {
+        return Ok(true);
+    };
+    if let AnimatorKind::Set { children } = &state.kind {
+        for child in children {
+            if !end_animator(call, child)? {
+                return Ok(false);
+            }
+        }
+    }
+    let reversed = state.repeat_mode == REPEAT_REVERSE
+        && state.repeat_count != REPEAT_INFINITE
+        && (state.repeat_count + 1) % 2 == 0;
+    if !apply_fraction(call, animator, &state, if reversed { 0.0 } else { 1.0 })? {
+        return Ok(false);
+    }
+    finish(call, animator, false)?;
+    Ok(true)
+}
+
 pub(super) fn end(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(animator) = call.arg(0).cloned() else {
         return Ok(None);
     };
-    let Some(state) = state_of(call, &animator).filter(|state| state.running) else {
-        return Ok(Some(DexExecutionResult::Void));
-    };
-    let reversed = state.repeat_mode == REPEAT_REVERSE
-        && state.repeat_count != REPEAT_INFINITE
-        && (state.repeat_count + 1) % 2 == 0;
-    if !apply_fraction(call, &animator, &state, if reversed { 0.0 } else { 1.0 })? {
-        return Ok(None);
+    Ok(end_animator(call, &animator)?.then_some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base AnimatorSet.java#play, with
+fn add_to_set(call: &FrameworkCall<'_>, set: &DexValue, child: &DexValue) {
+    with_state(call, set, |state| {
+        if !matches!(state.kind, AnimatorKind::Set { .. }) {
+            state.kind = AnimatorKind::Set {
+                children: Vec::new(),
+            };
+        }
+        if let AnimatorKind::Set { children } = &mut state.kind {
+            if !children.contains(child) {
+                children.push(child.clone());
+            }
+        }
+    });
+}
+
+fn builder_set_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/animation/AnimatorSet$Builder;".to_owned(),
+        name: "mSet".to_owned(),
+        type_descriptor: "Landroid/animation/AnimatorSet;".to_owned(),
     }
-    finish(call, &animator, false)?;
+}
+
+pub(super) fn set_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([set]) = call.args() else {
+        return Ok(None);
+    };
+    with_state(call, set, |state| {
+        state.kind = AnimatorKind::Set {
+            children: Vec::new(),
+        }
+    });
     Ok(Some(DexExecutionResult::Void))
+}
+
+pub(super) fn set_play(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([set, child]) = call.args() else {
+        return Ok(None);
+    };
+    add_to_set(call, set, child);
+    let builder = call.alloc_object("Landroid/animation/AnimatorSet$Builder;");
+    call.write_field(&builder, &builder_set_field(), set.clone());
+    Ok(Some(DexExecutionResult::Value(builder)))
+}
+
+pub(super) fn builder_with(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([builder, child]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(set) = call.read_field(builder, &builder_set_field()) else {
+        return Ok(None);
+    };
+    add_to_set(call, &set, child);
+    Ok(Some(DexExecutionResult::Value(builder.clone())))
 }
 
 pub(super) fn is_running(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

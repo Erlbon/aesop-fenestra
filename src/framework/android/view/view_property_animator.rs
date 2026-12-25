@@ -2,12 +2,12 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::animation::engine;
-use crate::framework::state::{AnimatorKind, ViewPropertyTarget};
+use crate::framework::state::{AnimatorKind, AnimatorState, ViewPropertyTarget};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 const CLASS: &str = "Landroid/view/ViewPropertyAnimator;";
 
-// cite: frameworks-base ViewPropertyAnimator.java#ViewPropertyAnimator, alpha, translationX, translationY, scaleX, scaleY, rotation, setDuration, setStartDelay, setInterpolator, setListener, withEndAction, start, cancel
+// cite: frameworks-base ViewPropertyAnimator.java#ViewPropertyAnimator, alpha, translationX, translationY, scaleX, scaleY, rotation, setDuration, setStartDelay, setInterpolator, setListener, withStartAction, withEndAction, start, cancel
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
     descriptor: CLASS,
     superclass: Some("Ljava/lang/Object;"),
@@ -70,6 +70,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             handler: set_listener,
         },
         MethodSpec {
+            name: "withStartAction",
+            proto: "(Ljava/lang/Runnable;)Landroid/view/ViewPropertyAnimator;",
+            handler: with_start_action,
+        },
+        MethodSpec {
             name: "withEndAction",
             proto: "(Ljava/lang/Runnable;)Landroid/view/ViewPropertyAnimator;",
             handler: with_end_action,
@@ -82,7 +87,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         MethodSpec {
             name: "cancel",
             proto: "()V",
-            handler: engine::cancel,
+            handler: cancel,
         },
         MethodSpec {
             name: "doFrame",
@@ -220,12 +225,32 @@ fn set_listener(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Value(animator)))
 }
 
-fn with_end_action(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+fn set_action(
+    call: &mut FrameworkCall<'_>,
+    slot: fn(&mut AnimatorState) -> &mut Option<DexValue>,
+) -> Result<Option<DexExecutionResult>> {
     let Some([animator, action]) = call.args() else {
         return Ok(None);
     };
     let (animator, action) = (animator.clone(), action.clone());
     let action = call.value_is_object_like(&action).then_some(action);
-    engine::with_state(call, &animator, |state| state.end_action = action);
+    engine::with_state(call, &animator, |state| *slot(state) = action);
     Ok(Some(DexExecutionResult::Value(animator)))
+}
+
+fn with_start_action(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_action(call, |state| &mut state.start_action)
+}
+
+fn with_end_action(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    set_action(call, |state| &mut state.end_action)
+}
+
+// cite: frameworks-base ViewPropertyAnimator.java#cancel, mPendingOnStartAction
+fn cancel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(animator) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    engine::with_state(call, &animator, |state| state.start_action = None);
+    engine::cancel(call)
 }

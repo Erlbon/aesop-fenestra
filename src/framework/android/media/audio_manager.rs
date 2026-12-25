@@ -77,6 +77,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base AudioManager.java#getSpatializer
+            MethodSpec {
+                name: "getSpatializer",
+                proto: "()Landroid/media/Spatializer;",
+                handler: get_spatializer,
+            },
             // cite: frameworks-base AudioManager.java#getStreamVolume
             MethodSpec {
                 name: "getStreamVolume",
@@ -130,6 +136,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()I",
                 handler: get_mode,
             },
+            // cite: frameworks-base AudioManager.java#generateAudioSessionId
+            MethodSpec {
+                name: "generateAudioSessionId",
+                proto: "()I",
+                handler: generate_audio_session_id,
+            },
             // cite: frameworks-base AudioManager.java#isMusicActive
             MethodSpec {
                 name: "isMusicActive",
@@ -175,6 +187,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+// cite: frameworks-base AudioManager.java#getSpatializer
+fn get_spatializer(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        "Landroid/media/Spatializer;:device".into(),
+    ))))
+}
 
 // cite: frameworks-base AudioManager.java#getStreamVolume
 fn get_stream_volume(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -243,4 +262,10 @@ fn request_audio_focus(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
 // cite: frameworks-base AudioManager.java#abandonAudioFocus
 fn abandon_audio_focus(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(AUDIOFOCUS_REQUEST_GRANTED)))
+}
+
+fn generate_audio_session_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(
+        call.audio_mut().take_audio_session_id(),
+    )))
 }

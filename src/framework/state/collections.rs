@@ -1,3 +1,4 @@
+use crate::framework::reachability::Pass;
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -48,6 +49,7 @@ pub(crate) struct ZipMember {
 
 pub(crate) struct CollectionState {
     pub(crate) sparse_array_entries: ObjectMap<Vec<(i32, DexValue)>>,
+    pub(crate) long_sparse_array_entries: ObjectMap<Vec<(i64, DexValue)>>,
     pub(crate) json_entries: HashMap<(String, String), DexValue>,
     pub(crate) json_array_entries: ObjectMap<Vec<DexValue>>,
     pub(crate) bundle_entries: HashMap<(String, String), DexValue>,
@@ -65,6 +67,7 @@ impl CollectionState {
     pub(crate) fn new() -> Self {
         Self {
             sparse_array_entries: ObjectMap::default(),
+            long_sparse_array_entries: ObjectMap::default(),
             json_entries: HashMap::new(),
             json_array_entries: ObjectMap::default(),
             bundle_entries: HashMap::new(),
@@ -77,5 +80,34 @@ impl CollectionState {
             weak_reference_values: ObjectMap::default(),
             condition_waiters: HashMap::new(),
         }
+    }
+}
+
+impl CollectionState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            sparse_array_entries,
+            long_sparse_array_entries,
+            json_entries,
+            json_array_entries,
+            bundle_entries,
+            content_values_entries,
+            inflaters: _,
+            deflaters: _,
+            zip_files: _,
+            zip_entries: _,
+            digest_buffers,
+            weak_reference_values,
+            condition_waiters,
+        } = self;
+        pass.owned_objects(sparse_array_entries);
+        pass.owned_objects(long_sparse_array_entries);
+        pass.owned(json_entries);
+        pass.owned_objects(json_array_entries);
+        pass.owned(bundle_entries);
+        pass.owned(content_values_entries);
+        pass.owned_plain(digest_buffers);
+        pass.weak_references(weak_reference_values);
+        pass.owned(condition_waiters);
     }
 }

@@ -1,11 +1,14 @@
+use crate::framework::reachability::{holds, holds_nothing, Holds, Pass};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::audio::{shared_audio_engine, AudioCaptureStream, DecodedClip, ProbedAudioStream};
 use crate::dex_interpreter::DexValue;
+use crate::framework::android::view::surface_view::SurfaceTarget;
+use crate::framework::android::view::video_layer::VideoScaling;
 use crate::media::{
-    AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig, MediaExtractorReader,
-    MediaMuxerWriter,
+    AudioDecoder, AudioDecoderConfig, AudioEncoder, AudioEncoderConfig, DecodedVideoFrame,
+    MediaExtractorReader, MediaMuxerWriter, VideoCodec, VideoWorker,
 };
 
 pub(crate) const STREAM_VOICE_CALL: i32 = 0;
@@ -159,15 +162,31 @@ pub(crate) enum MediaCodecState {
     Uninitialized,
     Configured,
     Executing,
+    Flushed,
     Error,
     Released,
 }
 
-#[derive(Debug, Clone)]
 pub(crate) struct MediaCodecQueuedOutput {
     pub(crate) bytes: Vec<u8>,
     pub(crate) presentation_time_us: i64,
     pub(crate) flags: i32,
+    pub(crate) frame: Option<DecodedVideoFrame>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CodecCallback {
+    pub(crate) handler: DexValue,
+    pub(crate) callback: DexValue,
+}
+
+pub(crate) struct VideoCodecSession {
+    pub(crate) codec: VideoCodec,
+    pub(crate) csd: Vec<u8>,
+    pub(crate) target: SurfaceTarget,
+    pub(crate) worker: Option<VideoWorker>,
+    pub(crate) output_size: Option<(u32, u32)>,
+    pub(crate) held_frames: HashMap<usize, DecodedVideoFrame>,
 }
 
 pub(crate) struct MediaCodecEntry {
@@ -192,6 +211,29 @@ pub(crate) struct MediaCodecEntry {
     pub(crate) free_output_slots: VecDeque<usize>,
     pub(crate) dequeued_output_slots: HashSet<usize>,
     pub(crate) queued_outputs: VecDeque<MediaCodecQueuedOutput>,
+    pub(crate) callback: Option<CodecCallback>,
+    pub(crate) video: Option<VideoCodecSession>,
+    pub(crate) video_scaling: VideoScaling,
+}
+
+impl MediaCodecEntry {
+    pub(crate) fn awaits_video_worker(&self) -> bool {
+        let worker = self.video.as_ref().and_then(|video| video.worker.as_ref());
+        self.state == MediaCodecState::Executing
+            && worker.is_some_and(|worker| worker.has_news(!self.free_output_slots.is_empty()))
+    }
+
+    pub(crate) fn reset_buffers(&mut self) {
+        self.queued_outputs.clear();
+        self.input_eos = false;
+        self.free_input_slots = (0..self.input_buffers.len()).collect();
+        self.dequeued_input_slots.clear();
+        self.free_output_slots = (0..self.output_buffers.len()).collect();
+        self.dequeued_output_slots.clear();
+        if let Some(video) = self.video.as_mut() {
+            video.held_frames.clear();
+        }
+    }
 }
 
 pub(crate) struct MediaMuxerEntry {
@@ -299,6 +341,13 @@ pub(crate) struct AudioState {
 }
 
 impl AudioState {
+    // cite: frameworks-base AudioSystem.java#newAudioSessionId
+    pub(crate) fn take_audio_session_id(&mut self) -> i32 {
+        let id = self.next_audio_session_id;
+        self.next_audio_session_id = id.wrapping_add(1).max(1);
+        id
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             attributes_streams: HashMap::new(),
@@ -381,5 +430,128 @@ impl Drop for AudioState {
                 engine.remove_voice(voice_id);
             }
         }
+    }
+}
+
+holds!(SoundPoolEntry {
+    on_load_complete_listener;
+    max_streams, stream_type, next_sound_id, next_stream_id, next_play_order, clips, streams,
+    auto_paused_streams,
+});
+holds!(MediaPlayerEntry {
+    receiver, on_prepared_listener, on_completion_listener, on_error_listener,
+    on_seek_complete_listener;
+    stream, stream_type, voice_id, playing, looping, left_volume, right_volume, position_ms,
+});
+holds!(MediaMuxerEntry {
+    writer;
+    orientation_hint, started, stopped, track_count, sample_count,
+});
+holds!(MediaExtractorEntry { reader; released });
+holds_nothing!(
+    AudioDecoder,
+    AudioEncoder,
+    MediaExtractorReader,
+    MediaMuxerWriter
+);
+
+impl Holds for SurfaceTarget {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::View(view_key) => view_key.held(numbers),
+            Self::Texture => {}
+        }
+    }
+}
+
+holds!(CodecCallback { handler, callback; });
+holds!(VideoCodecSession { target; codec, csd, worker, output_size, held_frames });
+holds!(MediaCodecEntry {
+    format, output_format, input_buffers, output_buffers, callback, video, encoder, decoder;
+    mime_type, is_encoder, state, encoder_config, decoder_config,
+    output_format_emitted, input_eos, pcm_encoding, buffer_capacity, last_pts_us,
+    free_input_slots, dequeued_input_slots, free_output_slots, dequeued_output_slots,
+    queued_outputs, video_scaling,
+});
+holds!(PlaybackStateData {
+    error_message, extras, custom_actions;
+    state, position, buffered_position, speed, actions, update_time, active_item_id,
+});
+holds!(MediaSessionEntry {
+    token, controller, callback, playback_state, metadata, session_activity,
+    media_button_receiver, extras, controller_callbacks;
+    tag, active, flags, released,
+});
+holds!(AudioRecordEntry {
+    waiters, recording_callbacks;
+    sample_rate, channels, encoding, buffer_size_bytes, capture,
+});
+
+fn release_sound_pool(pool: &mut SoundPoolEntry) {
+    for stream in pool.streams.values() {
+        shared_audio_engine().remove_voice(stream.voice_id);
+    }
+}
+
+fn release_media_player(player: &mut MediaPlayerEntry) {
+    if let Some(voice_id) = player.voice_id {
+        shared_audio_engine().remove_voice(voice_id);
+    }
+}
+
+impl AudioState {
+    // cite: frameworks-base AudioTrack.java#finalize
+    // cite: frameworks-base SoundPool.java#finalize
+    // cite: frameworks-base MediaPlayer.java#finalize
+    // cite: frameworks-base MediaCodec.java#finalize
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            attributes_streams,
+            formats,
+            audio_track_builders,
+            audio_tracks,
+            audio_record_builders,
+            audio_records,
+            audio_record_inflight_reads,
+            next_audio_session_id: _,
+            sound_pool_builders,
+            sound_pools,
+            media_players,
+            media_formats,
+            media_codecs,
+            media_muxers,
+            media_extractors,
+            media_sessions,
+            media_session_by_token,
+            media_controller_to_session,
+            media_transport_to_session,
+            playback_states,
+            media_metadata,
+            stream_volumes: _,
+        } = self;
+        pass.owned_plain(attributes_streams);
+        pass.owned_plain(formats);
+        pass.owned_plain(audio_track_builders);
+        pass.owned_plain_with(audio_tracks, |track| {
+            shared_audio_engine().remove_voice(track.voice_id);
+        });
+        pass.owned_plain(audio_record_builders);
+        pass.owned(audio_records);
+        pass.owned_keys(audio_record_inflight_reads);
+        pass.owned_plain(sound_pool_builders);
+        pass.release_dead(sound_pools, release_sound_pool);
+        pass.owned(sound_pools);
+        pass.release_dead(media_players, release_media_player);
+        pass.owned(media_players);
+        pass.owned(media_formats);
+        pass.owned(media_codecs);
+        pass.owned(media_muxers);
+        pass.owned(media_extractors);
+        pass.owned(media_sessions);
+        pass.owned(media_session_by_token);
+        pass.owned(media_controller_to_session);
+        pass.owned(media_transport_to_session);
+        pass.owned(playback_states);
+        pass.owned(media_metadata);
     }
 }

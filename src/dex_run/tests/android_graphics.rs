@@ -180,6 +180,20 @@ fn builtin_paint_cap_values_returns_android_enum_order() {
     );
 }
 
+// cite: frameworks-base GradientDrawable.java#Orientation
+#[test]
+fn gradient_drawable_orientation_constants_keep_android_enum_order() {
+    let program = DexProgram::new(Vec::new());
+    let ordinal = test_method("Ljava/lang/Enum;", "ordinal", "I", &[]);
+    let bottom_top = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/graphics/drawable/GradientDrawable$Orientation;.BOTTOM_TOP",
+    ));
+    assert_eq!(
+        program.invoke_method(&ordinal, Some(&test_invocation(vec![bottom_top]))),
+        Some(DexExecutionResult::Int(4))
+    );
+}
+
 #[test]
 fn builtin_paint_join_values_returns_android_enum_order() {
     let program = DexProgram::new(Vec::new());

@@ -1,3 +1,4 @@
+use crate::framework::reachability::holds;
 use std::io::{ErrorKind, Read, Write};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -558,3 +559,9 @@ impl TlsSession {
         self.phase == TlsPhase::Established
     }
 }
+
+holds!(TlsSession {
+    trust_manager;
+    transport, trust, host, port, params, phase, negotiated, connection, captured_chain,
+    transport_eof,
+});

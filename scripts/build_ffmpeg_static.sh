@@ -30,6 +30,12 @@ FFMPEG_FLAGS=(
     --enable-demuxer=mov,mp3,ogg,wav,flac,matroska
     --enable-protocol=file
 )
+VARIANT=""
+if [[ "${1:-}" == "--video" ]]; then
+    shift
+    VARIANT="video-"
+    FFMPEG_FLAGS+=(--enable-decoder=h264,hevc)
+fi
 
 detect_target_triple() {
     if [[ -n "${AESOP_FENESTRA_FFMPEG_TARGET:-}" ]]; then
@@ -109,8 +115,8 @@ default_cache_root() {
 CACHE_ROOT="${AESOP_FENESTRA_FFMPEG_CACHE_DIR:-$(default_cache_root)}"
 TARBALL_DIR="${CACHE_ROOT}/tarballs"
 TARBALL_PATH="${TARBALL_DIR}/ffmpeg-${FFMPEG_VERSION}.tar.xz"
-PREFIX_DIR="${CACHE_ROOT}/ffmpeg-${FFMPEG_VERSION}-${TARGET_TRIPLE}-${FLAGS_HASH}"
-POINTER_FILE="${CACHE_ROOT}/current-${TARGET_TRIPLE}"
+PREFIX_DIR="${CACHE_ROOT}/ffmpeg-${FFMPEG_VERSION}-${VARIANT}${TARGET_TRIPLE}-${FLAGS_HASH}"
+POINTER_FILE="${CACHE_ROOT}/current-${VARIANT}${TARGET_TRIPLE}"
 
 if [[ "${1:-}" == "--print-prefix" ]]; then
     host_path "${PREFIX_DIR}"

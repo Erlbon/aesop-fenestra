@@ -1806,6 +1806,15 @@ pub(crate) fn frame_layout_foreground_gravity_field() -> DexFieldId {
     }
 }
 
+pub(crate) fn frame_layout_params_gravity_field() -> DexFieldId {
+    // cite: frameworks-base FrameLayout.java#LayoutParams, gravity
+    DexFieldId {
+        class_descriptor: "Landroid/widget/FrameLayout$LayoutParams;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "gravity".to_owned(),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn linear_layout_gravity_field() -> DexFieldId {
     // cite: frameworks-base LinearLayout.java#setGravity, mGravity

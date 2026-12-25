@@ -137,6 +137,7 @@ pub(crate) mod tests {
             view_images: Vec::new(),
             view_text_cursors: Vec::new(),
             view_visibilities: Vec::new(),
+            transparent_view_ids: Vec::new(),
             view_enabled_states: Vec::new(),
             click_listeners: Vec::new(),
             declared_on_click_handlers: Vec::new(),
@@ -356,6 +357,29 @@ pub(crate) mod tests {
             include_layout_reference(&node).expect("include should resolve"),
             0x7f0e0001
         );
+    }
+
+    // cite: frameworks-base LayoutInflater.java#parseInclude
+    #[test]
+    fn include_id_and_visibility_replace_those_of_the_included_root() {
+        let node = |name: &str, attributes| ViewNode {
+            name: name.to_owned(),
+            attributes,
+            children: Vec::new(),
+        };
+        let mut root = node(
+            "FrameLayout",
+            vec![view_attribute("id", XmlValue::Reference(1))],
+        );
+        let include = node(
+            "include",
+            vec![
+                view_attribute("id", XmlValue::Reference(2)),
+                view_attribute("visibility", XmlValue::Integer(2)),
+            ],
+        );
+        override_included_root(&mut root, &include);
+        assert_eq!(root.attributes, include.attributes);
     }
 
     #[test]
@@ -3408,6 +3432,15 @@ pub(crate) mod tests {
         let apk = CachedApk::open(&apk_path).expect("test APK should open");
         let drawable = load_drawable_resource_from_apk(&apk, &resources, 0x7f01_0000, &theme)
             .expect("configured drawable should load");
+
+        let color = load_drawable_resource_from_apk(&apk, &resources, 0x0106_000b, &theme)
+            .expect("framework color should load as a color drawable");
+        assert_eq!(
+            color.content,
+            crate::ui::ActivityImageContent::Shape(crate::ui::ResolvedShapeDrawable::rectangle(
+                0xffff_ffff
+            ))
+        );
 
         assert_eq!(drawable.path, "res/drawable-land/icon.png");
         assert_eq!(

@@ -1501,6 +1501,9 @@ impl dyn FrameworkVm + '_ {
                 }
             }
         }
+        if request.layout_requested {
+            self.lay_out_surface_views(right, bottom, depth)?;
+        }
         trace::count(
             "perf",
             "runtime view root frame attempts",

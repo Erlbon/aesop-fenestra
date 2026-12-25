@@ -1,9 +1,17 @@
+use crate::collection_check::assert_not_collected;
 use crate::dex_interpreter::DexValue;
+use crate::framework::reachability::assert_names_not_collected;
 
 pub(crate) fn value_identity_key(value: &DexValue) -> String {
     match value {
-        DexValue::Object(value) => format!("object:{}", value.id),
-        DexValue::Reference(value) => format!("reference:{value}"),
+        DexValue::Object(value) => {
+            assert_not_collected(value.id);
+            format!("object:{}", value.id)
+        }
+        DexValue::Reference(value) => {
+            assert_names_not_collected(value);
+            format!("reference:{value}")
+        }
         DexValue::Null => "null".to_owned(),
         DexValue::Int(value) => format!("int:{value}"),
         DexValue::Long(value) => format!("long:{value}"),
@@ -68,11 +76,13 @@ fn parse_object_id_key(key: &str) -> Option<u64> {
 impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn get_id(&self, id: u64) -> Option<&V> {
+        assert_not_collected(id);
         self.by_id.get(&id)
     }
 
     #[inline]
     pub(crate) fn insert_id(&mut self, id: u64, val: V) -> Option<V> {
+        assert_not_collected(id);
         self.by_id.insert(id, val)
     }
 
@@ -81,13 +91,17 @@ impl<V> ObjectMap<V> {
     where
         V: Default,
     {
+        assert_not_collected(id);
         self.by_id.entry(id).or_default()
     }
 
     #[inline]
     pub(crate) fn get_value(&self, value: &DexValue) -> Option<&V> {
         match value {
-            DexValue::Object(obj) => self.by_id.get(&obj.id),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.get(&obj.id)
+            }
             other => self.by_other.get(&value_identity_key(other)),
         }
     }
@@ -95,7 +109,10 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn get_value_mut(&mut self, value: &DexValue) -> Option<&mut V> {
         match value {
-            DexValue::Object(obj) => self.by_id.get_mut(&obj.id),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.get_mut(&obj.id)
+            }
             other => self.by_other.get_mut(&value_identity_key(other)),
         }
     }
@@ -103,7 +120,10 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn insert_value(&mut self, value: &DexValue, val: V) -> Option<V> {
         match value {
-            DexValue::Object(obj) => self.by_id.insert(obj.id, val),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.insert(obj.id, val)
+            }
             other => self.by_other.insert(value_identity_key(other), val),
         }
     }
@@ -111,7 +131,10 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn remove_value(&mut self, value: &DexValue) -> Option<V> {
         match value {
-            DexValue::Object(obj) => self.by_id.remove(&obj.id),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.remove(&obj.id)
+            }
             other => self.by_other.remove(&value_identity_key(other)),
         }
     }
@@ -119,7 +142,10 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn contains_value(&self, value: &DexValue) -> bool {
         match value {
-            DexValue::Object(obj) => self.by_id.contains_key(&obj.id),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.contains_key(&obj.id)
+            }
             other => self.by_other.contains_key(&value_identity_key(other)),
         }
     }
@@ -130,7 +156,10 @@ impl<V> ObjectMap<V> {
         V: Default,
     {
         match value {
-            DexValue::Object(obj) => self.by_id.entry(obj.id).or_default(),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.entry(obj.id).or_default()
+            }
             other => self.by_other.entry(value_identity_key(other)).or_default(),
         }
     }
@@ -138,7 +167,10 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn entry_or_insert_value(&mut self, value: &DexValue, default: V) -> &mut V {
         match value {
-            DexValue::Object(obj) => self.by_id.entry(obj.id).or_insert(default),
+            DexValue::Object(obj) => {
+                assert_not_collected(obj.id);
+                self.by_id.entry(obj.id).or_insert(default)
+            }
             other => self
                 .by_other
                 .entry(value_identity_key(other))
@@ -149,6 +181,7 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn get(&self, key: &str) -> Option<&V> {
         if let Some(id) = parse_object_id_key(key) {
+            assert_not_collected(id);
             return self.by_id.get(&id);
         }
         self.by_other.get(key)
@@ -157,6 +190,7 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut V> {
         if let Some(id) = parse_object_id_key(key) {
+            assert_not_collected(id);
             return self.by_id.get_mut(&id);
         }
         self.by_other.get_mut(key)
@@ -165,6 +199,7 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn insert(&mut self, key: String, val: V) -> Option<V> {
         if let Some(id) = parse_object_id_key(&key) {
+            assert_not_collected(id);
             return self.by_id.insert(id, val);
         }
         self.by_other.insert(key, val)
@@ -173,6 +208,7 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn remove(&mut self, key: &str) -> Option<V> {
         if let Some(id) = parse_object_id_key(key) {
+            assert_not_collected(id);
             return self.by_id.remove(&id);
         }
         self.by_other.remove(key)
@@ -181,6 +217,7 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn contains_key(&self, key: &str) -> bool {
         if let Some(id) = parse_object_id_key(key) {
+            assert_not_collected(id);
             return self.by_id.contains_key(&id);
         }
         self.by_other.contains_key(key)
@@ -189,9 +226,23 @@ impl<V> ObjectMap<V> {
     #[inline]
     pub(crate) fn entry(&mut self, key: String) -> ObjectMapEntry<'_, V> {
         if let Some(id) = parse_object_id_key(&key) {
+            assert_not_collected(id);
             return ObjectMapEntry::Id(self.by_id.entry(id));
         }
         ObjectMapEntry::Other(self.by_other.entry(key))
+    }
+
+    pub(crate) fn iter_ids(&self) -> impl Iterator<Item = (u64, &V)> {
+        self.by_id.iter().map(|(id, value)| (*id, value))
+    }
+
+    pub(crate) fn tables_mut(
+        &mut self,
+    ) -> (
+        &mut crate::fxhash::FxHashMap<u64, V>,
+        &mut crate::fxhash::FxHashMap<String, V>,
+    ) {
+        (&mut self.by_id, &mut self.by_other)
     }
 
     #[allow(dead_code)]

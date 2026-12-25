@@ -346,6 +346,9 @@ fn buffered_input_close(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     if let Some(socket_key) = io_net.socket_input_streams.get(&key).cloned() {
         io_net.close_socket(&socket_key);
     }
+    if let Some(exchange) = io_net.http_exchanges.get_mut(&key) {
+        exchange.close();
+    }
     io_net.input_stream_values.remove(&key);
     Ok(Some(DexExecutionResult::Void))
 }

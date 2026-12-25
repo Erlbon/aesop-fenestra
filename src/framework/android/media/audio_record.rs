@@ -580,12 +580,12 @@ fn initialize_audio_record_instance(
             "Invalid audio buffer size",
         ));
     }
-    let session_id = {
-        let mut audio = call.vm().framework().audio.borrow_mut();
-        let id = audio.next_audio_session_id;
-        audio.next_audio_session_id = id.wrapping_add(1).max(1);
-        id
-    };
+    let session_id = call
+        .vm()
+        .framework()
+        .audio
+        .borrow_mut()
+        .take_audio_session_id();
     call.write_field(
         receiver,
         &record_field("mState"),

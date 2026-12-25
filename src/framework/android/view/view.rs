@@ -317,6 +317,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: invalidate,
             },
             MethodSpec {
+                name: "invalidate",
+                proto: "(Landroid/graphics/Rect;)V",
+                handler: invalidate_rect,
+            },
+            MethodSpec {
                 name: "postInvalidate",
                 proto: "()V",
                 handler: invalidate,
@@ -685,6 +690,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setOnClickListener",
                 proto: "(Landroid/view/View$OnClickListener;)V",
                 handler: set_on_click_listener,
+            },
+            // cite: frameworks-base View.java#hasOnClickListeners
+            MethodSpec {
+                name: "hasOnClickListeners",
+                proto: "()Z",
+                handler: has_on_click_listeners,
             },
             MethodSpec {
                 name: "setOnLongClickListener",
@@ -1365,6 +1376,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getId",
                 proto: "()I",
                 handler: get_id,
+            },
+            // cite: frameworks-base View.java#generateViewId
+            MethodSpec {
+                name: "generateViewId",
+                proto: "()I",
+                handler: generate_view_id,
             },
             MethodSpec {
                 name: "getUniqueDrawingId",
@@ -2147,6 +2164,19 @@ fn invalidate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .map(|()| DexExecutionResult::Void))
 }
 
+// cite: frameworks-base View.java#invalidate
+fn invalidate_rect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let mut whole = invocation.clone();
+    whole.arguments.truncate(1);
+    Ok(call
+        .vm()
+        .write_view_invalidated(&whole)
+        .map(|()| DexExecutionResult::Void))
+}
+
 fn get_measured_dimension(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {
         return Ok(None);
@@ -2417,6 +2447,21 @@ fn get_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     Ok(Some(DexExecutionResult::Value(
         call.vm().active_context_value(),
     )))
+}
+
+fn has_on_click_listeners(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(view) = call.arg(0) else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(view);
+    let has = call
+        .vm()
+        .framework()
+        .view
+        .borrow()
+        .view_click_listeners
+        .contains_key(&key);
+    Ok(Some(DexExecutionResult::Int(i32::from(has))))
 }
 
 fn get_window_token(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -3955,6 +4000,12 @@ fn set_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .vm()
         .write_view_id(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn generate_view_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const LAST_GENERATED_ID: u64 = 0x00FF_FFFF;
+    let id = call.vm().alloc_object_id() % LAST_GENERATED_ID + 1;
+    Ok(i32::try_from(id).ok().map(DexExecutionResult::Int))
 }
 
 fn get_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

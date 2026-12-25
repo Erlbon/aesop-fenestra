@@ -1,3 +1,4 @@
+use crate::framework::reachability::Holds;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -41,5 +42,14 @@ impl BinderHub {
         let endpoints = self.endpoints.borrow();
         let endpoint = endpoints.get(usize::try_from(handle.checked_sub(1)?).ok()?)?;
         Some((endpoint.vm.upgrade()?, endpoint.binder.clone()))
+    }
+}
+
+impl Holds for BinderHub {
+    // cite: frameworks-base android_util_Binder.cpp#JavaBBinder, mObject
+    fn held(&self, numbers: &mut Vec<u64>) {
+        for Endpoint { vm: _, binder } in self.endpoints.borrow().iter() {
+            binder.held(numbers);
+        }
     }
 }

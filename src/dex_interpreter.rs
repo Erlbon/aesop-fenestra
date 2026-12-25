@@ -1,3 +1,4 @@
+use crate::framework::reachability::{numbers_in_text, Holds};
 use std::fmt;
 
 use crate::dex::DexCodeItem;
@@ -798,9 +799,7 @@ pub(crate) fn lookup_object_class_from_view(
     if view.is_null() {
         return None;
     }
-    let Ok(index) = usize::try_from(id) else {
-        return None;
-    };
+    let index = crate::vm_abi::object_slot(id);
     unsafe {
         let v = &*view;
         if index < v.len && !v.ptr.is_null() {
@@ -820,9 +819,7 @@ pub(crate) fn is_registered_object_class_in_view(
     if view.is_null() {
         return false;
     }
-    let Ok(index) = usize::try_from(id) else {
-        return false;
-    };
+    let index = crate::vm_abi::object_slot(id);
     unsafe {
         let v = &*view;
         if index < v.len && !v.ptr.is_null() {
@@ -851,7 +848,7 @@ fn lookup_active_object_class_str<'a>(id: u64) -> Option<&'a str> {
     if view.is_null() {
         return None;
     }
-    let index = usize::try_from(id).ok()?;
+    let index = crate::vm_abi::object_slot(id);
     unsafe {
         let v = &*view;
         if index < v.len && !v.ptr.is_null() {
@@ -868,6 +865,8 @@ const MAX_INTERNED_STRING_LEN: usize = 4096;
 struct StringRefPool {
     entries: Vec<DexStr>,
     index: crate::fxhash::FxHashMap<DexStr, u64>,
+    scanned: usize,
+    numbers: crate::fxhash::FxHashMap<u64, Vec<u64>>,
 }
 
 impl StringRefPool {
@@ -875,7 +874,20 @@ impl StringRefPool {
         Self {
             entries: Vec::new(),
             index: crate::fxhash::FxHashMap::default(),
+            scanned: 0,
+            numbers: crate::fxhash::FxHashMap::default(),
         }
+    }
+
+    fn scan(&mut self) {
+        for (position, text) in self.entries.iter().enumerate().skip(self.scanned) {
+            let mut numbers = Vec::new();
+            numbers_in_text(text, &mut numbers);
+            if !numbers.is_empty() {
+                self.numbers.insert(position as u64 + 1, numbers);
+            }
+        }
+        self.scanned = self.entries.len();
     }
 
     fn intern(&mut self, value: &DexStr) -> u64 {
@@ -898,6 +910,59 @@ impl StringRefPool {
 thread_local! {
     static STRING_REF_POOL: std::cell::UnsafeCell<StringRefPool> =
         std::cell::UnsafeCell::new(StringRefPool::new());
+}
+
+pub(crate) fn scan_interned_text() {
+    STRING_REF_POOL.with(|cell| unsafe { (&mut *cell.get()).scan() });
+}
+
+pub(crate) fn numbers_in_interned_text(handle: u64, numbers: &mut Vec<u64>) {
+    STRING_REF_POOL.with(|cell| {
+        if let Some(found) = unsafe { &*cell.get() }.numbers.get(&handle) {
+            numbers.extend_from_slice(found);
+        }
+    });
+}
+
+fn held_in_register(tag: RegTag, word: u64, boxed: Option<&DexStr>, numbers: &mut Vec<u64>) {
+    match tag {
+        RegTag::Object | RegTag::BoxedObject => numbers.push(word),
+        RegTag::String | RegTag::Reference => numbers_in_interned_text(word, numbers),
+        RegTag::BoxedString | RegTag::BoxedReference => {
+            if let Some(text) = boxed {
+                numbers_in_text(text, numbers);
+            }
+        }
+        RegTag::Uninitialized | RegTag::Null | RegTag::Int | RegTag::Long | RegTag::Float => {}
+    }
+}
+
+impl DexParkedExecution {
+    // cite: art thread.cc#VisitRoots, ReferenceMapVisitor
+    pub(crate) fn held_numbers(&self, numbers: &mut Vec<u64>) {
+        for step in &self.steps {
+            match step {
+                DexParkedStep::Frame(parked) => {
+                    let boxed = parked.frame.boxed_slice();
+                    let words = parked.frame.words_slice();
+                    for (register, tag) in parked.frame.tags_slice().iter().enumerate() {
+                        held_in_register(
+                            *tag,
+                            words[register],
+                            boxed.get(register).and_then(Option::as_ref),
+                            numbers,
+                        );
+                    }
+                    if let Some(DexPendingResult { value }) = &parked.pending_result {
+                        held_in_register(value.tag, value.word, value.boxed.as_ref(), numbers);
+                    }
+                    parked.pending_exception.held(numbers);
+                }
+                DexParkedStep::ReplaceVoidWithValue(value) => value.held(numbers),
+                DexParkedStep::RuntimeAction(_) => {}
+            }
+        }
+    }
 }
 
 // cite: art intern_table.cc#InternStrong

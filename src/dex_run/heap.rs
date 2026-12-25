@@ -19,8 +19,7 @@ impl DexProgram {
         class_descriptor: &str,
     ) -> DexValue {
         let mut runtime = self.runtime.heap.borrow_mut();
-        let id = runtime.next_object_id;
-        runtime.next_object_id += 1;
+        let id = runtime.numbers.take_object();
 
         let class_descriptor = runtime
             .instance_fields
@@ -35,8 +34,7 @@ impl DexProgram {
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     pub(in crate::dex_run) fn allocate_object_id_by_layout(&self, layout: u32) -> u64 {
         let mut runtime = self.runtime.heap.borrow_mut();
-        let id = runtime.next_object_id;
-        runtime.next_object_id += 1;
+        let id = runtime.numbers.take_object();
         runtime
             .instance_fields
             .register_object_id_with_layout(id, layout);

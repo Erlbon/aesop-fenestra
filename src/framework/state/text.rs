@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, holds_nothing, Pass};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -96,4 +97,41 @@ pub(crate) struct RegexMatcherState {
 pub(crate) struct RegexMatchRange {
     pub(crate) start: usize,
     pub(crate) end: usize,
+}
+
+holds_nothing!(crate::icu::NumberFormat);
+holds!(HtmlConverterState { builder, tag_handler, reader; flags, newline_margins });
+holds!(SpannableSpanState { value; start, end, flags });
+holds!(RegexPatternState { source, translated; flags });
+holds!(RegexMatcherState {
+    pattern_object, pattern, input;
+    region, anchoring_bounds, transparent_bounds, last_groups, last_search, next_search,
+    append_position,
+});
+holds!(NumberSymbols { locale, currency; values });
+holds!(NumberFormatState { format, symbols; parses_big_decimals });
+
+impl TextState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            string_values,
+            string_builder_values,
+            spannable_spans,
+            regex_patterns,
+            regex_matchers,
+            number_symbols,
+            number_formats,
+            default_time_zone,
+            html_converters,
+        } = self;
+        pass.owned_plain_objects(string_values);
+        pass.owned_plain_objects(string_builder_values);
+        pass.owned(spannable_spans);
+        pass.owned(regex_patterns);
+        pass.owned(regex_matchers);
+        pass.owned_objects(number_symbols);
+        pass.owned_objects(number_formats);
+        pass.roots(default_time_zone);
+        pass.owned(html_converters);
+    }
 }

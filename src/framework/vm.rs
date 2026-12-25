@@ -12,6 +12,7 @@ use crate::external_storage::ExternalStoragePolicy;
 use crate::guest_filesystem::{GuestFilesystem, PrivateStorageKind};
 use crate::resource_table::{ResourceFile, ResourceResolutionConfig, ResourceValue};
 
+use super::android::view::choreographer::VsyncCallbackFrame;
 use super::state::FrameworkState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +69,10 @@ pub(crate) trait FrameworkVm {
 
     fn next_object_id_peek(&self) -> u64;
     fn alloc_object_id(&self) -> u64;
+    fn collect_garbage_if_due(&self);
     fn allocate_object(&self, class_descriptor: String) -> DexValue;
     fn allocate_array(&self, class_descriptor: String, size: i32) -> Option<DexValue>;
+    fn allocated_array_bytes(&self) -> usize;
     fn allocate_filled_array(&self, class_descriptor: String, values: Vec<DexValue>) -> DexValue;
     fn allocate_generated_exception(&self, exception: DexGeneratedException) -> DexValue;
 
@@ -83,6 +86,7 @@ pub(crate) trait FrameworkVm {
     ) -> bool;
     fn remove_stored_instance_field(&self, object: &DexValue, field: &DexFieldId) -> bool;
     fn clear_stored_reference_fields(&self, object: &DexValue);
+    fn reset_stored_instance_fields(&self, object: &DexValue);
     fn read_bootstrap_instance_field(
         &self,
         object: &DexValue,
@@ -162,6 +166,9 @@ pub(crate) trait FrameworkVm {
     );
     fn vm_post_choreographer_frame_callback(&self, callback: DexValue, delay_millis: i64);
     fn vm_remove_choreographer_frame_callback(&self, callback: &DexValue);
+    fn vm_post_choreographer_vsync_callback(&self, callback: DexValue);
+    fn vm_remove_choreographer_vsync_callback(&self, callback: &DexValue);
+    fn vsync_callback_frame(&self) -> Option<VsyncCallbackFrame>;
     fn post_choreographer_runnable_callback(
         &self,
         callback_type: i32,
@@ -181,6 +188,8 @@ pub(crate) trait FrameworkVm {
     fn remove_handler_runnables(&self, handler_key: &str, runnable: Option<&DexValue>);
     fn set_handler_looper(&self, handler_key: String, looper: DexValue);
     fn vm_handler_looper(&self, handler_key: &str) -> Option<DexValue>;
+    fn queued_handler_runnables(&self, handler_key: &str) -> Vec<DexValue>;
+    fn wait_on_looper_thread(&self, millis: Option<i64>, depth: usize) -> Result<()>;
     fn post_main_thread_activity_launch(
         &self,
         class_descriptor: String,
@@ -339,6 +348,7 @@ pub(crate) trait FrameworkVm {
     fn activity_parent_name(&self, class_descriptor: &str) -> Option<&str>;
     fn manifest_application_meta_data(&self) -> &[crate::manifest::MetaDataEntry];
     fn application_theme(&self) -> Option<u32>;
+    fn network_security_config(&self) -> Option<u32>;
     fn application_label(&self) -> Option<u32>;
     fn activity_theme(&self, class_descriptor: &str) -> Option<u32>;
     fn activity_label(&self, class_descriptor: &str) -> Option<u32>;

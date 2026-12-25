@@ -2,7 +2,7 @@ use std::io::{Read, Seek, Write};
 
 use super::{
     AudioDecoderConfig, AudioEncoderConfig, DecodedPcmFrame, EncodedPacket, ExtractedSample,
-    ExtractorTrackInfo, MediaError, MuxerTrackConfig,
+    ExtractorTrackInfo, MediaError, MuxerTrackConfig, VideoCodec,
 };
 
 pub(crate) struct AudioEncoder;
@@ -151,4 +151,58 @@ impl AudioDecoder {
     }
 
     pub(crate) fn reset_buffers(&mut self) {}
+}
+
+impl VideoCodec {
+    pub(crate) fn is_available(self) -> bool {
+        false
+    }
+}
+
+pub(crate) struct VideoDecoder;
+
+impl VideoDecoder {
+    pub(crate) fn new(_codec: VideoCodec, _csd: &[u8]) -> Result<Self, MediaError> {
+        Err(MediaError::new(
+            "media-ffmpeg backend is disabled on this target",
+        ))
+    }
+
+    pub(crate) fn decode(
+        &mut self,
+        _bytes: &[u8],
+        _pts_us: i64,
+    ) -> Result<Vec<DecodedVideoFrame>, MediaError> {
+        Err(MediaError::new(
+            "media-ffmpeg backend is disabled on this target",
+        ))
+    }
+
+    pub(crate) fn finish(&mut self) -> Result<Vec<DecodedVideoFrame>, MediaError> {
+        Err(MediaError::new(
+            "media-ffmpeg backend is disabled on this target",
+        ))
+    }
+
+    pub(crate) fn flush(&mut self) {}
+}
+
+pub(crate) enum DecodedVideoFrame {}
+
+impl DecodedVideoFrame {
+    pub(crate) fn width(&self) -> u32 {
+        match *self {}
+    }
+
+    pub(crate) fn height(&self) -> u32 {
+        match *self {}
+    }
+
+    pub(crate) fn pts_us(&self) -> i64 {
+        match *self {}
+    }
+
+    pub(crate) fn middle_to_rgba(&self, _: (u32, u32), _: bool) -> (u32, u32, Vec<u8>) {
+        match *self {}
+    }
 }

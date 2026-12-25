@@ -1,3 +1,5 @@
+use crate::framework::android::os::handler::thread_looper_field;
+use crate::framework::android::os::message_pool;
 use crate::framework::prelude::*;
 
 impl dyn FrameworkVm + '_ {
@@ -85,7 +87,7 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn initialize_handler(&self, invocation: &DexInvocation) -> Option<()> {
         let handler_key = map_identity_key(&invocation.arguments[0]);
         let looper = match invocation.arguments.as_slice() {
-            [_handler] => DexValue::Reference(std::rc::Rc::from("Landroid/os/Looper;:main")),
+            [_handler] => self.current_looper(),
             [_handler, DexValue::Object(_) | DexValue::Reference(_)] => {
                 invocation.arguments[1].clone()
             }
@@ -95,6 +97,24 @@ impl dyn FrameworkVm + '_ {
         self.set_handler_looper(handler_key, looper);
 
         Some(())
+    }
+
+    // cite: frameworks-base Looper.java#myLooper, getMainLooper
+    pub(crate) fn looper_of_thread(&self, thread: &DexValue) -> Option<DexValue> {
+        if matches!(thread, DexValue::Reference(name) if name.as_ref() == "Ljava/lang/Thread;:main")
+        {
+            return Some(DexValue::Reference(std::rc::Rc::from(
+                "Landroid/os/Looper;:main",
+            )));
+        }
+        self.read_stored_instance_field(thread, &thread_looper_field())
+    }
+
+    pub(crate) fn current_looper(&self) -> DexValue {
+        self.looper_of_thread(&self.current_guest_thread())
+            .unwrap_or(DexValue::Reference(std::rc::Rc::from(
+                "Landroid/os/Looper;:main",
+            )))
     }
 
     pub(crate) fn create_async_handler(&self, invocation: &DexInvocation) -> Option<DexValue> {
@@ -388,7 +408,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::String(_) => return None,
         };
 
-        let message = self.allocate_object("Landroid/os/Message;".to_owned());
+        let message = message_pool::obtain(self);
         self.write_stored_instance_field(&message, &message_int_field("what"), DexValue::Int(what));
         self.write_stored_instance_field(&message, &message_object_field("obj"), object);
         self.write_stored_instance_field(

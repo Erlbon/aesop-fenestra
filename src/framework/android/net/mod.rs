@@ -6,6 +6,7 @@ pub(crate) mod network_callback;
 pub(crate) mod network_capabilities;
 pub(crate) mod network_info;
 pub(crate) mod network_request;
+pub(crate) mod security_config;
 pub(crate) mod traffic_stats;
 pub(crate) mod uri;
 pub(crate) mod uri_builder;

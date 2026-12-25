@@ -26,6 +26,8 @@ use crate::dex_interpreter::{
 use crate::error::{FenestraError, Result};
 use crate::external_storage::ExternalStoragePolicy;
 use crate::framework::android::app::service::ServiceBindOutcome;
+use crate::framework::android::os::handler::{handler_callback_field, looper_thread_field};
+use crate::framework::android::os::impls::{message_handler_field, message_object_field};
 use crate::input::InputKey;
 use crate::manifest;
 use crate::resource_table::{self, ResourceFile, ResourceTable, ResourceValue};
@@ -33,6 +35,7 @@ use crate::trace;
 
 mod bootstrap_fields;
 mod builtins;
+mod collector;
 #[cfg(all(feature = "jit", not(target_family = "wasm")))]
 mod dex3oat_bridge;
 mod fast_builtins;
@@ -546,6 +549,7 @@ impl DexActivityRuntime {
 
     pub fn finish_driven_frame(&self) {
         self.program.runtime.finish_driven_frame();
+        self.program.collect_garbage_if_due();
     }
 
     pub fn wants_frames(&self) -> bool {
@@ -553,6 +557,7 @@ impl DexActivityRuntime {
         runtime.has_pending_main_work()
             || runtime.has_delayed_handler_posts()
             || runtime.has_active_gl_surface_work()
+            || runtime.has_video_work()
     }
 
     pub fn main_thread_idle(&self) -> bool {
@@ -575,6 +580,7 @@ struct DexProgram {
     application_class_descriptor: Option<String>,
     activity_themes: HashMap<String, u32>,
     application_theme: Option<u32>,
+    network_security_config: Option<u32>,
     activity_labels: HashMap<String, u32>,
     activity_parents: HashMap<String, String>,
     application_label: Option<u32>,
@@ -852,6 +858,7 @@ impl DexProgram {
             application_class_descriptor,
             activity_themes: HashMap::new(),
             application_theme: None,
+            network_security_config: None,
             activity_labels: HashMap::new(),
             activity_parents: HashMap::new(),
             application_label: None,
@@ -2000,6 +2007,7 @@ impl DexProgram {
         self.application_class_descriptor = context.application_class_descriptor;
         self.activity_themes = context.activity_themes;
         self.application_theme = context.application_theme;
+        self.network_security_config = context.network_security_config;
         self.activity_labels = context.activity_labels;
         self.activity_parents = context.activity_parents;
         self.application_label = context.application_label;
@@ -3457,6 +3465,7 @@ impl DexProgram {
                 )?;
             dispatched +=
                 crate::framework::android::net::network_callback::pump_network_callbacks(self, 0)?;
+            dispatched += crate::framework::android::media::codec_events::pump_media_codecs(self);
             dispatched += crate::framework::android::app::job::job_runner::pump_jobs(self, 0)?;
             if self
                 .fw()
@@ -3472,15 +3481,15 @@ impl DexProgram {
                 + work.choreographer_callbacks.len()
                 + work.frame_callbacks.len()
                 + work.thread_resumes.len();
-            let has_frame_callbacks =
-                !work.choreographer_callbacks.is_empty() || !work.frame_callbacks.is_empty();
+            let has_frame_callbacks = !work.choreographer_callbacks.is_empty()
+                || !work.frame_callbacks.is_empty()
+                || !work.vsync_callbacks.is_empty();
             let traversal_pending = self.runtime.has_dispatchable_traversal_request();
             let gl_pending = !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work();
 
             if work.tasks.is_empty()
                 && work.handler_posts.is_empty()
-                && work.choreographer_callbacks.is_empty()
-                && work.frame_callbacks.is_empty()
+                && !has_frame_callbacks
                 && work.thread_resumes.is_empty()
                 && !traversal_pending
                 && !gl_pending
@@ -3544,7 +3553,7 @@ impl DexProgram {
                 );
                 {
                     let _span = trace::span("runtime", "dispatch Handler.post callback");
-                    self.dispatch_runnable(&post.runnable, "Handler.post", depth + 1)?;
+                    self.dispatch_handler_post(&post, depth + 1)?;
                 }
                 dispatched += 1;
             }
@@ -3593,6 +3602,17 @@ impl DexProgram {
                         crate::method_metrics::record_render_callback_elapsed(method_metric_start);
                         result?;
                     }
+                    dispatched += 1;
+                }
+                for callback in work.vsync_callbacks {
+                    let method_metric_start = crate::method_metrics::start_timing();
+                    let _span = trace::span("runtime", "dispatch Choreographer vsync callback");
+                    self.runtime
+                        .set_vsync_callback_frame(Some(frame_time_nanos));
+                    let result = self.dispatch_vsync_callback(&callback, depth + 1);
+                    self.runtime.set_vsync_callback_frame(None);
+                    crate::method_metrics::record_render_callback_elapsed(method_metric_start);
+                    result?;
                     dispatched += 1;
                 }
             }
@@ -3652,6 +3672,7 @@ impl DexProgram {
             }
 
             dispatched += self.pump_surface_holders(depth + 1)?;
+            dispatched += crate::framework::android::view::video_layer::show_due_video_frames(self);
 
             if !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work() {
                 pumped_gl_surfaces = true;
@@ -3839,6 +3860,10 @@ impl DexProgram {
     }
 
     fn dispatch_runnable(&self, runnable: &DexValue, context: &str, depth: usize) -> Result<()> {
+        if value_class_descriptor(runnable) == Some("Landroid/os/Message;") {
+            return self.dispatch_handler_message(runnable, depth);
+        }
+
         self.dispatch_object_void_method(
             runnable,
             "run",
@@ -3849,6 +3874,180 @@ impl DexProgram {
             },
             Vec::new(),
             context,
+            depth,
+        )
+    }
+
+    fn handler_thread_of(&self, handler_key: &str) -> Option<DexValue> {
+        let looper = self
+            .runtime
+            .vm
+            .borrow()
+            .handler_loopers
+            .get(handler_key)
+            .cloned()?;
+        self.read_stored_instance_field(&looper, &looper_thread_field())
+    }
+
+    fn dispatch_handler_post(&self, post: &HandlerPost, depth: usize) -> Result<()> {
+        let dispatch = || self.dispatch_runnable(&post.runnable, "Handler.post", depth);
+        match self.handler_thread_of(&post.handler_key) {
+            Some(thread) => self.with_current_guest_thread(thread, dispatch),
+            None => dispatch(),
+        }?;
+        // cite: frameworks-base Looper.java#loopOnce
+        crate::framework::android::os::message_pool::recycle_if_message(self, &post.runnable);
+        Ok(())
+    }
+
+    // cite: libcore Object.java#wait
+    // cite: libcore LockSupport.java#park, unpark
+    // cite: frameworks-base Looper.java#loop
+    pub(super) fn run_while_looper_waits(&self, millis: Option<i64>, depth: usize) -> Result<()> {
+        self.pump_pending_started_threads(depth)?;
+        self.runtime.resume_expired_parked_threads();
+        let resumes = self.runtime.take_thread_resumes();
+        let resumed = !resumes.is_empty();
+        for resume in resumes {
+            self.resume_parked_thread(resume.thread, resume.execution, depth + 1)?;
+        }
+        crate::framework::android::media::codec_events::pump_media_codecs(self);
+        let current = self.runtime.vm.borrow().current_guest_thread.clone();
+        let now = self.runtime.vm.borrow().main_thread_uptime_millis;
+        let queued: Vec<HandlerPost> = self.runtime.vm.borrow().handler_posts.clone();
+        let mut others: Vec<HandlerPost> = queued
+            .into_iter()
+            .filter(|post| {
+                self.handler_thread_of(&post.handler_key)
+                    .is_some_and(|thread| thread != current)
+            })
+            .collect();
+        others.sort_by(handler_post_dispatch_order);
+        let next_due = others.iter().map(|post| post.due_time_millis).min();
+        others.retain(|post| post.due_time_millis <= now);
+        for post in &others {
+            let removed = {
+                let mut vm = self.runtime.vm.borrow_mut();
+                let before = vm.handler_posts.len();
+                vm.handler_posts
+                    .retain(|queued| queued.sequence != post.sequence);
+                vm.handler_posts.len() != before
+            };
+            if removed {
+                self.dispatch_handler_post(post, depth + 1)?;
+            }
+        }
+        if others.is_empty() && !resumed {
+            let timeout = millis.filter(|&millis| millis > 0);
+            let until_due = next_due.map(|due| due.saturating_sub(now));
+            let until_decoded = self.runtime.awaits_video_decoder().then_some(1);
+            if let Some(step) = timeout
+                .into_iter()
+                .chain(until_due)
+                .chain(until_decoded)
+                .min()
+            {
+                let step = step.max(1);
+                std::thread::sleep(std::time::Duration::from_millis(step as u64));
+                let mut vm = self.runtime.vm.borrow_mut();
+                vm.main_thread_uptime_millis = vm.main_thread_uptime_millis.max(now + step);
+            }
+        }
+        Ok(())
+    }
+
+    // cite: frameworks-base Handler.java#dispatchMessage, handleCallback, handleMessage
+    fn dispatch_handler_message(&self, message: &DexValue, depth: usize) -> Result<()> {
+        if let Some(callback) =
+            self.read_stored_instance_field(message, &message_object_field("callback"))
+        {
+            if !matches!(callback, DexValue::Null | DexValue::Int(0)) {
+                return self.dispatch_runnable(&callback, "Message callback", depth + 1);
+            }
+        }
+        let Some(target) =
+            self.read_stored_instance_field(message, &message_handler_field("target"))
+        else {
+            return Ok(());
+        };
+        if let Some(callback) = self.read_stored_instance_field(&target, &handler_callback_field())
+        {
+            if self.handle_message(&callback, "Z", message, depth)? == Some(DexValue::Int(1)) {
+                return Ok(());
+            }
+        }
+        self.handle_message(&target, "V", message, depth)?;
+        Ok(())
+    }
+
+    fn handle_message(
+        &self,
+        receiver: &DexValue,
+        return_type: &str,
+        message: &DexValue,
+        depth: usize,
+    ) -> Result<Option<DexValue>> {
+        let Some(class_descriptor) = value_class_descriptor(receiver) else {
+            return Ok(None);
+        };
+        let method = DexMethodId {
+            class_descriptor: class_descriptor.to_owned(),
+            name: "handleMessage".to_owned(),
+            proto: dex::DexProto {
+                shorty: format!("{return_type}L"),
+                return_type: return_type.to_owned(),
+                parameters: vec!["Landroid/os/Message;".to_owned()],
+            },
+        };
+        let arguments = [receiver.clone(), message.clone()];
+        let result = match self
+            .resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
+        {
+            Some(resolved) => self.execute_method(None, &resolved, Some(&arguments), depth + 1)?,
+            None => {
+                let invocation = DexInvocation {
+                    kind: dex_interpreter::DexInvokeKind::Virtual,
+                    method_index: 0,
+                    range: false,
+                    argument_registers: smallvec::SmallVec::new(),
+                    arguments: arguments.into_iter().collect(),
+                };
+                let builtin = self.invoke_builtin_method_in_hierarchy_at_depth(
+                    &method,
+                    &invocation,
+                    depth + 1,
+                    None,
+                )?;
+                let Some(result) = builtin else {
+                    return Ok(None);
+                };
+                result
+            }
+        };
+        match result {
+            DexExecutionResult::Throw(exception) => Err(FenestraError::new(format!(
+                "Handler.handleMessage threw uncaught {}",
+                self.describe_uncaught_throw(&exception)
+            ))),
+            DexExecutionResult::Int(value) => Ok(Some(DexValue::Int(value))),
+            _ => Ok(None),
+        }
+    }
+
+    // cite: frameworks-base Choreographer.java#VsyncCallback, onVsync
+    fn dispatch_vsync_callback(&self, callback: &DexValue, depth: usize) -> Result<()> {
+        self.dispatch_object_void_method(
+            callback,
+            "onVsync",
+            dex::DexProto {
+                shorty: "VL".to_owned(),
+                return_type: "V".to_owned(),
+                parameters: vec!["Landroid/view/Choreographer$FrameData;".to_owned()],
+            },
+            vec![DexValue::Reference(
+                "Landroid/view/Choreographer$FrameData;:main".into(),
+            )],
+            "Choreographer.VsyncCallback",
             depth,
         )
     }
@@ -4033,6 +4232,14 @@ impl DexProgram {
                 }
             }
             let holder = DexValue::Reference(format!("Landroid/view/SurfaceHolder;:{key}").into());
+            if ready.is_none() {
+                self.runtime
+                    .framework
+                    .gles
+                    .borrow_mut()
+                    .video_layers
+                    .remove(&key);
+            }
             for (callback, event) in pending {
                 dispatched += 1;
                 match event {
@@ -7338,6 +7545,7 @@ struct ApkManifestContext {
     application_class_descriptor: Option<String>,
     activity_themes: HashMap<String, u32>,
     application_theme: Option<u32>,
+    network_security_config: Option<u32>,
     activity_labels: HashMap<String, u32>,
     activity_parents: HashMap<String, String>,
     application_label: Option<u32>,
@@ -7400,6 +7608,7 @@ impl ApkManifestContext {
             application_class_descriptor,
             activity_themes,
             application_theme: manifest.application_theme,
+            network_security_config: manifest.network_security_config,
             activity_labels,
             activity_parents,
             application_label: manifest.application_label,

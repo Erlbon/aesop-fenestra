@@ -2174,7 +2174,10 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let value = text_view_text_value(&invocation.arguments[1])?;
+        let value = match &invocation.arguments[1] {
+            DexValue::Int(0) => text_view_text_value(&DexValue::Null)?,
+            value => text_view_text_value(value)?,
+        };
 
         self.write_stored_instance_field(
             &invocation.arguments[0],

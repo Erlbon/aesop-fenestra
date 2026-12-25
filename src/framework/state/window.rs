@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -170,6 +171,36 @@ impl WindowManagerState {
             status_bar_color: 0,
             navigation_bar_color: 0,
             decor_fits_system_windows: true,
+        }
+    }
+}
+
+holds!(WindowBackEntry { callback; priority });
+holds!(WindowBackDispatcherState { entries; });
+holds!(WindowRecord {
+    key, token_key, parent_token_key, owner_activity_key, root_view, root_view_key, dialog_obj,
+    popup_obj, focused_view, back_dispatcher;
+    id, kind, layout_params, resolved_frame, measured_size, root_class_descriptor, popup_anchor,
+    toast_content, cancel_on_touch_outside, cancelable, scroll_offsets, visible, has_window_focus,
+});
+
+impl WindowManagerState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            next_window_id: _,
+            windows,
+            display_width: _,
+            display_height: _,
+            system_bars_appearance: _,
+            system_bars_behavior: _,
+            hidden_insets_types: _,
+            status_bar_color: _,
+            navigation_bar_color: _,
+            decor_fits_system_windows: _,
+        } = self;
+        pass.roots(windows);
+        for window in windows {
+            pass.owned_plain(&mut window.scroll_offsets);
         }
     }
 }

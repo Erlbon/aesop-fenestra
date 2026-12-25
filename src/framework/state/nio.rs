@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -257,5 +258,24 @@ impl NioBufferState {
             decoders: ObjectMap::default(),
             encoders: ObjectMap::default(),
         }
+    }
+}
+
+holds!(NioArrayBacking { array; offset });
+holds!(NioBuffer {
+    storage, array_backing;
+    byte_offset, capacity, position, limit, mark, little_endian, direct, read_only, view, kind,
+});
+
+impl NioBufferState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            buffers,
+            decoders,
+            encoders,
+        } = self;
+        pass.owned_objects(buffers);
+        pass.owned_plain_objects(decoders);
+        pass.owned_plain_objects(encoders);
     }
 }

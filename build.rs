@@ -15,7 +15,7 @@ fn has_required_ffmpeg_files(prefix: &Path) -> bool {
         && lib.join("libavutil.a").is_file()
 }
 
-fn resolve_ffmpeg_prefix(target: &str) -> Option<PathBuf> {
+fn resolve_ffmpeg_prefix(variant: &str) -> Option<PathBuf> {
     if let Some(dir) = env::var_os("AESOP_FENESTRA_FFMPEG_DIR") {
         let path = PathBuf::from(dir);
         if has_required_ffmpeg_files(&path) {
@@ -36,7 +36,7 @@ fn resolve_ffmpeg_prefix(target: &str) -> Option<PathBuf> {
             env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".cache/aesopfenestra-ffmpeg"))
         })?;
 
-    let pointer = cache_root.join(format!("current-{target}"));
+    let pointer = cache_root.join(format!("current-{variant}"));
     println!("cargo:rerun-if-changed={}", pointer.display());
     if let Ok(contents) = fs::read_to_string(&pointer) {
         let candidate = PathBuf::from(contents.trim());
@@ -45,7 +45,7 @@ fn resolve_ffmpeg_prefix(target: &str) -> Option<PathBuf> {
         }
     }
 
-    let prefix_head = format!("ffmpeg-7.1.1-{target}-");
+    let prefix_head = format!("ffmpeg-7.1.1-{variant}-");
     if let Ok(entries) = fs::read_dir(&cache_root) {
         let mut matches: Vec<PathBuf> = entries
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -78,9 +78,14 @@ fn main() {
     }
 
     let target = env::var("TARGET").expect("TARGET env var must be set");
-    let Some(prefix) = resolve_ffmpeg_prefix(&target) else {
+    let (variant, script_argument) = if env::var_os("CARGO_FEATURE_MEDIA_VIDEO").is_some() {
+        (format!("video-{target}"), " --video")
+    } else {
+        (target, "")
+    };
+    let Some(prefix) = resolve_ffmpeg_prefix(&variant) else {
         panic!(
-            "static FFmpeg archives for `{target}` were not found; run `scripts/build_ffmpeg_static.sh` or set `AESOP_FENESTRA_FFMPEG_DIR`"
+            "static FFmpeg archives for `{variant}` were not found; run `scripts/build_ffmpeg_static.sh{script_argument}` or set `AESOP_FENESTRA_FFMPEG_DIR`"
         );
     };
 

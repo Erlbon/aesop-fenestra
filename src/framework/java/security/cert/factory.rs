@@ -106,20 +106,37 @@ fn holds_one_certificate(input: &[u8]) -> bool {
     first_element_len(input).is_some()
 }
 
+// cite: frameworks-base ResourceCertificateSource.java#ensureInitialized
+pub(crate) fn read_certificates(input: &[u8]) -> std::result::Result<Vec<Vec<u8>>, String> {
+    let mut remaining = input.trim_ascii();
+    let mut certificates = Vec::new();
+    while !remaining.is_empty() {
+        let length = certificate_len(remaining)?;
+        certificates.push(read_one_certificate(&remaining[..length])?);
+        remaining = remaining[length..].trim_ascii_start();
+    }
+    Ok(certificates)
+}
+
+fn certificate_len(body: &[u8]) -> std::result::Result<usize, String> {
+    if !body.starts_with(PEM_BEGIN) {
+        return first_element_len(body)
+            .ok_or_else(|| "Could not parse certificate: truncated DER".to_owned());
+    }
+    body.windows(PEM_END.len())
+        .position(|window| window == PEM_END)
+        .map(|end| end + PEM_END.len())
+        .ok_or_else(|| "Could not parse certificate: missing PEM end line".to_owned())
+}
+
 fn read_one_certificate(body: &[u8]) -> std::result::Result<Vec<u8>, String> {
     if body.is_empty() {
         return Err("Could not parse certificate: empty input".to_owned());
     }
+    let length = certificate_len(body)?;
     if !body.starts_with(PEM_BEGIN) {
-        let length = first_element_len(body)
-            .ok_or_else(|| "Could not parse certificate: truncated DER".to_owned())?;
         return Ok(body[..length].to_vec());
     }
-    let text = &body[PEM_BEGIN.len()..];
-    let end = text
-        .windows(PEM_END.len())
-        .position(|window| window == PEM_END)
-        .ok_or_else(|| "Could not parse certificate: missing PEM end line".to_owned())?;
-    base64_decode(&text[..end], 0)
+    base64_decode(&body[PEM_BEGIN.len()..length - PEM_END.len()], 0)
         .map_err(|()| "Could not parse certificate: bad PEM base64".to_owned())
 }

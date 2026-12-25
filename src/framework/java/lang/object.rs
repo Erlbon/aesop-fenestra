@@ -345,13 +345,6 @@ fn object_clone(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
         .map(DexExecutionResult::Value))
 }
 
-fn is_main_guest_thread(thread: &DexValue) -> bool {
-    matches!(
-        thread,
-        DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Thread;:main"
-    )
-}
-
 fn monitor_wait_key(call: &FrameworkCall<'_>, receiver: &DexValue) -> String {
     format!("monitor:{}", call.value_identity_key(receiver))
 }
@@ -365,8 +358,8 @@ fn object_wait(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         return Ok(None);
     }
     let current = call.vm().current_guest_thread();
-    if is_main_guest_thread(&current) {
-        let _ = call.vm().pump_pending_threads(call.depth())?;
+    if call.vm().looper_of_thread(&current).is_some() {
+        call.vm().wait_on_looper_thread(None, call.depth())?;
         return Ok(Some(DexExecutionResult::Void));
     }
     let key = monitor_wait_key(call, receiver);
@@ -394,8 +387,9 @@ fn object_wait_timeout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     }
     let current = call.vm().current_guest_thread();
-    if is_main_guest_thread(&current) {
-        let _ = call.vm().pump_pending_threads(call.depth())?;
+    if call.vm().looper_of_thread(&current).is_some() {
+        call.vm()
+            .wait_on_looper_thread(Some(millis), call.depth())?;
         return Ok(Some(DexExecutionResult::Void));
     }
     let key = monitor_wait_key(call, receiver);
@@ -428,8 +422,11 @@ fn object_wait_timeout_nanos(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
         return Ok(None);
     }
     let current = call.vm().current_guest_thread();
-    if is_main_guest_thread(&current) {
-        let _ = call.vm().pump_pending_threads(call.depth())?;
+    if call.vm().looper_of_thread(&current).is_some() {
+        call.vm().wait_on_looper_thread(
+            Some(millis.saturating_add(i64::from(nanos > 0))),
+            call.depth(),
+        )?;
         return Ok(Some(DexExecutionResult::Void));
     }
     let key = monitor_wait_key(call, receiver);

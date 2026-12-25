@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Holds, Pass};
 use std::collections::{HashMap, HashSet};
 
 use crate::dex_interpreter::DexValue;
@@ -162,3 +163,81 @@ pub(crate) enum CanvasDrawOp {
 pub(crate) use crate::ui::{
     ActivityRuntimeCanvasPathBooleanOp as PathBooleanOp, ActivityRuntimeCanvasPathOp as PathOp,
 };
+
+holds!(RuntimeCanvasFrame { root_view_key, canvas_key; class_descriptor, x, y, width, height });
+
+impl Holds for CanvasDrawOp {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Save | Self::Restore => {}
+            Self::Translate { dx: _, dy: _ }
+            | Self::Scale { sx: _, sy: _ }
+            | Self::Rotate { degrees: _ } => {}
+            Self::ConcatMatrix { matrix } => matrix.held(numbers),
+            Self::ClipRect { op, .. } | Self::ClipPath { op, .. } => op.held(numbers),
+            Self::Line { paint, .. }
+            | Self::Rect { paint, .. }
+            | Self::Circle { paint, .. }
+            | Self::RoundRect { paint, .. }
+            | Self::Text { paint, .. }
+            | Self::Path { paint, .. } => paint.held(numbers),
+            Self::TextLayout {
+                text: _,
+                paint,
+                layout,
+            } => {
+                paint.held(numbers);
+                layout.held(numbers);
+            }
+            Self::Bitmap {
+                bitmap,
+                source,
+                destination,
+                paint,
+            } => {
+                bitmap.held(numbers);
+                source.held(numbers);
+                destination.held(numbers);
+                paint.held(numbers);
+            }
+            Self::RenderNode { render_node } => render_node.held(numbers),
+        }
+    }
+}
+
+impl GraphicsState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            matrix_values,
+            path_ops,
+            bitmap_encoded_images,
+            bitmap_pixels,
+            bitmap_canvas_owners,
+            canvas_draw_ops,
+            active_canvas_key,
+            render_node_draw_ops,
+            render_node_generations,
+            view_render_nodes,
+            view_render_node_dirty,
+            view_render_node_generations,
+            root_render_nodes,
+            root_render_node_generations,
+            runtime_canvas_frames,
+        } = self;
+        pass.owned_plain_objects(matrix_values);
+        pass.owned_plain_objects(path_ops);
+        pass.owned_plain(bitmap_encoded_images);
+        pass.owned_plain(bitmap_pixels);
+        pass.owned(bitmap_canvas_owners);
+        pass.owned_objects(canvas_draw_ops);
+        pass.roots(active_canvas_key);
+        pass.owned_objects(render_node_draw_ops);
+        pass.owned_plain_objects(render_node_generations);
+        pass.owned(view_render_nodes);
+        pass.owned_keys(view_render_node_dirty);
+        pass.owned_plain(view_render_node_generations);
+        pass.owned(root_render_nodes);
+        pass.owned_plain(root_render_node_generations);
+        pass.roots(runtime_canvas_frames);
+    }
+}

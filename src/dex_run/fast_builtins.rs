@@ -101,12 +101,12 @@ fn format_object_id_key(id: u64, buf: &mut [u8; 32]) -> &str {
 fn fast_object_layout(program: &DexProgram, obj_id: u64) -> Option<u32> {
     #[cfg(all(feature = "jit", not(target_family = "wasm")))]
     {
-        let idx = usize::try_from(obj_id).ok()?;
+        let idx = object_slot(obj_id);
         let view = unsafe { &*program.jit_heap_view.get() };
         if idx < view.objects_len {
             let layout = unsafe { (*view.objects_ptr.add(idx)).layout };
             if layout < INVOKE_CACHE_NOOP_VOID {
-                return Some(layout);
+                return Some(layout & CLASS_LAYOUT_MASK);
             }
         }
     }
@@ -1702,6 +1702,18 @@ fn fast_system_identity_hash_code(
     }
 }
 
+// cite: art array-inl.h#Memcpy
+fn copy_to_range<T: Copy>(
+    destination: &mut [T],
+    position: usize,
+    copied: &[T],
+) -> Option<DexInvocationResult> {
+    destination
+        .get_mut(position..position.saturating_add(copied.len()))?
+        .copy_from_slice(copied);
+    Some(DexInvocationResult::Void)
+}
+
 // cite: libcore System.java#arraycopy
 fn fast_system_arraycopy(
     handler: &mut DexRunInvocationHandler<'_>,
@@ -1744,27 +1756,26 @@ fn fast_system_arraycopy(
         return Ok(None);
     }
     match src_arr {
+        RuntimeArray::Byte(src) => {
+            let copied = src[src_pos..src_pos + length].to_vec();
+            let Some(RuntimeArray::Byte(dst)) = runtime.array_entries.get_by_id_mut(dst_id) else {
+                return Ok(None);
+            };
+            Ok(copy_to_range(dst, dst_pos, &copied))
+        }
         RuntimeArray::Int(src) => {
-            let copied: Vec<i32> = src[src_pos..src_pos + length].to_vec();
+            let copied = src[src_pos..src_pos + length].to_vec();
             let Some(RuntimeArray::Int(dst)) = runtime.array_entries.get_by_id_mut(dst_id) else {
                 return Ok(None);
             };
-            if dst_pos.saturating_add(length) > dst.len() {
-                return Ok(None);
-            }
-            dst[dst_pos..dst_pos + length].copy_from_slice(&copied);
-            Ok(Some(DexInvocationResult::Void))
+            Ok(copy_to_range(dst, dst_pos, &copied))
         }
         RuntimeArray::Long(src) => {
-            let copied: Vec<i64> = src[src_pos..src_pos + length].to_vec();
+            let copied = src[src_pos..src_pos + length].to_vec();
             let Some(RuntimeArray::Long(dst)) = runtime.array_entries.get_by_id_mut(dst_id) else {
                 return Ok(None);
             };
-            if dst_pos.saturating_add(length) > dst.len() {
-                return Ok(None);
-            }
-            dst[dst_pos..dst_pos + length].copy_from_slice(&copied);
-            Ok(Some(DexInvocationResult::Void))
+            Ok(copy_to_range(dst, dst_pos, &copied))
         }
         RuntimeArray::Object {
             tags, words, boxed, ..

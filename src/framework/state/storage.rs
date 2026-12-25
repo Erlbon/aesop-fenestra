@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Holds, Pass};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -251,4 +252,44 @@ pub(crate) struct SharedPreferencesEditorState {
 pub(crate) enum SharedPreferencesEditorChange {
     Put { key: String, value: DexValue },
     Remove { key: String },
+}
+
+holds!(SqliteCursorState { rows; columns, position });
+holds!(SharedPreferencesEditorState { preferences_key, changes; clear_first });
+
+impl Holds for SharedPreferencesEditorChange {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Put { key: _, value } => value.held(numbers),
+            Self::Remove { key: _ } => {}
+        }
+    }
+}
+
+impl StorageState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            sqlite_database_paths,
+            sqlite_guest_database_paths,
+            sqlite_cursors,
+            sqlite_bind_values,
+            sqlite_statement_sql,
+            sqlite_statement_database,
+            sqlite_open_helpers_opened,
+            shared_preferences_entries,
+            shared_preferences_storage_kinds: _,
+            shared_preferences_editors,
+            context_storage_kinds,
+        } = self;
+        pass.owned_plain(sqlite_database_paths);
+        pass.owned_plain(sqlite_guest_database_paths);
+        pass.owned(sqlite_cursors);
+        pass.owned(sqlite_bind_values);
+        pass.owned_plain(sqlite_statement_sql);
+        pass.owned(sqlite_statement_database);
+        pass.owned_keys(sqlite_open_helpers_opened);
+        pass.roots(shared_preferences_entries);
+        pass.owned(shared_preferences_editors);
+        pass.owned_plain(context_storage_kinds);
+    }
 }

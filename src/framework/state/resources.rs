@@ -1,3 +1,4 @@
+use crate::framework::reachability::Pass;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -86,4 +87,30 @@ pub(crate) enum XmlParserPosition {
     StartDocument,
     Event(usize),
     EndDocument,
+}
+
+impl ResourcesState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            themes,
+            typed_arrays,
+            xml_parsers,
+            xml_parser_attr_resource_ids,
+            asset_fds,
+            file_descriptors,
+            writable_fd_paths,
+            open_files: _,
+            next_descriptor: _,
+            open_directories: _,
+            current_ui_mode: _,
+            explicit_ui_mode_override: _,
+        } = self;
+        pass.owned_plain(themes);
+        pass.owned_plain(typed_arrays);
+        pass.owned_plain(xml_parsers);
+        pass.owned_plain(xml_parser_attr_resource_ids);
+        pass.owned_plain(asset_fds);
+        pass.owned_plain(file_descriptors);
+        pass.owned_plain(writable_fd_paths);
+    }
 }

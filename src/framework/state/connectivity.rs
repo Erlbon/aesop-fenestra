@@ -1,3 +1,4 @@
+use crate::framework::reachability::{holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -37,6 +38,23 @@ impl ConnectivityState {
             registrations: Vec::new(),
             networks: HashMap::new(),
             last_generation: None,
+        }
+    }
+}
+
+holds!(CallbackRegistration { callback, callback_key; wanted, fresh, delivered });
+
+impl ConnectivityState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            source: _,
+            registrations,
+            networks,
+            last_generation: _,
+        } = self;
+        pass.roots(registrations);
+        for network in networks.values() {
+            pass.roots(network);
         }
     }
 }

@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::text_view_text_size_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -136,6 +137,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "isCursorVisible",
                 proto: "()Z",
                 handler: is_cursor_visible,
+            },
+            // cite: frameworks-base TextView.java#setMaxWidth
+            MethodSpec {
+                name: "setMaxWidth",
+                proto: "(I)V",
+                handler: set_max_width,
+            },
+            // cite: frameworks-base TextView.java#getTextSize
+            MethodSpec {
+                name: "getTextSize",
+                proto: "()F",
+                handler: get_text_size,
+            },
+            // cite: frameworks-base TextView.java#setIncludeFontPadding
+            MethodSpec {
+                name: "setIncludeFontPadding",
+                proto: "(Z)V",
+                handler: noop_void,
             },
             // cite: frameworks-base TextView.java#setTypeface
             MethodSpec {
@@ -906,6 +925,32 @@ fn set_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
             &crate::framework::android::view::impls::helpers::text_view_width_field(),
         )
         .map(|()| DexExecutionResult::Void))
+}
+
+fn set_max_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([view, width @ DexValue::Int(_)]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        view,
+        &DexFieldId {
+            class_descriptor: "Landroid/widget/TextView;".to_owned(),
+            name: "mMaxWidth".to_owned(),
+            type_descriptor: "I".to_owned(),
+        },
+        width.clone(),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn get_text_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([view]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(match call.read_field(view, &text_view_text_size_field()) {
+        Some(size @ DexValue::Float(_)) => Some(DexExecutionResult::Value(size)),
+        _ => None,
+    })
 }
 
 fn set_text_size_unit(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

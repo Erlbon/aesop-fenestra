@@ -1,11 +1,15 @@
+use crate::framework::reachability::{holds, holds_nothing, Pass};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::dex_interpreter::DexValue;
+use crate::framework::android::net::security_config::NetworkSecurityConfig;
+use crate::framework::java::net::http_exchange::{BodyStep, HttpExchange};
 
 use super::{TlsSession, TlsStep, TrustAnchors};
 
@@ -29,6 +33,8 @@ pub(crate) struct IoNetState {
     pub(crate) ssl_contexts: HashMap<String, SslContextState>,
     pub(crate) key_stores: HashMap<String, KeyStoreState>,
     pub(crate) trust_anchors: HashMap<String, TrustAnchors>,
+    pub(crate) http_exchanges: HashMap<String, HttpExchange>,
+    pub(crate) network_security: Option<Rc<NetworkSecurityConfig>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -81,6 +87,8 @@ impl IoNetState {
             ssl_contexts: HashMap::new(),
             key_stores: HashMap::new(),
             trust_anchors: HashMap::new(),
+            http_exchanges: HashMap::new(),
+            network_security: None,
         }
     }
 
@@ -106,7 +114,30 @@ impl IoNetState {
             .retain(|key, _| !key.contains(&format!(":{socket_key}:")));
     }
 
-    pub(crate) fn socket_fill_step(&mut self, stream_key: &str) -> FillStep {
+    pub(crate) fn stream_is_live(&self, stream_key: &str) -> bool {
+        self.socket_input_streams.contains_key(stream_key)
+            || self.http_exchanges.contains_key(stream_key)
+    }
+
+    pub(crate) fn fill_step(&mut self, stream_key: &str) -> FillStep {
+        let Some(exchange) = self.http_exchanges.get_mut(stream_key) else {
+            return self.socket_fill_step(stream_key);
+        };
+        let bytes = match exchange.body_step() {
+            BodyStep::Bytes(bytes) => bytes,
+            BodyStep::Eof => return FillStep::Eof,
+            BodyStep::WouldBlock => return FillStep::WouldBlock,
+            BodyStep::Error(detail) => return FillStep::Error(detail),
+        };
+        let Some(buffer) = self.input_stream_values.get_mut(stream_key) else {
+            return FillStep::Closed;
+        };
+        buffer.compact_consumed();
+        buffer.bytes.extend_from_slice(&bytes);
+        FillStep::Progress
+    }
+
+    fn socket_fill_step(&mut self, stream_key: &str) -> FillStep {
         let Some(socket_key) = self.socket_input_streams.get(stream_key).cloned() else {
             return FillStep::Eof;
         };
@@ -155,7 +186,10 @@ impl IoNetState {
         }
     }
 
-    pub(crate) fn socket_read_timeout_millis(&self, stream_key: &str) -> i32 {
+    pub(crate) fn read_timeout_millis(&self, stream_key: &str) -> i32 {
+        if let Some(exchange) = self.http_exchanges.get(stream_key) {
+            return exchange.read_timeout_millis();
+        }
         self.socket_input_streams
             .get(stream_key)
             .and_then(|socket_key| self.socket_options.get(socket_key))
@@ -230,5 +264,53 @@ impl InputStreamState {
         }
         self.bytes.drain(..self.position);
         self.position = 0;
+    }
+}
+
+holds_nothing!(HttpExchange);
+holds!(SslContextState { trust_manager; protocol, initialized });
+holds!(SocketOptions {
+    input_stream_ref, output_stream_ref;
+    so_timeout_millis, tcp_no_delay, connected, closed, input_shutdown, output_shutdown, remote,
+    local,
+});
+
+impl IoNetState {
+    pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
+        let Self {
+            input_stream_values,
+            unencoded_stream_bytes,
+            json_readers,
+            sax_parsers: _,
+            sax_attributes: _,
+            server_sockets,
+            sockets,
+            socket_options,
+            socket_input_streams,
+            socket_output_streams,
+            pending_ops,
+            pending_values,
+            tls_sessions,
+            ssl_contexts,
+            key_stores,
+            trust_anchors,
+            http_exchanges,
+            network_security: _,
+        } = self;
+        pass.owned_plain(input_stream_values);
+        pass.owned_plain(unencoded_stream_bytes);
+        pass.owned_plain(json_readers);
+        pass.owned_plain(server_sockets);
+        pass.owned_plain(sockets);
+        pass.owned(socket_options);
+        pass.owned(socket_input_streams);
+        pass.owned(socket_output_streams);
+        pass.owned_plain(pending_ops);
+        pass.owned(pending_values);
+        pass.owned(tls_sessions);
+        pass.owned(ssl_contexts);
+        pass.owned_plain(key_stores);
+        pass.owned_plain(trust_anchors);
+        pass.owned(http_exchanges);
     }
 }

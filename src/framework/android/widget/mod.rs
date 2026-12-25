@@ -19,5 +19,6 @@ pub(crate) mod scroll_view;
 pub(crate) mod scroller;
 pub(crate) mod spinner_selection;
 pub(crate) mod table_layout;
+pub(crate) mod text_clock;
 pub(crate) mod text_view;
 pub(crate) mod widgets_misc;

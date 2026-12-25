@@ -510,9 +510,81 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()F",
                 handler: display_get_refresh_rate,
             },
+            // cite: frameworks-base Display.java#getMode, getSupportedModes
+            MethodSpec {
+                name: "getMode",
+                proto: "()Landroid/view/Display$Mode;",
+                handler: display_get_mode,
+            },
+            MethodSpec {
+                name: "getSupportedModes",
+                proto: "()[Landroid/view/Display$Mode;",
+                handler: display_get_supported_modes,
+            },
+            // cite: frameworks-base Display.java#isHdr
+            MethodSpec {
+                name: "isHdr",
+                proto: "()Z",
+                handler: return_zero,
+            },
+        ],
+    },
+    // cite: frameworks-base Display.java#Mode, getModeId, getPhysicalWidth, getPhysicalHeight, getRefreshRate
+    FrameworkClassSpec {
+        descriptor: "Landroid/view/Display$Mode;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Landroid/os/Parcelable;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "getModeId",
+                proto: "()I",
+                handler: display_mode_id,
+            },
+            MethodSpec {
+                name: "getPhysicalWidth",
+                proto: "()I",
+                handler: display_get_width,
+            },
+            MethodSpec {
+                name: "getPhysicalHeight",
+                proto: "()I",
+                handler: display_get_height,
+            },
+            MethodSpec {
+                name: "getRefreshRate",
+                proto: "()F",
+                handler: display_get_refresh_rate,
+            },
         ],
     },
 ];
+
+fn only_display_mode() -> DexValue {
+    DexValue::Reference("Landroid/view/Display$Mode;.bootstrap".into())
+}
+
+fn display_get_mode(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(only_display_mode())))
+}
+
+fn display_get_supported_modes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.vm().allocate_filled_array(
+            "[Landroid/view/Display$Mode;".to_owned(),
+            vec![only_display_mode()],
+        ),
+    )))
+}
+
+// cite: frameworks-base DisplayAdapter.java#NEXT_DISPLAY_MODE_ID
+fn display_mode_id(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(1)))
+}
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))

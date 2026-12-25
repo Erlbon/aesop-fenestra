@@ -689,8 +689,8 @@ pub(super) extern "C" fn jit_rt_aget(
             let runtime = env.handler.program.runtime.heap.borrow();
             if let Some(entry) = runtime.array_entries.get_by_id(array_id) {
                 match entry {
-                    RuntimeArray::Int(values) => {
-                        if let Some(&val) = values.get(idx) {
+                    RuntimeArray::Byte(_) | RuntimeArray::Int(_) => {
+                        if let Some(val) = entry.get_int(idx) {
                             drop(runtime);
                             return match env.frame.set_int(dst as u16, val) {
                                 Ok(()) => 0,
@@ -1120,31 +1120,26 @@ pub(super) fn jit_seed_static_final_cache(
         return;
     }
     match value {
-        DexValue::Null => jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_NULL), 0),
+        DexValue::Null => jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_NULL), 0),
         DexValue::Int(v) => {
             jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_INT), *v as u32)
         }
         DexValue::Float(v) => {
             jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_FLOAT), v.to_bits())
         }
-        DexValue::Object(obj) if obj.id <= u64::from(u32::MAX) => {
-            jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_OBJECT), obj.id as u32)
+        DexValue::Object(obj) => {
+            jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_OBJECT), obj.id)
         }
         DexValue::String(s) => {
             let handle = dex_interpreter::intern_str(s);
-            if handle != 0 && handle <= u64::from(u32::MAX) {
-                jit_update_field_cache_u32(env, site, u32::from(FIELD_TAG_STRING), handle as u32);
+            if handle != 0 {
+                jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_STRING), handle);
             }
         }
         DexValue::Reference(r) => {
             let handle = dex_interpreter::intern_str(r);
-            if handle != 0 && handle <= u64::from(u32::MAX) {
-                jit_update_field_cache_u32(
-                    env,
-                    site,
-                    u32::from(FIELD_TAG_REFERENCE),
-                    handle as u32,
-                );
+            if handle != 0 {
+                jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_REFERENCE), handle);
             }
         }
         DexValue::Long(v) => {
@@ -1493,7 +1488,7 @@ pub(super) extern "C" fn jit_rt_instance_of(
                                 .heap
                                 .borrow()
                                 .instance_fields
-                                .object_layout(object_id)
+                                .header_layout(object_id)
                             {
                                 jit_update_field_cache(env, site, layout, matched as u16);
                             }
@@ -1529,7 +1524,7 @@ pub(super) extern "C" fn jit_rt_instance_of(
                             .heap
                             .borrow()
                             .instance_fields
-                            .object_layout(object_id)
+                            .header_layout(object_id)
                         {
                             jit_update_field_cache(env, site, layout, value as u16);
                         }
@@ -1832,7 +1827,7 @@ pub(super) extern "C" fn jit_rt_check_cast(
                                 .heap
                                 .borrow()
                                 .instance_fields
-                                .object_layout(object_id)
+                                .header_layout(object_id)
                             {
                                 jit_update_field_cache(env, site, layout, 0);
                             }
@@ -1861,7 +1856,7 @@ pub(super) extern "C" fn jit_rt_check_cast(
                             .heap
                             .borrow()
                             .instance_fields
-                            .object_layout(object_id)
+                            .header_layout(object_id)
                         {
                             jit_update_field_cache(env, site, layout, 0);
                         }
@@ -2391,13 +2386,14 @@ pub(super) extern "C" fn jit_rt_invoke(
                             Some(unsafe { &*(primary.target as *const JitInvokeCache) })
                         } else {
                             invoke.argument_registers.first().and_then(|&arg0| {
-                                let obj_id = env.frame.read_registered_object_id(arg0)? as usize;
+                                let obj_slot =
+                                    object_slot(env.frame.read_registered_object_id(arg0)?);
                                 let view = unsafe { &*program.jit_heap_view.get() };
-                                if obj_id >= view.objects_len {
+                                if obj_slot >= view.objects_len {
                                     return None;
                                 }
                                 let actual_layout =
-                                    unsafe { (*view.objects_ptr.add(obj_id)).layout };
+                                    unsafe { (*view.objects_ptr.add(obj_slot)).layout };
                                 if actual_layout == primary.expected_layout {
                                     return Some(unsafe {
                                         &*(primary.target as *const JitInvokeCache)
@@ -2596,7 +2592,7 @@ pub(super) extern "C" fn jit_rt_invoke(
                     .heap
                     .borrow()
                     .instance_fields
-                    .object_layout(obj_id)
+                    .header_layout(obj_id)
             });
             (desc, layout)
         } else {

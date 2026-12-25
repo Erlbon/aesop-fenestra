@@ -260,14 +260,16 @@ pub(crate) fn expand_includes(
             }
             _ => resolve_layout_resource(resources, layout_id, theme.config)?,
         };
-        return load_layout_tree(
+        let mut included = load_layout_tree(
             apk,
             resources,
             &resource,
             theme,
             depth + 1,
             active_resources,
-        );
+        )?;
+        override_included_root(&mut included, &node);
+        return Ok(included);
     }
 
     let mut expanded_children = Vec::with_capacity(node.children.len());
@@ -285,6 +287,19 @@ pub(crate) fn expand_includes(
 
     node.children = expanded_children;
     Ok(node)
+}
+
+// cite: frameworks-base LayoutInflater.java#parseInclude
+pub(crate) fn override_included_root(root: &mut ViewNode, include: &ViewNode) {
+    if root.name == "merge" {
+        return;
+    }
+    for name in ["id", "visibility"] {
+        if let Some(given) = attribute(include, name) {
+            root.attributes.retain(|known| known.name != name);
+            root.attributes.push(given.clone());
+        }
+    }
 }
 
 pub(crate) fn include_layout_reference(node: &ViewNode) -> Result<u32> {

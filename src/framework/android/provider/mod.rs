@@ -18,6 +18,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
     FrameworkClassSpec {
+        descriptor: "Landroid/provider/Settings$Secure;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base Settings.java#getString, ENABLED_NOTIFICATION_LISTENERS
+            MethodSpec {
+                name: "getString",
+                proto: "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
+                handler: secure_get_string,
+            },
+        ],
+    },
+    FrameworkClassSpec {
         descriptor: "Landroid/provider/Settings$Global;",
         superclass: Some("Landroid/provider/Settings$NameValueTable;"),
         interfaces: &[],
@@ -63,6 +81,14 @@ fn global_get_uri_for(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .vm()
         .parse_uri(&uri_invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn secure_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_resolver, DexValue::String(name)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok((name.as_ref() == "enabled_notification_listeners")
+        .then_some(DexExecutionResult::Value(DexValue::Null)))
 }
 
 fn global_get_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

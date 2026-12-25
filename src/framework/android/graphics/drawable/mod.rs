@@ -8,7 +8,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_INTERFACE, ACC_PUBLIC,
+    ACC_ENUM, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
 
 // cite: frameworks-base Drawable.java#Drawable, Callback
@@ -266,6 +266,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: frameworks-base GradientDrawable.java#Orientation
+    FrameworkClassSpec {
+        descriptor: "Landroid/graphics/drawable/GradientDrawable$Orientation;",
+        superclass: Some("Ljava/lang/Enum;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL | ACC_ENUM,
+        new_instance: None,
+        enum_constants: &[
+            "TOP_BOTTOM",
+            "TR_BL",
+            "RIGHT_LEFT",
+            "BR_TL",
+            "BOTTOM_TOP",
+            "BL_TR",
+            "LEFT_RIGHT",
+            "TL_BR",
+        ],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/GradientDrawable;",
         superclass: Some("Landroid/graphics/drawable/Drawable;"),
@@ -276,6 +297,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base GradientDrawable.java#GradientDrawable, mOrientation, mGradientColors
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/graphics/drawable/GradientDrawable$Orientation;[I)V",
+                handler: gradient_drawable_init,
+            },
+            // cite: frameworks-base GradientDrawable.java#setGradientType, mGradient
+            MethodSpec {
+                name: "setGradientType",
+                proto: "(I)V",
+                handler: gradient_drawable_set_type,
+            },
             // cite: frameworks-base GradientDrawable.java#getPadding
             MethodSpec {
                 name: "getPadding",
@@ -348,6 +381,47 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+fn gradient_drawable_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([drawable, orientation, colors]) = call.args() else {
+        return Ok(None);
+    };
+    for (name, type_descriptor, value) in [
+        (
+            "mOrientation",
+            "Landroid/graphics/drawable/GradientDrawable$Orientation;",
+            orientation,
+        ),
+        ("mGradientColors", "[I", colors),
+    ] {
+        call.write_field(
+            drawable,
+            &DexFieldId {
+                class_descriptor: "Landroid/graphics/drawable/GradientDrawable;".to_owned(),
+                name: name.to_owned(),
+                type_descriptor: type_descriptor.to_owned(),
+            },
+            value.clone(),
+        );
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gradient_drawable_set_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([drawable, gradient_type @ DexValue::Int(_)]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(
+        drawable,
+        &DexFieldId {
+            class_descriptor: "Landroid/graphics/drawable/GradientDrawable;".to_owned(),
+            name: "mGradient".to_owned(),
+            type_descriptor: "I".to_owned(),
+        },
+        gradient_type.clone(),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn inset_drawable_field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {

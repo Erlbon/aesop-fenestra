@@ -823,7 +823,8 @@ fn a_connection_sends_headers_cookies_and_a_body_and_reads_the_answer() {
     assert!(first.contains("\r\nX-One: 1\r\n"), "{first}");
     assert!(second.starts_with("POST /form HTTP/1.1\r\n"), "{second}");
     assert!(second.contains("\r\nCookie: id=7\r\n"), "{second}");
-    assert!(second.ends_with("Content-Length: 3\r\n\r\na=1"), "{second}");
+    assert!(second.contains("\r\nContent-Length: 3\r\n"), "{second}");
+    assert!(second.ends_with("\r\n\r\na=1"), "{second}");
 }
 
 // cite: libcore URI.java#resolve, getPath, getRawPath

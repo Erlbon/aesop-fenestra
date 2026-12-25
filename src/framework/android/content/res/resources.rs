@@ -46,6 +46,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/content/res/AssetManager;",
                 handler: get_assets,
             },
+            // cite: frameworks-base Resources.java#obtainAttributes
+            MethodSpec {
+                name: "obtainAttributes",
+                proto: "(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;",
+                handler: obtain_attributes,
+            },
             // cite: frameworks-base Resources.java#openRawResource
             MethodSpec {
                 name: "openRawResource",
@@ -296,6 +302,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                 handler: xml_parser_get_attribute_value,
             },
+            // cite: frameworks-base XmlBlock.java#require
+            MethodSpec {
+                name: "require",
+                proto: "(ILjava/lang/String;Ljava/lang/String;)V",
+                handler: xml_parser_require,
+            },
         ],
     },
 ];
@@ -325,6 +337,19 @@ fn get_system(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
 fn get_assets(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Reference(
         Rc::from("Landroid/content/res/AssetManager;.bootstrap"),
+    ))))
+}
+
+fn obtain_attributes(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_resources, attrs, styleable]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        std::rc::Rc::from(format!(
+            "Landroid/content/res/TypedArray;:{}:{}",
+            call.value_identity_key(attrs),
+            call.value_identity_key(styleable),
+        )),
     ))))
 }
 
@@ -732,6 +757,38 @@ fn xml_parser_get_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         .vm()
         .xml_pull_parser_name(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn xml_parser_require(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let [_, DexValue::Int(expected), DexValue::Null | DexValue::Int(0), name] =
+        invocation.arguments.as_slice()
+    else {
+        return Ok(None);
+    };
+    let mut receiver = invocation.clone();
+    receiver.arguments.truncate(1);
+    let Some(event) = call.vm().xml_pull_parser_event_type(&receiver) else {
+        return Ok(None);
+    };
+    let name_matches = match name {
+        DexValue::String(name) => {
+            call.vm()
+                .xml_pull_parser_name(&receiver)
+                .and_then(|actual| call.vm().string_text(&actual))
+                .as_deref()
+                == Some(name)
+        }
+        _ => true,
+    };
+    if event == *expected && name_matches {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    Ok(Some(DexExecutionResult::Throw(
+        call.alloc_object("Lorg/xmlpull/v1/XmlPullParserException;"),
+    )))
 }
 
 fn xml_parser_get_depth(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

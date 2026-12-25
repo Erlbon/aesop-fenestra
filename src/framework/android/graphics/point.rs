@@ -38,6 +38,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: init_empty,
             },
+            MethodSpec {
+                name: "<init>",
+                proto: "(II)V",
+                handler: point_init_xy,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -150,6 +155,17 @@ fn read_f32_arg(value: &DexValue) -> Option<f32> {
 }
 
 fn init_empty(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Point.java#Point
+fn point_init_xy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, x @ DexValue::Int(_), y @ DexValue::Int(_)]) = call.args() else {
+        return Ok(None);
+    };
+    let (receiver, x, y) = (receiver.clone(), x.clone(), y.clone());
+    call.write_field(&receiver, &point_field("x"), x);
+    call.write_field(&receiver, &point_field("y"), y);
     Ok(Some(DexExecutionResult::Void))
 }
 
