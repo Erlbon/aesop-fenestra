@@ -1150,7 +1150,6 @@ fn layout_params_init_size(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         .map(|()| DexExecutionResult::Void))
 }
 
-// left to right is the only layout direction modelled
 fn set_margin(call: &mut FrameworkCall<'_>, side: &str) -> Result<Option<DexExecutionResult>> {
     let Some([params, value @ DexValue::Int(_)]) = call.args() else {
         return Ok(None);

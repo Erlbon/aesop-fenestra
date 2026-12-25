@@ -83,7 +83,6 @@ fn global_get_uri_for(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         .map(DexExecutionResult::Value))
 }
 
-// no notification listener is ever enabled, and no other secure setting is modelled
 fn secure_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([_resolver, DexValue::String(name)]) = call.args() else {
         return Ok(None);

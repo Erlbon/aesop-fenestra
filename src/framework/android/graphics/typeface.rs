@@ -292,7 +292,6 @@ fn font_set_ttc_index(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
     set_int(call, "mTtcIndex")
 }
 
-// variation axes are not applied, so only their absence is accepted
 fn font_set_variations(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([builder, settings]) = call.args() else {
         return Ok(None);

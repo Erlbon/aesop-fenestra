@@ -46,13 +46,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/content/res/AssetManager;",
                 handler: get_assets,
             },
-            // cite: frameworks-base Resources.java#openRawResource
             // cite: frameworks-base Resources.java#obtainAttributes
             MethodSpec {
                 name: "obtainAttributes",
                 proto: "(Landroid/util/AttributeSet;[I)Landroid/content/res/TypedArray;",
                 handler: obtain_attributes,
             },
+            // cite: frameworks-base Resources.java#openRawResource
             MethodSpec {
                 name: "openRawResource",
                 proto: "(I)Ljava/io/InputStream;",

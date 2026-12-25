@@ -468,7 +468,6 @@ fn disable_transition_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(Some(DexExecutionResult::Void))
 }
 
-// only the scale the engine already runs at is supported
 fn set_duration_scale(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let scale = match call.args() {
         Some([DexValue::Float(scale)]) => *scale,
