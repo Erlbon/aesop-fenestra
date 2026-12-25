@@ -225,17 +225,18 @@ impl dyn FrameworkVm + '_ {
         let key =
             self.shared_preferences_entry_key(&invocation.arguments[0], &invocation.arguments[1])?;
 
-        if let Some(DexValue::Int(value)) = self
+        match self
             .framework()
             .storage
             .borrow()
             .shared_preferences_entries
             .get(&key)
         {
-            return Some(*value);
+            Some(DexValue::Int(value)) => Some(*value),
+            Some(DexValue::Reference(value)) if value.as_ref() == BOXED_TRUE => Some(1),
+            Some(DexValue::Reference(value)) if value.as_ref() == BOXED_FALSE => Some(0),
+            _ => shared_preferences_default_boolean(invocation),
         }
-
-        shared_preferences_default_boolean(invocation)
     }
 
     pub(crate) fn shared_preferences_get_string(
@@ -362,6 +363,7 @@ impl dyn FrameworkVm + '_ {
         shared_preferences_default_long(invocation)
     }
 
+    // cite: frameworks-base SharedPreferencesImpl.java#putBoolean
     pub(crate) fn shared_preferences_editor_put_boolean(
         &self,
         invocation: &DexInvocation,
@@ -373,8 +375,9 @@ impl dyn FrameworkVm + '_ {
         let DexValue::Int(value) = invocation.arguments[2] else {
             return None;
         };
+        let boxed = if value == 0 { BOXED_FALSE } else { BOXED_TRUE };
 
-        self.write_shared_preferences_editor_value(invocation, DexValue::Int(value))
+        self.write_shared_preferences_editor_value(invocation, DexValue::Reference(boxed.into()))
     }
 
     pub(crate) fn shared_preferences_editor_put_string(
@@ -819,6 +822,8 @@ fn shared_preferences_store_path(data_dir: &Path) -> std::path::PathBuf {
 }
 
 const STRING_SET_PREFIX: &str = "shared-preferences-string-set:";
+const BOXED_TRUE: &str = "Ljava/lang/Boolean;:true";
+const BOXED_FALSE: &str = "Ljava/lang/Boolean;:false";
 
 pub(crate) fn stored_string_set(value: &DexValue) -> Option<Vec<String>> {
     let DexValue::Reference(reference) = value else {
@@ -898,6 +903,12 @@ fn encode_shared_preferences_value(value: &DexValue) -> Option<(&'static str, St
         DexValue::Long(value) => Some(("long", value.to_string())),
         DexValue::String(value) => Some(("string", encode_hex(value))),
         DexValue::Null => Some(("null", String::new())),
+        DexValue::Reference(reference) if reference.as_ref() == BOXED_TRUE => {
+            Some(("boolean", "true".to_owned()))
+        }
+        DexValue::Reference(reference) if reference.as_ref() == BOXED_FALSE => {
+            Some(("boolean", "false".to_owned()))
+        }
         DexValue::Reference(reference) => reference
             .strip_prefix(STRING_SET_PREFIX)
             .map(|encoded| ("string_set", encoded.to_owned())),
@@ -908,6 +919,11 @@ fn encode_shared_preferences_value(value: &DexValue) -> Option<(&'static str, St
 fn decode_shared_preferences_value(kind: &str, encoded_value: &str) -> Option<DexValue> {
     match kind {
         "int" => encoded_value.parse::<i32>().ok().map(DexValue::Int),
+        "boolean" => match encoded_value {
+            "true" => Some(DexValue::Reference(BOXED_TRUE.into())),
+            "false" => Some(DexValue::Reference(BOXED_FALSE.into())),
+            _ => None,
+        },
         "long" => encoded_value.parse::<i64>().ok().map(DexValue::Long),
         "string" => decode_hex_string(encoded_value).map(|value| DexValue::String(value.into())),
         "null" => Some(DexValue::Null),

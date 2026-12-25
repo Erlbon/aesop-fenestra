@@ -160,9 +160,17 @@ fn prefs_get_all(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .collect();
     let mut entries = Vec::with_capacity(pairs.len());
     for (key, value) in pairs {
-        let value = match stored_string_set(&value) {
-            Some(elements) => call.vm().new_string_set(elements, call.depth())?,
-            None => value,
+        let value = match value {
+            DexValue::Int(value) => {
+                DexValue::Reference(format!("Ljava/lang/Integer;:{value}").into())
+            }
+            DexValue::Long(value) => {
+                DexValue::Reference(format!("Ljava/lang/Long;:{value}").into())
+            }
+            value => match stored_string_set(&value) {
+                Some(elements) => call.vm().new_string_set(elements, call.depth())?,
+                None => value,
+            },
         };
         entries.push((DexValue::String(std::rc::Rc::from(key.as_str())), value));
     }
