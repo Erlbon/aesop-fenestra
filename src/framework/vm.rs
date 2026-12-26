@@ -13,7 +13,7 @@ use crate::guest_filesystem::{GuestFilesystem, PrivateStorageKind};
 use crate::resource_table::{ResourceFile, ResourceResolutionConfig, ResourceValue};
 
 use super::android::view::choreographer::VsyncCallbackFrame;
-use super::state::{FragmentState, FrameworkState};
+use super::state::{ActivityTask, FrameworkState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedMethod {
@@ -190,12 +190,7 @@ pub(crate) trait FrameworkVm {
     fn vm_handler_looper(&self, handler_key: &str) -> Option<DexValue>;
     fn queued_handler_runnables(&self, handler_key: &str) -> Vec<DexValue>;
     fn wait_on_looper_thread(&self, millis: Option<i64>, depth: usize) -> Result<()>;
-    fn post_main_thread_activity_launch(
-        &self,
-        class_descriptor: String,
-        launch_intent: Option<DexValue>,
-    );
-    fn post_main_thread_activity_destroy(&self, activity: DexValue, reached: FragmentState);
+    fn post_main_thread_activity_task(&self, task: ActivityTask);
     fn post_main_thread_invalidate_options_menu(&self, activity: DexValue);
     fn post_main_thread_start_thread(&self, thread: DexValue);
     fn post_main_thread_broadcast(&self, intent: DexValue);

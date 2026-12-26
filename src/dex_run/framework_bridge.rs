@@ -4,7 +4,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, D
 use crate::error::Result;
 use crate::framework::android::os::message_pool;
 use crate::framework::android::view::choreographer::VsyncCallbackFrame;
-use crate::framework::state::FragmentState;
+use crate::framework::state::ActivityTask;
 use crate::framework::{FrameworkCall, FrameworkRegistry};
 use std::rc::Rc;
 
@@ -874,24 +874,9 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             .cloned()
     }
 
-    fn post_main_thread_activity_launch(
-        &self,
-        class_descriptor: String,
-        launch_intent: Option<DexValue>,
-    ) {
+    fn post_main_thread_activity_task(&self, task: ActivityTask) {
         self.runtime
-            .post_main_thread_task(super::runtime::MainThreadTask::LaunchActivity {
-                class_descriptor,
-                launch_intent,
-            });
-    }
-
-    fn post_main_thread_activity_destroy(&self, activity: DexValue, reached: FragmentState) {
-        self.runtime
-            .post_main_thread_task(super::runtime::MainThreadTask::DestroyActivity {
-                activity,
-                reached,
-            });
+            .post_main_thread_task(super::runtime::MainThreadTask::Activity { task });
     }
 
     fn post_main_thread_invalidate_options_menu(&self, activity: DexValue) {

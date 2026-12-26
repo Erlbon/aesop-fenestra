@@ -53,6 +53,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Landroid/content/Intent;)V",
             handler: noop_void,
         },
+        // cite: frameworks-base Activity.java#onRestart
+        MethodSpec {
+            name: "onRestart",
+            proto: "()V",
+            handler: noop_void,
+        },
         MethodSpec {
             name: "onStart",
             proto: "()V",
@@ -504,7 +510,7 @@ fn recreate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    call.vm().recreate_activity(invocation, call.depth())?;
+    call.vm().recreate_activity(invocation);
     Ok(Some(DexExecutionResult::Void))
 }
 

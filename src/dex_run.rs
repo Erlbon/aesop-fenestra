@@ -170,7 +170,7 @@ pub(crate) fn start_activity_on_create_runtime(
         let class_descriptor = normalize_class_name(&spec.activity_name);
         program
             .fw()
-            .start_activity_on_create(&class_descriptor, None, 0)?
+            .start_activity_on_create(&class_descriptor, 0)?
     };
 
     Ok(DexActivityRuntime {
@@ -3715,15 +3715,8 @@ impl DexProgram {
 
     fn dispatch_main_thread_task(&self, task: MainThreadTask, depth: usize) -> Result<()> {
         match task {
-            MainThreadTask::LaunchActivity {
-                class_descriptor,
-                launch_intent,
-            } => {
-                self.fw()
-                    .dispatch_activity_launch(&class_descriptor, launch_intent, depth)?;
-            }
-            MainThreadTask::DestroyActivity { activity, reached } => {
-                self.fw().destroy_activity(&activity, reached, depth)?;
+            MainThreadTask::Activity { task } => {
+                self.fw().dispatch_activity_task(task, depth)?;
             }
             MainThreadTask::InvalidateOptionsMenu { activity } => {
                 let Some(class_descriptor) = value_class_descriptor(&activity).map(str::to_owned)

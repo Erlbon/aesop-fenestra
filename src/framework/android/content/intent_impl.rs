@@ -387,7 +387,7 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn start_activity_from_intent(
         &self,
         invocation: &DexInvocation,
-        depth: usize,
+        result_target: Option<(DexValue, i32)>,
     ) -> Result<()> {
         if let Some(package_name) = self.start_activity_other_package(invocation) {
             self.framework()
@@ -397,9 +397,13 @@ impl dyn FrameworkVm + '_ {
                 .push(DexHostAction::LaunchPackage { package_name });
             return Ok(());
         }
-        if let Some(target) = self.start_activity_target_class(invocation) {
-            let launch_intent = invocation.arguments.get(1).cloned();
-            self.start_activity_on_create(&target, launch_intent, depth + 1)?;
+        if let Some(class_descriptor) = self.start_activity_target_class(invocation) {
+            self.post_main_thread_activity_task(ActivityTask::Launch(ActivityLaunch {
+                class_descriptor,
+                intent: invocation.arguments.get(1).cloned(),
+                result_target,
+                results: Vec::new(),
+            }));
             return Ok(());
         }
 

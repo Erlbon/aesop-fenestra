@@ -172,7 +172,7 @@ impl dyn FrameworkVm + '_ {
                     "Landroidx/fragment/app/Fragment;",
                 ))
         {
-            self.start_activity_from_intent(invocation, depth)?;
+            self.start_activity_from_intent(invocation, None)?;
             return Ok(Some(DexExecutionResult::Void));
         }
 
@@ -191,7 +191,7 @@ impl dyn FrameworkVm + '_ {
                 Some(DexValue::Int(code)) => *code,
                 _ => 0,
             };
-            self.start_activity_for_result(invocation, request_code, depth)?;
+            self.start_activity_for_result(invocation, request_code)?;
             return Ok(Some(DexExecutionResult::Void));
         }
 

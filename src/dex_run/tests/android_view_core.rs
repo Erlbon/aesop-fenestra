@@ -4189,7 +4189,7 @@ fn start_activity_from_implicit_intent_errors_at_named_primitive() {
     ]);
     let error = program
         .fw()
-        .start_activity_from_intent(&invocation, 0)
+        .start_activity_from_intent(&invocation, None)
         .expect_err("implicit Intent should fail explicitly");
 
     assert!(
@@ -4234,7 +4234,7 @@ fn start_activity_from_action_view_web_intent_enqueues_browser_action() {
 
     program
         .fw()
-        .start_activity_from_intent(&invocation, 0)
+        .start_activity_from_intent(&invocation, None)
         .expect("ACTION_VIEW web Intent should enqueue a browser action");
 
     assert_eq!(
@@ -4275,7 +4275,7 @@ fn start_activity_from_non_web_action_view_intent_errors_at_named_primitive() {
     ]);
     let error = program
         .fw()
-        .start_activity_from_intent(&invocation, 0)
+        .start_activity_from_intent(&invocation, None)
         .expect_err("non-web ACTION_VIEW Intent should fail explicitly");
 
     assert!(
