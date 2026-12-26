@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
@@ -71,6 +72,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         // cite: frameworks-base Activity.java#onStop
         MethodSpec {
             name: "onStop",
+            proto: "()V",
+            handler: noop_void,
+        },
+        // cite: frameworks-base Activity.java#onDestroy
+        MethodSpec {
+            name: "onDestroy",
             proto: "()V",
             handler: noop_void,
         },
@@ -356,13 +363,13 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         MethodSpec {
             name: "isFinishing",
             proto: "()Z",
-            handler: return_zero,
+            handler: is_finishing,
         },
         // cite: frameworks-base Activity.java#isChangingConfigurations
         MethodSpec {
             name: "isChangingConfigurations",
             proto: "()Z",
-            handler: return_zero,
+            handler: is_changing_configurations,
         },
         // cite: frameworks-base Activity.java#onActivityResult
         MethodSpec {
@@ -447,6 +454,29 @@ fn return_one(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))
+}
+
+pub(crate) fn activity_flag_field(name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/app/Activity;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn activity_flag(call: &FrameworkCall<'_>, name: &str) -> Option<DexExecutionResult> {
+    let value = call.read_field(call.arg(0)?, &activity_flag_field(name));
+    Some(DexExecutionResult::Int(
+        (value == Some(DexValue::Int(1))).into(),
+    ))
+}
+
+fn is_finishing(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(activity_flag(call, "mFinished"))
+}
+
+fn is_changing_configurations(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(activity_flag(call, "mChangingConfigurations"))
 }
 
 fn return_null(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

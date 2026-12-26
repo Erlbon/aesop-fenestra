@@ -339,7 +339,9 @@ impl Holds for MainThreadTask {
                 class_descriptor: _,
                 launch_intent,
             } => launch_intent.held(numbers),
-            Self::InvalidateOptionsMenu { activity } => activity.held(numbers),
+            Self::InvalidateOptionsMenu { activity } | Self::DestroyActivity { activity, .. } => {
+                activity.held(numbers)
+            }
             Self::StartThread { thread } => thread.held(numbers),
             Self::Broadcast { intent } => intent.held(numbers),
         }
@@ -1373,6 +1375,10 @@ pub(crate) enum MainThreadTask {
     LaunchActivity {
         class_descriptor: String,
         launch_intent: Option<DexValue>,
+    },
+    DestroyActivity {
+        activity: DexValue,
+        reached: FragmentState,
     },
     InvalidateOptionsMenu {
         activity: DexValue,
