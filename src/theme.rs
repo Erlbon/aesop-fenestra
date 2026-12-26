@@ -72,6 +72,34 @@ fn theme_has_decor_action_bar_cached(
     window_action_bar && !window_no_title
 }
 
+// cite: frameworks-base ActivityInfo.java#isTranslucentOrFloating
+pub(crate) fn theme_is_translucent_or_floating(
+    table: Option<&std::sync::Arc<resource_table::ResourceTable>>,
+    theme: &LayoutTheme,
+) -> bool {
+    let mut cache = ThemeResolutionCache {
+        table: table.cloned(),
+        ..ThemeResolutionCache::default()
+    };
+    let resources = table.map_or(&[][..], |table| table.bytes());
+    let mut has = |attribute, framework_default: fn(u32) -> bool| {
+        theme_bool_attribute(resources, theme, &mut cache, attribute).unwrap_or_else(|| {
+            theme.styles.iter().any(|style| {
+                theme_parent_chain(resources, theme, &mut cache, style.resource_id)
+                    .into_iter()
+                    .any(framework_default)
+            })
+        })
+    };
+    has(
+        "windowIsTranslucent",
+        android_framework::is_translucent_window_theme,
+    ) || has(
+        "windowIsFloating",
+        android_framework::is_floating_window_theme,
+    )
+}
+
 pub(crate) fn theme_parent_chain(
     resources: &[u8],
     theme: &LayoutTheme,
@@ -473,7 +501,8 @@ pub(crate) fn android_framework_attr_resource_id(name: &str) -> Option<u32> {
         "backgroundTint" => Some(0x0101_047d),
         "foreground" => Some(0x0101_0109),
         "foregroundTint" => Some(0x0101_046d),
-        "windowIsFloating" => Some(0x0101_00b6),
+        "windowIsFloating" => Some(0x0101_0057),
+        "windowIsTranslucent" => Some(0x0101_0058),
         "windowBackground" => Some(0x0101_0054),
         "backgroundDimEnabled" => Some(0x0101_021f),
         _ => None,

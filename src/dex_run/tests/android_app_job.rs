@@ -1191,7 +1191,7 @@ fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
 
     program
         .fw()
-        .start_activity_from_intent(&test_invocation(vec![activity, intent]), 0)
+        .start_activity_from_intent(&test_invocation(vec![activity, intent]), None)
         .expect("startActivity for an installed package should enqueue a launch");
 
     assert_eq!(

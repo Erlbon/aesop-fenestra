@@ -3851,7 +3851,7 @@ const FINISH: Op = Op::InvokeVirtual {
     registers: &[1],
 };
 
-fn open_closing_activity(on_create: Vec<Op>) -> DexProgram {
+fn open_closing_activity(on_create: Vec<Op>, on_pause: Vec<Op>) -> DexProgram {
     let recording = |name: &'static str, code: i8, mut rest: Vec<Op>| {
         let mut ops = vec![
             Op::Sget(0, "order"),
@@ -3891,16 +3891,25 @@ fn open_closing_activity(on_create: Vec<Op>) -> DexProgram {
             },
             recording("onStart", 2, Vec::new()),
             recording("onResume", 3, Vec::new()),
-            recording("onPause", 4, vec![FINISH]),
+            recording("onPause", 4, on_pause),
             recording("onStop", 5, Vec::new()),
             recording("onDestroy", 6, Vec::new()),
+            recording("onRestart", 7, Vec::new()),
+            TestMethod {
+                parameters: &["I", "I", "Landroid/content/Intent;"],
+                registers: 5,
+                ..recording("onActivityResult", 8, Vec::new())
+            },
         ],
     };
     let dex = crate::dex::parse_dex_file("closing.dex", build_dex(&class)).expect("closing dex");
     let program = DexProgram::new(vec![dex]);
     program
         .fw()
-        .post_main_thread_activity_launch(CLOSING.to_owned(), None);
+        .post_main_thread_activity_task(ActivityTask::Launch(ActivityLaunch {
+            class_descriptor: CLOSING.to_owned(),
+            ..ActivityLaunch::default()
+        }));
     run_main_loop(&program);
     program
 }
@@ -3937,7 +3946,7 @@ fn callback_order_and_finishing(program: &DexProgram) -> [i32; 2] {
 // cite: frameworks-base Activity.java#finish, isFinishing, mFinished
 #[test]
 fn finishing_an_activity_pauses_stops_and_destroys_it_once_after_the_current_code() {
-    let program = open_closing_activity(Vec::new());
+    let program = open_closing_activity(Vec::new(), vec![FINISH]);
     assert_eq!(callback_order_and_finishing(&program), [123, 0]);
 
     let activity = program.fw().active_activity_receiver().expect("activity");
@@ -3954,8 +3963,130 @@ fn finishing_an_activity_pauses_stops_and_destroys_it_once_after_the_current_cod
 // cite: frameworks-base ActivityThread.java#handleStartActivity, performResumeActivity, performDestroyActivity
 #[test]
 fn an_activity_that_finishes_in_on_create_is_destroyed_without_being_started() {
-    let program = open_closing_activity(vec![FINISH]);
+    let program = open_closing_activity(vec![FINISH], Vec::new());
     assert_eq!(callback_order_and_finishing(&program), [16, 1]);
+}
+
+fn take_callback_order(program: &DexProgram) -> i32 {
+    let [order, _] = callback_order_and_finishing(program);
+    let field = DexFieldId {
+        class_descriptor: CLOSING.to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "order".to_owned(),
+    };
+    program.write_static_field(&field, DexValue::Int(0));
+    order
+}
+
+fn start_another_activity(program: &DexProgram) {
+    let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
+    let component = crate::framework::android::content::intent::allocate_component_name(
+        program.fw(),
+        "test",
+        "test.Closing",
+    );
+    program.write_stored_instance_field(
+        &intent,
+        &crate::framework::android::content::intent::intent_component_field(),
+        component,
+    );
+    let launcher = program.fw().active_activity_receiver().expect("launcher");
+    program
+        .fw()
+        .start_activity_for_result(&test_invocation(vec![launcher, intent]), 1)
+        .expect("start");
+}
+
+fn finish_top_activity(program: &DexProgram) {
+    let activity = program.fw().active_activity_receiver().expect("activity");
+    program
+        .fw()
+        .finish_activity(&test_invocation(vec![activity]), 0)
+        .expect("finish");
+}
+
+// cite: frameworks-base TaskFragment.java#resumeTopActivity, startPausing, completePause
+// cite: frameworks-base TransactionExecutorHelper.java#getLifecyclePath
+// cite: frameworks-base ActivityResultItem.java#CALL_ACTIVITY_RESULT_BEFORE_RESUME
+#[test]
+fn a_covered_activity_is_paused_and_stopped_and_gets_its_result_before_it_resumes() {
+    let program = open_closing_activity(Vec::new(), Vec::new());
+    assert_eq!(take_callback_order(&program), 123);
+
+    start_another_activity(&program);
+    assert_eq!(take_callback_order(&program), 0);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 41_235);
+
+    finish_top_activity(&program);
+    assert_eq!(take_callback_order(&program), 0);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 4_728_356);
+}
+
+// cite: frameworks-base ActivityRecord.java#finishIfPossible
+// cite: frameworks-base TaskFragment.java#completePause, resumeTopActivity
+#[test]
+fn replacing_an_activity_does_not_bring_back_the_one_below_until_the_new_one_closes() {
+    for finish_first in [false, true] {
+        let program = open_closing_activity(Vec::new(), Vec::new());
+        start_another_activity(&program);
+        run_main_loop(&program);
+        take_callback_order(&program);
+
+        let replaced = program.fw().active_activity_receiver().expect("activity");
+        if finish_first {
+            finish_top_activity(&program);
+            start_another_activity(&program);
+        } else {
+            start_another_activity(&program);
+            finish_top_activity(&program);
+        }
+        run_main_loop(&program);
+        assert_eq!(take_callback_order(&program), 412_356);
+        assert_ne!(program.fw().active_activity_receiver(), Some(replaced));
+
+        finish_top_activity(&program);
+        run_main_loop(&program);
+        assert_eq!(take_callback_order(&program) % 1_000, 356);
+    }
+}
+
+// cite: frameworks-base ActivityInfo.java#isTranslucentOrFloating
+// cite: frameworks-base ActivityRecord.java#makeInvisible, mOccludesParent
+#[test]
+fn an_activity_under_a_translucent_one_is_paused_but_not_stopped() {
+    const THEME_TRANSLUCENT: u32 = 0x0103_000f;
+    let mut program = open_closing_activity(Vec::new(), Vec::new());
+    program
+        .activity_themes
+        .insert(CLOSING.to_owned(), THEME_TRANSLUCENT);
+    take_callback_order(&program);
+
+    start_another_activity(&program);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 4_123);
+
+    finish_top_activity(&program);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 48_356);
+}
+
+// cite: frameworks-base Activity.java#recreate
+// cite: frameworks-base ActivityThread.java#handleRelaunchActivityInner
+#[test]
+fn recreating_an_activity_destroys_it_before_the_new_one_opens() {
+    let program = open_closing_activity(Vec::new(), Vec::new());
+    take_callback_order(&program);
+    let activity = program.fw().active_activity_receiver().expect("activity");
+
+    program
+        .fw()
+        .recreate_activity(&test_invocation(vec![activity.clone()]));
+    assert_eq!(take_callback_order(&program), 0);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 456_123);
+    assert_ne!(program.fw().active_activity_receiver(), Some(activity));
 }
 
 // cite: frameworks-base Activity.java#recreate
@@ -3977,8 +4108,7 @@ fn activity_recreate_marks_non_top_activity_deferred_without_popping_stack() {
     );
     program
         .fw()
-        .recreate_activity(&test_invocation(vec![main_activity]), 0)
-        .expect("non-top recreate should defer");
+        .recreate_activity(&test_invocation(vec![main_activity]));
     let app = program.runtime.framework.app.borrow();
     assert_eq!(app.activity_stack.len(), 2);
     assert!(app.activity_stack[0].needs_recreate);

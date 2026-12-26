@@ -335,13 +335,8 @@ holds!(BootstrapFieldOwner { value; class_descriptor });
 impl Holds for MainThreadTask {
     fn held(&self, numbers: &mut Vec<u64>) {
         match self {
-            Self::LaunchActivity {
-                class_descriptor: _,
-                launch_intent,
-            } => launch_intent.held(numbers),
-            Self::InvalidateOptionsMenu { activity } | Self::DestroyActivity { activity, .. } => {
-                activity.held(numbers)
-            }
+            Self::Activity { task } => task.held(numbers),
+            Self::InvalidateOptionsMenu { activity } => activity.held(numbers),
             Self::StartThread { thread } => thread.held(numbers),
             Self::Broadcast { intent } => intent.held(numbers),
         }
@@ -1372,23 +1367,10 @@ pub(crate) fn current_wall_clock_millis() -> i64 {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MainThreadTask {
-    LaunchActivity {
-        class_descriptor: String,
-        launch_intent: Option<DexValue>,
-    },
-    DestroyActivity {
-        activity: DexValue,
-        reached: FragmentState,
-    },
-    InvalidateOptionsMenu {
-        activity: DexValue,
-    },
-    StartThread {
-        thread: DexValue,
-    },
-    Broadcast {
-        intent: DexValue,
-    },
+    Activity { task: ActivityTask },
+    InvalidateOptionsMenu { activity: DexValue },
+    StartThread { thread: DexValue },
+    Broadcast { intent: DexValue },
 }
 
 // cite: frameworks-base Handler.java#sendMessageAtTime, sendMessageAtFrontOfQueue

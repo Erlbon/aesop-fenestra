@@ -91,6 +91,25 @@ pub(crate) fn is_floating_window_theme(resource_id: u32) -> bool {
     )
 }
 
+// cite: frameworks-base public-final.xml#Theme.Translucent, Theme.WallpaperSettings, Theme.Holo.Panel
+// cite: frameworks-base themes.xml#windowIsTranslucent
+pub(crate) fn is_translucent_window_theme(resource_id: u32) -> bool {
+    matches!(
+        resource_id,
+        0x0103_000f..=0x0103_0011
+            | 0x0103_0054..=0x0103_0055
+            | 0x0103_0059..=0x0103_005a
+            | 0x0103_0061..=0x0103_0062
+            | 0x0103_007b..=0x0103_007c
+            | 0x0103_007f
+            | 0x0103_013a..=0x0103_013b
+            | 0x0103_013e
+            | 0x0103_022d
+            | 0x0103_0232
+            | 0x0103_0245
+    )
+}
+
 // cite: frameworks-base public-final.xml#Theme.Material.Light, Theme.Material.Light.NoActionBar
 // cite: frameworks-base themes_material.xml#windowBackground
 // cite: frameworks-base colors_material.xml#background_material_light, background_material_dark

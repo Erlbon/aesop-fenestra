@@ -8,6 +8,7 @@ use super::AdapterItemClick;
 
 pub(crate) struct AppState {
     pub(crate) activity_stack: Vec<RuntimeActivity>,
+    pub(crate) activity_records: Vec<ActivityRecord>,
     pub(crate) finished_object_ranges: Vec<(u64, u64)>,
     pub(crate) activity_receiver: Option<DexValue>,
     pub(crate) application_instance: Option<DexValue>,
@@ -126,6 +127,7 @@ impl AppState {
     pub(crate) fn new() -> Self {
         Self {
             activity_stack: Vec::new(),
+            activity_records: Vec::new(),
             finished_object_ranges: Vec::new(),
             activity_receiver: None,
             application_instance: None,
@@ -397,6 +399,53 @@ pub(crate) struct RuntimeActivity {
     pub(crate) needs_recreate: bool,
 }
 
+impl RuntimeActivity {
+    pub(crate) fn pending_result(&self) -> Option<ActivityResult> {
+        let (launcher, request_code) = self.result_target.clone()?;
+        Some(ActivityResult {
+            launcher,
+            request_code,
+            result_code: self.result_code,
+            data: self.result_intent.clone(),
+        })
+    }
+}
+
+// cite: frameworks-base ActivityThread.java#ActivityClientRecord, mActivities
+// cite: frameworks-base ActivityRecord.java#results
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ActivityRecord {
+    pub(crate) activity: DexValue,
+    pub(crate) state: FragmentState,
+    pub(crate) results: Vec<ActivityResult>,
+}
+
+// cite: frameworks-base ResultInfo.java#mRequestCode, mResultCode, mData
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ActivityResult {
+    pub(crate) launcher: DexValue,
+    pub(crate) request_code: i32,
+    pub(crate) result_code: i32,
+    pub(crate) data: Option<DexValue>,
+}
+
+// cite: frameworks-base LaunchActivityItem.java#mIntent, mPendingResults
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct ActivityLaunch {
+    pub(crate) class_descriptor: String,
+    pub(crate) intent: Option<DexValue>,
+    pub(crate) result_target: Option<(DexValue, i32)>,
+    pub(crate) results: Vec<ActivityResult>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ActivityTask {
+    Launch(ActivityLaunch),
+    Finish(DexValue),
+    Settle,
+    Destroy(DexValue),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SavedActivityChrome {
     pub(crate) action_bar_title: Option<String>,
@@ -450,11 +499,24 @@ holds!(RuntimeActivity {
     runtime_view_root_start, layout_managed_view_start, view_lookup_start, result_code,
     adapter_rows_snapshot, fragment_state, needs_recreate,
 });
+holds!(ActivityRecord { activity, results; state });
+holds!(ActivityResult { launcher, data; request_code, result_code });
+holds!(ActivityLaunch { intent, result_target, results; class_descriptor });
 holds!(SavedActivityChrome {
     action_bar_nav_click, options_menu;
     action_bar_title, action_bar_nav_icon, action_bar_present, action_bar_home_as_up,
     inflated_preferences,
 });
+
+impl Holds for ActivityTask {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        match self {
+            Self::Launch(launch) => launch.held(numbers),
+            Self::Finish(activity) | Self::Destroy(activity) => activity.held(numbers),
+            Self::Settle => {}
+        }
+    }
+}
 
 impl Holds for RemoteViewAction {
     fn held(&self, numbers: &mut Vec<u64>) {
@@ -551,6 +613,7 @@ impl AppState {
     pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
         let Self {
             activity_stack,
+            activity_records,
             finished_object_ranges: _,
             activity_receiver,
             application_instance,
@@ -596,6 +659,7 @@ impl AppState {
             component_enabled_settings: _,
         } = self;
         pass.roots(activity_stack);
+        pass.roots(activity_records);
         pass.roots(activity_receiver);
         pass.roots(application_instance);
         pass.owned(activity_lifecycle_callbacks);
