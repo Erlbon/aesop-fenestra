@@ -180,6 +180,13 @@ pub(super) fn contents(program: &DexProgram, collection: &DexValue) -> Vec<DexVa
         .unwrap_or_else(|thrown| panic!("toArray threw {thrown:?}"))
 }
 
+pub(super) fn returned(outcome: Option<DexExecutionResult>) -> DexValue {
+    match outcome {
+        Some(DexExecutionResult::Value(value)) => value,
+        other => panic!("no value was returned: {other:?}"),
+    }
+}
+
 pub(super) fn thrown_class(outcome: Option<DexExecutionResult>) -> String {
     match outcome {
         Some(DexExecutionResult::Throw(exception)) => value_class_descriptor(&exception)
@@ -253,6 +260,24 @@ pub(super) fn call_builtin(
 ) -> Option<DexExecutionResult> {
     let method = signature_method(class_descriptor, signature);
     program.invoke_builtin_method(&method, Some(&test_invocation(arguments)))
+}
+
+pub(super) fn on(
+    program: &DexProgram,
+    receiver: &DexValue,
+    signature: &str,
+    arguments: &[DexValue],
+) -> Option<DexExecutionResult> {
+    let class_descriptor = value_class_descriptor(receiver)
+        .expect("receiver")
+        .to_owned();
+    let method = signature_method(&class_descriptor, signature);
+    let mut all = vec![receiver.clone()];
+    all.extend_from_slice(arguments);
+    program
+        .invoke_builtin_method_in_hierarchy_at_depth(&method, &test_invocation(all), 0, None)
+        .ok()
+        .flatten()
 }
 
 fn signature_method(class_descriptor: &str, signature: &str) -> DexMethodId {

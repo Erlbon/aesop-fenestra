@@ -152,6 +152,7 @@ fn collect_runtime_canvas_op_lines(
                 collect_runtime_canvas_op_lines(ops, depth + 1, lines);
             }
             dex_run::DexRuntimeCanvasOp::Save
+            | dex_run::DexRuntimeCanvasOp::SaveLayer { .. }
             | dex_run::DexRuntimeCanvasOp::Restore
             | dex_run::DexRuntimeCanvasOp::Translate { .. }
             | dex_run::DexRuntimeCanvasOp::Scale { .. }
@@ -162,6 +163,9 @@ fn collect_runtime_canvas_op_lines(
             | dex_run::DexRuntimeCanvasOp::Line { .. }
             | dex_run::DexRuntimeCanvasOp::Rect { .. }
             | dex_run::DexRuntimeCanvasOp::Circle { .. }
+            | dex_run::DexRuntimeCanvasOp::Arc { .. }
+            | dex_run::DexRuntimeCanvasOp::Points { .. }
+            | dex_run::DexRuntimeCanvasOp::FillClip { .. }
             | dex_run::DexRuntimeCanvasOp::RoundRect { .. }
             | dex_run::DexRuntimeCanvasOp::Path { .. }
             | dex_run::DexRuntimeCanvasOp::Text { .. }
@@ -177,6 +181,9 @@ fn runtime_canvas_op_line(op: &dex_run::DexRuntimeCanvasOp, depth: usize) -> Str
 
     match op {
         dex_run::DexRuntimeCanvasOp::Save => format!("{indent}save"),
+        dex_run::DexRuntimeCanvasOp::SaveLayer { bounds, paint } => {
+            format!("{indent}save_layer bounds={bounds:?} {paint:x?}")
+        }
         dex_run::DexRuntimeCanvasOp::Restore => format!("{indent}restore"),
         dex_run::DexRuntimeCanvasOp::Translate { dx, dy } => {
             format!("{indent}translate dx={dx:.2} dy={dy:.2}")
@@ -207,35 +214,43 @@ fn runtime_canvas_op_line(op: &dex_run::DexRuntimeCanvasOp, depth: usize) -> Str
             y1,
             x2,
             y2,
-            color,
-            blend_mode,
-            stroke_width,
-            stroke_cap,
+            paint,
         } => format!(
-            "{indent}line x1={x1:.2} y1={y1:.2} x2={x2:.2} y2={y2:.2} color=0x{color:08x} blend={blend_mode:?} stroke_width={stroke_width:.2} cap={stroke_cap:?}"
+            "{indent}line x1={x1:.2} y1={y1:.2} x2={x2:.2} y2={y2:.2} {paint:x?}"
         ),
         dex_run::DexRuntimeCanvasOp::Rect {
             left,
             top,
             right,
             bottom,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => format!(
-            "{indent}rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?}"
+            "{indent}rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} {paint:x?}"
         ),
         dex_run::DexRuntimeCanvasOp::Circle {
             cx,
             cy,
             radius,
-            color,
-            blend_mode,
-            paint_style,
-            stroke_width,
+            paint,
         } => format!(
-            "{indent}circle cx={cx:.2} cy={cy:.2} radius={radius:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?} stroke_width={stroke_width:.2}"
+            "{indent}circle cx={cx:.2} cy={cy:.2} radius={radius:.2} {paint:x?}"
         ),
+        dex_run::DexRuntimeCanvasOp::Arc {
+            left,
+            top,
+            right,
+            bottom,
+            start_angle,
+            sweep_angle,
+            use_center,
+            paint,
+        } => format!(
+            "{indent}arc left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} start={start_angle:.2} sweep={sweep_angle:.2} use_center={use_center} {paint:x?}"
+        ),
+        dex_run::DexRuntimeCanvasOp::Points { points, paint } => {
+            format!("{indent}points {points:?} {paint:x?}")
+        }
+        dex_run::DexRuntimeCanvasOp::FillClip { paint } => format!("{indent}fill_clip {paint:x?}"),
         dex_run::DexRuntimeCanvasOp::RoundRect {
             left,
             top,
@@ -243,20 +258,16 @@ fn runtime_canvas_op_line(op: &dex_run::DexRuntimeCanvasOp, depth: usize) -> Str
             bottom,
             rx,
             ry,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => format!(
-            "{indent}round_rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} rx={rx:.2} ry={ry:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?}"
+            "{indent}round_rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} rx={rx:.2} ry={ry:.2} {paint:x?}"
         ),
         dex_run::DexRuntimeCanvasOp::Path {
             ops,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => {
             format!(
-                "{indent}path color=0x{color:08x} blend={blend_mode:?} style={paint_style:?} path_ops={}",
+                "{indent}path {paint:x?} path_ops={}",
                 ops.len()
             )
         }
@@ -264,10 +275,13 @@ fn runtime_canvas_op_line(op: &dex_run::DexRuntimeCanvasOp, depth: usize) -> Str
             text,
             x,
             y,
-            color,
+            paint,
             text_size,
+            align,
+            underline,
+            strike_through,
         } => format!(
-            "{indent}text {:?} x={x:.2} y={y:.2} color=0x{color:08x} size={text_size:.2}",
+            "{indent}text {:?} x={x:.2} y={y:.2} size={text_size:.2} align={align:?} underline={underline} strike={strike_through} {paint:x?}",
             text
         ),
         dex_run::DexRuntimeCanvasOp::Bitmap {
@@ -464,7 +478,9 @@ impl RuntimeCanvasOpSummary {
 
     fn record_op(&mut self, op: &dex_run::DexRuntimeCanvasOp) {
         match op {
-            dex_run::DexRuntimeCanvasOp::Save => self.save += 1,
+            dex_run::DexRuntimeCanvasOp::Save | dex_run::DexRuntimeCanvasOp::SaveLayer { .. } => {
+                self.save += 1;
+            }
             dex_run::DexRuntimeCanvasOp::Restore => self.restore += 1,
             dex_run::DexRuntimeCanvasOp::Translate { .. } => self.translate += 1,
             dex_run::DexRuntimeCanvasOp::Scale { .. } => self.scale += 1,
@@ -472,9 +488,12 @@ impl RuntimeCanvasOpSummary {
             dex_run::DexRuntimeCanvasOp::ConcatMatrix { .. } => self.concat_matrix += 1,
             dex_run::DexRuntimeCanvasOp::ClipRect { .. } => self.clip_rect += 1,
             dex_run::DexRuntimeCanvasOp::ClipPath { .. } => self.clip_path += 1,
-            dex_run::DexRuntimeCanvasOp::Line { .. } => self.line += 1,
-            dex_run::DexRuntimeCanvasOp::Rect { .. } => self.rect += 1,
-            dex_run::DexRuntimeCanvasOp::Circle { .. } => self.circle += 1,
+            dex_run::DexRuntimeCanvasOp::Line { .. }
+            | dex_run::DexRuntimeCanvasOp::Points { .. } => self.line += 1,
+            dex_run::DexRuntimeCanvasOp::Rect { .. }
+            | dex_run::DexRuntimeCanvasOp::FillClip { .. } => self.rect += 1,
+            dex_run::DexRuntimeCanvasOp::Circle { .. }
+            | dex_run::DexRuntimeCanvasOp::Arc { .. } => self.circle += 1,
             dex_run::DexRuntimeCanvasOp::RoundRect { .. } => self.round_rect += 1,
             dex_run::DexRuntimeCanvasOp::Path { .. } => self.path += 1,
             dex_run::DexRuntimeCanvasOp::Text { .. } => self.text += 1,

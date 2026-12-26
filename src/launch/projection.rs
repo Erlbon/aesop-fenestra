@@ -575,8 +575,16 @@ pub(super) fn activity_overlay(
                 item_id: item.item_id,
                 text: item.text,
                 enabled: item.enabled,
+                check_mark: item.check_mark.map(menu_check_mark),
             })
             .collect(),
+    }
+}
+
+fn menu_check_mark(mark: dex_run::DexMenuCheckMark) -> crate::ui::ActivityMenuCheckMark {
+    crate::ui::ActivityMenuCheckMark {
+        is_exclusive: mark.is_exclusive,
+        checked: mark.checked,
     }
 }
 
@@ -1287,8 +1295,9 @@ pub(super) fn build_activity_action_bar(
     apk: &CachedApk,
     snapshot: &dex_run::DexViewSnapshot,
 ) -> Result<Option<host_window::ActivityActionBar>> {
+    // cite: frameworks-base PhoneWindow.java#installDecor, onKeyUpPanel, mDecorContentParent
     let is_decor = layout_render::activity_has_decor_action_bar(apk, snapshot);
-    if !is_decor && !snapshot.action_bar_present && snapshot.options_menu.is_empty() {
+    if !is_decor && !snapshot.action_bar_present {
         return Ok(None);
     }
 
@@ -1302,11 +1311,9 @@ pub(super) fn build_activity_action_bar(
         let image = if !shows_as_action {
             None
         } else if let Some(resource_id) = icon_resource_id {
-            Some(load_activity_image_resource(
-                Some(apk),
-                resource_id,
-                &theme,
-            )?)
+            let mut image = load_activity_image_resource(Some(apk), resource_id, &theme)?;
+            image.tint_color = item.icon_tint.or(image.tint_color);
+            Some(image)
         } else {
             None
         };
@@ -1317,6 +1324,7 @@ pub(super) fn build_activity_action_bar(
             enabled: item.enabled,
             image,
             overflow,
+            check_mark: item.check_mark.map(menu_check_mark),
         });
     }
 
@@ -1362,6 +1370,7 @@ pub(super) fn action_bar_overflow_overlay(
             item_id: item.item_id,
             text: item.title.clone(),
             enabled: item.enabled,
+            check_mark: item.check_mark,
         })
         .collect();
     if items.is_empty() {

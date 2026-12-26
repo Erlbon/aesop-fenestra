@@ -1,6 +1,13 @@
+use crate::framework::android::graphics::color_filter::{
+    blend_mode_of_porter_duff, porter_duff_xfermode_mode_field,
+};
+use crate::framework::android::graphics::paint::{paint_fake_bold_field, paint_text_skew_x_field};
 use crate::framework::prelude::*;
 
 const PAINT_FILTER_BITMAP_FLAG: i32 = 0x02;
+// cite: frameworks-base Paint.java#UNDERLINE_TEXT_FLAG, STRIKE_THRU_TEXT_FLAG
+pub(crate) const PAINT_UNDERLINE_TEXT_FLAG: i32 = 0x08;
+pub(crate) const PAINT_STRIKE_THRU_TEXT_FLAG: i32 = 0x10;
 
 fn render_node_float_property_field(name: &str) -> Option<(DexFieldId, f32)> {
     let value = match name {
@@ -315,25 +322,6 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
-    pub(crate) fn initialize_matrix(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let matrix_key = map_identity_key(&invocation.arguments[0]);
-        self.framework()
-            .graphics
-            .borrow_mut()
-            .matrix_values
-            .insert(matrix_key, AndroidMatrixState::identity());
-
-        Some(())
-    }
-
     pub(crate) fn initialize_rectf(&self, invocation: &DexInvocation) -> Option<()> {
         if invocation.arguments.len() != 1 {
             return None;
@@ -416,62 +404,22 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
-    pub(crate) fn matrix_translate(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 3 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let dx = canvas_float_argument(&invocation.arguments[1])?;
-        let dy = canvas_float_argument(&invocation.arguments[2])?;
-        self.translate_matrix(&invocation.arguments[0], dx, dy)?;
-
-        Some(1)
+    pub(crate) fn matrix_values(&self, matrix: &DexValue) -> [f32; 9] {
+        self.framework()
+            .graphics
+            .borrow()
+            .matrix_values
+            .get_value(matrix)
+            .map(|state| state.values)
+            .unwrap_or(AndroidMatrixState::identity().values)
     }
 
-    // cite: frameworks-base Matrix.java#setTranslate
-    pub(crate) fn matrix_set_translate(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 3 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let dx = canvas_float_argument(&invocation.arguments[1])?;
-        let dy = canvas_float_argument(&invocation.arguments[2])?;
-        let matrix_key = map_identity_key(&invocation.arguments[0]);
-        self.framework().graphics.borrow_mut().matrix_values.insert(
-            matrix_key,
-            AndroidMatrixState {
-                values: [1.0, 0.0, dx, 0.0, 1.0, dy, 0.0, 0.0, 1.0],
-            },
-        );
-
-        Some(())
-    }
-
-    pub(crate) fn matrix_reset(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let matrix_key = map_identity_key(&invocation.arguments[0]);
+    pub(crate) fn set_matrix_values(&self, matrix: &DexValue, values: [f32; 9]) {
         self.framework()
             .graphics
             .borrow_mut()
             .matrix_values
-            .insert(matrix_key, AndroidMatrixState::identity());
-
-        Some(())
+            .insert_value(matrix, AndroidMatrixState { values });
     }
 
     // cite: frameworks-base Matrix.java#setValues
@@ -496,12 +444,7 @@ impl dyn FrameworkVm + '_ {
             *slot = canvas_float_argument(&source[index])?;
         }
 
-        let matrix_key = map_identity_key(&invocation.arguments[0]);
-        self.framework()
-            .graphics
-            .borrow_mut()
-            .matrix_values
-            .insert(matrix_key, AndroidMatrixState { values });
+        self.set_matrix_values(&invocation.arguments[0], values);
 
         Some(())
     }
@@ -518,16 +461,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let matrix_key = map_identity_key(&invocation.arguments[1]);
-        let matrix = self
-            .framework()
-            .graphics
-            .borrow()
-            .matrix_values
-            .get(&matrix_key)
-            .cloned()
-            .unwrap_or_else(AndroidMatrixState::identity)
-            .values;
+        let matrix = self.matrix_values(&invocation.arguments[1]);
 
         let path_key = map_identity_key(&invocation.arguments[0]);
         let mut runtime = self.framework().graphics.borrow_mut();
@@ -558,16 +492,7 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let matrix_key = map_identity_key(&invocation.arguments[0]);
-        let values = self
-            .framework()
-            .graphics
-            .borrow()
-            .matrix_values
-            .get(&matrix_key)
-            .cloned()
-            .unwrap_or_else(AndroidMatrixState::identity)
-            .values;
+        let values = self.matrix_values(&invocation.arguments[0]);
         let target_len = self.array_len(&invocation.arguments[1])?;
         if target_len < values.len() {
             return None;
@@ -1152,6 +1077,24 @@ impl dyn FrameworkVm + '_ {
         }
 
         Some(components)
+    }
+
+    pub(crate) fn rect_edges(&self, rect: &DexValue) -> Option<[f32; 4]> {
+        if value_class_descriptor(rect) != Some("Landroid/graphics/Rect;") {
+            return self.rectf_components(rect);
+        }
+        let mut edges = [0.0f32; 4];
+        for (edge, name) in edges.iter_mut().zip(["left", "top", "right", "bottom"]) {
+            let value = self
+                .read_stored_instance_field(rect, &rect_int_field(name))
+                .unwrap_or(DexValue::Int(0));
+            let DexValue::Int(value) = value else {
+                return None;
+            };
+            *edge = value as f32;
+        }
+
+        Some(edges)
     }
 
     pub(crate) fn path_op(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2186,29 +2129,20 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        self.canvas_push_save(&invocation.arguments[0])
+        self.canvas_push_save(&invocation.arguments[0], CanvasDrawOp::Save)
     }
 
-    pub(crate) fn canvas_save_layer(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 6 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        for argument in &invocation.arguments[1..5] {
-            canvas_float_argument(argument)?;
-        }
-        if !dex_value_is_nullable_object_like(&invocation.arguments[5]) {
-            return None;
-        }
-
-        self.canvas_push_save(&invocation.arguments[0])
+    // cite: frameworks-base Canvas.java#saveLayer
+    pub(crate) fn canvas_save_layer(
+        &self,
+        canvas: &DexValue,
+        bounds: Option<[f32; 4]>,
+        paint: DexValue,
+    ) -> Option<i32> {
+        self.canvas_push_save(canvas, CanvasDrawOp::SaveLayer { bounds, paint })
     }
 
-    fn canvas_push_save(&self, canvas: &DexValue) -> Option<i32> {
+    fn canvas_push_save(&self, canvas: &DexValue, op: CanvasDrawOp) -> Option<i32> {
         let count = self
             .read_stored_instance_field(canvas, &canvas_save_count_field())
             .and_then(|field_value| match field_value {
@@ -2221,7 +2155,7 @@ impl dyn FrameworkVm + '_ {
             &canvas_save_count_field(),
             DexValue::Int(count.saturating_add(1)),
         );
-        self.record_canvas_draw_op(canvas, CanvasDrawOp::Save);
+        self.record_canvas_draw_op(canvas, op);
 
         Some(count)
     }
@@ -2410,25 +2344,10 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
-    pub(crate) fn canvas_is_hardware_accelerated(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 1 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let accelerated = self
-            .read_stored_instance_field(
-                &invocation.arguments[0],
-                &recording_canvas_render_node_field(),
-            )
+    pub(crate) fn canvas_is_hardware_accelerated(&self, canvas: &DexValue) -> bool {
+        self.read_stored_instance_field(canvas, &recording_canvas_render_node_field())
             .is_some()
-            || value_class_descriptor(&invocation.arguments[0])
-                == Some("Landroid/graphics/RecordingCanvas;");
-
-        Some(i32::from(accelerated))
+            || value_class_descriptor(canvas) == Some("Landroid/graphics/RecordingCanvas;")
     }
 
     pub(crate) fn canvas_get_clip_bounds(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2496,58 +2415,11 @@ impl dyn FrameworkVm + '_ {
         self.record_canvas_draw_op(
             &invocation.arguments[0],
             CanvasDrawOp::ConcatMatrix {
-                matrix: invocation.arguments[1].clone(),
+                values: self.matrix_values(&invocation.arguments[1]),
             },
         );
 
         Some(())
-    }
-
-    pub(crate) fn canvas_clip_rect_region_op(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 6 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let left = canvas_float_argument(&invocation.arguments[1])?;
-        let top = canvas_float_argument(&invocation.arguments[2])?;
-        let right = canvas_float_argument(&invocation.arguments[3])?;
-        let bottom = canvas_float_argument(&invocation.arguments[4])?;
-        if !dex_value_is_object_like(&invocation.arguments[5]) {
-            return None;
-        }
-
-        self.record_canvas_draw_op(
-            &invocation.arguments[0],
-            CanvasDrawOp::ClipRect {
-                left,
-                top,
-                right,
-                bottom,
-                op: invocation.arguments[5].clone(),
-            },
-        );
-
-        Some(i32::from(right > left && bottom > top))
-    }
-
-    // cite: frameworks-base Canvas.java#clipRect
-    pub(crate) fn canvas_clip_rect(&self, invocation: &DexInvocation) -> Option<i32> {
-        if invocation.arguments.len() != 5 {
-            return None;
-        }
-
-        let mut arguments = invocation.arguments.clone();
-        arguments.push(DexValue::Reference(std::rc::Rc::from(
-            "Landroid/graphics/Region$Op;.INTERSECT",
-        )));
-        self.canvas_clip_rect_region_op(&DexInvocation {
-            arguments,
-            ..invocation.clone()
-        })
     }
 
     pub(crate) fn canvas_clip_path(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2598,7 +2470,7 @@ impl dyn FrameworkVm + '_ {
         Some(1)
     }
 
-    fn current_path_ops(&self, path: &DexValue) -> Vec<PathOp> {
+    pub(crate) fn current_path_ops(&self, path: &DexValue) -> Vec<PathOp> {
         self.framework()
             .graphics
             .borrow()
@@ -2606,38 +2478,6 @@ impl dyn FrameworkVm + '_ {
             .get(&map_identity_key(path))
             .cloned()
             .unwrap_or_default()
-    }
-
-    pub(crate) fn canvas_draw_rect(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 6 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        let left = canvas_float_argument(&invocation.arguments[1])?;
-        let top = canvas_float_argument(&invocation.arguments[2])?;
-        let right = canvas_float_argument(&invocation.arguments[3])?;
-        let bottom = canvas_float_argument(&invocation.arguments[4])?;
-        if !dex_value_is_object_like(&invocation.arguments[5]) {
-            return None;
-        }
-
-        let paint = invocation.arguments[5].clone();
-        self.record_canvas_draw_op(
-            &invocation.arguments[0],
-            CanvasDrawOp::Rect {
-                left,
-                top,
-                right,
-                bottom,
-                paint,
-            },
-        );
-
-        Some(())
     }
 
     pub(crate) fn canvas_draw_line(&self, invocation: &DexInvocation) -> Option<()> {
@@ -2831,14 +2671,18 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let source = nullable_object_argument(&invocation.arguments[2])?;
+        let source = match nullable_object_argument(&invocation.arguments[2])? {
+            DexValue::Null => None,
+            source => Some(self.rect_edges(&source)?),
+        };
+        let destination = self.rect_edges(&invocation.arguments[3])?;
         let paint = nullable_object_argument(&invocation.arguments[4])?;
         self.record_canvas_draw_op(
             &invocation.arguments[0],
             CanvasDrawOp::Bitmap {
                 bitmap: invocation.arguments[1].clone(),
                 source,
-                destination: invocation.arguments[3].clone(),
+                destination,
                 paint,
             },
         );
@@ -2862,28 +2706,12 @@ impl dyn FrameworkVm + '_ {
         let paint = nullable_object_argument(&invocation.arguments[4])?;
         let width = self.bitmap_int_value(&invocation.arguments[1], "width") as f32;
         let height = self.bitmap_int_value(&invocation.arguments[1], "height") as f32;
-        let destination = self.allocate_object("Landroid/graphics/RectF;".to_owned());
-        for (name, value) in [
-            ("left", left),
-            ("top", top),
-            ("right", left + width),
-            ("bottom", top + height),
-        ] {
-            if !self.write_stored_instance_field(
-                &destination,
-                &rectf_float_field(name),
-                DexValue::Float(value),
-            ) {
-                return None;
-            }
-        }
-
         self.record_canvas_draw_op(
             &invocation.arguments[0],
             CanvasDrawOp::Bitmap {
                 bitmap: invocation.arguments[1].clone(),
-                source: DexValue::Null,
-                destination,
+                source: None,
+                destination: [left, top, left + width, top + height],
                 paint,
             },
         );
@@ -3000,6 +2828,30 @@ impl dyn FrameworkVm + '_ {
                 y,
                 paint: self.snapshot_draw_paint(paint),
             },
+            CanvasDrawOp::SaveLayer { bounds, paint } => CanvasDrawOp::SaveLayer {
+                bounds,
+                paint: self.snapshot_nullable_draw_paint(paint),
+            },
+            CanvasDrawOp::Arc {
+                oval,
+                start_angle,
+                sweep_angle,
+                use_center,
+                paint,
+            } => CanvasDrawOp::Arc {
+                oval,
+                start_angle,
+                sweep_angle,
+                use_center,
+                paint: self.snapshot_draw_paint(paint),
+            },
+            CanvasDrawOp::Points { points, paint } => CanvasDrawOp::Points {
+                points,
+                paint: self.snapshot_draw_paint(paint),
+            },
+            CanvasDrawOp::FillClip { paint } => CanvasDrawOp::FillClip {
+                paint: self.snapshot_draw_paint(paint),
+            },
             CanvasDrawOp::Save
             | CanvasDrawOp::Restore
             | CanvasDrawOp::Translate { .. }
@@ -3022,26 +2874,7 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn snapshot_draw_paint(&self, paint: DexValue) -> DexValue {
-        let fields = vec![
-            paint_flags_field(),
-            paint_hinting_field(),
-            paint_color_field(),
-            paint_color_long_field(),
-            paint_alpha_field(),
-            paint_text_size_field(),
-            paint_text_scale_x_field(),
-            paint_letter_spacing_field(),
-            paint_stroke_width_field(),
-            paint_stroke_miter_field(),
-            paint_stroke_cap_field(),
-            paint_stroke_join_field(),
-            paint_shader_field(),
-            paint_style_field(),
-            paint_blend_mode_field(),
-            paint_color_filter_field(),
-            paint_typeface_field(),
-        ];
-        let values = fields
+        let values = copied_paint_fields()
             .into_iter()
             .filter_map(|field| {
                 self.read_stored_instance_field(&paint, &field)
@@ -3448,41 +3281,56 @@ impl dyn FrameworkVm + '_ {
         if !dex_value_is_object_like(source) {
             return Some(());
         }
-        for field in [
-            paint_flags_field(),
-            paint_hinting_field(),
-            paint_color_field(),
-            paint_color_long_field(),
-            paint_alpha_field(),
-            paint_text_size_field(),
-            paint_text_scale_x_field(),
-            paint_letter_spacing_field(),
-            paint_text_locale_field(),
-            paint_stroke_width_field(),
-            paint_stroke_miter_field(),
-            paint_stroke_cap_field(),
-            paint_stroke_join_field(),
-            paint_shader_field(),
-            paint_style_field(),
-            paint_typeface_field(),
-            paint_blend_mode_field(),
-            paint_color_filter_field(),
-            paint_text_align_field(),
-            paint_xfermode_field(),
-        ] {
-            if let Some(value) = self.read_stored_instance_field(source, &field) {
-                let _ = self.write_stored_instance_field(target, &field, value);
-            }
-        }
+        self.paint_copy(target, source);
         Some(())
     }
 
+    // cite: frameworks-base Paint.java#set, setClassVariablesFrom
+    pub(crate) fn paint_copy(&self, target: &DexValue, source: &DexValue) {
+        for field in copied_paint_fields() {
+            match self.read_stored_instance_field(source, &field) {
+                Some(value) => {
+                    self.write_stored_instance_field(target, &field, value);
+                }
+                None => {
+                    self.remove_stored_instance_field(target, &field);
+                }
+            }
+        }
+    }
+
+    // cite: frameworks-base Paint.java#reset
+    pub(crate) fn paint_reset(&self, paint: &DexValue) -> Option<()> {
+        for field in copied_paint_fields() {
+            self.remove_stored_instance_field(paint, &field);
+        }
+        self.initialize_paint(paint, 0x01)
+    }
+
     // cite: frameworks-base Paint.java#setXfermode
+    pub(crate) fn paint_with_color(&self, color: i32, blend_mode: DexValue) -> Option<DexValue> {
+        let paint = self.allocate_object("Landroid/graphics/Paint;".to_owned());
+        self.initialize_paint(&paint, 0)?;
+        self.paint_store_color(&paint, color)?;
+        self.write_stored_instance_field(&paint, &paint_blend_mode_field(), blend_mode)
+            .then_some(paint)
+    }
+
     pub(crate) fn paint_set_xfermode(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 2 || !dex_value_is_object_like(&invocation.arguments[0]) {
             return None;
         }
         let xfermode = invocation.arguments[1].clone();
+        // cite: frameworks-base Paint.java#installXfermode
+        let blend_mode = self
+            .read_stored_instance_field(&xfermode, &porter_duff_xfermode_mode_field())
+            .map_or(DexValue::Null, |mode| blend_mode_of_porter_duff(&mode));
+        self.write_stored_instance_field(
+            &invocation.arguments[0],
+            &paint_blend_mode_field(),
+            blend_mode,
+        )
+        .then_some(())?;
         self.write_stored_instance_field(
             &invocation.arguments[0],
             &paint_xfermode_field(),
@@ -4363,7 +4211,68 @@ impl dyn FrameworkVm + '_ {
     }
 }
 
-fn paint_text_align_field() -> DexFieldId {
+// cite: frameworks-base Paint.java#set, setClassVariablesFrom
+fn copied_paint_fields() -> Vec<DexFieldId> {
+    vec![
+        paint_flags_field(),
+        paint_hinting_field(),
+        paint_color_field(),
+        paint_color_long_field(),
+        paint_alpha_field(),
+        paint_text_size_field(),
+        paint_text_scale_x_field(),
+        paint_letter_spacing_field(),
+        paint_text_locale_field(),
+        paint_text_locales_field(),
+        paint_fake_bold_field(),
+        paint_text_skew_x_field(),
+        paint_stroke_width_field(),
+        paint_stroke_miter_field(),
+        paint_stroke_cap_field(),
+        paint_stroke_join_field(),
+        paint_shader_field(),
+        paint_style_field(),
+        paint_typeface_field(),
+        paint_blend_mode_field(),
+        paint_color_filter_field(),
+        paint_text_align_field(),
+        paint_xfermode_field(),
+        paint_font_feature_settings_field(),
+        paint_shadow_field("Radius"),
+        paint_shadow_field("Dx"),
+        paint_shadow_field("Dy"),
+        paint_shadow_field("Color"),
+    ]
+}
+
+// cite: frameworks-base Paint.java#mLocales
+pub(crate) fn paint_text_locales_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/graphics/Paint;".to_owned(),
+        type_descriptor: "Landroid/os/LocaleList;".to_owned(),
+        name: "mLocales".to_owned(),
+    }
+}
+
+// cite: frameworks-base Paint.java#mFontFeatureSettings
+pub(crate) fn paint_font_feature_settings_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/graphics/Paint;".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "mFontFeatureSettings".to_owned(),
+    }
+}
+
+// cite: frameworks-base Paint.java#mShadowLayerRadius, mShadowLayerDx, mShadowLayerDy, mShadowLayerColor
+pub(crate) fn paint_shadow_field(part: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/graphics/Paint;".to_owned(),
+        type_descriptor: if part == "Color" { "I" } else { "F" }.to_owned(),
+        name: format!("mShadowLayer{part}"),
+    }
+}
+
+pub(crate) fn paint_text_align_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/graphics/Paint;".to_owned(),
         type_descriptor: "Landroid/graphics/Paint$Align;".to_owned(),

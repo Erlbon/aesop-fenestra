@@ -17,11 +17,12 @@ use crate::ui::{
     activity_overlay_item_frames, offset_dialog_element, toast_pill_frame,
     window_layer_scrim_color, ActivityActionBar, ActivityDialogOverlay, ActivityImage,
     ActivityImageContent, ActivityOverlay, ActivityRect, ActivityRuntimeCanvasFrame,
-    ActivityRuntimeCanvasOp, ActivitySurfaceState, ActivityTextAccessory, ActivityTextAlignment,
-    ActivityTextElement, ActivityTextKind, ActivityWindowLayer, ActivityWindowLayerContent,
-    ActivityWindowLayerKind, ResolvedDrawableLayer, ResolvedShapeDrawable, ResolvedShapeKind,
-    ResolvedVectorDrawable, ResolvedVectorPath, ACTION_BAR_HEIGHT, ACTIVITY_DIALOG_ITEM_HEIGHT,
-    ACTIVITY_OVERLAY_ITEM_HEIGHT,
+    ActivityRuntimeCanvasOp, ActivityRuntimeCanvasPaint, ActivityRuntimeCanvasStrokeJoin,
+    ActivityRuntimeCanvasTextAlign, ActivitySurfaceState, ActivityTextAccessory,
+    ActivityTextAlignment, ActivityTextElement, ActivityTextKind, ActivityWindowLayer,
+    ActivityWindowLayerContent, ActivityWindowLayerKind, ResolvedDrawableLayer,
+    ResolvedShapeDrawable, ResolvedShapeKind, ResolvedVectorDrawable, ResolvedVectorPath,
+    ACTION_BAR_HEIGHT, ACTIVITY_DIALOG_ITEM_HEIGHT, ACTIVITY_OVERLAY_ITEM_HEIGHT,
 };
 
 use crate::layout_render::{CHOICE_MARK_SIZE, SWITCH_WIDTH};
@@ -1405,6 +1406,14 @@ fn draw_activity_overlay_item(
         &font,
         &paint,
     );
+    // cite: frameworks-base ListMenuItemView.java#insertCheckBox, insertRadioButton
+    if let Some(mark) = item_frame.item.check_mark {
+        let center = Point::new(
+            rect.right() - 16.0 - CHOICE_MARK_SIZE as f32 / 2.0,
+            rect.center_y(),
+        );
+        draw_choice_mark(canvas, center, mark.is_exclusive, mark.checked, color);
+    }
 }
 
 fn draw_dialog_overlay(
@@ -1893,6 +1902,16 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
         ActivityRuntimeCanvasOp::Save => {
             canvas.save();
         }
+        ActivityRuntimeCanvasOp::SaveLayer { bounds, paint } => {
+            let bounds =
+                bounds.map(|[left, top, right, bottom]| Rect::new(left, top, right, bottom));
+            let paint = runtime_canvas_paint(paint);
+            let mut layer = canvas::SaveLayerRec::default().paint(&paint);
+            if let Some(bounds) = &bounds {
+                layer = layer.bounds(bounds);
+            }
+            canvas.save_layer(&layer);
+        }
         ActivityRuntimeCanvasOp::Restore => {
             canvas.restore();
         }
@@ -1931,47 +1950,51 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
             y1,
             x2,
             y2,
-            color,
-            blend_mode,
-            stroke_width,
-            stroke_cap,
-        } => {
-            let mut paint = fill_paint(android_argb_color(*color));
-            paint.set_style(paint::Style::Stroke);
-            paint.set_stroke_width(*stroke_width);
-            apply_runtime_canvas_blend_mode(&mut paint, blend_mode);
-            apply_runtime_canvas_stroke_cap(&mut paint, stroke_cap);
-            canvas.draw_line(Point::new(*x1, *y1), Point::new(*x2, *y2), &paint);
-        }
+            paint,
+        } => draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+            canvas.draw_line(Point::new(*x1, *y1), Point::new(*x2, *y2), paint);
+        }),
         ActivityRuntimeCanvasOp::Rect {
             left,
             top,
             right,
             bottom,
-            color,
-            blend_mode,
-            paint_style,
-        } => {
-            let rect = Rect::new(*left, *top, *right, *bottom);
-            let mut paint = fill_paint(android_argb_color(*color));
-            apply_runtime_canvas_blend_mode(&mut paint, blend_mode);
-            apply_runtime_canvas_paint_style(&mut paint, paint_style);
-            canvas.draw_rect(rect, &paint);
-        }
+            paint,
+        } => draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+            canvas.draw_rect(Rect::new(*left, *top, *right, *bottom), paint);
+        }),
         ActivityRuntimeCanvasOp::Circle {
             cx,
             cy,
             radius,
-            color,
-            blend_mode,
-            paint_style,
-            stroke_width,
-        } => {
-            let mut paint = fill_paint(android_argb_color(*color));
-            paint.set_stroke_width((*stroke_width).max(0.0));
-            apply_runtime_canvas_blend_mode(&mut paint, blend_mode);
-            apply_runtime_canvas_paint_style(&mut paint, paint_style);
-            canvas.draw_circle(Point::new(*cx, *cy), *radius, &paint);
+            paint,
+        } => draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+            canvas.draw_circle(Point::new(*cx, *cy), *radius, paint);
+        }),
+        ActivityRuntimeCanvasOp::Arc {
+            left,
+            top,
+            right,
+            bottom,
+            start_angle,
+            sweep_angle,
+            use_center,
+            paint,
+        } => draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+            let oval = Rect::new(*left, *top, *right, *bottom);
+            canvas.draw_arc(oval, *start_angle, *sweep_angle, *use_center, paint);
+        }),
+        ActivityRuntimeCanvasOp::Points { points, paint } => {
+            let points = points
+                .iter()
+                .map(|(x, y)| Point::new(*x, *y))
+                .collect::<Vec<_>>();
+            draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+                canvas.draw_points(canvas::PointMode::Points, &points, paint);
+            });
+        }
+        ActivityRuntimeCanvasOp::FillClip { paint } => {
+            canvas.draw_paint(&runtime_canvas_paint(paint));
         }
         ActivityRuntimeCanvasOp::RoundRect {
             left,
@@ -1980,42 +2003,63 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
             bottom,
             rx,
             ry,
-            color,
-            blend_mode,
-            paint_style,
-        } => {
-            let rect = Rect::new(*left, *top, *right, *bottom);
-            let mut paint = fill_paint(android_argb_color(*color));
-            apply_runtime_canvas_blend_mode(&mut paint, blend_mode);
-            apply_runtime_canvas_paint_style(&mut paint, paint_style);
-            canvas.draw_round_rect(rect, *rx, *ry, &paint);
-        }
-        ActivityRuntimeCanvasOp::Path {
-            ops,
-            color,
-            blend_mode,
-            paint_style,
-        } => {
+            paint,
+        } => draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+            canvas.draw_round_rect(Rect::new(*left, *top, *right, *bottom), *rx, *ry, paint);
+        }),
+        ActivityRuntimeCanvasOp::Path { ops, paint } => {
             let path = runtime_canvas_path(ops);
-            let mut paint = fill_paint(android_argb_color(*color));
-            apply_runtime_canvas_blend_mode(&mut paint, blend_mode);
-            apply_runtime_canvas_paint_style(&mut paint, paint_style);
-            canvas.draw_path(&path, &paint);
+            draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+                canvas.draw_path(&path, paint);
+            });
         }
         ActivityRuntimeCanvasOp::Text {
             text,
             x,
             y,
-            color,
+            paint,
             text_size,
+            align,
+            underline,
+            strike_through,
         } => {
             if text.is_empty() {
                 return;
             }
 
-            let paint = fill_paint(android_argb_color(*color));
             let font = ui_font((*text_size).max(1.0), false);
-            canvas.draw_str(text, Point::new(*x, *y), &font, &paint);
+            let width = font.measure_str(text, None).0;
+            // cite: frameworks-base Paint.java#Align
+            let left = match align {
+                ActivityRuntimeCanvasTextAlign::Left => *x,
+                ActivityRuntimeCanvasTextAlign::Center => *x - width / 2.0,
+                ActivityRuntimeCanvasTextAlign::Right => *x - width,
+            };
+            let metrics = font.metrics().1;
+            // cite: frameworks-base Paint.java#getUnderlinePosition, getUnderlineThickness, getStrikeThruPosition, getStrikeThruThickness
+            let decorations = [
+                underline
+                    .then(|| {
+                        metrics
+                            .underline_position()
+                            .zip(metrics.underline_thickness())
+                    })
+                    .flatten(),
+                strike_through
+                    .then(|| {
+                        metrics
+                            .strikeout_position()
+                            .zip(metrics.strikeout_thickness())
+                    })
+                    .flatten(),
+            ];
+            draw_with_runtime_paint(canvas, paint, |canvas, paint| {
+                canvas.draw_str(text, Point::new(left, *y), &font, paint);
+                for (position, thickness) in decorations.into_iter().flatten() {
+                    let line = Rect::from_xywh(left, *y + position, width, thickness);
+                    canvas.draw_rect(line, paint);
+                }
+            });
         }
         ActivityRuntimeCanvasOp::Bitmap {
             left,
@@ -2201,6 +2245,80 @@ fn rgba_image_sampling(
     }
 }
 
+fn runtime_canvas_paint(paint: &ActivityRuntimeCanvasPaint) -> Paint {
+    let mut skia_paint = fill_paint(android_argb_color(paint.color));
+    skia_paint.set_stroke_width(paint.stroke_width.max(0.0));
+    skia_paint.set_stroke_miter(paint.stroke_miter);
+    apply_runtime_canvas_blend_mode(&mut skia_paint, &paint.blend_mode);
+    apply_runtime_canvas_paint_style(&mut skia_paint, &paint.style);
+    apply_runtime_canvas_stroke_cap(&mut skia_paint, &paint.stroke_cap);
+    skia_paint.set_stroke_join(match paint.stroke_join {
+        ActivityRuntimeCanvasStrokeJoin::Miter => paint::Join::Miter,
+        ActivityRuntimeCanvasStrokeJoin::Round => paint::Join::Round,
+        ActivityRuntimeCanvasStrokeJoin::Bevel => paint::Join::Bevel,
+    });
+    skia_paint.set_color_filter(
+        paint
+            .color_filter
+            .as_ref()
+            .and_then(runtime_canvas_color_filter),
+    );
+    skia_paint
+}
+
+fn draw_with_runtime_paint(
+    canvas: &skia_safe::Canvas,
+    paint: &ActivityRuntimeCanvasPaint,
+    draw: impl Fn(&skia_safe::Canvas, &Paint),
+) {
+    let skia_paint = runtime_canvas_paint(paint);
+    if let Some(shadow) = paint.shadow {
+        let shadow_color = android_argb_color(shadow.color);
+        // cite: frameworks-base Paint.java#setShadowLayer
+        let alpha = if shadow_color.a() == 255 {
+            skia_paint.alpha()
+        } else {
+            shadow_color.a()
+        };
+        let mut shadow_paint = skia_paint.clone();
+        shadow_paint.set_color(shadow_color.with_a(alpha));
+        shadow_paint.set_color_filter(None);
+        // cite: frameworks-native GaussianBlurFilter.cpp#BLUR_SIGMA_SCALE
+        shadow_paint.set_mask_filter(MaskFilter::blur(
+            BlurStyle::Normal,
+            shadow.radius * 0.577_35 + 0.5,
+            true,
+        ));
+        canvas.save();
+        canvas.translate((shadow.dx, shadow.dy));
+        draw(canvas, &shadow_paint);
+        canvas.restore();
+    }
+    draw(canvas, &skia_paint);
+}
+
+fn runtime_canvas_color_filter(
+    filter: &crate::ui::ActivityRuntimeCanvasColorFilter,
+) -> Option<skia_safe::ColorFilter> {
+    skia_safe::color_filters::blend(
+        android_argb_color(filter.color),
+        runtime_canvas_skia_blend_mode(&filter.blend_mode),
+    )
+}
+
+pub(crate) fn runtime_canvas_state<R>(
+    width: i32,
+    height: i32,
+    ops: &[ActivityRuntimeCanvasOp],
+    read: impl FnOnce(&skia_safe::Canvas) -> R,
+) -> Option<R> {
+    let mut surface = surfaces::null((width.max(1), height.max(1)))?;
+    let bounds = Rect::from_wh(width as f32, height as f32);
+    surface.canvas().clip_rect(bounds, None, None);
+    draw_runtime_canvas_ops(surface.canvas(), ops);
+    Some(read(surface.canvas()))
+}
+
 fn runtime_canvas_clip_op(op: &crate::ui::ActivityRuntimeCanvasClipOp) -> skia_safe::ClipOp {
     match op {
         crate::ui::ActivityRuntimeCanvasClipOp::Intersect => skia_safe::ClipOp::Intersect,
@@ -2288,7 +2406,9 @@ fn apply_runtime_canvas_stroke_cap(
     }
 }
 
-fn runtime_canvas_path(ops: &[crate::ui::ActivityRuntimeCanvasPathOp]) -> skia_safe::Path {
+pub(crate) fn runtime_canvas_path(
+    ops: &[crate::ui::ActivityRuntimeCanvasPathOp],
+) -> skia_safe::Path {
     let mut builder = skia_safe::PathBuilder::new();
 
     for op in ops {
@@ -2504,12 +2624,10 @@ fn runtime_canvas_bitmap_layer_paint(bitmap: &RuntimeCanvasBitmap<'_>) -> Paint 
         .then(|| skia_safe::color_filters::blend(color, skia_safe::BlendMode::SrcIn))
         .flatten();
     // cite: frameworks-base BlendModeColorFilter.java#BlendModeColorFilter
-    let paint_filter = bitmap.color_filter.and_then(|filter| {
-        skia_safe::color_filters::blend(
-            android_argb_color(filter.color),
-            runtime_canvas_skia_blend_mode(&filter.blend_mode),
-        )
-    });
+    let paint_filter = bitmap
+        .color_filter
+        .as_ref()
+        .and_then(runtime_canvas_color_filter);
     let color_filter = match (paint_filter, mask_filter) {
         (Some(outer), Some(inner)) => skia_safe::color_filters::compose(outer, inner),
         (Some(filter), None) | (None, Some(filter)) => Some(filter),
@@ -3114,22 +3232,6 @@ fn draw_label_accessory(
     element: &ActivityTextElement,
     theme_colors: SurfaceThemeColors,
 ) {
-    let mark_center = |start: u32| {
-        Point::new(
-            frame.left() + start as f32 + CHOICE_MARK_SIZE as f32 / 2.0,
-            frame.top() + frame.height() / 2.0,
-        )
-    };
-    let color = |checked: bool| {
-        if checked {
-            SWITCH_TRACK_ON
-        } else {
-            element
-                .text_color
-                .map(android_argb_color)
-                .unwrap_or_else(|| theme_colors.foreground_color_or(LABEL_TEXT))
-        }
-    };
     match element.accessory {
         Some(ActivityTextAccessory::Switch { checked }) => {
             let text_right = frame.right() - element.text_padding_right as f32;
@@ -3141,28 +3243,52 @@ fn draw_label_accessory(
             );
             draw_switch_accessory(canvas, &switch_rect, checked);
         }
-        Some(ActivityTextAccessory::Radio { checked, start }) => {
-            let center = mark_center(start);
-            canvas.draw_circle(center, 9.0, &stroke_paint(color(checked), 2.0));
-            if checked {
-                canvas.draw_circle(center, 5.0, &fill_paint(color(checked)));
-            }
-        }
-        Some(ActivityTextAccessory::CheckBox { checked, start }) => {
-            let center = mark_center(start);
-            let square = Rect::from_xywh(center.x - 9.0, center.y - 9.0, 18.0, 18.0);
-            if checked {
-                canvas.draw_round_rect(square, 2.0, 2.0, &fill_paint(color(checked)));
-                let tick = stroke_paint(SWITCH_THUMB, 2.0);
-                let corner = Point::new(center.x - 1.5, center.y + 4.0);
-                canvas.draw_line(Point::new(center.x - 5.5, center.y), corner, &tick);
-                canvas.draw_line(corner, Point::new(center.x + 5.5, center.y - 4.5), &tick);
-            } else {
-                let outline = square.with_inset((1.0, 1.0));
-                canvas.draw_round_rect(outline, 2.0, 2.0, &stroke_paint(color(checked), 2.0));
-            }
+        Some(
+            ref mark @ (ActivityTextAccessory::Radio { checked, start }
+            | ActivityTextAccessory::CheckBox { checked, start }),
+        ) => {
+            let center = Point::new(
+                frame.left() + start as f32 + CHOICE_MARK_SIZE as f32 / 2.0,
+                frame.center_y(),
+            );
+            let unchecked_color = element
+                .text_color
+                .map(android_argb_color)
+                .unwrap_or_else(|| theme_colors.foreground_color_or(LABEL_TEXT));
+            let is_exclusive = matches!(mark, ActivityTextAccessory::Radio { .. });
+            draw_choice_mark(canvas, center, is_exclusive, checked, unchecked_color);
         }
         Some(ActivityTextAccessory::ListValue) | None => {}
+    }
+}
+
+fn draw_choice_mark(
+    canvas: &skia_safe::Canvas,
+    center: Point,
+    is_exclusive: bool,
+    checked: bool,
+    unchecked_color: Color,
+) {
+    let color = if checked {
+        SWITCH_TRACK_ON
+    } else {
+        unchecked_color
+    };
+    let square = Rect::from_xywh(center.x - 9.0, center.y - 9.0, 18.0, 18.0);
+    if is_exclusive {
+        canvas.draw_circle(center, 9.0, &stroke_paint(color, 2.0));
+        if checked {
+            canvas.draw_circle(center, 5.0, &fill_paint(color));
+        }
+    } else if checked {
+        canvas.draw_round_rect(square, 2.0, 2.0, &fill_paint(color));
+        let tick = stroke_paint(SWITCH_THUMB, 2.0);
+        let corner = Point::new(center.x - 1.5, center.y + 4.0);
+        canvas.draw_line(Point::new(center.x - 5.5, center.y), corner, &tick);
+        canvas.draw_line(corner, Point::new(center.x + 5.5, center.y - 4.5), &tick);
+    } else {
+        let outline = square.with_inset((1.0, 1.0));
+        canvas.draw_round_rect(outline, 2.0, 2.0, &stroke_paint(color, 2.0));
     }
 }
 
@@ -3741,6 +3867,10 @@ thread_local! {
         RefCell::new(crate::fxhash::FxHashMap::default());
 }
 
+pub(crate) fn label_font_has_glyph(character: char) -> bool {
+    ui_font(16.0, false).unichar_to_glyph(character as i32) != 0
+}
+
 fn ui_font(size: f32, strong: bool) -> Font {
     let key = (size.to_bits(), strong);
     UI_FONT_CACHE.with(|cache| {
@@ -3959,18 +4089,17 @@ mod tests {
                     top: 0.0,
                     right: 6.0,
                     bottom: 6.0,
-                    color: 0xff00_0000,
-                    blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::Clear,
-                    paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                    paint: ActivityRuntimeCanvasPaint {
+                        blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::Clear,
+                        ..ActivityRuntimeCanvasPaint::fill(0xff00_0000)
+                    },
                 },
                 ActivityRuntimeCanvasOp::Rect {
                     left: 2.0,
                     top: 2.0,
                     right: 4.0,
                     bottom: 4.0,
-                    color: 0xffff_ffff,
-                    blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                    paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                    paint: ActivityRuntimeCanvasPaint::fill(0xffff_ffff),
                 },
             ],
         }
@@ -4757,9 +4886,7 @@ mod tests {
                         top: 0.0,
                         right: 180.0,
                         bottom: 120.0,
-                        color: 0xffff_ffff,
-                        blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                        paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                        paint: ActivityRuntimeCanvasPaint::fill(0xffff_ffff),
                     },
                     ActivityRuntimeCanvasOp::Save,
                     ActivityRuntimeCanvasOp::Translate { dx: 8.0, dy: 4.0 },
@@ -4770,16 +4897,17 @@ mod tests {
                         bottom: 96.0,
                         rx: 12.0,
                         ry: 12.0,
-                        color: 0xff22_66dd,
-                        blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                        paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                        paint: ActivityRuntimeCanvasPaint::fill(0xff22_66dd),
                     },
                     ActivityRuntimeCanvasOp::Text {
                         text: "Compose".to_owned(),
                         x: 42.0,
                         y: 66.0,
-                        color: 0xffff_ffff,
+                        paint: ActivityRuntimeCanvasPaint::fill(0xffff_ffff),
                         text_size: 18.0,
+                        align: ActivityRuntimeCanvasTextAlign::Left,
+                        underline: false,
+                        strike_through: false,
                     },
                     ActivityRuntimeCanvasOp::Restore,
                 ],
@@ -4800,6 +4928,88 @@ mod tests {
         );
     }
 
+    // cite: frameworks-base Paint.java#setStrokeWidth, setShadowLayer
+    // cite: frameworks-base Canvas.java#drawArc, saveLayerAlpha, drawPaint
+    #[test]
+    fn runtime_canvas_paints_outlines_sectors_layers_and_shadows() {
+        let red = ActivityRuntimeCanvasPaint::fill(0xffff_0000);
+        let outline = ActivityRuntimeCanvasPaint {
+            style: crate::ui::ActivityRuntimeCanvasPaintStyle::Stroke,
+            stroke_width: 6.0,
+            ..red
+        };
+        let pixels = |ops: &[ActivityRuntimeCanvasOp], at: &[(i32, i32)]| {
+            let mut surface = surfaces::raster_n32_premul((40, 40)).expect("surface");
+            surface.canvas().clear(Color::WHITE);
+            draw_runtime_canvas_ops(surface.canvas(), ops);
+            at.iter()
+                .map(|(x, y)| surface_pixel(&mut surface, *x, *y))
+                .collect::<Vec<_>>()
+        };
+        let red_pixel = pixels(
+            &[ActivityRuntimeCanvasOp::FillClip { paint: red }],
+            &[(20, 20)],
+        )[0];
+        let white = [255; 4];
+
+        let square = |paint| ActivityRuntimeCanvasOp::Rect {
+            left: 10.0,
+            top: 10.0,
+            right: 30.0,
+            bottom: 30.0,
+            paint,
+        };
+        assert_eq!(
+            pixels(&[square(outline)], &[(8, 20), (12, 20), (20, 20), (5, 20)]),
+            [red_pixel, red_pixel, white, white]
+        );
+
+        let lower_left_quarter = ActivityRuntimeCanvasOp::Arc {
+            left: 0.0,
+            top: 0.0,
+            right: 40.0,
+            bottom: 40.0,
+            start_angle: 90.0,
+            sweep_angle: 90.0,
+            use_center: true,
+            paint: red,
+        };
+        assert_eq!(
+            pixels(
+                &[lower_left_quarter],
+                &[(10, 30), (30, 30), (10, 10), (30, 10)]
+            ),
+            [red_pixel, white, white, white]
+        );
+
+        let half_layer = [
+            ActivityRuntimeCanvasOp::SaveLayer {
+                bounds: None,
+                paint: ActivityRuntimeCanvasPaint::fill(0x8000_0000),
+            },
+            square(red),
+            square(red),
+            ActivityRuntimeCanvasOp::Restore,
+        ];
+        let blended = pixels(&half_layer, &[(20, 20)])[0];
+        assert_eq!(blended, [255, 126, 126, 255]);
+
+        let shadowed = ActivityRuntimeCanvasPaint {
+            shadow: Some(crate::ui::ActivityRuntimeCanvasShadow {
+                radius: 1.0,
+                dx: 0.0,
+                dy: 8.0,
+                color: 0xff00_0000,
+            }),
+            ..red
+        };
+        let [inside, below, above] = pixels(&[square(shadowed)], &[(20, 20), (20, 34), (20, 4)])
+            .try_into()
+            .expect("three pixels");
+        assert_eq!((inside, above), (red_pixel, white));
+        assert!(below[..3].iter().all(|channel| *channel < 40), "{below:?}");
+    }
+
     #[test]
     fn composites_every_runtime_view_root_frame_not_just_the_last() {
         fn rect_frame(left: f32, right: f32, color: u32) -> ActivityRuntimeCanvasFrame {
@@ -4813,9 +5023,7 @@ mod tests {
                     top: 0.0,
                     right,
                     bottom: 20.0,
-                    color,
-                    blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                    paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                    paint: ActivityRuntimeCanvasPaint::fill(color),
                 }],
             }
         }
@@ -4882,6 +5090,7 @@ mod tests {
                 enabled: true,
                 image: None,
                 overflow: true,
+                check_mark: None,
             }],
             background_color: Some(0xff30_3030),
             navigation_icon: None,
@@ -4924,9 +5133,7 @@ mod tests {
                     top: 0.0,
                     right: 180.0,
                     bottom: 120.0,
-                    color: 0xff22_66dd,
-                    blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                    paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                    paint: ActivityRuntimeCanvasPaint::fill(0xff22_66dd),
                 }],
             }],
             &[],
@@ -4978,9 +5185,7 @@ mod tests {
                         top: 0.0,
                         right: 100.0,
                         bottom: 50.0,
-                        color: 0xff22_66dd,
-                        blend_mode: crate::ui::ActivityRuntimeCanvasBlendMode::SrcOver,
-                        paint_style: crate::ui::ActivityRuntimeCanvasPaintStyle::Fill,
+                        paint: ActivityRuntimeCanvasPaint::fill(0xff22_66dd),
                     }],
                 }],
             }],
@@ -5039,6 +5244,7 @@ mod tests {
                     item_id: 2131296592,
                     text: "Settings".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 }],
             }],
             &[],

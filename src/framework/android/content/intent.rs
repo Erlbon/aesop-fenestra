@@ -1,11 +1,18 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::os::bundle::bundle_class_loader_field;
+use crate::framework::android::view::impls::helpers::intent_target_class_field;
 use crate::framework::android::view::impls::helpers::{intent_action_field, intent_data_uri_field};
 use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
+use crate::framework::java_calls::export;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkFieldContext, MethodSpec, StaticFieldSpec,
+    StaticFieldValue, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
+
+const CREATOR: &str = "Landroid/os/Parcelable$Creator;";
+const INTENT_CREATOR: &str = "Landroid/content/Intent$1;";
 
 // cite: frameworks-base Intent.java#Intent
 // cite: frameworks-base IntentFilter.java#IntentFilter
@@ -19,7 +26,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         modifiers: ACC_PUBLIC,
         new_instance: None,
         enum_constants: &[],
-        static_fields: &[],
+        // cite: frameworks-base Intent.java#CREATOR
+        static_fields: &[StaticFieldSpec {
+            name: "CREATOR",
+            type_descriptor: CREATOR,
+            value: StaticFieldValue::Dynamic(intent_creator),
+        }],
         instance_fields: &[],
         methods: &[
             // cite: frameworks-base Intent.java#Intent
@@ -27,6 +39,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "<init>",
                 proto: "()V",
                 handler: noop_void,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(Landroid/content/Intent;)V",
+                handler: init_copy,
             },
             MethodSpec {
                 name: "<init>",
@@ -81,6 +98,56 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
                 handler: put_object_extra,
             },
+            MethodSpec {
+                name: "putExtra",
+                proto: "(Ljava/lang/String;Landroid/os/Bundle;)Landroid/content/Intent;",
+                handler: put_object_extra,
+            },
+            MethodSpec {
+                name: "putExtra",
+                proto: "(Ljava/lang/String;[I)Landroid/content/Intent;",
+                handler: put_object_extra,
+            },
+            MethodSpec {
+                name: "putExtra",
+                proto: "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
+                handler: put_object_extra,
+            },
+            // cite: frameworks-base Intent.java#removeExtra
+            MethodSpec {
+                name: "removeExtra",
+                proto: "(Ljava/lang/String;)V",
+                handler: remove_extra,
+            },
+            // cite: frameworks-base Intent.java#setExtrasClassLoader
+            MethodSpec {
+                name: "setExtrasClassLoader",
+                proto: "(Ljava/lang/ClassLoader;)V",
+                handler: set_extras_class_loader,
+            },
+            // cite: frameworks-base Intent.java#makeMainActivity, makeRestartActivityTask
+            MethodSpec {
+                name: "makeMainActivity",
+                proto: "(Landroid/content/ComponentName;)Landroid/content/Intent;",
+                handler: make_main_activity,
+            },
+            MethodSpec {
+                name: "makeRestartActivityTask",
+                proto: "(Landroid/content/ComponentName;)Landroid/content/Intent;",
+                handler: make_main_activity,
+            },
+            // cite: frameworks-base Intent.java#resolveActivity
+            MethodSpec {
+                name: "resolveActivity",
+                proto: "(Landroid/content/pm/PackageManager;)Landroid/content/ComponentName;",
+                handler: resolve_activity,
+            },
+            // cite: frameworks-base Intent.java#writeToParcel
+            MethodSpec {
+                name: "writeToParcel",
+                proto: "(Landroid/os/Parcel;I)V",
+                handler: write_to_parcel,
+            },
             // cite: frameworks-base Intent.java#createChooser
             MethodSpec {
                 name: "createChooser",
@@ -132,15 +199,36 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getIntegerArrayListExtra",
                 proto: "(Ljava/lang/String;)Ljava/util/ArrayList;",
-                handler: get_array_list_extra,
+                handler: get_typed_extra,
             },
             // cite: frameworks-base Intent.java#getStringArrayListExtra
             MethodSpec {
                 name: "getStringArrayListExtra",
                 proto: "(Ljava/lang/String;)Ljava/util/ArrayList;",
-                handler: get_array_list_extra,
+                handler: get_typed_extra,
+            },
+            // cite: frameworks-base Intent.java#getBundleExtra, getIntArrayExtra, getStringArrayExtra
+            MethodSpec {
+                name: "getBundleExtra",
+                proto: "(Ljava/lang/String;)Landroid/os/Bundle;",
+                handler: get_typed_extra,
+            },
+            MethodSpec {
+                name: "getIntArrayExtra",
+                proto: "(Ljava/lang/String;)[I",
+                handler: get_typed_extra,
+            },
+            MethodSpec {
+                name: "getStringArrayExtra",
+                proto: "(Ljava/lang/String;)[Ljava/lang/String;",
+                handler: get_typed_extra,
             },
             // cite: frameworks-base Intent.java#getParcelableExtra
+            MethodSpec {
+                name: "getParcelableExtra",
+                proto: "(Ljava/lang/String;)Landroid/os/Parcelable;",
+                handler: get_typed_extra,
+            },
             MethodSpec {
                 name: "getParcelableExtra",
                 proto: "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
@@ -214,6 +302,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: intent_set_class_name,
             },
             MethodSpec {
+                name: "setClassName",
+                proto: "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+                handler: intent_set_package_class_name,
+            },
+            MethodSpec {
                 name: "setClass",
                 proto: "(Landroid/content/Context;Ljava/lang/Class;)Landroid/content/Intent;",
                 handler: intent_set_class,
@@ -228,6 +321,29 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "addFlags",
                 proto: "(I)Landroid/content/Intent;",
                 handler: intent_add_flags,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: INTENT_CREATOR,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[CREATOR],
+        modifiers: ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        // cite: frameworks-base Intent.java#createFromParcel, newArray
+        methods: &[
+            MethodSpec {
+                name: "createFromParcel",
+                proto: "(Landroid/os/Parcel;)Ljava/lang/Object;",
+                handler: create_from_parcel,
+            },
+            MethodSpec {
+                name: "newArray",
+                proto: "(I)[Ljava/lang/Object;",
+                handler: new_array,
             },
         ],
     },
@@ -352,7 +468,7 @@ pub(crate) fn component_name_class_field() -> DexFieldId {
     }
 }
 
-fn descriptor_to_dotted_name(descriptor: &str) -> String {
+pub(super) fn descriptor_to_dotted_name(descriptor: &str) -> String {
     descriptor
         .strip_prefix('L')
         .and_then(|s| s.strip_suffix(';'))
@@ -579,19 +695,9 @@ fn intent_get_component(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };
-    if let Some(component) = call.read_field(receiver, &intent_component_field()) {
-        return Ok(Some(DexExecutionResult::Value(component)));
-    }
-    let target_field = crate::framework::android::view::impls::helpers::intent_target_class_field();
-    if let Some(target_class) = call.read_field(receiver, &target_field) {
-        if let Some(descriptor) = class_reference_descriptor_from_value(&target_class) {
-            let pkg = call.vm().bootstrap_process_name();
-            let cls_name = descriptor_to_dotted_name(descriptor);
-            let component = allocate_component_name(call.vm(), &pkg, &cls_name);
-            return Ok(Some(DexExecutionResult::Value(component)));
-        }
-    }
-    Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+    Ok(Some(DexExecutionResult::Value(
+        call.vm().intent_component(receiver),
+    )))
 }
 
 // cite: frameworks-base Intent.java#setComponent
@@ -599,22 +705,122 @@ fn intent_set_component(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     let Some([receiver, component]) = call.args() else {
         return Ok(None);
     };
-    let receiver = receiver.clone();
-    let component = component.clone();
-    call.write_field(&receiver, &intent_component_field(), component.clone());
-    let target_field = crate::framework::android::view::impls::helpers::intent_target_class_field();
-    let target_class = if matches!(component, DexValue::Null) {
-        DexValue::Null
-    } else if let Some(DexValue::String(class_name)) =
-        call.read_field(&component, &component_name_class_field())
-    {
-        let descriptor = format!("L{};", class_name.replace('.', "/"));
-        DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Class;:{descriptor}")))
-    } else {
-        DexValue::Null
+    call.vm().set_intent_component(receiver, component);
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: frameworks-base Intent.java#setClassName
+fn intent_set_package_class_name(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::String(package), DexValue::String(class_name)]) = call.args()
+    else {
+        return Ok(None);
     };
-    call.write_field(&receiver, &target_field, target_class);
-    Ok(Some(DexExecutionResult::Value(receiver)))
+    let component = allocate_component_name(call.vm(), package, class_name);
+    call.vm().set_intent_component(receiver, &component);
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
+// cite: frameworks-base Intent.java#makeMainActivity, makeRestartActivityTask, ACTION_MAIN, CATEGORY_LAUNCHER, FLAG_ACTIVITY_NEW_TASK, FLAG_ACTIVITY_CLEAR_TASK
+fn make_main_activity(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const NEW_TASK_AND_CLEAR_TASK: i32 = 0x1000_0000 | 0x0000_8000;
+    let Some([component]) = call.args() else {
+        return Ok(None);
+    };
+    let intent = call.alloc_object("Landroid/content/Intent;");
+    let action = DexValue::String("android.intent.action.MAIN".into());
+    call.write_field(&intent, &intent_action_field(), action);
+    call.vm().set_intent_component(&intent, component);
+    let category = DexValue::String("android.intent.category.LAUNCHER".into());
+    let categories = call.alloc_filled_array("[Ljava/lang/String;", vec![category]);
+    call.write_field(&intent, &intent_categories_field(), categories);
+    if call.method().name == "makeRestartActivityTask" {
+        let flags = DexValue::Int(NEW_TASK_AND_CLEAR_TASK);
+        call.write_field(&intent, &intent_flags_field(), flags);
+    }
+    Ok(Some(DexExecutionResult::Value(intent)))
+}
+
+// cite: frameworks-base Intent.java#resolveActivity
+// cite: frameworks-base PackageManager.java#MATCH_DEFAULT_ONLY
+fn resolve_activity(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const MATCH_DEFAULT_ONLY: i32 = 0x0001_0000;
+    let Some([intent, package_manager]) = call.args() else {
+        return Ok(None);
+    };
+    let component = call.vm().intent_component(intent);
+    if !matches!(component, DexValue::Null) {
+        return Ok(Some(DexExecutionResult::Value(component)));
+    }
+    let info = export!(call.vm().try_java_method(
+        package_manager,
+        "resolveActivity",
+        &["Landroid/content/Intent;", "I"],
+        "Landroid/content/pm/ResolveInfo;",
+        &[intent.clone(), DexValue::Int(MATCH_DEFAULT_ONLY)],
+        call.depth() + 1
+    ));
+    Ok(matches!(info, DexValue::Null).then_some(DexExecutionResult::Value(info)))
+}
+
+// cite: frameworks-base Intent.java#Intent, COPY_MODE_ALL
+fn init_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, original @ (DexValue::Object(_) | DexValue::Reference(_))]) = call.args()
+    else {
+        return Ok(None);
+    };
+    for field in [
+        intent_action_field(),
+        intent_data_uri_field(),
+        intent_type_field(),
+        intent_package_field(),
+        intent_component_field(),
+        intent_target_class_field(),
+        intent_categories_field(),
+        intent_flags_field(),
+    ] {
+        if let Some(value) = call.read_field(original, &field) {
+            call.write_field(intent, &field, value);
+        }
+    }
+    if let Some(extras) = intent_extras(call, original) {
+        let extras = call.vm().copied_bundle(&extras);
+        call.write_field(intent, &intent_extras_field(), extras);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn write_to_parcel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, parcel, _flags]) = call.args() else {
+        return Ok(None);
+    };
+    export!(call.vm().write_intent(parcel, intent, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn intent_creator(_context: &FrameworkFieldContext<'_>) -> Option<DexValue> {
+    Some(DexValue::Reference(
+        format!("{INTENT_CREATOR}:CREATOR").into(),
+    ))
+}
+
+fn create_from_parcel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_creator, parcel]) = call.args() else {
+        return Ok(None);
+    };
+    let intent = export!(call.vm().read_intent(parcel, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Value(intent)))
+}
+
+fn new_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_creator, DexValue::Int(size)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .allocate_array("[Landroid/content/Intent;".to_owned(), *size)
+        .map(DexExecutionResult::Value))
 }
 
 // cite: frameworks-base Intent.java#setClassName
@@ -679,11 +885,27 @@ fn init_for_action_and_uri(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
         .map(|()| DexExecutionResult::Void))
 }
 
-fn intent_extras_field() -> DexFieldId {
+pub(super) fn intent_extras_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/Intent;".to_owned(),
         name: "mExtras".to_owned(),
         type_descriptor: "Landroid/os/Bundle;".to_owned(),
+    }
+}
+
+pub(super) fn intent_type_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/content/Intent;".to_owned(),
+        name: "mType".to_owned(),
+        type_descriptor: "Ljava/lang/String;".to_owned(),
+    }
+}
+
+pub(super) fn intent_categories_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/content/Intent;".to_owned(),
+        name: "mCategories".to_owned(),
+        type_descriptor: "[Ljava/lang/String;".to_owned(),
     }
 }
 
@@ -695,11 +917,14 @@ pub(crate) fn intent_package_field() -> DexFieldId {
     }
 }
 
+fn intent_extras(call: &FrameworkCall<'_>, intent: &DexValue) -> Option<DexValue> {
+    call.read_field(intent, &intent_extras_field())
+        .filter(|extras| !matches!(extras, DexValue::Null))
+}
+
 fn ensure_intent_extras_bundle(call: &mut FrameworkCall<'_>, intent: &DexValue) -> DexValue {
-    if let Some(bundle) = call.read_field(intent, &intent_extras_field()) {
-        if !matches!(bundle, DexValue::Null) {
-            return bundle;
-        }
+    if let Some(bundle) = intent_extras(call, intent) {
+        return bundle;
     }
     let bundle = call.alloc_object("Landroid/os/Bundle;");
     call.write_field(intent, &intent_extras_field(), bundle.clone());
@@ -719,40 +944,56 @@ fn read_intent_extra(
     name_arg: &DexValue,
 ) -> Option<DexValue> {
     let name = intent_extra_key(call, name_arg)?;
-    let bundle = call.read_field(intent, &intent_extras_field())?;
-    if matches!(bundle, DexValue::Null) {
-        return None;
-    }
+    let bundle = intent_extras(call, intent)?;
     let key = (call.value_identity_key(&bundle), name);
     call.collections().bundle_entries.get(&key).cloned()
 }
 
 // cite: frameworks-base Intent.java#getExtras
 fn get_extras(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(intent) = call.arg(0).cloned() else {
+    let Some(intent) = call.arg(0) else {
         return Ok(None);
     };
-    let Some(bundle) = call.read_field(&intent, &intent_extras_field()) else {
-        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    Ok(Some(DexExecutionResult::Value(
+        intent_extras(call, intent)
+            .map_or(DexValue::Null, |extras| call.vm().copied_bundle(&extras)),
+    )))
+}
+
+// cite: frameworks-base Intent.java#removeExtra
+fn remove_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, name_arg]) = call.args() else {
+        return Ok(None);
     };
-    if matches!(bundle, DexValue::Null) {
-        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    let Some(extras) = intent_extras(call, intent) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
+    let owner = call.value_identity_key(&extras);
+    let is_empty = {
+        let mut collections = call.collections_mut();
+        if let Some(name) = intent_extra_key(call, name_arg) {
+            collections.bundle_entries.remove(&(owner.clone(), name));
+        }
+        !collections
+            .bundle_entries
+            .keys()
+            .any(|(bundle, _)| *bundle == owner)
+    };
+    if is_empty {
+        call.write_field(intent, &intent_extras_field(), DexValue::Null);
     }
-    let src_key = call.value_identity_key(&bundle);
-    let copied: Vec<(String, DexValue)> = call
-        .collections()
-        .bundle_entries
-        .iter()
-        .filter(|((owner, _), _)| owner == &src_key)
-        .map(|((_, k), v)| (k.clone(), v.clone()))
-        .collect();
-    let copy_bundle = call.alloc_object("Landroid/os/Bundle;");
-    let dst_key = call.value_identity_key(&copy_bundle);
-    let mut collections = call.collections_mut();
-    for (k, v) in copied {
-        collections.bundle_entries.insert((dst_key.clone(), k), v);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Intent.java#setExtrasClassLoader
+fn set_extras_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([intent, loader]) = call.args() else {
+        return Ok(None);
+    };
+    if let Some(extras) = intent_extras(call, intent) {
+        call.write_field(&extras, &bundle_class_loader_field(), loader.clone());
     }
-    Ok(Some(DexExecutionResult::Value(copy_bundle)))
+    Ok(Some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base Intent.java#setPackage
@@ -980,22 +1221,20 @@ fn get_parcelable_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     Ok(Some(DexExecutionResult::Value(value)))
 }
 
-// cite: frameworks-base Intent.java#getIntegerArrayListExtra, getStringArrayListExtra
-fn get_array_list_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+// cite: frameworks-base Intent.java#getIntegerArrayListExtra, getStringArrayListExtra, getBundleExtra, getIntArrayExtra, getStringArrayExtra, getParcelableExtra
+// cite: frameworks-base BaseBundle.java#getStringArray, getIntArray
+fn get_typed_extra(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([intent, name_arg]) = call.args() else {
         return Ok(None);
     };
-    let value = match read_intent_extra(call, intent, name_arg) {
-        Some(v @ (DexValue::Object(_) | DexValue::Reference(_)))
-            if call.value_class_descriptor(&v).is_some_and(|d| {
+    let value = read_intent_extra(call, intent, name_arg)
+        .filter(|value| {
+            call.value_class_descriptor(value).is_some_and(|class| {
                 call.vm()
-                    .descriptor_matches_type(d, "Ljava/util/ArrayList;")
-            }) =>
-        {
-            v
-        }
-        _ => DexValue::Null,
-    };
+                    .descriptor_matches_type(class, &call.method().proto.return_type)
+            })
+        })
+        .unwrap_or(DexValue::Null);
     Ok(Some(DexExecutionResult::Value(value)))
 }
 
@@ -1067,15 +1306,7 @@ fn set_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         return Ok(None);
     }
     call.write_field(&intent, &intent_data_uri_field(), DexValue::Null);
-    call.write_field(
-        &intent,
-        &DexFieldId {
-            class_descriptor: "Landroid/content/Intent;".to_owned(),
-            type_descriptor: "Ljava/lang/String;".to_owned(),
-            name: "mType".to_owned(),
-        },
-        mime_type,
-    );
+    call.write_field(&intent, &intent_type_field(), mime_type);
     Ok(Some(DexExecutionResult::Value(intent)))
 }
 
@@ -1087,15 +1318,8 @@ fn get_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         return Ok(None);
     }
     Ok(Some(DexExecutionResult::Value(
-        call.read_field(
-            receiver,
-            &DexFieldId {
-                class_descriptor: "Landroid/content/Intent;".to_owned(),
-                type_descriptor: "Ljava/lang/String;".to_owned(),
-                name: "mType".to_owned(),
-            },
-        )
-        .unwrap_or(DexValue::Null),
+        call.read_field(receiver, &intent_type_field())
+            .unwrap_or(DexValue::Null),
     )))
 }
 

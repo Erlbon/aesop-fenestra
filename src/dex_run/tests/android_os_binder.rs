@@ -1624,3 +1624,450 @@ fn reflection_reads_the_creator_static_field_of_a_framework_parcelable() {
         Some("Landroid/accounts/Account$1;")
     );
 }
+
+const PARCELABLE_TOKEN: &str = "Ltest/Token;";
+const LOADER: &str = "Ljava/lang/ClassLoader;.app";
+
+fn write_with(program: &DexProgram, signature: &str, arguments: &[DexValue]) -> DexValue {
+    let parcel = new_parcel(program);
+    assert_eq!(
+        on(program, &parcel, signature, arguments),
+        Some(DexExecutionResult::Void),
+        "{signature}"
+    );
+    set_position(program, &parcel, 0);
+    parcel
+}
+
+fn boxed(text: &str) -> DexValue {
+    DexValue::Reference(Rc::from(text))
+}
+
+fn elements(program: &DexProgram, array: &DexValue) -> Vec<DexValue> {
+    program
+        .fw()
+        .array_to_vec(array)
+        .unwrap_or_else(|| panic!("{array:?} is not an array"))
+}
+
+// cite: frameworks-base Parcel.java#writeValue, readValue, getValueType, VAL_NULL, VAL_STRING, VAL_INTEGER, VAL_SHORT, VAL_LONG, VAL_FLOAT, VAL_DOUBLE, VAL_BOOLEAN, VAL_BYTE, VAL_CHAR
+#[test]
+fn parcel_values_carry_their_type_code_and_come_back_as_the_same_boxes() {
+    let program = DexProgram::new(Vec::new());
+    for (code, bytes, value) in [
+        (-1, 4, DexValue::Null),
+        (0, 12, text("s")),
+        (1, 8, boxed("Ljava/lang/Integer;:-5")),
+        (5, 8, boxed("Ljava/lang/Short;:-7")),
+        (6, 12, boxed("Ljava/lang/Long;:5000000000")),
+        (7, 8, boxed("Ljava/lang/Float;:3fc00000")),
+        (8, 12, boxed("Ljava/lang/Double;:3ff8000000000000")),
+        (9, 8, boxed("Ljava/lang/Boolean;:true")),
+        (20, 8, boxed("Ljava/lang/Byte;:-1")),
+        (29, 8, boxed("Ljava/lang/Character;:65")),
+    ] {
+        let parcel = write_with(
+            &program,
+            "writeValue(Ljava/lang/Object;)V",
+            std::slice::from_ref(&value),
+        );
+        assert_eq!(read_int(&program, &parcel), code, "{value:?}");
+        assert_eq!(size(&program, &parcel), bytes, "{value:?}");
+        set_position(&program, &parcel, 0);
+        let read = on(
+            &program,
+            &parcel,
+            "readValue(Ljava/lang/ClassLoader;)Ljava/lang/Object;",
+            &[DexValue::Null],
+        );
+        assert_eq!(read, Some(DexExecutionResult::Value(value)));
+    }
+
+    let unknown = write_with(&program, "writeInt(I)V", &[DexValue::Int(77)]);
+    assert_eq!(
+        thrown_class(
+            on(
+                &program,
+                &unknown,
+                "readValue(Ljava/lang/ClassLoader;)Ljava/lang/Object;",
+                &[DexValue::Null],
+            )
+            .expect("result")
+        ),
+        "Landroid/os/BadParcelableException;"
+    );
+}
+
+// cite: frameworks-base Parcel.java#writeList, writeValue, isLengthPrefixed, writeMapInternal, VAL_LIST, VAL_MAP, VAL_INTARRAY, VAL_FLOATARRAY, VAL_OBJECTARRAY, VAL_SPARSEARRAY, readArrayList
+#[test]
+fn parcel_lists_maps_and_arrays_nest_with_their_byte_lengths() {
+    let program = DexProgram::new(Vec::new());
+    let one = boxed("Ljava/lang/Integer;:1");
+    let floats = program.allocate_filled_array("[F".to_owned(), vec![DexValue::Float(1.5)]);
+    let ints = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(9)]);
+    let objects = program.allocate_filled_array("[Ljava/lang/Object;".to_owned(), vec![ints]);
+    let map = program
+        .fw()
+        .new_java_map("Ljava/util/HashMap;", vec![(text("k"), one.clone())], 0)
+        .unwrap();
+    let inner = list_of(&program, vec![one.clone()]);
+    let sparse = construct(&program, "Landroid/util/SparseArray;", &[], &[]);
+    super::helpers::call(
+        &program,
+        &sparse,
+        "put",
+        &["I", "Ljava/lang/Object;"],
+        "V",
+        &[DexValue::Int(-4), one.clone()],
+    );
+    let outer = list_of(&program, vec![inner, floats, objects, map, sparse]);
+    let parcel = write_with(&program, "writeList(Ljava/util/List;)V", &[outer]);
+
+    let header: Vec<i32> = (0..6).map(|_| read_int(&program, &parcel)).collect();
+    assert_eq!(header, [5, 11, 12, 1, 1, 1]);
+
+    set_position(&program, &parcel, 0);
+    let read = returned(on(
+        &program,
+        &parcel,
+        "readArrayList(Ljava/lang/ClassLoader;)Ljava/util/ArrayList;",
+        &[DexValue::Null],
+    ));
+    let [inner, floats, objects, map, sparse]: [DexValue; 5] =
+        contents(&program, &read).try_into().expect("five elements");
+    assert_eq!(contents(&program, &inner), [one.clone()]);
+    assert_eq!(
+        elements(&program, &floats),
+        [DexValue::Int(1.5f32.to_bits() as i32)]
+    );
+    assert_eq!(
+        elements(&program, &elements(&program, &objects)[0]),
+        [DexValue::Int(9)]
+    );
+    let pairs = program.fw().java_map_pairs(&map, 0).unwrap();
+    assert_eq!(pairs.expect("pairs"), [(text("k"), one.clone())]);
+    assert_eq!(
+        on(
+            &program,
+            &sparse,
+            "get(I)Ljava/lang/Object;",
+            &[DexValue::Int(-4)]
+        ),
+        Some(DexExecutionResult::Value(one))
+    );
+    assert_eq!(
+        call(&program, &parcel, "dataAvail", "I", &[], vec![]),
+        DexExecutionResult::Int(0)
+    );
+}
+
+// cite: frameworks-base Parcel.java#writeStringArray, createStringArray, writeStringList, createStringArrayList, readIntArray
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_readByteArray
+#[test]
+fn parcel_string_collections_keep_nulls_and_fixed_arrays_demand_the_same_length() {
+    let program = DexProgram::new(Vec::new());
+    let strings = vec![text("a"), DexValue::Null];
+    let array = program.allocate_filled_array("[Ljava/lang/String;".to_owned(), strings.clone());
+    let list = list_of(&program, strings.clone());
+
+    let parcel = write_with(&program, "writeStringArray([Ljava/lang/String;)V", &[array]);
+    let list_parcel = write_with(&program, "writeStringList(Ljava/util/List;)V", &[list]);
+    let created = returned(on(
+        &program,
+        &parcel,
+        "createStringArray()[Ljava/lang/String;",
+        &[],
+    ));
+    assert_eq!(elements(&program, &created), strings);
+    let created = returned(on(
+        &program,
+        &list_parcel,
+        "createStringArrayList()Ljava/util/ArrayList;",
+        &[],
+    ));
+    assert_eq!(contents(&program, &created), strings);
+    let absent = write_with(
+        &program,
+        "writeStringList(Ljava/util/List;)V",
+        &[DexValue::Null],
+    );
+    assert_eq!(
+        on(
+            &program,
+            &absent,
+            "createStringArrayList()Ljava/util/ArrayList;",
+            &[]
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+
+    for (kind, value) in [("[I", 7), ("[B", -7)] {
+        let written = [value, value + 1].map(DexValue::Int).to_vec();
+        let source = program.allocate_filled_array(kind.to_owned(), written.clone());
+        let [write, read] = if kind == "[I" {
+            ["writeIntArray([I)V", "readIntArray([I)V"]
+        } else {
+            ["writeByteArray([B)V", "readByteArray([B)V"]
+        };
+        let parcel = write_with(&program, write, &[source]);
+        let target =
+            |length| program.allocate_filled_array(kind.to_owned(), vec![DexValue::Int(0); length]);
+        let same = target(2);
+        assert_eq!(
+            on(&program, &parcel, read, std::slice::from_ref(&same)),
+            Some(DexExecutionResult::Void)
+        );
+        assert_eq!(elements(&program, &same), written);
+        set_position(&program, &parcel, 0);
+        assert_eq!(
+            thrown_class(on(&program, &parcel, read, &[target(3)]).expect("result")),
+            "Ljava/lang/RuntimeException;"
+        );
+    }
+}
+
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_marshall, android_os_Parcel_unmarshall
+#[test]
+fn parcel_marshalls_its_bytes_but_refuses_binders() {
+    let program = DexProgram::new(Vec::new());
+    let source = write_with(&program, "writeInt(I)V", &[DexValue::Int(0x0403_02ff)]);
+    let bytes = returned(on(&program, &source, "marshall()[B", &[]));
+    assert_eq!(elements(&program, &bytes), [-1, 2, 3, 4].map(DexValue::Int));
+
+    let copy = write_with(&program, "writeString(Ljava/lang/String;)V", &[text("old")]);
+    on(
+        &program,
+        &copy,
+        "unmarshall([BII)V",
+        &[bytes, DexValue::Int(0), DexValue::Int(4)],
+    );
+    assert_eq!((position(&program, &copy), size(&program, &copy)), (4, 4));
+    set_position(&program, &copy, 0);
+    assert_eq!(read_int(&program, &copy), 0x0403_02ff);
+
+    let binder = program.allocate_object(BINDER.to_owned());
+    write_strong_binder(&program, &source, binder);
+    assert_eq!(
+        thrown_class(on(&program, &source, "marshall()[B", &[]).expect("result")),
+        "Ljava/lang/RuntimeException;"
+    );
+}
+
+// cite: frameworks-base BaseBundle.java#writeToParcelInner, readFromParcelInner, BUNDLE_MAGIC
+// cite: frameworks-base Parcel.java#writeBundle, readBundle, writeArrayMapInternal
+// cite: frameworks-base ArrayMap.java#indexOf
+#[test]
+fn parcel_bundles_store_length_magic_and_entries_in_hash_order() {
+    let program = DexProgram::new(Vec::new());
+    let bundle = construct(&program, "Landroid/os/Bundle;", &[], &[]);
+    let empty = write_with(
+        &program,
+        "writeBundle(Landroid/os/Bundle;)V",
+        std::slice::from_ref(&bundle),
+    );
+    assert_eq!((read_int(&program, &empty), size(&program, &empty)), (0, 4));
+
+    for key in ["name", "b", "a"] {
+        on(
+            &program,
+            &bundle,
+            "putInt(Ljava/lang/String;I)V",
+            &[text(key), DexValue::Int(key.len() as i32)],
+        );
+    }
+    on(
+        &program,
+        &bundle,
+        "putBundle(Ljava/lang/String;Landroid/os/Bundle;)V",
+        &[
+            text("own"),
+            construct(&program, "Landroid/os/Bundle;", &[], &[]),
+        ],
+    );
+    let parcel = write_with(&program, "writeBundle(Landroid/os/Bundle;)V", &[bundle]);
+    let length = read_int(&program, &parcel);
+    assert_eq!(length, size(&program, &parcel) - 8);
+    assert_eq!(read_int(&program, &parcel), 0x4C44_4E42);
+    assert_eq!(read_int(&program, &parcel), 4);
+    for (key, value) in [("a", 1), ("b", 1)] {
+        assert_eq!(read_string(&program, &parcel), text(key));
+        assert_eq!(read_int(&program, &parcel), 1);
+        assert_eq!(read_int(&program, &parcel), value);
+    }
+
+    set_position(&program, &parcel, 0);
+    let read = returned(on(
+        &program,
+        &parcel,
+        "readBundle()Landroid/os/Bundle;",
+        &[],
+    ));
+    assert_eq!(
+        on(
+            &program,
+            &read,
+            "getInt(Ljava/lang/String;)I",
+            &[text("name")]
+        ),
+        Some(DexExecutionResult::Int(4))
+    );
+    let own = returned(on(
+        &program,
+        &read,
+        "getBundle(Ljava/lang/String;)Landroid/os/Bundle;",
+        &[text("own")],
+    ));
+    assert_eq!(value_class_descriptor(&own), Some("Landroid/os/Bundle;"));
+
+    let broken = write_with(&program, "writeInt(I)V", &[DexValue::Int(4)]);
+    assert_eq!(
+        thrown_class(
+            on(&program, &broken, "readBundle()Landroid/os/Bundle;", &[]).expect("result")
+        ),
+        "Ljava/lang/IllegalStateException;"
+    );
+}
+
+fn token_program() -> DexProgram {
+    let token = build_dex(&TestClass {
+        descriptor: PARCELABLE_TOKEN,
+        superclass: "Landroid/content/Intent;",
+        static_fields: &[("CREATOR", "Landroid/os/Parcelable$Creator;")],
+        methods: vec![TestMethod {
+            name: "writeToParcel",
+            return_type: "V",
+            parameters: &[PARCEL, "I"],
+            constructor: false,
+            registers: 4,
+            code: vec![
+                Op::InvokeVirtual {
+                    owner: PARCEL,
+                    name: "writeInt",
+                    return_type: "V",
+                    parameters: &["I"],
+                    registers: &[2, 3],
+                },
+                Op::ReturnVoid,
+            ],
+        }],
+    });
+    let creator = build_dex(&TestClass {
+        descriptor: "Ltest/TokenCreator;",
+        superclass: "Landroid/content/Intent$1;",
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "createFromParcel",
+            return_type: "Ljava/lang/Object;",
+            parameters: &[PARCEL],
+            constructor: false,
+            registers: 3,
+            code: vec![
+                Op::InvokeVirtual {
+                    owner: PARCEL,
+                    name: "readString",
+                    return_type: STRING,
+                    parameters: &[],
+                    registers: &[2],
+                },
+                Op::MoveResultObject(0),
+                Op::ReturnObject(0),
+            ],
+        }],
+    });
+    let program = DexProgram::new(
+        [("token.dex", token), ("creator.dex", creator)]
+            .into_iter()
+            .map(|(name, bytes)| crate::dex::parse_dex_file(name, bytes).expect("dex"))
+            .collect(),
+    );
+    let field = DexFieldId {
+        class_descriptor: PARCELABLE_TOKEN.to_owned(),
+        type_descriptor: "Landroid/os/Parcelable$Creator;".to_owned(),
+        name: "CREATOR".to_owned(),
+    };
+    let creator = program.allocate_object("Ltest/TokenCreator;".to_owned());
+    program.write_static_field(&field, creator);
+    program
+}
+
+// cite: frameworks-base Parcel.java#writeParcelable, writeParcelableCreator, readParcelableInternal, readParcelableCreatorInternal
+#[test]
+fn parcel_parcelables_are_named_and_read_through_their_static_creator() {
+    let program = token_program();
+    let token = program.allocate_object(PARCELABLE_TOKEN.to_owned());
+    let parcel = write_with(
+        &program,
+        "writeParcelable(Landroid/os/Parcelable;I)V",
+        &[token, DexValue::Int(-1)],
+    );
+    let read = |parcel: &DexValue, loader| {
+        on(
+            &program,
+            parcel,
+            "readParcelable(Ljava/lang/ClassLoader;)Landroid/os/Parcelable;",
+            &[loader],
+        )
+    };
+    assert_eq!(read_string(&program, &parcel), text("test.Token"));
+    assert_eq!(read_int(&program, &parcel), -1);
+
+    set_position(&program, &parcel, 0);
+    assert_eq!(
+        read(&parcel, boxed(LOADER)),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    set_position(&program, &parcel, 0);
+    assert_eq!(
+        thrown_class(read(&parcel, DexValue::Null).expect("result")),
+        "Landroid/os/BadParcelableException;"
+    );
+    let not_parcelable = write_with(
+        &program,
+        "writeString(Ljava/lang/String;)V",
+        &[text("java.lang.Object")],
+    );
+    assert_eq!(
+        thrown_class(read(&not_parcelable, boxed(LOADER)).expect("result")),
+        "Landroid/os/BadParcelableException;"
+    );
+}
+
+// cite: frameworks-base Parcel.java#writeTypedList, writeTypedArray, writeTypedObject, createTypedArrayList, createTypedArray
+#[test]
+fn parcel_typed_collections_mark_each_element_present_or_null() {
+    let program = token_program();
+    let token = program.allocate_object(PARCELABLE_TOKEN.to_owned());
+    let list = list_of(&program, vec![token.clone(), DexValue::Null]);
+    let parcel = write_with(&program, "writeTypedList(Ljava/util/List;)V", &[list]);
+    let written: Vec<i32> = (0..4).map(|_| read_int(&program, &parcel)).collect();
+    assert_eq!(written, [2, 1, 0, 0]);
+
+    let array = program.allocate_filled_array("[Landroid/os/Parcelable;".to_owned(), vec![token]);
+    let parcel = write_with(
+        &program,
+        "writeTypedArray([Landroid/os/Parcelable;I)V",
+        &[array, DexValue::Int(1)],
+    );
+    let written: Vec<i32> = (0..3).map(|_| read_int(&program, &parcel)).collect();
+    assert_eq!(written, [1, 1, 1]);
+
+    let strings = new_parcel(&program);
+    for present in [2, 1] {
+        write_int(&program, &strings, present);
+    }
+    on(
+        &program,
+        &strings,
+        "writeString(Ljava/lang/String;)V",
+        &[text("made")],
+    );
+    write_int(&program, &strings, 0);
+    set_position(&program, &strings, 0);
+    let created = returned(on(
+        &program,
+        &strings,
+        "createTypedArrayList(Landroid/os/Parcelable$Creator;)Ljava/util/ArrayList;",
+        &[program.allocate_object("Ltest/TokenCreator;".to_owned())],
+    ));
+    assert_eq!(contents(&program, &created), [text("made"), DexValue::Null]);
+}

@@ -1,12 +1,14 @@
 use std::rc::Rc;
 
-use crate::dex::{DexFieldId, DexMethodId, DexProto};
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::state::{ParcelData, StrongBinder, EXCEPTION_CODES};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 use super::binder_proxy::{new_proxy, proxy_handle};
+use super::parcel_value::is_null;
 
 const STRICT_MODE_PENALTY_GATHER: i32 = i32::MIN;
 const UNSET_WORK_SOURCE: i32 = -1;
@@ -135,31 +137,145 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         MethodSpec {
             name: "writeByteArray",
             proto: "([B)V",
-            handler: write_byte_array,
+            handler: write_array,
+        },
+        // cite: frameworks-base Parcel.java#readByteArray
+        MethodSpec {
+            name: "readByteArray",
+            proto: "([B)V",
+            handler: read_array,
         },
         // cite: frameworks-base Parcel.java#createByteArray
         MethodSpec {
             name: "createByteArray",
             proto: "()[B",
-            handler: create_byte_array,
+            handler: create_array,
         },
         // cite: frameworks-base Parcel.java#writeIntArray
         MethodSpec {
             name: "writeIntArray",
             proto: "([I)V",
-            handler: write_int_array,
+            handler: write_array,
+        },
+        // cite: frameworks-base Parcel.java#readIntArray
+        MethodSpec {
+            name: "readIntArray",
+            proto: "([I)V",
+            handler: read_array,
         },
         // cite: frameworks-base Parcel.java#createIntArray
         MethodSpec {
             name: "createIntArray",
             proto: "()[I",
-            handler: create_int_array,
+            handler: create_array,
+        },
+        // cite: frameworks-base Parcel.java#writeStringArray
+        MethodSpec {
+            name: "writeStringArray",
+            proto: "([Ljava/lang/String;)V",
+            handler: write_string_array,
+        },
+        // cite: frameworks-base Parcel.java#createStringArray
+        MethodSpec {
+            name: "createStringArray",
+            proto: "()[Ljava/lang/String;",
+            handler: create_string_array,
+        },
+        // cite: frameworks-base Parcel.java#writeStringList
+        MethodSpec {
+            name: "writeStringList",
+            proto: "(Ljava/util/List;)V",
+            handler: write_string_list,
+        },
+        // cite: frameworks-base Parcel.java#createStringArrayList
+        MethodSpec {
+            name: "createStringArrayList",
+            proto: "()Ljava/util/ArrayList;",
+            handler: create_string_array_list,
+        },
+        // cite: frameworks-base Parcel.java#writeTypedArray
+        MethodSpec {
+            name: "writeTypedArray",
+            proto: "([Landroid/os/Parcelable;I)V",
+            handler: write_typed_array,
         },
         // cite: frameworks-base Parcel.java#createTypedArray
         MethodSpec {
             name: "createTypedArray",
             proto: "(Landroid/os/Parcelable$Creator;)[Ljava/lang/Object;",
             handler: create_typed_array,
+        },
+        // cite: frameworks-base Parcel.java#writeTypedList
+        MethodSpec {
+            name: "writeTypedList",
+            proto: "(Ljava/util/List;)V",
+            handler: write_typed_list,
+        },
+        // cite: frameworks-base Parcel.java#createTypedArrayList
+        MethodSpec {
+            name: "createTypedArrayList",
+            proto: "(Landroid/os/Parcelable$Creator;)Ljava/util/ArrayList;",
+            handler: create_typed_array_list,
+        },
+        // cite: frameworks-base Parcel.java#writeValue
+        MethodSpec {
+            name: "writeValue",
+            proto: "(Ljava/lang/Object;)V",
+            handler: write_value,
+        },
+        // cite: frameworks-base Parcel.java#readValue
+        MethodSpec {
+            name: "readValue",
+            proto: "(Ljava/lang/ClassLoader;)Ljava/lang/Object;",
+            handler: read_value,
+        },
+        // cite: frameworks-base Parcel.java#writeList
+        MethodSpec {
+            name: "writeList",
+            proto: "(Ljava/util/List;)V",
+            handler: write_list,
+        },
+        // cite: frameworks-base Parcel.java#readArrayList
+        MethodSpec {
+            name: "readArrayList",
+            proto: "(Ljava/lang/ClassLoader;)Ljava/util/ArrayList;",
+            handler: read_array_list,
+        },
+        // cite: frameworks-base Parcel.java#writeParcelable
+        MethodSpec {
+            name: "writeParcelable",
+            proto: "(Landroid/os/Parcelable;I)V",
+            handler: write_parcelable,
+        },
+        // cite: frameworks-base Parcel.java#readParcelable
+        MethodSpec {
+            name: "readParcelable",
+            proto: "(Ljava/lang/ClassLoader;)Landroid/os/Parcelable;",
+            handler: read_parcelable,
+        },
+        // cite: frameworks-base Parcel.java#writeBundle
+        MethodSpec {
+            name: "writeBundle",
+            proto: "(Landroid/os/Bundle;)V",
+            handler: write_bundle,
+        },
+        // cite: frameworks-base Parcel.java#readBundle
+        MethodSpec {
+            name: "readBundle",
+            proto: "()Landroid/os/Bundle;",
+            handler: read_bundle,
+        },
+        // cite: frameworks-base Parcel.java#marshall
+        MethodSpec {
+            name: "marshall",
+            proto: "()[B",
+            handler: marshall,
+        },
+        // cite: frameworks-base Parcel.java#unmarshall
+        MethodSpec {
+            name: "unmarshall",
+            proto: "([BII)V",
+            handler: unmarshall,
         },
         // cite: frameworks-base Parcel.java#writeStrongBinder
         MethodSpec {
@@ -204,13 +320,11 @@ fn with_parcel<R>(
     call: &FrameworkCall<'_>,
     operation: impl FnOnce(&mut ParcelData) -> R,
 ) -> Option<R> {
-    let receiver = call.arg(0)?;
-    let mut state = call.parcel_mut();
-    Some(operation(state.parcels.get_value_mut(receiver)?))
+    call.vm().with_parcel(call.arg(0)?, operation).ok()
 }
 
-fn is_null(value: &DexValue) -> bool {
-    matches!(value, DexValue::Null | DexValue::Int(0))
+fn value_result(value: DexValue) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(value)))
 }
 
 fn int_result(value: Option<i32>) -> Result<Option<DexExecutionResult>> {
@@ -315,173 +429,298 @@ fn read_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     let Some(text) = with_parcel(call, ParcelData::read_string) else {
         return Ok(None);
     };
-    let value = text.map_or(DexValue::Null, |text| DexValue::String(Rc::from(text)));
-    Ok(Some(DexExecutionResult::Value(value)))
+    value_result(text.map_or(DexValue::Null, |text| DexValue::String(Rc::from(text))))
 }
 
-// cite: frameworks-base Parcel.java#writeByteArray
-fn write_byte_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(array) = call.arg(1).cloned() else {
+// cite: frameworks-base Parcel.java#writeByteArray, writeIntArray
+fn write_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some([parcel, array]), Some(descriptor)) =
+        (call.args(), call.method().proto.parameters.first())
+    else {
         return Ok(None);
     };
-    if is_null(&array) {
-        return void_result(with_parcel(call, |parcel| parcel.write_i32(-1)));
+    call.vm().write_primitive_array(parcel, descriptor, array)?;
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Parcel.java#createByteArray, createIntArray
+fn create_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel]) = call.args() else {
+        return Ok(None);
+    };
+    value_result(
+        call.vm()
+            .read_primitive_array(parcel, &call.method().proto.return_type)?,
+    )
+}
+
+// cite: frameworks-base Parcel.java#readByteArray, readIntArray
+fn read_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some([parcel, target]), Some(descriptor)) =
+        (call.args(), call.method().proto.parameters.first())
+    else {
+        return Ok(None);
+    };
+    let read = call.vm().read_primitive_array(parcel, descriptor)?;
+    let elements = call
+        .vm()
+        .array_to_vec(&read)
+        .filter(|elements| call.vm().array_len(target) == Some(elements.len()));
+    let Some(elements) = elements else {
+        return bad_parcel(call, "bad array lengths");
+    };
+    for (index, element) in elements.into_iter().enumerate() {
+        call.vm().array_set(target, index, element);
     }
-    let Some(values) = call.vm().array_to_vec(&array) else {
-        return Ok(None);
-    };
-    let bytes: Vec<u8> = values
-        .iter()
-        .map(|value| match value {
-            DexValue::Int(byte) => *byte as u8,
-            _ => 0,
-        })
-        .collect();
-    void_result(with_parcel(call, |parcel| parcel.write_bytes(&bytes)))
+    Ok(Some(DexExecutionResult::Void))
 }
 
-fn create_byte_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(bytes) = with_parcel(call, ParcelData::read_bytes) else {
+fn bad_parcel(call: &FrameworkCall<'_>, message: &str) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(export!(call.vm().thrown(
+        "Ljava/lang/RuntimeException;",
+        message.to_owned()
+    ))))
+}
+
+fn write_string_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, array]) = call.args() else {
         return Ok(None);
     };
-    let value = match bytes {
-        Some(bytes) => call.alloc_filled_array(
+    call.vm().write_parcel_strings(parcel, array)?;
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn create_string_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel]) = call.args() else {
+        return Ok(None);
+    };
+    let strings = call.vm().read_parcel_strings(parcel)?;
+    value_result(strings.map_or(DexValue::Null, |strings| {
+        call.alloc_filled_array("[Ljava/lang/String;", strings)
+    }))
+}
+
+fn write_string_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, list]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    for element in export!(vm.write_parcel_list_count(parcel, list, call.depth() + 1)) {
+        let text = vm.string_text(&element);
+        vm.with_parcel(parcel, |data| data.write_string(text.as_deref()))?;
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn create_string_array_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel]) = call.args() else {
+        return Ok(None);
+    };
+    match call.vm().read_parcel_strings(parcel)? {
+        Some(strings) => value_result(call.vm().new_array_list(strings, call.depth() + 1)?),
+        None => value_result(DexValue::Null),
+    }
+}
+
+// cite: frameworks-base Parcel.java#writeTypedArray, writeTypedObject
+fn write_typed_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, array, DexValue::Int(flags)]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    if is_null(array) {
+        vm.with_parcel(parcel, |data| data.write_i32(-1))?;
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    for element in vm.write_parcel_count(parcel, array)? {
+        export!(vm.write_typed_object(parcel, &element, *flags, call.depth() + 1));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Parcel.java#createTypedArray, readTypedObject
+fn create_typed_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, creator]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    let depth = call.depth() + 1;
+    let count = vm.with_parcel(parcel, ParcelData::read_i32)?;
+    if count < 0 {
+        return value_result(DexValue::Null);
+    }
+    let array = export!(vm.try_java_method(
+        creator,
+        "newArray",
+        &["I"],
+        "[Ljava/lang/Object;",
+        &[DexValue::Int(count)],
+        depth
+    ));
+    for index in 0..count as usize {
+        let element = export!(vm.read_typed_object(parcel, creator, depth));
+        vm.array_set(&array, index, element);
+    }
+    value_result(array)
+}
+
+// cite: frameworks-base Parcel.java#writeTypedList, writeTypedObject
+fn write_typed_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, list]) = call.args() else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    for element in export!(call.vm().write_parcel_list_count(parcel, list, depth)) {
+        export!(call.vm().write_typed_object(parcel, &element, 0, depth));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Parcel.java#createTypedArrayList, readTypedObject
+fn create_typed_array_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, creator]) = call.args() else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    let count = call.vm().with_parcel(parcel, ParcelData::read_i32)?;
+    if count < 0 {
+        return value_result(DexValue::Null);
+    }
+    let mut elements = Vec::new();
+    for _ in 0..count {
+        elements.push(export!(call.vm().read_typed_object(parcel, creator, depth)));
+    }
+    value_result(call.vm().new_array_list(elements, depth)?)
+}
+
+fn write_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, value]) = call.args() else {
+        return Ok(None);
+    };
+    export!(call
+        .vm()
+        .write_parcel_value(parcel, value, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn read_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, loader]) = call.args() else {
+        return Ok(None);
+    };
+    value_result(export!(call.vm().read_parcel_value(
+        parcel,
+        loader,
+        call.depth() + 1
+    )))
+}
+
+fn write_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, list]) = call.args() else {
+        return Ok(None);
+    };
+    export!(call.vm().write_parcel_list(parcel, list, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn read_array_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, loader]) = call.args() else {
+        return Ok(None);
+    };
+    value_result(export!(call.vm().read_parcel_list(
+        parcel,
+        loader,
+        call.depth() + 1
+    )))
+}
+
+fn write_parcelable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, value, DexValue::Int(flags)]) = call.args() else {
+        return Ok(None);
+    };
+    export!(call
+        .vm()
+        .write_parcelable(parcel, value, *flags, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn read_parcelable(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, loader]) = call.args() else {
+        return Ok(None);
+    };
+    value_result(export!(call.vm().read_parcelable(
+        parcel,
+        loader,
+        call.depth() + 1
+    )))
+}
+
+fn write_bundle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, bundle]) = call.args() else {
+        return Ok(None);
+    };
+    export!(call.vm().write_bundle(parcel, bundle, call.depth() + 1));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn read_bundle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel]) = call.args() else {
+        return Ok(None);
+    };
+    value_result(export!(call.vm().read_bundle(
+        parcel,
+        &DexValue::Null,
+        call.depth() + 1
+    )))
+}
+
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_marshall
+fn marshall(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(bytes) = with_parcel(call, |parcel| parcel.marshalled()) else {
+        return Ok(None);
+    };
+    let Some(bytes) = bytes else {
+        return bad_parcel(
+            call,
+            "Tried to marshall a Parcel that contains objects (binders or FDs).",
+        );
+    };
+    value_result(
+        call.alloc_filled_array(
             "[B",
             bytes
                 .into_iter()
                 .map(|byte| DexValue::Int(i32::from(byte as i8)))
                 .collect(),
         ),
-        None => DexValue::Null,
-    };
-    Ok(Some(DexExecutionResult::Value(value)))
+    )
 }
 
-// cite: frameworks-base Parcel.java#writeIntArray
-fn write_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(array) = call.arg(1).cloned() else {
+// cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_unmarshall
+fn unmarshall(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([parcel, data, DexValue::Int(offset), DexValue::Int(length)]) = call.args() else {
         return Ok(None);
     };
-    if is_null(&array) {
-        return void_result(with_parcel(call, |parcel| parcel.write_i32(-1)));
-    }
-    let Some(values) = call.vm().array_to_vec(&array) else {
-        return Ok(None);
+    let Ok(length) = usize::try_from(*length) else {
+        return Ok(Some(DexExecutionResult::Void));
     };
-    void_result(with_parcel(call, |parcel| {
-        parcel.write_i32(values.len() as i32);
-        for value in &values {
-            parcel.write_i32(match value {
-                DexValue::Int(int) => *int,
-                _ => 0,
-            });
-        }
-    }))
-}
-
-// cite: frameworks-base Parcel.java#createIntArray
-fn create_int_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(values) = with_parcel(call, |parcel| {
-        let count = parcel.read_i32();
-        if count < 0 || count as usize > parcel.available() >> 2 {
-            return None;
-        }
-        Some((0..count).map(|_| parcel.read_i32()).collect::<Vec<_>>())
-    }) else {
-        return Ok(None);
-    };
-    let value = match values {
-        Some(values) => {
-            call.alloc_filled_array("[I", values.into_iter().map(DexValue::Int).collect())
-        }
-        None => DexValue::Null,
-    };
-    Ok(Some(DexExecutionResult::Value(value)))
-}
-
-// cite: frameworks-base Parcel.java#createTypedArray, readTypedObject
-fn create_typed_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let (Some(parcel), Some(creator)) = (call.arg(0).cloned(), call.arg(1).cloned()) else {
-        return Ok(None);
-    };
-    let Some(count) = with_parcel(call, ParcelData::read_i32) else {
-        return Ok(None);
-    };
-    if count < 0 {
-        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
-    }
-    let Some(creator_class) = call.value_class_descriptor(&creator).map(str::to_owned) else {
-        return Ok(None);
-    };
-    let depth = call.depth() + 1;
-    let Some(array) = call_creator(
-        call,
-        &creator_class,
-        "newArray",
-        "[Ljava/lang/Object;",
-        "I",
-        &[creator.clone(), DexValue::Int(count)],
-        depth,
-    )?
-    else {
-        return Ok(None);
-    };
-    for index in 0..count as usize {
-        let Some(present) = with_parcel(call, ParcelData::read_i32) else {
-            return Ok(None);
-        };
-        if present == 0 {
-            continue;
-        }
-        let Some(element) = call_creator(
-            call,
-            &creator_class,
-            "createFromParcel",
-            "Ljava/lang/Object;",
-            "Landroid/os/Parcel;",
-            &[creator.clone(), parcel.clone()],
-            depth,
-        )?
-        else {
-            return Ok(None);
-        };
-        call.vm().array_set(&array, index, element);
-    }
-    Ok(Some(DexExecutionResult::Value(array)))
-}
-
-fn call_creator(
-    call: &FrameworkCall<'_>,
-    class: &str,
-    name: &str,
-    return_type: &str,
-    parameter: &str,
-    arguments: &[DexValue],
-    depth: usize,
-) -> Result<Option<DexValue>> {
-    let shorty = if parameter == "I" { "LI" } else { "LL" };
-    let method = DexMethodId {
-        class_descriptor: class.to_owned(),
-        name: name.to_owned(),
-        proto: DexProto {
-            shorty: shorty.to_owned(),
-            return_type: return_type.to_owned(),
-            parameters: vec![parameter.to_owned()],
-        },
-    };
-    let Some(resolved) = call
+    let bytes: Option<Vec<u8>> = call
         .vm()
-        .resolve_exact_method_in_class_hierarchy(class, &method)?
-    else {
+        .array_to_vec(data)
+        .into_iter()
+        .flatten()
+        .skip(*offset as usize)
+        .take(length)
+        .map(|byte| match byte {
+            DexValue::Int(byte) => Some(byte as u8),
+            _ => None,
+        })
+        .collect();
+    let Some(bytes) = bytes.filter(|bytes| bytes.len() == length) else {
         return Ok(None);
     };
-    match call
-        .vm()
-        .execute_method(None, &resolved, Some(arguments), depth)?
-    {
-        DexExecutionResult::Value(value) => Ok(Some(value)),
-        _ => Ok(None),
-    }
+    call.vm()
+        .with_parcel(parcel, |parcel| parcel.unmarshall(&bytes))?;
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn is_local_binder(call: &FrameworkCall<'_>, value: &DexValue) -> bool {

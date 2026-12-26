@@ -1,5 +1,8 @@
 use crate::framework::prelude::*;
 
+use super::bundle::bundle_class_loader_field;
+use super::parcel_value::primitive_field;
+
 impl dyn FrameworkVm + '_ {
     pub(crate) fn initialize_bundle(&self, invocation: &DexInvocation) -> Option<()> {
         if invocation.arguments.is_empty() {
@@ -22,26 +25,43 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let bundle_key = map_identity_key(&invocation.arguments[0]);
-        let source = match &invocation.arguments[1] {
+        match &invocation.arguments[1] {
             DexValue::Null | DexValue::Int(0) => {
+                let bundle_key = map_identity_key(&invocation.arguments[0]);
                 self.framework()
                     .collections
                     .borrow_mut()
                     .bundle_entries
                     .retain(|(entry_bundle_key, _), _| entry_bundle_key != &bundle_key);
-                return Some(());
             }
-            DexValue::Object(_) | DexValue::Reference(_) => {
-                map_identity_key(&invocation.arguments[1])
+            source @ (DexValue::Object(_) | DexValue::Reference(_)) => {
+                self.copy_bundle_into(&invocation.arguments[0], source);
             }
             DexValue::Uninitialized
             | DexValue::Int(_)
             | DexValue::Long(_)
             | DexValue::Float(_)
             | DexValue::String(_) => return None,
-        };
+        }
 
+        Some(())
+    }
+
+    // cite: frameworks-base Bundle.java#clone
+    pub(crate) fn copied_bundle(&self, source: &DexValue) -> DexValue {
+        let copy = self.allocate_object("Landroid/os/Bundle;".to_owned());
+        self.copy_bundle_into(&copy, source);
+        copy
+    }
+
+    // cite: frameworks-base BaseBundle.java#BaseBundle, mClassLoader
+    fn copy_bundle_into(&self, bundle: &DexValue, source: &DexValue) {
+        let bundle_key = map_identity_key(bundle);
+        if let Some(loader) = self.read_stored_instance_field(source, &bundle_class_loader_field())
+        {
+            self.write_stored_instance_field(bundle, &bundle_class_loader_field(), loader);
+        }
+        let source = map_identity_key(source);
         let entries: Vec<((String, String), DexValue)> = self
             .framework()
             .collections
@@ -59,8 +79,6 @@ impl dyn FrameworkVm + '_ {
         for (key, value) in entries {
             runtime.bundle_entries.insert(key, value);
         }
-
-        Some(())
     }
 
     pub(crate) fn bundle_contains_key(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -196,7 +214,7 @@ impl dyn FrameworkVm + '_ {
     pub(crate) fn write_bundle_scalar(
         &self,
         invocation: &DexInvocation,
-        box_descriptor: &str,
+        primitive: &str,
     ) -> Option<()> {
         if invocation.arguments.len() != 3 {
             return None;
@@ -206,24 +224,10 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
         // cite: frameworks-base BaseBundle.java#putInt
-        let value = match (box_descriptor, &invocation.arguments[2]) {
-            ("Ljava/lang/Boolean;", DexValue::Int(value)) => DexValue::Reference(
-                std::rc::Rc::from(format!("Ljava/lang/Boolean;:{}", *value != 0)),
-            ),
-            ("Ljava/lang/Integer;", DexValue::Int(value)) => {
-                DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Integer;:{value}")))
-            }
-            ("Ljava/lang/Long;", DexValue::Long(value)) => {
-                DexValue::Reference(std::rc::Rc::from(format!("Ljava/lang/Long;:{value}")))
-            }
-            ("Ljava/lang/Float;", DexValue::Float(value)) => DexValue::Reference(
-                std::rc::Rc::from(format!("Ljava/lang/Float;:{:08x}", value.to_bits())),
-            ),
-            ("Ljava/lang/Double;", DexValue::Long(bits)) => DexValue::Reference(std::rc::Rc::from(
-                format!("Ljava/lang/Double;:{:016x}", *bits as u64),
-            )),
-            _ => return None,
-        };
+        let value = box_reflected_field_value(
+            &primitive_field(primitive),
+            invocation.arguments[2].clone(),
+        )?;
 
         self.framework()
             .collections

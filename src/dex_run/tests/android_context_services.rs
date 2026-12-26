@@ -2710,3 +2710,223 @@ fn aosp_audio_manager_posts_the_current_devices_to_a_new_device_callback_once() 
         [2, 15].map(|kind| Some(DexExecutionResult::Int(kind)))
     );
 }
+
+fn intent_with(program: &DexProgram, setters: &[(&str, &[DexValue])]) -> DexValue {
+    let intent = construct(program, "Landroid/content/Intent;", &[], &[]);
+    for (signature, arguments) in setters {
+        returned(on(program, &intent, signature, arguments));
+    }
+    intent
+}
+
+fn intent_text(program: &DexProgram, intent: &DexValue, signature: &str) -> String {
+    text(program, &returned(on(program, intent, signature, &[])))
+}
+
+const PUT_INTS: &str = "putExtra(Ljava/lang/String;[I)Landroid/content/Intent;";
+const PUT_BUNDLE: &str = "putExtra(Ljava/lang/String;Landroid/os/Bundle;)Landroid/content/Intent;";
+const GET_INTS: &str = "getIntArrayExtra(Ljava/lang/String;)[I";
+const GET_BUNDLE: &str = "getBundleExtra(Ljava/lang/String;)Landroid/os/Bundle;";
+const GET_PARCELABLE: &str = "getParcelableExtra(Ljava/lang/String;)Landroid/os/Parcelable;";
+const GET_EXTRAS: &str = "getExtras()Landroid/os/Bundle;";
+
+// cite: frameworks-base Intent.java#getIntArrayExtra, getBundleExtra, getStringArrayExtra, getParcelableExtra, removeExtra, Intent
+// cite: frameworks-base BaseBundle.java#getIntArray
+#[test]
+fn intent_extras_are_typed_and_a_copy_keeps_its_own() {
+    let program = DexProgram::new(Vec::new());
+    let ints = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(3)]);
+    let bundle = construct(&program, "Landroid/os/Bundle;", &[], &[]);
+    let original = intent_with(
+        &program,
+        &[
+            (PUT_INTS, &[string_value("ints"), ints.clone()]),
+            (PUT_BUNDLE, &[string_value("bundle"), bundle.clone()]),
+        ],
+    );
+    let extra = |intent: &DexValue, signature, name| {
+        returned(on(&program, intent, signature, &[string_value(name)]))
+    };
+    assert_eq!(extra(&original, GET_INTS, "ints"), ints);
+    assert_eq!(extra(&original, GET_BUNDLE, "bundle"), bundle);
+    assert_eq!(extra(&original, GET_PARCELABLE, "bundle"), bundle);
+    assert_eq!(extra(&original, GET_BUNDLE, "ints"), DexValue::Null);
+    assert_eq!(
+        extra(
+            &original,
+            "getStringArrayExtra(Ljava/lang/String;)[Ljava/lang/String;",
+            "ints"
+        ),
+        DexValue::Null
+    );
+
+    let copy = construct(
+        &program,
+        "Landroid/content/Intent;",
+        &["Landroid/content/Intent;"],
+        std::slice::from_ref(&original),
+    );
+    for name in ["ints", "bundle"] {
+        on(
+            &program,
+            &copy,
+            "removeExtra(Ljava/lang/String;)V",
+            &[string_value(name)],
+        );
+    }
+    assert_eq!(
+        returned(on(&program, &copy, GET_EXTRAS, &[])),
+        DexValue::Null
+    );
+    assert_eq!(extra(&original, GET_INTS, "ints"), ints);
+}
+
+// cite: frameworks-base Intent.java#writeToParcel, readFromParcel, CREATOR, setClassName
+// cite: frameworks-base Uri.java#writeToParcel, createFromParcel
+#[test]
+fn intent_goes_through_a_parcel_and_comes_back_through_its_creator() {
+    let program = DexProgram::new(Vec::new());
+    let uri = returned(call_builtin(
+        &program,
+        "Landroid/net/Uri;",
+        "parse(Ljava/lang/String;)Landroid/net/Uri;",
+        vec![string_value("https://example.org/a")],
+    ));
+    let ints = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(3)]);
+    let sent = intent_with(
+        &program,
+        &[
+            (
+                "setAction(Ljava/lang/String;)Landroid/content/Intent;",
+                &[string_value("open")],
+            ),
+            (
+                "setDataAndType(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;",
+                &[uri, string_value("text/html")],
+            ),
+            (
+                "setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+                &[
+                    string_value("org.example"),
+                    string_value("org.example.Main"),
+                ],
+            ),
+            (
+                "setFlags(I)Landroid/content/Intent;",
+                &[DexValue::Int(0x1000_0000)],
+            ),
+            (PUT_INTS, &[string_value("ints"), ints]),
+        ],
+    );
+    let parcel = returned(call_builtin(
+        &program,
+        "Landroid/os/Parcel;",
+        "obtain()Landroid/os/Parcel;",
+        Vec::new(),
+    ));
+    on(
+        &program,
+        &sent,
+        "writeToParcel(Landroid/os/Parcel;I)V",
+        &[parcel.clone(), DexValue::Int(0)],
+    );
+    on(
+        &program,
+        &parcel,
+        "setDataPosition(I)V",
+        &[DexValue::Int(0)],
+    );
+    let creator = program
+        .fw()
+        .java_static_field(
+            "Landroid/content/Intent;",
+            "CREATOR",
+            "Landroid/os/Parcelable$Creator;",
+            0,
+        )
+        .expect("creator");
+    let received = call(
+        &program,
+        &creator,
+        "createFromParcel",
+        &["Landroid/os/Parcel;"],
+        "Ljava/lang/Object;",
+        std::slice::from_ref(&parcel),
+    );
+
+    for (signature, expected) in [
+        ("getAction()Ljava/lang/String;", "open"),
+        ("getData()Landroid/net/Uri;", "https://example.org/a"),
+        ("getType()Ljava/lang/String;", "text/html"),
+    ] {
+        assert_eq!(intent_text(&program, &received, signature), expected);
+    }
+    assert_eq!(
+        on(&program, &received, "getFlags()I", &[]),
+        Some(DexExecutionResult::Int(0x1000_0000))
+    );
+    let component = returned(on(
+        &program,
+        &received,
+        "getComponent()Landroid/content/ComponentName;",
+        &[],
+    ));
+    for (signature, expected) in [
+        ("getPackageName()Ljava/lang/String;", "org.example"),
+        ("getClassName()Ljava/lang/String;", "org.example.Main"),
+    ] {
+        assert_eq!(intent_text(&program, &component, signature), expected);
+    }
+    let ints = returned(on(&program, &received, GET_INTS, &[string_value("ints")]));
+    assert_eq!(
+        program.fw().array_to_vec(&ints),
+        Some(vec![DexValue::Int(3)])
+    );
+    assert_eq!(
+        on(&program, &parcel, "dataAvail()I", &[]),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+// cite: frameworks-base Intent.java#makeMainActivity, makeRestartActivityTask, resolveActivity, FLAG_ACTIVITY_NEW_TASK, FLAG_ACTIVITY_CLEAR_TASK
+#[test]
+fn restart_activity_task_is_the_main_intent_in_a_cleared_new_task() {
+    let program = DexProgram::new(Vec::new());
+    let component = construct(
+        &program,
+        "Landroid/content/ComponentName;",
+        &[STRING, STRING],
+        &[
+            string_value("org.example"),
+            string_value("org.example.Main"),
+        ],
+    );
+    for (name, flags) in [
+        ("makeMainActivity", 0),
+        ("makeRestartActivityTask", 0x1000_8000),
+    ] {
+        let intent = returned(call_builtin(
+            &program,
+            "Landroid/content/Intent;",
+            &format!("{name}(Landroid/content/ComponentName;)Landroid/content/Intent;"),
+            vec![component.clone()],
+        ));
+        assert_eq!(
+            intent_text(&program, &intent, "getAction()Ljava/lang/String;"),
+            "android.intent.action.MAIN"
+        );
+        assert_eq!(
+            on(&program, &intent, "getFlags()I", &[]),
+            Some(DexExecutionResult::Int(flags))
+        );
+        assert_eq!(
+            returned(on(
+                &program,
+                &intent,
+                "resolveActivity(Landroid/content/pm/PackageManager;)Landroid/content/ComponentName;",
+                &[DexValue::Null],
+            )),
+            component
+        );
+    }
+}

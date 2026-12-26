@@ -43,7 +43,9 @@ Coding rules
   layer, like Wine is for exe, but against the Android spec.
 - Do not expand sideways into every Android API just because it exists.
     - No new framework API unless a benchmark app reaches it in a real
-      run/profile/trace.
+      run/profile/trace, or at least three of the test apps refer to it and its
+      AOSP source is in the reference checkout. An API added by reference comes
+      with a contract test from that source.
     - Architecture/runtime semantics work (interpreter correctness, dispatch,
       resource parsing, scheduling, rendering core) is always fair game.
 - Do not optimize before measuring (see "Performance and measurement").

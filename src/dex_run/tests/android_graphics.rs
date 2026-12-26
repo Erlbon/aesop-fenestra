@@ -770,16 +770,9 @@ fn builtin_canvas_draw_bitmap_at_records_full_bitmap_destination() {
         panic!("drawBitmap(Bitmap, float, float, Paint) should record a bitmap op");
     };
     assert_eq!(recorded_bitmap, &bitmap);
-    assert_eq!(source, &DexValue::Null);
+    assert_eq!(source, &None);
     assert_eq!(paint, &DexValue::Null);
-    assert_eq!(
-        program.read_stored_instance_field(destination, &rectf_float_field("left")),
-        Some(DexValue::Float(12.0))
-    );
-    assert_eq!(
-        program.read_stored_instance_field(destination, &rectf_float_field("bottom")),
-        Some(DexValue::Float(36.0))
-    );
+    assert_eq!(destination, &[12.0, 16.0, 52.0, 36.0]);
 }
 
 #[test]
@@ -1385,8 +1378,13 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
             CanvasDrawOp::Save,
             CanvasDrawOp::Save,
             CanvasDrawOp::Restore,
-            CanvasDrawOp::Save,
-            CanvasDrawOp::ConcatMatrix { matrix },
+            CanvasDrawOp::SaveLayer {
+                bounds: Some([0.0, 1.0, 20.0, 30.0]),
+                paint: paint.clone(),
+            },
+            CanvasDrawOp::ConcatMatrix {
+                values: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            },
             CanvasDrawOp::ClipRect {
                 left: 0.0,
                 top: 1.0,
@@ -1435,8 +1433,8 @@ fn builtin_canvas_no_arg_constructor_is_noop() {
             },
             CanvasDrawOp::Bitmap {
                 bitmap,
-                source: source_rect,
-                destination: destination_rect,
+                source: Some([0.0; 4]),
+                destination: [0.0; 4],
                 paint,
             },
             CanvasDrawOp::RenderNode { render_node },
@@ -1459,10 +1457,6 @@ fn view_snapshot_replays_bitmap_backing_canvas_ops() {
         id: 302,
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Bitmap;"),
     });
-    let destination = DexValue::Object(DexObjectRef {
-        id: 303,
-        class_descriptor: std::rc::Rc::from("Landroid/graphics/Rect;"),
-    });
     let paint = DexValue::Object(DexObjectRef {
         id: 304,
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Paint;"),
@@ -1474,7 +1468,6 @@ fn view_snapshot_replays_bitmap_backing_canvas_ops() {
             (300, "Landroid/graphics/Canvas;"),
             (301, "Landroid/graphics/Canvas;"),
             (302, "Landroid/graphics/Bitmap;"),
-            (303, "Landroid/graphics/Rect;"),
             (304, "Landroid/graphics/Paint;"),
         ] {
             runtime.instance_fields.register_object_id(id, descriptor);
@@ -1499,26 +1492,6 @@ fn view_snapshot_replays_bitmap_backing_canvas_ops() {
         ]))
         .is_some());
     assert!(program.write_stored_instance_field(
-        &destination,
-        &rect_int_field("left"),
-        DexValue::Int(10),
-    ));
-    assert!(program.write_stored_instance_field(
-        &destination,
-        &rect_int_field("top"),
-        DexValue::Int(12),
-    ));
-    assert!(program.write_stored_instance_field(
-        &destination,
-        &rect_int_field("right"),
-        DexValue::Int(90),
-    ));
-    assert!(program.write_stored_instance_field(
-        &destination,
-        &rect_int_field("bottom"),
-        DexValue::Int(52),
-    ));
-    assert!(program.write_stored_instance_field(
         &paint,
         &paint_color_field(),
         DexValue::Int(0xff11_2233u32 as i32),
@@ -1540,8 +1513,8 @@ fn view_snapshot_replays_bitmap_backing_canvas_ops() {
             map_identity_key(&root_canvas),
             vec![CanvasDrawOp::Bitmap {
                 bitmap: bitmap.clone(),
-                source: DexValue::Null,
-                destination,
+                source: None,
+                destination: [10.0, 12.0, 90.0, 52.0],
                 paint,
             }],
         );
@@ -1581,9 +1554,7 @@ fn view_snapshot_replays_bitmap_backing_canvas_ops() {
                 top: 0.0,
                 right: 40.0,
                 bottom: 20.0,
-                color: 0xff11_2233,
-                blend_mode: DexRuntimeCanvasBlendMode::SrcOver,
-                paint_style: DexRuntimeCanvasPaintStyle::Fill,
+                paint: DexRuntimeCanvasPaint::fill(0xff11_2233),
             }],
         }]
     );
@@ -1599,10 +1570,6 @@ fn view_snapshot_bitmap_op_carries_blend_mode_color_filter_and_alpha_mask() {
     let bitmap = DexValue::Object(DexObjectRef {
         id: 311,
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Bitmap;"),
-    });
-    let destination = DexValue::Object(DexObjectRef {
-        id: 312,
-        class_descriptor: std::rc::Rc::from("Landroid/graphics/Rect;"),
     });
     let paint = DexValue::Object(DexObjectRef {
         id: 313,
@@ -1631,13 +1598,6 @@ fn view_snapshot_bitmap_op_carries_blend_mode_color_filter_and_alpha_mask() {
             "Landroid/graphics/Bitmap$Config;.ALPHA_8"
         )),
     ));
-    for (name, value) in [("left", 0), ("top", 0), ("right", 48), ("bottom", 48)] {
-        assert!(program.write_stored_instance_field(
-            &destination,
-            &rect_int_field(name),
-            DexValue::Int(value),
-        ));
-    }
     // cite: frameworks-base BlendModeColorFilter.java#BlendModeColorFilter
     assert!(program.write_stored_instance_field(
         &color_filter,
@@ -1662,8 +1622,8 @@ fn view_snapshot_bitmap_op_carries_blend_mode_color_filter_and_alpha_mask() {
             map_identity_key(&root_canvas),
             vec![CanvasDrawOp::Bitmap {
                 bitmap,
-                source: DexValue::Null,
-                destination,
+                source: None,
+                destination: [0.0, 0.0, 48.0, 48.0],
                 paint,
             }],
         );
@@ -1716,10 +1676,6 @@ fn view_snapshot_bitmap_op_null_paint_uses_draw_bitmap_defaults() {
         id: 321,
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Bitmap;"),
     });
-    let destination = DexValue::Object(DexObjectRef {
-        id: 322,
-        class_descriptor: std::rc::Rc::from("Landroid/graphics/Rect;"),
-    });
 
     assert!(program.write_stored_instance_field(
         &bitmap,
@@ -1731,13 +1687,6 @@ fn view_snapshot_bitmap_op_null_paint_uses_draw_bitmap_defaults() {
         &bitmap_int_field("height"),
         DexValue::Int(8),
     ));
-    for (name, value) in [("left", 0), ("top", 0), ("right", 8), ("bottom", 8)] {
-        assert!(program.write_stored_instance_field(
-            &destination,
-            &rect_int_field(name),
-            DexValue::Int(value),
-        ));
-    }
 
     {
         let mut runtime = program.runtime.framework.graphics.borrow_mut();
@@ -1745,8 +1694,8 @@ fn view_snapshot_bitmap_op_null_paint_uses_draw_bitmap_defaults() {
             map_identity_key(&root_canvas),
             vec![CanvasDrawOp::Bitmap {
                 bitmap,
-                source: DexValue::Null,
-                destination,
+                source: None,
+                destination: [0.0, 0.0, 8.0, 8.0],
                 paint: DexValue::Null,
             }],
         );
@@ -1797,10 +1746,6 @@ fn view_snapshot_bitmap_op_carries_bitmapfactory_decoded_resource_bytes() {
         id: 324,
         class_descriptor: std::rc::Rc::from("Landroid/graphics/Bitmap;"),
     });
-    let destination = DexValue::Object(DexObjectRef {
-        id: 325,
-        class_descriptor: std::rc::Rc::from("Landroid/graphics/Rect;"),
-    });
     let encoded = vec![0x89, b'P', b'N', b'G'];
 
     assert!(program.write_stored_instance_field(
@@ -1813,13 +1758,6 @@ fn view_snapshot_bitmap_op_carries_bitmapfactory_decoded_resource_bytes() {
         &bitmap_int_field("height"),
         DexValue::Int(1),
     ));
-    for (name, value) in [("left", 4), ("top", 6), ("right", 12), ("bottom", 14)] {
-        assert!(program.write_stored_instance_field(
-            &destination,
-            &rect_int_field(name),
-            DexValue::Int(value),
-        ));
-    }
 
     {
         let mut runtime = program.runtime.framework.graphics.borrow_mut();
@@ -1830,8 +1768,8 @@ fn view_snapshot_bitmap_op_carries_bitmapfactory_decoded_resource_bytes() {
             map_identity_key(&root_canvas),
             vec![CanvasDrawOp::Bitmap {
                 bitmap,
-                source: DexValue::Null,
-                destination,
+                source: None,
+                destination: [4.0, 6.0, 12.0, 14.0],
                 paint: DexValue::Null,
             }],
         );
@@ -1930,10 +1868,11 @@ fn view_snapshot_replays_line_with_paint_stroke_state() {
             y1: 2.0,
             x2: 30.0,
             y2: 40.0,
-            color: 0xff44_5566,
-            blend_mode: DexRuntimeCanvasBlendMode::SrcOver,
-            stroke_width: 3.5,
-            stroke_cap: DexRuntimeCanvasStrokeCap::Round,
+            paint: DexRuntimeCanvasPaint {
+                stroke_width: 3.5,
+                stroke_cap: DexRuntimeCanvasStrokeCap::Round,
+                ..DexRuntimeCanvasPaint::fill(0xff44_5566)
+            },
         }]
     );
 }
@@ -2038,9 +1977,7 @@ fn aosp_render_node_snapshot_carries_position_alpha_scale_and_clip_properties() 
                 top: 2.0,
                 right: 10.0,
                 bottom: 12.0,
-                color: 0xff44_5566,
-                blend_mode: DexRuntimeCanvasBlendMode::SrcOver,
-                paint_style: DexRuntimeCanvasPaintStyle::Fill,
+                paint: DexRuntimeCanvasPaint::fill(0xff44_5566),
             }],
         }]
     );
@@ -2121,9 +2058,10 @@ fn view_snapshot_freezes_mutable_paint_at_draw_time() {
             top: 0.0,
             right: 24.0,
             bottom: 24.0,
-            color: 0xff00_0000,
-            blend_mode: DexRuntimeCanvasBlendMode::Clear,
-            paint_style: DexRuntimeCanvasPaintStyle::Fill,
+            paint: DexRuntimeCanvasPaint {
+                blend_mode: DexRuntimeCanvasBlendMode::Clear,
+                ..DexRuntimeCanvasPaint::fill(0xff00_0000)
+            },
         }]
     );
 }
@@ -2235,9 +2173,7 @@ fn view_snapshot_replays_path_ops() {
                 op: DexRuntimeCanvasClipOp::Intersect,
             },
             DexRuntimeCanvasOp::Path {
-                color: 0xff44_5566,
-                blend_mode: DexRuntimeCanvasBlendMode::SrcOver,
-                paint_style: DexRuntimeCanvasPaintStyle::Fill,
+                paint: DexRuntimeCanvasPaint::fill(0xff44_5566),
                 ops: expected_runtime_canvas_path_ops(),
             },
         ]
@@ -5232,28 +5168,14 @@ fn aosp_porter_duff_multiply_and_color_state_list_default_color_and_inset_drawab
     let bitmap = program.allocate_object("Landroid/graphics/Bitmap;".to_owned());
     program.write_stored_instance_field(&bitmap, &bitmap_int_field("width"), DexValue::Int(10));
     program.write_stored_instance_field(&bitmap, &bitmap_int_field("height"), DexValue::Int(10));
-    let dest = program.allocate_object("Landroid/graphics/Rect;".to_owned());
-    let _ = invoke(
-        "Landroid/graphics/Rect;",
-        "<init>",
-        "V",
-        vec!["I", "I", "I", "I"],
-        vec![
-            dest.clone(),
-            DexValue::Int(0),
-            DexValue::Int(0),
-            DexValue::Int(10),
-            DexValue::Int(10),
-        ],
-    );
     {
         let mut graphics = program.runtime.framework.graphics.borrow_mut();
         graphics.canvas_draw_ops.insert(
             map_identity_key(&canvas),
             vec![CanvasDrawOp::Bitmap {
                 bitmap,
-                source: DexValue::Null,
-                destination: dest,
+                source: None,
+                destination: [0.0, 0.0, 10.0, 10.0],
                 paint,
             }],
         );
@@ -5851,5 +5773,674 @@ fn path_transform_turns_an_added_rect_into_transformed_lines() {
             PathOp::LineTo { x: 1.0, y: 4.0 },
             PathOp::Close,
         ]
+    );
+}
+
+const MATRIX: &str = "Landroid/graphics/Matrix;";
+const CANVAS: &str = "Landroid/graphics/Canvas;";
+const PAINT: &str = "Landroid/graphics/Paint;";
+const RECTF: &str = "Landroid/graphics/RectF;";
+
+fn floats(values: &[f32]) -> Vec<DexValue> {
+    values.iter().copied().map(DexValue::Float).collect()
+}
+
+fn float_array(program: &DexProgram, values: &[f32]) -> DexValue {
+    program
+        .fw()
+        .allocate_filled_array("[F".to_owned(), floats(values))
+}
+
+fn rectf(program: &DexProgram, edges: [f32; 4]) -> DexValue {
+    construct(program, RECTF, &["F"; 4], &floats(&edges))
+}
+
+fn canvas_on_bitmap(program: &DexProgram, width: i32, height: i32) -> DexValue {
+    let bitmap = program.allocate_object("Landroid/graphics/Bitmap;".to_owned());
+    for (name, value) in [("width", width), ("height", height)] {
+        program.write_stored_instance_field(&bitmap, &bitmap_int_field(name), DexValue::Int(value));
+    }
+    construct(program, CANVAS, &["Landroid/graphics/Bitmap;"], &[bitmap])
+}
+
+fn projected_ops(program: &DexProgram, canvas: &DexValue) -> Vec<DexRuntimeCanvasOp> {
+    let mut graphics = program.runtime.framework.graphics.borrow_mut();
+    graphics.runtime_canvas_frames = vec![RuntimeCanvasFrame {
+        x: 0,
+        y: 0,
+        root_view_key: "object:root".to_owned(),
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        width: 100,
+        height: 100,
+        canvas_key: map_identity_key(canvas),
+    }];
+    drop(graphics);
+    program.fw().view_snapshot().runtime_canvas_frames[0]
+        .ops
+        .clone()
+}
+
+fn assert_close(actual: &[f32], expected: &[f32]) {
+    assert_eq!(actual.len(), expected.len());
+    for (actual_value, expected_value) in actual.iter().zip(expected) {
+        assert!(
+            (actual_value - expected_value).abs() < 0.001,
+            "{actual:?} is not {expected:?}"
+        );
+    }
+}
+
+// cite: frameworks-base Matrix.java#preTranslate, postTranslate, postScale, setScale, setRotate, preConcat, invert
+#[test]
+fn matrix_operations_multiply_in_the_documented_order() {
+    let program = DexProgram::new(Vec::new());
+    let matrix = construct(&program, MATRIX, &[], &[]);
+    let values = |matrix: &DexValue| program.fw().matrix_values(matrix);
+    let truth = Some(DexExecutionResult::Int(1));
+
+    on(&program, &matrix, "setScale(FF)V", &floats(&[2.0, 3.0]));
+    assert_eq!(
+        on(&program, &matrix, "preTranslate(FF)Z", &floats(&[5.0, 7.0])),
+        truth
+    );
+    assert_close(
+        &values(&matrix),
+        &[2.0, 0.0, 10.0, 0.0, 3.0, 21.0, 0.0, 0.0, 1.0],
+    );
+    on(
+        &program,
+        &matrix,
+        "postTranslate(FF)Z",
+        &floats(&[1.0, 1.0]),
+    );
+    on(&program, &matrix, "postScale(FF)Z", &floats(&[2.0, 2.0]));
+    assert_close(
+        &values(&matrix),
+        &[4.0, 0.0, 22.0, 0.0, 6.0, 44.0, 0.0, 0.0, 1.0],
+    );
+
+    let copy = construct(&program, MATRIX, &[MATRIX], &[matrix.clone()]);
+    let inverse = construct(&program, MATRIX, &[], &[]);
+    let invert = "invert(Landroid/graphics/Matrix;)Z";
+    assert_eq!(on(&program, &matrix, invert, &[inverse.clone()]), truth);
+    on(
+        &program,
+        &copy,
+        "preConcat(Landroid/graphics/Matrix;)Z",
+        &[inverse.clone()],
+    );
+    assert_eq!(on(&program, &copy, "isIdentity()Z", &[]), truth);
+
+    let kept = values(&inverse);
+    on(&program, &matrix, "setScale(FF)V", &floats(&[0.0, 0.0]));
+    assert_eq!(
+        on(&program, &matrix, invert, &[inverse.clone()]),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(values(&inverse), kept);
+
+    let around = floats(&[2.0, 2.0, 10.0, 20.0]);
+    on(&program, &matrix, "setScale(FFFF)V", &around);
+    let points = float_array(&program, &[10.0, 20.0, 11.0, 21.0]);
+    on(&program, &matrix, "mapPoints([F)V", &[points.clone()]);
+    assert_eq!(
+        program.fw().array_to_vec(&points),
+        Some(floats(&[10.0, 20.0, 12.0, 22.0]))
+    );
+    let vector = float_array(&program, &[1.0, 1.0]);
+    on(&program, &matrix, "mapVectors([F)V", &[vector.clone()]);
+    assert_eq!(
+        program.fw().array_to_vec(&vector),
+        Some(floats(&[2.0, 2.0]))
+    );
+}
+
+// cite: frameworks-base Matrix.java#mapRect
+#[test]
+fn matrix_map_rect_reports_whether_the_result_is_still_a_rect() {
+    let program = DexProgram::new(Vec::new());
+    let matrix = construct(&program, MATRIX, &[], &[]);
+    let rect = rectf(&program, [0.0, 0.0, 10.0, 20.0]);
+    let map_rect = "mapRect(Landroid/graphics/RectF;)Z";
+
+    on(&program, &matrix, "setRotate(F)V", &floats(&[90.0]));
+    assert_eq!(
+        on(&program, &matrix, map_rect, &[rect.clone()]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_close(
+        &program.fw().rect_edges(&rect).unwrap(),
+        &[-20.0, 0.0, 0.0, 10.0],
+    );
+    on(&program, &matrix, "postRotate(F)Z", &floats(&[45.0]));
+    assert_eq!(
+        on(&program, &matrix, map_rect, &[rect]),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+// cite: frameworks-base Canvas.java#getMatrix, setMatrix, scale, skew, save, restore
+#[test]
+fn canvas_matrix_follows_the_recorded_transforms_and_can_be_replaced() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 50);
+    let current = || {
+        let matrix = construct(&program, MATRIX, &[], &[]);
+        on(
+            &program,
+            &canvas,
+            "getMatrix(Landroid/graphics/Matrix;)V",
+            &[matrix.clone()],
+        );
+        program.fw().matrix_values(&matrix)
+    };
+
+    on(&program, &canvas, "translate(FF)V", &floats(&[10.0, 20.0]));
+    on(&program, &canvas, "save()I", &[]);
+    let around = floats(&[2.0, 2.0, 5.0, 5.0]);
+    on(&program, &canvas, "scale(FFFF)V", &around);
+    assert_close(&current(), &[2.0, 0.0, 5.0, 0.0, 2.0, 15.0, 0.0, 0.0, 1.0]);
+    let replacement = construct(&program, MATRIX, &[], &[]);
+    on(
+        &program,
+        &replacement,
+        "setTranslate(FF)V",
+        &floats(&[3.0, 4.0]),
+    );
+    let set_matrix = "setMatrix(Landroid/graphics/Matrix;)V";
+    on(&program, &canvas, set_matrix, &[replacement]);
+    assert_close(&current(), &[1.0, 0.0, 3.0, 0.0, 1.0, 4.0, 0.0, 0.0, 1.0]);
+    on(&program, &canvas, "skew(FF)V", &floats(&[0.5, 0.0]));
+    assert_close(&current(), &[1.0, 0.5, 3.0, 0.0, 1.0, 4.0, 0.0, 0.0, 1.0]);
+    on(&program, &canvas, "restore()V", &[]);
+    on(&program, &canvas, set_matrix, &[DexValue::Null]);
+    assert_close(&current(), &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+}
+
+// cite: frameworks-base Canvas.java#clipRect, clipOutRect, quickReject
+#[test]
+fn canvas_quick_reject_and_clip_out_use_the_current_clip_and_matrix() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 50);
+    let quick_reject =
+        |edges: [f32; 4]| on(&program, &canvas, "quickReject(FFFF)Z", &floats(&edges));
+    let (yes, no) = (
+        Some(DexExecutionResult::Int(1)),
+        Some(DexExecutionResult::Int(0)),
+    );
+
+    assert_eq!(quick_reject([90.0, 0.0, 120.0, 10.0]), no);
+    assert_eq!(quick_reject([110.0, 0.0, 120.0, 10.0]), yes);
+    let half = [0, 0, 50, 50].map(DexValue::Int);
+    assert_eq!(on(&program, &canvas, "clipRect(IIII)Z", &half), yes);
+    assert_eq!(quick_reject([90.0, 0.0, 120.0, 10.0]), yes);
+    on(&program, &canvas, "translate(FF)V", &floats(&[-80.0, 0.0]));
+    assert_eq!(quick_reject([90.0, 0.0, 120.0, 10.0]), no);
+
+    let clip_out = "clipOutRect(Landroid/graphics/RectF;)Z";
+    let part = rectf(&program, [80.0, 0.0, 100.0, 50.0]);
+    assert_eq!(on(&program, &canvas, clip_out, &[part]), yes);
+    let everything = rectf(&program, [0.0, -10.0, 200.0, 200.0]);
+    assert_eq!(on(&program, &canvas, clip_out, &[everything]), no);
+}
+
+// cite: frameworks-base BaseCanvas.java#drawArc, drawOval, drawLines, drawPoint, drawRect, drawColor, drawDoubleRoundRect
+// cite: frameworks-base Paint.java#setShadowLayer, setStrokeWidth
+#[test]
+fn canvas_shapes_reach_the_surface_with_the_outline_and_shadow_of_their_paint() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 100);
+    let paint = construct(&program, PAINT, &[], &[]);
+    let stroke = DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Paint$Style;.STROKE"));
+    on(
+        &program,
+        &paint,
+        "setStyle(Landroid/graphics/Paint$Style;)V",
+        &[stroke],
+    );
+    on(&program, &paint, "setStrokeWidth(F)V", &floats(&[4.0]));
+    let mut shadow = floats(&[2.0, 1.0, 3.0]);
+    shadow.push(DexValue::Int(0x8000_00ffu32 as i32));
+    on(&program, &paint, "setShadowLayer(FFFI)V", &shadow);
+
+    let oval = rectf(&program, [10.0, 20.0, 30.0, 40.0]);
+    let draw = |signature: &str, arguments: Vec<DexValue>| {
+        assert_eq!(
+            on(&program, &canvas, signature, &arguments),
+            Some(DexExecutionResult::Void),
+            "{signature}"
+        );
+    };
+    draw(
+        "drawArc(Landroid/graphics/RectF;FFZLandroid/graphics/Paint;)V",
+        vec![
+            oval.clone(),
+            DexValue::Float(90.0),
+            DexValue::Float(180.0),
+            DexValue::Int(1),
+            paint.clone(),
+        ],
+    );
+    draw(
+        "drawOval(Landroid/graphics/RectF;Landroid/graphics/Paint;)V",
+        vec![oval.clone(), paint.clone()],
+    );
+    draw(
+        "drawRect(Landroid/graphics/RectF;Landroid/graphics/Paint;)V",
+        vec![oval.clone(), paint.clone()],
+    );
+    draw(
+        "drawLines([FIILandroid/graphics/Paint;)V",
+        vec![
+            float_array(&program, &[9.0, 9.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            DexValue::Int(2),
+            DexValue::Int(6),
+            paint.clone(),
+        ],
+    );
+    draw(
+        "drawPoint(FFLandroid/graphics/Paint;)V",
+        vec![DexValue::Float(1.0), DexValue::Float(2.0), paint.clone()],
+    );
+
+    let expected_paint = DexRuntimeCanvasPaint {
+        style: DexRuntimeCanvasPaintStyle::Stroke,
+        stroke_width: 4.0,
+        shadow: Some(DexRuntimeCanvasShadow {
+            radius: 2.0,
+            dx: 1.0,
+            dy: 3.0,
+            color: 0x8000_00ff,
+        }),
+        ..DexRuntimeCanvasPaint::fill(0xff00_0000)
+    };
+    let arc = |start_angle, sweep_angle, use_center| DexRuntimeCanvasOp::Arc {
+        left: 10.0,
+        top: 20.0,
+        right: 30.0,
+        bottom: 40.0,
+        start_angle,
+        sweep_angle,
+        use_center,
+        paint: expected_paint,
+    };
+    assert_eq!(
+        projected_ops(&program, &canvas),
+        vec![
+            arc(90.0, 180.0, true),
+            arc(0.0, 360.0, false),
+            DexRuntimeCanvasOp::Rect {
+                left: 10.0,
+                top: 20.0,
+                right: 30.0,
+                bottom: 40.0,
+                paint: expected_paint,
+            },
+            DexRuntimeCanvasOp::Line {
+                x1: 1.0,
+                y1: 2.0,
+                x2: 3.0,
+                y2: 4.0,
+                paint: expected_paint,
+            },
+            DexRuntimeCanvasOp::Points {
+                points: vec![(1.0, 2.0)],
+                paint: expected_paint,
+            },
+        ]
+    );
+}
+
+// cite: frameworks-base BaseCanvas.java#drawColor, drawRGB, drawDoubleRoundRect
+// cite: frameworks-base Canvas.java#saveLayerAlpha, checkValidSaveFlags
+// cite: frameworks-base BlendMode.java#fromValue
+#[test]
+fn canvas_fills_layers_and_rings_reach_the_surface() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 100);
+    let paint = construct(&program, PAINT, &[], &[]);
+    let multiply = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/graphics/PorterDuff$Mode;.MULTIPLY",
+    ));
+
+    on(
+        &program,
+        &canvas,
+        "drawColor(ILandroid/graphics/PorterDuff$Mode;)V",
+        &[DexValue::Int(0x1122_3344), multiply],
+    );
+    on(
+        &program,
+        &canvas,
+        "drawRGB(III)V",
+        &[1, 2, 3].map(DexValue::Int),
+    );
+    assert_eq!(
+        on(
+            &program,
+            &canvas,
+            "saveLayerAlpha(Landroid/graphics/RectF;I)I",
+            &[DexValue::Null, DexValue::Int(400)],
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    let ring = [
+        rectf(&program, [0.0, 0.0, 50.0, 50.0]),
+        DexValue::Float(8.0),
+        DexValue::Float(8.0),
+        rectf(&program, [10.0, 10.0, 40.0, 40.0]),
+        DexValue::Float(2.0),
+        DexValue::Float(2.0),
+        paint,
+    ];
+    on(
+        &program,
+        &canvas,
+        "drawDoubleRoundRect(Landroid/graphics/RectF;FFLandroid/graphics/RectF;FFLandroid/graphics/Paint;)V",
+        &ring,
+    );
+
+    let ops = projected_ops(&program, &canvas);
+    assert_eq!(
+        ops[..3],
+        [
+            DexRuntimeCanvasOp::FillClip {
+                paint: DexRuntimeCanvasPaint {
+                    blend_mode: DexRuntimeCanvasBlendMode::Modulate,
+                    ..DexRuntimeCanvasPaint::fill(0x1122_3344)
+                },
+            },
+            DexRuntimeCanvasOp::FillClip {
+                paint: DexRuntimeCanvasPaint::fill(0xff01_0203),
+            },
+            DexRuntimeCanvasOp::SaveLayer {
+                bounds: None,
+                paint: DexRuntimeCanvasPaint::fill(0xff00_0000),
+            },
+        ]
+    );
+    let DexRuntimeCanvasOp::Path { ops: ring, .. } = &ops[3] else {
+        panic!("the double round rect should be a path");
+    };
+    let turns = ring
+        .iter()
+        .map(|op| match op {
+            DexRuntimeCanvasPathOp::RoundRect {
+                left, clockwise, ..
+            } => (*left, *clockwise),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(turns, [(0.0, true), (10.0, false)]);
+}
+
+// cite: frameworks-base BaseCanvas.java#drawBitmap
+#[test]
+fn canvas_keeps_the_rect_and_matrix_of_a_bitmap_as_they_were_when_it_was_drawn() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 100);
+    let bitmap = program.allocate_object("Landroid/graphics/Bitmap;".to_owned());
+    for name in ["width", "height"] {
+        program.write_stored_instance_field(&bitmap, &bitmap_int_field(name), DexValue::Int(8));
+    }
+    let destination = rectf(&program, [1.0, 2.0, 3.0, 4.0]);
+    let matrix = construct(&program, MATRIX, &[], &[]);
+    on(&program, &matrix, "setTranslate(FF)V", &floats(&[6.0, 7.0]));
+
+    on(
+        &program,
+        &canvas,
+        "drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/RectF;Landroid/graphics/Paint;)V",
+        &[bitmap.clone(), DexValue::Null, destination.clone(), DexValue::Null],
+    );
+    on(
+        &program,
+        &canvas,
+        "drawBitmap(Landroid/graphics/Bitmap;Landroid/graphics/Matrix;Landroid/graphics/Paint;)V",
+        &[bitmap.clone(), matrix.clone(), DexValue::Null],
+    );
+    on(&program, &destination, "set(FFFF)V", &floats(&[9.0; 4]));
+    on(&program, &matrix, "reset()V", &[]);
+
+    let drawn_at = |destination| CanvasDrawOp::Bitmap {
+        bitmap: bitmap.clone(),
+        source: None,
+        destination,
+        paint: DexValue::Null,
+    };
+    assert_eq!(
+        program.runtime.framework.graphics.borrow().canvas_draw_ops[&map_identity_key(&canvas)],
+        vec![
+            drawn_at([1.0, 2.0, 3.0, 4.0]),
+            CanvasDrawOp::Save,
+            CanvasDrawOp::ConcatMatrix {
+                values: [1.0, 0.0, 6.0, 0.0, 1.0, 7.0, 0.0, 0.0, 1.0],
+            },
+            drawn_at([0.0, 0.0, 8.0, 8.0]),
+            CanvasDrawOp::Restore,
+        ]
+    );
+}
+
+// cite: frameworks-base BaseCanvas.java#drawText, drawTextRun, drawPosText
+#[test]
+fn canvas_text_ranges_draw_the_named_characters_and_reject_ranges_outside_the_text() {
+    let program = DexProgram::new(Vec::new());
+    let canvas = canvas_on_bitmap(&program, 100, 100);
+    let paint = construct(&program, PAINT, &[], &[]);
+    on(
+        &program,
+        &paint,
+        "setUnderlineText(Z)V",
+        &[DexValue::Int(1)],
+    );
+    let chars = program.fw().allocate_filled_array(
+        "[C".to_owned(),
+        "abcdef".chars().map(|c| DexValue::Int(c as i32)).collect(),
+    );
+    let of_chars = |start: i32, count: i32| {
+        let mut arguments = vec![chars.clone(), DexValue::Int(start), DexValue::Int(count)];
+        arguments.extend(floats(&[5.0, 6.0]));
+        arguments.push(paint.clone());
+        let signature = "drawText([CIIFFLandroid/graphics/Paint;)V";
+        on(&program, &canvas, signature, &arguments)
+    };
+    assert_eq!(of_chars(1, 3), Some(DexExecutionResult::Void));
+    assert_eq!(
+        thrown_class(of_chars(4, 3)),
+        "Ljava/lang/IndexOutOfBoundsException;"
+    );
+    let run = |is_rtl: i32| {
+        let mut arguments = vec![string_value("abcdef")];
+        arguments.extend([2, 4, 0, 6].map(DexValue::Int));
+        arguments.extend(floats(&[7.0, 8.0]));
+        arguments.extend([DexValue::Int(is_rtl), paint.clone()]);
+        let signature = "drawTextRun(Ljava/lang/CharSequence;IIIIFFZLandroid/graphics/Paint;)V";
+        on(&program, &canvas, signature, &arguments)
+    };
+    assert_eq!(run(0), Some(DexExecutionResult::Void));
+    assert_eq!(run(1), None);
+    on(
+        &program,
+        &canvas,
+        "drawPosText(Ljava/lang/String;[FLandroid/graphics/Paint;)V",
+        &[
+            string_value("hi"),
+            float_array(&program, &[1.0, 2.0, 3.0, 4.0]),
+            paint.clone(),
+        ],
+    );
+
+    let drawn = projected_ops(&program, &canvas)
+        .into_iter()
+        .map(|op| match op {
+            DexRuntimeCanvasOp::Text {
+                text,
+                x,
+                y,
+                underline,
+                ..
+            } => (text, x, y, underline),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    let expected = [
+        ("bcd", 5.0, 6.0),
+        ("cd", 7.0, 8.0),
+        ("h", 1.0, 2.0),
+        ("i", 3.0, 4.0),
+    ]
+    .map(|(text, x, y)| (text.to_owned(), x, y, true));
+    assert_eq!(drawn, expected);
+}
+
+// cite: frameworks-base Paint.java#set, reset, setUnderlineText, setFontFeatureSettings, setTextLocales, setXfermode
+#[test]
+fn paint_set_and_reset_replace_every_setting() {
+    let program = DexProgram::new(Vec::new());
+    let source = construct(&program, PAINT, &[], &[]);
+    let target = construct(&program, PAINT, &[], &[]);
+    let flags = |paint: &DexValue| on(&program, paint, "getFlags()I", &[]);
+    let default_flags = flags(&source);
+    assert_eq!(default_flags, Some(DexExecutionResult::Int(0x503)));
+
+    on(
+        &program,
+        &source,
+        "setStrikeThruText(Z)V",
+        &[DexValue::Int(1)],
+    );
+    on(&program, &source, "setAntiAlias(Z)V", &[DexValue::Int(0)]);
+    let set_features = "setFontFeatureSettings(Ljava/lang/String;)V";
+    on(&program, &source, set_features, &[string_value("tnum")]);
+    let locales = call_static(
+        &program,
+        "Landroid/os/LocaleList;",
+        "forLanguageTags",
+        &["Ljava/lang/String;"],
+        "Landroid/os/LocaleList;",
+        &[string_value("nb-NO,en-US")],
+    );
+    let set_locales = "setTextLocales(Landroid/os/LocaleList;)V";
+    on(&program, &source, set_locales, &[locales.clone()]);
+    let clear = construct(
+        &program,
+        "Landroid/graphics/PorterDuffXfermode;",
+        &["Landroid/graphics/PorterDuff$Mode;"],
+        &[DexValue::Reference(std::rc::Rc::from(
+            "Landroid/graphics/PorterDuff$Mode;.CLEAR",
+        ))],
+    );
+    on(
+        &program,
+        &source,
+        "setXfermode(Landroid/graphics/Xfermode;)Landroid/graphics/Xfermode;",
+        &[clear],
+    );
+    on(
+        &program,
+        &target,
+        "set(Landroid/graphics/Paint;)V",
+        &[source.clone()],
+    );
+
+    assert_eq!(flags(&target), Some(DexExecutionResult::Int(0x512)));
+    let features = |paint: &DexValue| {
+        on(
+            &program,
+            paint,
+            "getFontFeatureSettings()Ljava/lang/String;",
+            &[],
+        )
+    };
+    assert_eq!(features(&target), string_outcome("tnum"));
+    let get_locales = "getTextLocales()Landroid/os/LocaleList;";
+    assert_eq!(
+        on(&program, &target, get_locales, &[]),
+        Some(DexExecutionResult::Value(locales))
+    );
+    let language = call(
+        &program,
+        &call(
+            &program,
+            &target,
+            "getTextLocale",
+            &[],
+            "Ljava/util/Locale;",
+            &[],
+        ),
+        "toLanguageTag",
+        &[],
+        "Ljava/lang/String;",
+        &[],
+    );
+    assert_eq!(language, string_value("nb-NO"));
+    let canvas = canvas_on_bitmap(&program, 10, 10);
+    let draw_paint = "drawPaint(Landroid/graphics/Paint;)V";
+    on(&program, &canvas, draw_paint, &[target.clone()]);
+
+    on(&program, &target, "reset()V", &[]);
+    assert_eq!(flags(&target), default_flags);
+    assert_eq!(
+        features(&target),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    on(&program, &canvas, draw_paint, &[target.clone()]);
+    assert_eq!(
+        projected_ops(&program, &canvas),
+        [
+            DexRuntimeCanvasBlendMode::Clear,
+            DexRuntimeCanvasBlendMode::SrcOver
+        ]
+        .map(|blend_mode| DexRuntimeCanvasOp::FillClip {
+            paint: DexRuntimeCanvasPaint {
+                blend_mode,
+                ..DexRuntimeCanvasPaint::fill(0xff00_0000)
+            },
+        })
+    );
+    assert_eq!(
+        thrown_class(on(&program, &target, set_locales, &[DexValue::Null])),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+}
+
+// cite: frameworks-base Paint.java#getFontMetricsInt, ascent, FontMetricsInt
+#[test]
+fn paint_font_metrics_int_agrees_with_the_float_metrics() {
+    let program = DexProgram::new(Vec::new());
+    let paint = construct(&program, PAINT, &[], &[]);
+    on(&program, &paint, "setTextSize(F)V", &floats(&[40.0]));
+    let metrics = call(
+        &program,
+        &paint,
+        "getFontMetricsInt",
+        &[],
+        "Landroid/graphics/Paint$FontMetricsInt;",
+        &[],
+    );
+    let read = |name: &str| match program
+        .read_stored_instance_field(&metrics, &paint_font_metrics_int_field(name))
+    {
+        Some(DexValue::Int(value)) => value,
+        other => panic!("{name} is {other:?}"),
+    };
+    let Some(DexExecutionResult::Value(DexValue::Float(ascent))) =
+        on(&program, &paint, "ascent()F", &[])
+    else {
+        panic!("ascent should be a number");
+    };
+    assert!((ascent - read("ascent") as f32).abs() <= 0.5);
+    assert!(read("top") <= read("ascent") && read("bottom") >= read("descent"));
+    assert_eq!(
+        on(
+            &program,
+            &paint,
+            "getFontMetricsInt(Landroid/graphics/Paint$FontMetricsInt;)I",
+            &[DexValue::Null],
+        ),
+        Some(DexExecutionResult::Int(
+            read("descent") - read("ascent") + read("leading")
+        ))
     );
 }

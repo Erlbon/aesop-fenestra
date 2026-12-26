@@ -685,14 +685,19 @@ fn has_alpha(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     if !call.value_is_object_like(bitmap) {
         return Ok(None);
     }
-    let is_rgb565 = matches!(
+    Ok(Some(DexExecutionResult::Int(i32::from(bitmap_has_alpha(
+        call, bitmap,
+    )))))
+}
+
+pub(crate) fn bitmap_has_alpha(call: &FrameworkCall<'_>, bitmap: &DexValue) -> bool {
+    !matches!(
         call.read_field(
             bitmap,
             &bitmap_object_field("config", "Landroid/graphics/Bitmap$Config;")
         ),
         Some(DexValue::Reference(r)) if r.ends_with(".RGB_565")
-    );
-    Ok(Some(DexExecutionResult::Int(i32::from(!is_rgb565))))
+    )
 }
 
 // cite: frameworks-base Bitmap.java#getRowBytes

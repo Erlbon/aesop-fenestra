@@ -43,7 +43,11 @@ impl dyn FrameworkVm + '_ {
         method: &DexMethodId,
         invocation: &DexInvocation,
     ) -> Result<Option<DexExecutionResult>> {
-        if is_menu_inflater_inflate_method(method) {
+        let fills_platform_menu = invocation
+            .arguments
+            .get(2)
+            .is_some_and(|menu| self.is_platform_menu(menu));
+        if is_menu_inflater_inflate_method(method) && !fills_platform_menu {
             self.record_menu_inflate(invocation)?;
             if self.resolve_exact_method(method)?.is_none() {
                 self.sync_inflated_menu_items(invocation)?;

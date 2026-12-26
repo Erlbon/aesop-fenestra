@@ -685,58 +685,18 @@ impl dyn FrameworkVm + '_ {
         .then_some(())
     }
 
-    pub(crate) fn inflate_popup_menu(&self, invocation: &DexInvocation) -> Option<()> {
-        let popup = invocation.arguments.first()?;
-        let DexValue::Int(resource_id) = invocation.arguments.get(1)? else {
-            return None;
-        };
-        let runtime_menu = self.parse_menu_resource(*resource_id).ok()?;
-        let menu_ref = popup_menu_menu_reference(&map_identity_key(popup));
-        self.framework()
-            .app
-            .borrow_mut()
-            .menus
-            .insert(map_identity_key(&menu_ref), runtime_menu);
-        Some(())
-    }
-
     pub(crate) fn show_popup_menu(&self, invocation: &DexInvocation) -> Option<()> {
         let popup = invocation.arguments.first()?;
-        let popup_key = map_identity_key(popup);
-        let menu_ref = popup_menu_menu_reference(&popup_key);
-        let menu = self
-            .framework()
-            .app
-            .borrow()
-            .menus
-            .get(&map_identity_key(&menu_ref))?
-            .clone();
-        let items = menu
-            .items
-            .iter()
-            .filter(|item| item.visible)
-            .enumerate()
-            .map(|(position, item)| RuntimeMenuOverlayItem {
-                item_id: item.item_id,
-                title: item.title.clone(),
-                enabled: item.enabled,
-                position: position as i32,
-                on_click: item.on_click.clone(),
-            })
-            .collect();
+        let menu = self.read_stored_instance_field(popup, &popup_menu_menu_field())?;
         let anchor_view_id = self
             .read_stored_instance_field(popup, &popup_menu_anchor_field())
             .and_then(|anchor| self.view_id_from_value(&anchor));
-        let menu_item_click_listener =
-            self.read_stored_instance_field(popup, &popup_menu_click_listener_field());
+        self.show_menu(popup, &menu, anchor_view_id);
+        Some(())
+    }
 
-        let overlay = RuntimeMenuOverlay {
-            popup_key: popup_key.clone(),
-            anchor_view_id,
-            list_view: popup.clone(),
-            items,
-            menu_item_click_listener,
-        };
+    pub(crate) fn show_menu_overlay(&self, popup: &DexValue, overlay: RuntimeMenuOverlay) {
+        let popup_key = overlay.popup_key.clone();
         let mut params = WindowLayoutParams::default();
         params.window_type = window_manager::TYPE_APPLICATION_PANEL;
         params.flags = window_manager::FLAG_WATCH_OUTSIDE_TOUCH;
@@ -763,7 +723,7 @@ impl dyn FrameworkVm + '_ {
                 dialog_obj: None,
                 popup_obj: Some(popup.clone()),
                 popup_anchor: Some(WindowPopupAnchor {
-                    anchor_view_id,
+                    anchor_view_id: overlay.anchor_view_id,
                     x_offset: 0,
                     y_offset: 0,
                     gravity: window_manager::GRAVITY_TOP | window_manager::GRAVITY_START,
@@ -780,7 +740,6 @@ impl dyn FrameworkVm + '_ {
             .active_menu_overlays
             .retain(|active| active.popup_key != popup_key);
         runtime.active_menu_overlays.push(overlay);
-        Some(())
     }
 
     pub(crate) fn dismiss_popup_menu(&self, invocation: &DexInvocation) -> Option<()> {
@@ -821,6 +780,17 @@ impl dyn FrameworkVm + '_ {
             .rev()
             .find(|overlay| overlay.items.iter().any(|item| item.item_id == item_id))
             .map(|overlay| overlay.popup_key.clone())
+    }
+
+    pub(crate) fn menu_overlay_anchor_containing_item(&self, item_id: i32) -> Option<i32> {
+        self.framework()
+            .app
+            .borrow()
+            .active_menu_overlays
+            .iter()
+            .rev()
+            .find(|overlay| overlay.items.iter().any(|item| item.item_id == item_id))?
+            .anchor_view_id
     }
 
     // cite: frameworks-base PopupWindow.java#dismiss
@@ -1314,7 +1284,6 @@ impl dyn FrameworkVm + '_ {
                 anchor_view_id,
                 list_view: content_view.clone(),
                 items,
-                menu_item_click_listener: None,
             });
         }
 
@@ -1338,6 +1307,8 @@ impl dyn FrameworkVm + '_ {
                     enabled: true,
                     position,
                     on_click: None,
+                    check_mark: None,
+                    menu_item: DexValue::Null,
                 });
             }
             let children = self
@@ -1363,7 +1334,6 @@ impl dyn FrameworkVm + '_ {
             anchor_view_id,
             list_view: content_view.clone(),
             items,
-            menu_item_click_listener: None,
         })
     }
 
@@ -1384,6 +1354,8 @@ impl dyn FrameworkVm + '_ {
                     enabled: item.enabled,
                     position: position as i32,
                     on_click: item.on_click.clone(),
+                    check_mark: None,
+                    menu_item: DexValue::Null,
                 })
                 .collect(),
         )

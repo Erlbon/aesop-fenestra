@@ -1518,7 +1518,7 @@ fn key_event_is_modifier(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     ))))
 }
 
-fn normalize_meta_state(meta: i32) -> i32 {
+pub(crate) fn normalize_meta_state(meta: i32) -> i32 {
     let mut normalized = 0;
     if (meta & META_SHIFT_MASK) != 0 {
         normalized |= META_SHIFT_ON;

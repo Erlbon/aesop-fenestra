@@ -617,10 +617,13 @@ pub(crate) fn popup_menu_click_listener_field() -> DexFieldId {
     }
 }
 
-pub(crate) fn popup_menu_menu_reference(popup_key: &str) -> DexValue {
-    DexValue::Reference(std::rc::Rc::from(format!(
-        "Landroid/view/Menu;:popup/{popup_key}"
-    )))
+// cite: frameworks-base PopupMenu.java#mMenu
+pub(crate) fn popup_menu_menu_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/widget/PopupMenu;".to_owned(),
+        type_descriptor: "Landroid/view/Menu;".to_owned(),
+        name: "mMenu".to_owned(),
+    }
 }
 
 pub(crate) fn abs_list_view_cache_color_hint_field() -> DexFieldId {

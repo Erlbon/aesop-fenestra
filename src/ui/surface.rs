@@ -62,9 +62,10 @@ impl ActivitySurfaceState {
                     top: *top,
                     right: *right,
                     bottom: *bottom,
-                    color: 0,
-                    blend_mode: ActivityRuntimeCanvasBlendMode::Clear,
-                    paint_style: ActivityRuntimeCanvasPaintStyle::Fill,
+                    paint: ActivityRuntimeCanvasPaint {
+                        blend_mode: ActivityRuntimeCanvasBlendMode::Clear,
+                        ..ActivityRuntimeCanvasPaint::fill(0)
+                    },
                 };
             }
         }
@@ -93,6 +94,7 @@ pub struct ActivityActionItem {
     pub enabled: bool,
     pub image: Option<ActivityImage>,
     pub overflow: bool,
+    pub check_mark: Option<ActivityMenuCheckMark>,
 }
 
 pub const ACTION_BAR_HEIGHT: u32 = 56;
@@ -239,9 +241,65 @@ pub enum ActivityRuntimeCanvasStrokeCap {
     Square,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityRuntimeCanvasStrokeJoin {
+    Miter,
+    Round,
+    Bevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityRuntimeCanvasTextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+// cite: frameworks-base Paint.java#setShadowLayer
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActivityRuntimeCanvasShadow {
+    pub radius: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub color: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActivityRuntimeCanvasPaint {
+    pub color: u32,
+    pub blend_mode: ActivityRuntimeCanvasBlendMode,
+    pub style: ActivityRuntimeCanvasPaintStyle,
+    pub stroke_width: f32,
+    pub stroke_cap: ActivityRuntimeCanvasStrokeCap,
+    pub stroke_join: ActivityRuntimeCanvasStrokeJoin,
+    pub stroke_miter: f32,
+    pub color_filter: Option<ActivityRuntimeCanvasColorFilter>,
+    pub shadow: Option<ActivityRuntimeCanvasShadow>,
+}
+
+impl ActivityRuntimeCanvasPaint {
+    pub fn fill(color: u32) -> Self {
+        Self {
+            color,
+            blend_mode: ActivityRuntimeCanvasBlendMode::SrcOver,
+            style: ActivityRuntimeCanvasPaintStyle::Fill,
+            stroke_width: 0.0,
+            stroke_cap: ActivityRuntimeCanvasStrokeCap::Butt,
+            stroke_join: ActivityRuntimeCanvasStrokeJoin::Miter,
+            stroke_miter: 4.0,
+            color_filter: None,
+            shadow: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ActivityRuntimeCanvasOp {
     Save,
+    SaveLayer {
+        bounds: Option<[f32; 4]>,
+        paint: ActivityRuntimeCanvasPaint,
+    },
     Restore,
     Translate {
         dx: f32,
@@ -273,28 +331,37 @@ pub enum ActivityRuntimeCanvasOp {
         y1: f32,
         x2: f32,
         y2: f32,
-        color: u32,
-        blend_mode: ActivityRuntimeCanvasBlendMode,
-        stroke_width: f32,
-        stroke_cap: ActivityRuntimeCanvasStrokeCap,
+        paint: ActivityRuntimeCanvasPaint,
     },
     Rect {
         left: f32,
         top: f32,
         right: f32,
         bottom: f32,
-        color: u32,
-        blend_mode: ActivityRuntimeCanvasBlendMode,
-        paint_style: ActivityRuntimeCanvasPaintStyle,
+        paint: ActivityRuntimeCanvasPaint,
     },
     Circle {
         cx: f32,
         cy: f32,
         radius: f32,
-        color: u32,
-        blend_mode: ActivityRuntimeCanvasBlendMode,
-        paint_style: ActivityRuntimeCanvasPaintStyle,
-        stroke_width: f32,
+        paint: ActivityRuntimeCanvasPaint,
+    },
+    Arc {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        start_angle: f32,
+        sweep_angle: f32,
+        use_center: bool,
+        paint: ActivityRuntimeCanvasPaint,
+    },
+    Points {
+        points: Vec<(f32, f32)>,
+        paint: ActivityRuntimeCanvasPaint,
+    },
+    FillClip {
+        paint: ActivityRuntimeCanvasPaint,
     },
     RoundRect {
         left: f32,
@@ -303,22 +370,21 @@ pub enum ActivityRuntimeCanvasOp {
         bottom: f32,
         rx: f32,
         ry: f32,
-        color: u32,
-        blend_mode: ActivityRuntimeCanvasBlendMode,
-        paint_style: ActivityRuntimeCanvasPaintStyle,
+        paint: ActivityRuntimeCanvasPaint,
     },
     Path {
         ops: Vec<ActivityRuntimeCanvasPathOp>,
-        color: u32,
-        blend_mode: ActivityRuntimeCanvasBlendMode,
-        paint_style: ActivityRuntimeCanvasPaintStyle,
+        paint: ActivityRuntimeCanvasPaint,
     },
     Text {
         text: String,
         x: f32,
         y: f32,
-        color: u32,
+        paint: ActivityRuntimeCanvasPaint,
         text_size: f32,
+        align: ActivityRuntimeCanvasTextAlign,
+        underline: bool,
+        strike_through: bool,
     },
     Bitmap {
         left: f32,
@@ -520,6 +586,13 @@ pub struct ActivityOverlayItem {
     pub item_id: i32,
     pub text: String,
     pub enabled: bool,
+    pub check_mark: Option<ActivityMenuCheckMark>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityMenuCheckMark {
+    pub is_exclusive: bool,
+    pub checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -14,6 +14,9 @@ use crate::framework::android::widget::controls::{
 use crate::framework::prelude::*;
 use crate::window_manager::{self, WindowRegistration};
 
+// cite: frameworks-base Build.java#P
+pub(crate) const VERSION_CODES_P: i32 = 28;
+
 macro_rules! rt_int_field {
     ($rt:expr, $obj:expr, $field:expr $(,)?) => {{
         match $rt.read_stored_instance_field($obj, $field) {
@@ -117,7 +120,11 @@ impl dyn FrameworkVm + '_ {
             action_bar_overflow_open: app_state.action_bar_overflow_open,
             action_bar_present: app_state.action_bar_present,
             action_bar_home_as_up: app_state.action_bar_home_as_up,
-            options_menu: options_menu_snapshot(&app_state.options_menu),
+            options_menu: app_state
+                .options_menu
+                .as_ref()
+                .map(|menu| self.options_menu_snapshot(menu))
+                .unwrap_or_default(),
         }
     }
 
@@ -205,7 +212,7 @@ impl dyn FrameworkVm + '_ {
                 action_bar_nav_click: app.action_bar_nav_click.take(),
                 action_bar_present: std::mem::take(&mut app.action_bar_present),
                 action_bar_home_as_up: std::mem::take(&mut app.action_bar_home_as_up),
-                options_menu: std::mem::take(&mut app.options_menu),
+                options_menu: app.options_menu.take(),
                 inflated_preferences: std::mem::take(&mut app.inflated_preferences),
             };
             if let Some(active) = app.activity_stack.last_mut() {
@@ -576,7 +583,6 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         use FragmentState::{Created, Initializing, Resumed, Started, Stopped};
-        const VERSION_CODES_P: i32 = 28;
         let Some(class_descriptor) = value_class_descriptor(activity) else {
             return Ok(());
         };
@@ -1375,7 +1381,7 @@ impl dyn FrameworkVm + '_ {
                 app.action_bar_nav_click = None;
                 app.action_bar_present = false;
                 app.action_bar_home_as_up = false;
-                app.options_menu.clear();
+                app.options_menu = None;
             }
 
             app.activity_receiver = app
@@ -1458,13 +1464,14 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
+    // cite: frameworks-base PhoneWindow.java#preparePanel
     pub(crate) fn capture_options_menu(
         &self,
         class_descriptor: &str,
         activity_receiver: &DexValue,
         depth: usize,
     ) -> Result<()> {
-        self.framework().app.borrow_mut().options_menu.clear();
+        self.framework().app.borrow_mut().options_menu = None;
 
         let method = DexMethodId {
             class_descriptor: class_descriptor.to_owned(),
@@ -1489,6 +1496,7 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?;
         match result {
+            DexExecutionResult::Int(0) => return Ok(()),
             DexExecutionResult::Void | DexExecutionResult::Int(_) => {}
             DexExecutionResult::Value(_) | DexExecutionResult::Throw(_) => {
                 return Err(FenestraError::new(
@@ -1503,18 +1511,9 @@ impl dyn FrameworkVm + '_ {
             }
         }
 
-        self.invoke_prepare_options_menu(class_descriptor, activity_receiver, &menu, depth)?;
-
-        let menu_key = map_identity_key(&menu);
-        let items = self
-            .framework()
-            .app
-            .borrow()
-            .menus
-            .get(&menu_key)
-            .map(|menu| menu.items.clone())
-            .unwrap_or_default();
-        self.framework().app.borrow_mut().options_menu = items;
+        if self.invoke_prepare_options_menu(class_descriptor, activity_receiver, &menu, depth)? {
+            self.framework().app.borrow_mut().options_menu = Some(menu);
+        }
 
         Ok(())
     }
@@ -1525,7 +1524,7 @@ impl dyn FrameworkVm + '_ {
         activity_receiver: &DexValue,
         menu: &DexValue,
         depth: usize,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let method = DexMethodId {
             class_descriptor: class_descriptor.to_owned(),
             name: "onPrepareOptionsMenu".to_owned(),
@@ -1538,7 +1537,7 @@ impl dyn FrameworkVm + '_ {
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         else {
-            return Ok(());
+            return Ok(true);
         };
 
         let result = self.execute_method(
@@ -1548,7 +1547,8 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?;
         match result {
-            DexExecutionResult::Void | DexExecutionResult::Int(_) => Ok(()),
+            DexExecutionResult::Int(prepared) => Ok(prepared != 0),
+            DexExecutionResult::Void => Ok(true),
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(&execution);
                 Err(FenestraError::new(
@@ -3601,7 +3601,7 @@ impl RuntimeCanvasRawOpSummary {
 
     fn record_op(&mut self, op: &CanvasDrawOp) {
         match op {
-            CanvasDrawOp::Save => self.save += 1,
+            CanvasDrawOp::Save | CanvasDrawOp::SaveLayer { .. } => self.save += 1,
             CanvasDrawOp::Restore => self.restore += 1,
             CanvasDrawOp::Translate { .. } => self.translate += 1,
             CanvasDrawOp::Scale { .. } => self.scale += 1,
@@ -3609,15 +3609,49 @@ impl RuntimeCanvasRawOpSummary {
             CanvasDrawOp::ConcatMatrix { .. } => self.concat_matrix += 1,
             CanvasDrawOp::ClipRect { .. } => self.clip_rect += 1,
             CanvasDrawOp::ClipPath { .. } => self.clip_path += 1,
-            CanvasDrawOp::Line { .. } => self.line += 1,
-            CanvasDrawOp::Rect { .. } => self.rect += 1,
-            CanvasDrawOp::Circle { .. } => self.circle += 1,
+            CanvasDrawOp::Line { .. } | CanvasDrawOp::Points { .. } => self.line += 1,
+            CanvasDrawOp::Rect { .. } | CanvasDrawOp::FillClip { .. } => self.rect += 1,
+            CanvasDrawOp::Circle { .. } | CanvasDrawOp::Arc { .. } => self.circle += 1,
             CanvasDrawOp::RoundRect { .. } => self.round_rect += 1,
             CanvasDrawOp::Text { .. } | CanvasDrawOp::TextLayout { .. } => self.text_layout += 1,
             CanvasDrawOp::Path { .. } => self.path += 1,
             CanvasDrawOp::Bitmap { .. } => self.bitmap += 1,
             CanvasDrawOp::RenderNode { .. } => self.render_node += 1,
         }
+    }
+}
+
+impl dyn FrameworkVm + '_ {
+    pub(crate) fn canvas_state<R>(
+        &self,
+        canvas: &DexValue,
+        (width, height): (i32, i32),
+        read: impl FnOnce(&skia_safe::Canvas) -> R,
+    ) -> Option<R> {
+        let graphics = self.framework().graphics.borrow();
+        let ops = graphics
+            .canvas_draw_ops
+            .get_value(canvas)
+            .into_iter()
+            .flatten()
+            .filter(|op| {
+                matches!(
+                    op,
+                    CanvasDrawOp::Save
+                        | CanvasDrawOp::SaveLayer { .. }
+                        | CanvasDrawOp::Restore
+                        | CanvasDrawOp::Translate { .. }
+                        | CanvasDrawOp::Scale { .. }
+                        | CanvasDrawOp::Rotate { .. }
+                        | CanvasDrawOp::ConcatMatrix { .. }
+                        | CanvasDrawOp::ClipRect { .. }
+                        | CanvasDrawOp::ClipPath { .. }
+                )
+            })
+            .filter_map(|op| runtime_canvas_op_snapshot(self, &graphics, op, 0))
+            .collect::<Vec<_>>();
+
+        crate::skia_renderer::runtime_canvas_state(width, height, &ops, read)
     }
 }
 
@@ -3644,15 +3678,19 @@ fn runtime_canvas_op_snapshot(
 ) -> Option<DexRuntimeCanvasOp> {
     match op {
         CanvasDrawOp::Save => Some(DexRuntimeCanvasOp::Save),
+        CanvasDrawOp::SaveLayer { bounds, paint } => Some(DexRuntimeCanvasOp::SaveLayer {
+            bounds: *bounds,
+            paint: runtime_canvas_layer_paint(runtime, paint),
+        }),
         CanvasDrawOp::Restore => Some(DexRuntimeCanvasOp::Restore),
         CanvasDrawOp::Translate { dx, dy } => {
             Some(DexRuntimeCanvasOp::Translate { dx: *dx, dy: *dy })
         }
         CanvasDrawOp::Scale { sx, sy } => Some(DexRuntimeCanvasOp::Scale { sx: *sx, sy: *sy }),
         CanvasDrawOp::Rotate { degrees } => Some(DexRuntimeCanvasOp::Rotate { degrees: *degrees }),
-        CanvasDrawOp::ConcatMatrix { matrix } => Some(DexRuntimeCanvasOp::ConcatMatrix {
-            values: runtime_matrix_values(graphics, matrix),
-        }),
+        CanvasDrawOp::ConcatMatrix { values } => {
+            Some(DexRuntimeCanvasOp::ConcatMatrix { values: *values })
+        }
         CanvasDrawOp::ClipRect {
             left,
             top,
@@ -3681,10 +3719,7 @@ fn runtime_canvas_op_snapshot(
             y1: *y1,
             x2: *x2,
             y2: *y2,
-            color: runtime_paint_color(runtime, paint),
-            blend_mode: runtime_paint_blend_mode(runtime, paint),
-            stroke_width: runtime_paint_stroke_width(runtime, paint),
-            stroke_cap: runtime_paint_stroke_cap(runtime, paint),
+            paint: runtime_canvas_paint(runtime, paint),
         }),
         CanvasDrawOp::Rect {
             left,
@@ -3697,9 +3732,7 @@ fn runtime_canvas_op_snapshot(
             top: *top,
             right: *right,
             bottom: *bottom,
-            color: runtime_paint_color(runtime, paint),
-            blend_mode: runtime_paint_blend_mode(runtime, paint),
-            paint_style: runtime_paint_style(runtime, paint),
+            paint: runtime_canvas_paint(runtime, paint),
         }),
         CanvasDrawOp::Circle {
             cx,
@@ -3710,10 +3743,30 @@ fn runtime_canvas_op_snapshot(
             cx: *cx,
             cy: *cy,
             radius: *radius,
-            color: runtime_paint_color(runtime, paint),
-            blend_mode: runtime_paint_blend_mode(runtime, paint),
-            paint_style: runtime_paint_style(runtime, paint),
-            stroke_width: runtime_paint_stroke_width(runtime, paint),
+            paint: runtime_canvas_paint(runtime, paint),
+        }),
+        CanvasDrawOp::Arc {
+            oval: [left, top, right, bottom],
+            start_angle,
+            sweep_angle,
+            use_center,
+            paint,
+        } => Some(DexRuntimeCanvasOp::Arc {
+            left: *left,
+            top: *top,
+            right: *right,
+            bottom: *bottom,
+            start_angle: *start_angle,
+            sweep_angle: *sweep_angle,
+            use_center: *use_center,
+            paint: runtime_canvas_paint(runtime, paint),
+        }),
+        CanvasDrawOp::Points { points, paint } => Some(DexRuntimeCanvasOp::Points {
+            points: points.clone(),
+            paint: runtime_canvas_paint(runtime, paint),
+        }),
+        CanvasDrawOp::FillClip { paint } => Some(DexRuntimeCanvasOp::FillClip {
+            paint: runtime_canvas_paint(runtime, paint),
         }),
         CanvasDrawOp::RoundRect {
             left,
@@ -3730,37 +3783,25 @@ fn runtime_canvas_op_snapshot(
             bottom: *bottom,
             rx: *rx,
             ry: *ry,
-            color: runtime_paint_color(runtime, paint),
-            blend_mode: runtime_paint_blend_mode(runtime, paint),
-            paint_style: runtime_paint_style(runtime, paint),
+            paint: runtime_canvas_paint(runtime, paint),
         }),
-        CanvasDrawOp::Text { text, x, y, paint } => {
-            let text_size = runtime_paint_text_size(runtime, paint);
-
-            Some(DexRuntimeCanvasOp::Text {
-                text: text.clone(),
-                x: *x,
-                y: *y,
-                color: runtime_paint_color(runtime, paint),
-                text_size,
-            })
-        }
-        CanvasDrawOp::TextLayout { text, paint, .. } => {
-            let text_size = runtime_paint_text_size(runtime, paint);
-
-            Some(DexRuntimeCanvasOp::Text {
-                text: text.clone(),
-                x: 0.0,
-                y: text_size,
-                color: runtime_paint_color(runtime, paint),
-                text_size,
-            })
-        }
+        CanvasDrawOp::Text { text, x, y, paint } => Some(runtime_canvas_text_op(
+            runtime,
+            text,
+            (*x, *y),
+            paint,
+            runtime_paint_text_align(runtime, paint),
+        )),
+        CanvasDrawOp::TextLayout { text, paint, .. } => Some(runtime_canvas_text_op(
+            runtime,
+            text,
+            (0.0, runtime_paint_text_size(runtime, paint)),
+            paint,
+            DexRuntimeCanvasTextAlign::Left,
+        )),
         CanvasDrawOp::Path { ops, paint } => Some(DexRuntimeCanvasOp::Path {
             ops: ops.clone(),
-            color: runtime_paint_color(runtime, paint),
-            blend_mode: runtime_paint_blend_mode(runtime, paint),
-            paint_style: runtime_paint_style(runtime, paint),
+            paint: runtime_canvas_paint(runtime, paint),
         }),
         CanvasDrawOp::Bitmap {
             bitmap,
@@ -3771,8 +3812,8 @@ fn runtime_canvas_op_snapshot(
             runtime,
             graphics,
             bitmap,
-            source,
-            destination,
+            *source,
+            *destination,
             paint,
             depth,
         ),
@@ -3863,36 +3904,20 @@ fn runtime_canvas_clip_op_snapshot(op: &DexValue) -> DexRuntimeCanvasClipOp {
     }
 }
 
-fn runtime_matrix_values(graphics: &GraphicsState, matrix: &DexValue) -> [f32; 9] {
-    graphics
-        .matrix_values
-        .get_value(matrix)
-        .cloned()
-        .unwrap_or_else(AndroidMatrixState::identity)
-        .values
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RuntimeCanvasRect {
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-}
-
 fn runtime_canvas_bitmap_op_snapshot(
     runtime: &dyn FrameworkVm,
     graphics: &GraphicsState,
     bitmap: &DexValue,
-    source: &DexValue,
-    destination: &DexValue,
+    source: Option<[f32; 4]>,
+    destination: [f32; 4],
     paint: &DexValue,
     depth: usize,
 ) -> Option<DexRuntimeCanvasOp> {
     let bitmap_width = runtime_bitmap_dimension(runtime, bitmap, "width")?;
     let bitmap_height = runtime_bitmap_dimension(runtime, bitmap, "height")?;
-    let destination = runtime_canvas_rect(runtime, destination)?;
-    let source = runtime_canvas_source_rect(runtime, source, bitmap_width, bitmap_height)?;
+    let [left, top, right, bottom] = destination;
+    let [source_left, source_top, source_right, source_bottom] =
+        source.unwrap_or([0.0, 0.0, bitmap_width as f32, bitmap_height as f32]);
     let ops = runtime_bitmap_canvas_ops_snapshot(runtime, graphics, bitmap, depth + 1);
     let encoded_image = graphics
         .bitmap_encoded_images
@@ -3910,14 +3935,14 @@ fn runtime_canvas_bitmap_op_snapshot(
     };
 
     Some(DexRuntimeCanvasOp::Bitmap {
-        left: destination.left,
-        top: destination.top,
-        right: destination.right,
-        bottom: destination.bottom,
-        source_left: source.left,
-        source_top: source.top,
-        source_right: source.right,
-        source_bottom: source.bottom,
+        left,
+        top,
+        right,
+        bottom,
+        source_left,
+        source_top,
+        source_right,
+        source_bottom,
         bitmap_width,
         bitmap_height,
         color,
@@ -3998,45 +4023,6 @@ fn runtime_bitmap_dimension(
     u32::try_from(value).ok().filter(|value| *value > 0)
 }
 
-fn runtime_canvas_source_rect(
-    runtime: &dyn FrameworkVm,
-    source: &DexValue,
-    bitmap_width: u32,
-    bitmap_height: u32,
-) -> Option<RuntimeCanvasRect> {
-    if matches!(source, DexValue::Null) {
-        return Some(RuntimeCanvasRect {
-            left: 0.0,
-            top: 0.0,
-            right: bitmap_width as f32,
-            bottom: bitmap_height as f32,
-        });
-    }
-
-    runtime_canvas_rect(runtime, source)
-}
-
-fn runtime_canvas_rect(runtime: &dyn FrameworkVm, rect: &DexValue) -> Option<RuntimeCanvasRect> {
-    Some(RuntimeCanvasRect {
-        left: runtime_canvas_rect_field(runtime, rect, "left")?,
-        top: runtime_canvas_rect_field(runtime, rect, "top")?,
-        right: runtime_canvas_rect_field(runtime, rect, "right")?,
-        bottom: runtime_canvas_rect_field(runtime, rect, "bottom")?,
-    })
-}
-
-fn runtime_canvas_rect_field(
-    runtime: &dyn FrameworkVm,
-    rect: &DexValue,
-    name: &str,
-) -> Option<f32> {
-    if let Some(value) = runtime_instance_int_field(runtime, rect, &rect_int_field(name)) {
-        return Some(value as f32);
-    }
-
-    runtime_instance_float_field(runtime, rect, &rectf_float_field(name))
-}
-
 fn runtime_bitmap_canvas_ops_snapshot(
     runtime: &dyn FrameworkVm,
     graphics: &GraphicsState,
@@ -4071,6 +4057,102 @@ fn runtime_bitmap_canvas_key(
         .map(map_identity_key)
         == Some(bitmap_key);
     still_bound.then(|| owner.clone())
+}
+
+fn runtime_canvas_paint(runtime: &dyn FrameworkVm, paint: &DexValue) -> DexRuntimeCanvasPaint {
+    DexRuntimeCanvasPaint {
+        color: runtime_paint_color(runtime, paint),
+        blend_mode: runtime_paint_blend_mode(runtime, paint),
+        style: runtime_paint_style(runtime, paint),
+        stroke_width: runtime_paint_stroke_width(runtime, paint),
+        stroke_cap: runtime_paint_stroke_cap(runtime, paint),
+        stroke_join: runtime_paint_stroke_join(runtime, paint),
+        stroke_miter: runtime_instance_float_field(runtime, paint, &paint_stroke_miter_field())
+            .unwrap_or(4.0),
+        color_filter: runtime_paint_color_filter(runtime, paint).flatten(),
+        shadow: runtime_paint_shadow(runtime, paint),
+    }
+}
+
+// cite: frameworks-base Canvas.java#saveLayer
+fn runtime_canvas_layer_paint(
+    runtime: &dyn FrameworkVm,
+    paint: &DexValue,
+) -> DexRuntimeCanvasPaint {
+    if matches!(paint, DexValue::Null | DexValue::Int(0)) {
+        return DexRuntimeCanvasPaint::fill(0xff00_0000);
+    }
+
+    runtime_canvas_paint(runtime, paint)
+}
+
+fn runtime_canvas_text_op(
+    runtime: &dyn FrameworkVm,
+    text: &str,
+    (x, y): (f32, f32),
+    paint: &DexValue,
+    align: DexRuntimeCanvasTextAlign,
+) -> DexRuntimeCanvasOp {
+    let flags = rt_int_field!(runtime, paint, &paint_flags_field()).unwrap_or(0);
+
+    DexRuntimeCanvasOp::Text {
+        text: text.to_owned(),
+        x,
+        y,
+        paint: runtime_canvas_paint(runtime, paint),
+        text_size: runtime_paint_text_size(runtime, paint),
+        align,
+        underline: flags & PAINT_UNDERLINE_TEXT_FLAG != 0,
+        strike_through: flags & PAINT_STRIKE_THRU_TEXT_FLAG != 0,
+    }
+}
+
+// cite: frameworks-base Paint.java#setShadowLayer
+fn runtime_paint_shadow(
+    runtime: &dyn FrameworkVm,
+    paint: &DexValue,
+) -> Option<DexRuntimeCanvasShadow> {
+    let radius = runtime_instance_float_field(runtime, paint, &paint_shadow_field("Radius"))?;
+    if radius <= 0.0 {
+        return None;
+    }
+
+    Some(DexRuntimeCanvasShadow {
+        radius,
+        dx: runtime_instance_float_field(runtime, paint, &paint_shadow_field("Dx"))?,
+        dy: runtime_instance_float_field(runtime, paint, &paint_shadow_field("Dy"))?,
+        color: rt_int_field!(runtime, paint, &paint_shadow_field("Color"))? as u32,
+    })
+}
+
+fn runtime_paint_stroke_join(
+    runtime: &dyn FrameworkVm,
+    paint: &DexValue,
+) -> DexRuntimeCanvasStrokeJoin {
+    match runtime_instance_field(runtime, paint, &paint_stroke_join_field()) {
+        Some(DexValue::Reference(value)) if value.ends_with(".ROUND") => {
+            DexRuntimeCanvasStrokeJoin::Round
+        }
+        Some(DexValue::Reference(value)) if value.ends_with(".BEVEL") => {
+            DexRuntimeCanvasStrokeJoin::Bevel
+        }
+        _ => DexRuntimeCanvasStrokeJoin::Miter,
+    }
+}
+
+fn runtime_paint_text_align(
+    runtime: &dyn FrameworkVm,
+    paint: &DexValue,
+) -> DexRuntimeCanvasTextAlign {
+    match runtime_instance_field(runtime, paint, &paint_text_align_field()) {
+        Some(DexValue::Reference(value)) if value.ends_with(".CENTER") => {
+            DexRuntimeCanvasTextAlign::Center
+        }
+        Some(DexValue::Reference(value)) if value.ends_with(".RIGHT") => {
+            DexRuntimeCanvasTextAlign::Right
+        }
+        _ => DexRuntimeCanvasTextAlign::Left,
+    }
 }
 
 fn runtime_paint_color(runtime: &dyn FrameworkVm, paint: &DexValue) -> u32 {
@@ -4454,7 +4536,7 @@ pub(crate) fn drawable_resource_id_from_value(value: &DexValue) -> Option<u32> {
 
 // cite: frameworks-base BitmapFactory.java#decodeResource
 // cite: frameworks-base BitmapDrawable.java#BitmapDrawable
-fn drawable_resource_id_from_snapshot_field(
+pub(crate) fn drawable_resource_id_from_snapshot_field(
     runtime: &dyn FrameworkVm,
     value: &DexValue,
 ) -> Option<u32> {
@@ -4468,21 +4550,6 @@ fn drawable_resource_id_from_snapshot_field(
         }
         _ => None,
     }
-}
-
-fn options_menu_snapshot(items: &[RuntimeMenuItem]) -> Vec<DexMenuItem> {
-    items
-        .iter()
-        .filter(|item| item.visible)
-        .map(|item| DexMenuItem {
-            item_id: item.item_id,
-            title: item.title.clone(),
-            icon_resource: item.icon_resource.and_then(|id| u32::try_from(id).ok()),
-            show_as_action: item.show_as_action,
-            enabled: item.enabled,
-            visible: item.visible,
-        })
-        .collect()
 }
 
 impl dyn FrameworkVm + '_ {
@@ -4574,6 +4641,7 @@ fn activity_overlays_snapshot(app: &AppState) -> Vec<DexActivityOverlay> {
                     item_id: item.item_id,
                     text: item.title.clone(),
                     enabled: item.enabled,
+                    check_mark: item.check_mark,
                 })
                 .collect(),
         })
