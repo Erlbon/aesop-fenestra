@@ -791,47 +791,30 @@ impl dyn FrameworkVm + '_ {
                             self.write_declared_on_click_handler(view_id, method_name)?;
                         }
                     }
+                    // cite: frameworks-base attrs.xml#saveEnabled
+                    if let Some(save_enabled) = self.xml_boolean_attribute(&element, "saveEnabled")
+                    {
+                        self.write_stored_instance_field(
+                            &view,
+                            &view_save_enabled_field(),
+                            DexValue::Int(i32::from(save_enabled)),
+                        );
+                    }
                     // cite: frameworks-base TextView.java#TextView
                     // cite: frameworks-base attrs.xml#TextView
                     if self.descriptor_matches_type(&descriptor, "Landroid/widget/TextView;") {
-                        if let Some(enabled) = element.attributes.iter().find_map(|attribute| {
-                            if attribute.name != "enabled" {
-                                return None;
-                            }
-                            match attribute.value {
-                                crate::binary_xml::XmlValue::Boolean(value) => Some(value),
-                                crate::binary_xml::XmlValue::Integer(value) => Some(value != 0),
-                                crate::binary_xml::XmlValue::Reference(id) if id != 0 => match self
-                                    .resolve_resource_primitive_references(id, None)
-                                    .ok()??
-                                {
-                                    crate::resource_table::ResourcePrimitive::Boolean(b) => Some(b),
-                                    crate::resource_table::ResourcePrimitive::Integer(v) => {
-                                        Some(v != 0)
-                                    }
-                                    _ => None,
-                                },
-                                crate::binary_xml::XmlValue::AttributeReference(attr_id)
-                                    if attr_id != 0 =>
-                                {
-                                    let ctx = self.active_activity_receiver()?;
-                                    match self.resolve_theme_attribute(&ctx, attr_id)? {
-                                        crate::resource_table::ResourcePrimitive::Boolean(b) => {
-                                            Some(b)
-                                        }
-                                        crate::resource_table::ResourcePrimitive::Integer(v) => {
-                                            Some(v != 0)
-                                        }
-                                        _ => None,
-                                    }
-                                }
-                                _ => None,
-                            }
-                        }) {
+                        if let Some(enabled) = self.xml_boolean_attribute(&element, "enabled") {
                             self.write_stored_instance_field(
                                 &view,
                                 &view_enabled_field(),
                                 DexValue::Int(i32::from(enabled)),
+                            );
+                        }
+                        if let Some(freezes) = self.xml_boolean_attribute(&element, "freezesText") {
+                            self.write_stored_instance_field(
+                                &view,
+                                &text_view_freezes_text_field(),
+                                DexValue::Int(i32::from(freezes)),
                             );
                         }
                         if let Some(colors) =
@@ -877,6 +860,33 @@ impl dyn FrameworkVm + '_ {
         }
 
         Ok(())
+    }
+
+    // cite: frameworks-base TypedArray.java#getBoolean
+    fn xml_boolean_attribute(
+        &self,
+        element: &crate::binary_xml::XmlStartElement,
+        name: &str,
+    ) -> Option<bool> {
+        use crate::binary_xml::XmlValue;
+        use crate::resource_table::ResourcePrimitive;
+        let attribute = element.attributes.iter().find(|item| item.name == name)?;
+        let primitive = match attribute.value {
+            XmlValue::Boolean(value) => return Some(value),
+            XmlValue::Integer(value) => return Some(value != 0),
+            XmlValue::Reference(id) if id != 0 => self
+                .resolve_resource_primitive_references(id, None)
+                .ok()??,
+            XmlValue::AttributeReference(attr_id) if attr_id != 0 => {
+                self.resolve_theme_attribute(&self.active_activity_receiver()?, attr_id)?
+            }
+            _ => return None,
+        };
+        match primitive {
+            ResourcePrimitive::Boolean(value) => Some(value),
+            ResourcePrimitive::Integer(value) => Some(value != 0),
+            _ => None,
+        }
     }
 
     // cite: frameworks-base LayoutInflater.java#rInflate

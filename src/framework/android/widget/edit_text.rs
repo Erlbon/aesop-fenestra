@@ -34,6 +34,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Landroid/content/Context;Landroid/util/AttributeSet;II)V",
             handler: noop_void,
         },
+        // cite: frameworks-base EditText.java#getFreezesText
+        MethodSpec {
+            name: "getFreezesText",
+            proto: "()Z",
+            handler: get_freezes_text,
+        },
         // cite: frameworks-base EditText.java#getText
         MethodSpec {
             name: "getText",
@@ -54,6 +60,10 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
     ],
 }];
+
+fn get_freezes_text(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(1)))
+}
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))

@@ -1,7 +1,10 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
-use crate::framework::android::view::impls::helpers::text_view_text_size_field;
+use crate::framework::android::view::impls::helpers::{
+    text_view_freezes_text_field, text_view_text_size_field,
+};
+use crate::framework::android::view::saved_state;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -125,6 +128,23 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getSelectionEnd",
                 proto: "()I",
                 handler: get_selection_end,
+            },
+            // cite: frameworks-base TextView.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_text_view,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_text_view,
+            },
+            // cite: frameworks-base TextView.java#getFreezesText
+            MethodSpec {
+                name: "getFreezesText",
+                proto: "()Z",
+                handler: get_freezes_text,
             },
             // cite: frameworks-base TextView.java#setCursorVisible
             MethodSpec {
@@ -879,6 +899,16 @@ fn get_selection_end(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         .vm()
         .read_text_view_selection_end(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn get_freezes_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([view]) = call.args() else {
+        return Ok(None);
+    };
+    let freezes = call.read_field(view, &text_view_freezes_text_field());
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        freezes == Some(DexValue::Int(1)),
+    ))))
 }
 
 fn set_cursor_visible(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

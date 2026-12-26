@@ -11,6 +11,7 @@ pub(crate) mod key_event;
 pub(crate) mod layout_inflater;
 pub(crate) mod menu_inflater;
 pub(crate) mod menu_item;
+pub(crate) mod saved_state;
 pub(crate) mod scale_gesture_detector;
 pub(crate) mod surface_layout;
 pub(crate) mod surface_view;

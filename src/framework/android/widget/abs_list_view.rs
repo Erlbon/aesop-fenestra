@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::saved_state;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -137,6 +138,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: clear_choices,
             },
+            // cite: frameworks-base AbsListView.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_list_view,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_list_view,
+            },
             // cite: frameworks-base View.java#isInTouchMode
             MethodSpec {
                 name: "isInTouchMode",
@@ -170,7 +182,7 @@ fn abs_list_choice_mode_field() -> DexFieldId {
     }
 }
 
-fn abs_list_check_states_field() -> DexFieldId {
+pub(crate) fn abs_list_check_states_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/AbsListView;".to_owned(),
         type_descriptor: "Landroid/util/SparseBooleanArray;".to_owned(),

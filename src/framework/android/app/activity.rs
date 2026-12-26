@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::saved_state::{restore_window_state, save_window_state};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 use super::action_bar::{get_action_bar_shared, set_activity_title};
@@ -53,6 +54,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Landroid/content/Intent;)V",
             handler: noop_void,
         },
+        // cite: frameworks-base Activity.java#onUserLeaveHint, onSaveInstanceState, onRestoreInstanceState
+        MethodSpec {
+            name: "onUserLeaveHint",
+            proto: "()V",
+            handler: noop_void,
+        },
+        MethodSpec {
+            name: "onSaveInstanceState",
+            proto: "(Landroid/os/Bundle;)V",
+            handler: activity_on_save_instance_state,
+        },
+        MethodSpec {
+            name: "onRestoreInstanceState",
+            proto: "(Landroid/os/Bundle;)V",
+            handler: activity_on_restore_instance_state,
+        },
         // cite: frameworks-base Activity.java#onRestart
         MethodSpec {
             name: "onRestart",
@@ -66,6 +83,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
         },
         MethodSpec {
             name: "onResume",
+            proto: "()V",
+            handler: noop_void,
+        },
+        // cite: frameworks-base Activity.java#onPostResume
+        MethodSpec {
+            name: "onPostResume",
             proto: "()V",
             handler: noop_void,
         },
@@ -955,6 +978,57 @@ fn activity_on_panel_closed(call: &mut FrameworkCall<'_>) -> Result<Option<DexEx
                 return Ok(Some(res));
             }
         }
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Activity.java#WINDOW_HIERARCHY_TAG
+const WINDOW_HIERARCHY_TAG: &str = "android:viewHierarchyState";
+
+// cite: frameworks-base Activity.java#onSaveInstanceState
+fn activity_on_save_instance_state(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([activity, state]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    let depth = call.depth() + 1;
+    let window_state = save_window_state(vm, &vm.activity_content_children(activity), depth)?;
+    vm.call_java_method(
+        state,
+        "putBundle",
+        &["Ljava/lang/String;", "Landroid/os/Bundle;"],
+        "V",
+        &[
+            DexValue::String(Rc::from(WINDOW_HIERARCHY_TAG)),
+            window_state,
+        ],
+        depth,
+    )?;
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Activity.java#onRestoreInstanceState
+fn activity_on_restore_instance_state(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([activity, state]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    let depth = call.depth() + 1;
+    let window_state = vm.call_java_method(
+        state,
+        "getBundle",
+        &["Ljava/lang/String;"],
+        "Landroid/os/Bundle;",
+        &[DexValue::String(Rc::from(WINDOW_HIERARCHY_TAG))],
+        depth,
+    )?;
+    if window_state != DexValue::Null {
+        let content = vm.activity_content_children(activity);
+        restore_window_state(vm, &content, &window_state, depth)?;
     }
     Ok(Some(DexExecutionResult::Void))
 }

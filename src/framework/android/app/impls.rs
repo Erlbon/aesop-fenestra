@@ -606,6 +606,7 @@ impl dyn FrameworkVm + '_ {
             intent: launch_intent,
             result_target,
             results,
+            saved_state,
         } = launch;
         let resumed = self
             .framework()
@@ -616,6 +617,7 @@ impl dyn FrameworkVm + '_ {
             .find(|record| record.state == FragmentState::Resumed)
             .map(|record| record.activity.clone());
         if let Some(resumed) = resumed {
+            self.dispatch_user_leaving(&resumed, launch_intent.as_ref(), depth + 1)?;
             self.lower_activity_state(&resumed, FragmentState::Started, depth + 1)?;
         }
 
@@ -644,10 +646,14 @@ impl dyn FrameworkVm + '_ {
             let _span = trace::span("runtime", "resolve Activity.onCreate");
             self.resolve_named_method(&class_descriptor, "onCreate")?
         };
-        let initial_arguments = {
+        let mut initial_arguments = {
             let _span = trace::span("runtime", "prepare Activity.onCreate arguments");
             self.prepare_entrypoint_initial_arguments(&resolved)?
         };
+        let create_state = saved_state.clone().unwrap_or(DexValue::Null);
+        if let Some([_, state, ..]) = initial_arguments.as_deref_mut() {
+            *state = create_state.clone();
+        }
         let activity_receiver = activity_receiver_argument(&initial_arguments)?;
         let method_signature = resolved.method.display_signature();
 
@@ -659,7 +665,10 @@ impl dyn FrameworkVm + '_ {
         if let Some(active) = self.framework().app.borrow_mut().activity_stack.last_mut() {
             active.result_target = result_target;
         }
-        self.with_activity_record(&activity_receiver, |record| record.results = results);
+        self.with_activity_record(&activity_receiver, |record| {
+            record.results = results;
+            record.saved_state = saved_state.clone();
+        });
         // cite: frameworks-base Activity.java#attach, mIntent, mWindow
         let resolved_intent = launch_intent.unwrap_or_else(|| {
             let intent = self.allocate_object("Landroid/content/Intent;".to_owned());
@@ -716,7 +725,7 @@ impl dyn FrameworkVm + '_ {
             self.dispatch_activity_lifecycle_callbacks(
                 &activity_receiver,
                 "onActivityCreated",
-                Some(DexValue::Null),
+                Some(create_state.clone()),
                 depth + 1,
             )?;
         }
@@ -737,18 +746,30 @@ impl dyn FrameworkVm + '_ {
             self.dispatch_activity_lifecycle_callbacks(
                 &activity_receiver,
                 "onActivityPostCreated",
-                Some(DexValue::Null),
+                Some(create_state),
                 depth + 1,
             )?;
         }
         self.set_activity_state(&activity_receiver, FragmentState::Created);
         {
             let _span = trace::span("runtime", "dispatch Activity foreground lifecycle");
+            let restored_state =
+                saved_state.filter(|_| self.activity_is_on_stack(&activity_receiver));
             self.dispatch_activity_start(
                 &resolved.class_descriptor,
                 &activity_receiver,
                 depth + 1,
             )?;
+            // cite: frameworks-base ActivityThread.java#shouldRestoreInstanceState, callActivityOnRestoreInstanceState
+            if restored_state.is_some() {
+                self.dispatch_activity_method(
+                    &resolved.class_descriptor,
+                    &activity_receiver,
+                    "onRestoreInstanceState",
+                    restored_state,
+                    depth + 1,
+                )?;
+            }
             self.dispatch_activity_resume(
                 &resolved.class_descriptor,
                 &activity_receiver,
@@ -847,14 +868,83 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?;
         let _ = self.exec_pending_activity_fragments(activity_receiver, depth + 1)?;
+        self.dispatch_optional_activity_lifecycle_callback(
+            class_descriptor,
+            activity_receiver,
+            "onPostResume",
+            depth + 1,
+        )?;
         self.dispatch_activity_lifecycle_callbacks(
             activity_receiver,
             "onActivityPostResumed",
             None,
             depth + 1,
         )?;
-        self.set_activity_state(activity_receiver, FragmentState::Resumed);
+        self.with_activity_record(activity_receiver, |record| {
+            record.state = FragmentState::Resumed;
+            record.saved_state = None;
+        });
         Ok(())
+    }
+
+    // cite: frameworks-base Activity.java#performUserLeaving
+    // cite: frameworks-base ActivityStarter.java#mUserLeaving, FLAG_ACTIVITY_NO_USER_ACTION
+    fn dispatch_user_leaving(
+        &self,
+        activity: &DexValue,
+        launch_intent: Option<&DexValue>,
+        depth: usize,
+    ) -> Result<()> {
+        const FLAG_ACTIVITY_NO_USER_ACTION: i32 = 0x0004_0000;
+        let flags = launch_intent.and_then(|intent| {
+            self.read_stored_instance_field(
+                intent,
+                &crate::framework::android::content::intent::intent_flags_field(),
+            )
+        });
+        let denied = matches!(flags, Some(DexValue::Int(flags)) if flags & FLAG_ACTIVITY_NO_USER_ACTION != 0);
+        let Some(class_descriptor) = value_class_descriptor(activity).filter(|_| !denied) else {
+            return Ok(());
+        };
+        for method_name in ["onUserInteraction", "onUserLeaveHint"] {
+            self.dispatch_optional_activity_lifecycle_callback(
+                class_descriptor,
+                activity,
+                method_name,
+                depth,
+            )?;
+        }
+        Ok(())
+    }
+
+    // cite: frameworks-base ActivityThread.java#callActivityOnSaveInstanceState
+    // cite: frameworks-base Activity.java#performSaveInstanceState
+    fn save_activity_state(
+        &self,
+        class_descriptor: &str,
+        activity: &DexValue,
+        depth: usize,
+    ) -> Result<()> {
+        let state = self.allocate_object("Landroid/os/Bundle;".to_owned());
+        self.with_activity_record(activity, |record| record.saved_state = Some(state.clone()));
+        let notify = |callback| {
+            self.dispatch_activity_lifecycle_callbacks(
+                activity,
+                callback,
+                Some(state.clone()),
+                depth + 1,
+            )
+        };
+        notify("onActivityPreSaveInstanceState")?;
+        self.dispatch_activity_method(
+            class_descriptor,
+            activity,
+            "onSaveInstanceState",
+            Some(state.clone()),
+            depth + 1,
+        )?;
+        notify("onActivitySaveInstanceState")?;
+        notify("onActivityPostSaveInstanceState")
     }
 
     // cite: frameworks-base Activity.java#performPause, performStop
@@ -902,6 +992,7 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: frameworks-base Activity.java#performPause, performStop, performDestroy
+    // cite: frameworks-base ActivityThread.java#callActivityOnStop, isPreP
     fn lower_activity_state(
         &self,
         activity: &DexValue,
@@ -909,6 +1000,7 @@ impl dyn FrameworkVm + '_ {
         depth: usize,
     ) -> Result<()> {
         use FragmentState::{Created, Initializing, Resumed, Started, Stopped};
+        const VERSION_CODES_P: i32 = 28;
         let Some(class_descriptor) = value_class_descriptor(activity) else {
             return Ok(());
         };
@@ -922,6 +1014,14 @@ impl dyn FrameworkVm + '_ {
                 .is_some_and(|state| state >= from);
             if next < target || !reached {
                 continue;
+            }
+            let saves_state = method_name == "onStop"
+                && self.activity_is_on_stack(activity)
+                && self.with_activity_record(activity, |record| record.saved_state.is_none())
+                    == Some(true);
+            let saves_before_stop = self.target_sdk_version() < VERSION_CODES_P;
+            if saves_state && saves_before_stop {
+                self.save_activity_state(class_descriptor, activity, depth + 1)?;
             }
             let notify = |callback: String| {
                 self.dispatch_activity_lifecycle_callbacks(activity, &callback, None, depth + 1)
@@ -937,6 +1037,9 @@ impl dyn FrameworkVm + '_ {
             notify(format!("onActivity{event}"))?;
             notify(format!("onActivityPost{event}"))?;
             self.set_activity_state(activity, next);
+            if saves_state && !saves_before_stop {
+                self.save_activity_state(class_descriptor, activity, depth + 1)?;
+            }
         }
         Ok(())
     }
@@ -1030,7 +1133,21 @@ impl dyn FrameworkVm + '_ {
             &activity_flag_field("mChangingConfigurations"),
             DexValue::Int(1),
         );
+        self.lower_activity_state(&activity, FragmentState::Stopped, depth + 1)?;
+        if !self.activity_is_on_stack(&activity) {
+            return Ok(true);
+        }
         let results = self.take_activity_results(&activity);
+        let mut saved_state = self
+            .with_activity_record(&activity, |record| record.saved_state.take())
+            .flatten();
+        if self.activity_has_managed_fragments(&activity) {
+            crate::missing::record(
+                "Landroid/app/FragmentManager;.restoreAllState",
+                "a recreated activity with platform fragments starts without its saved state",
+            );
+            saved_state = None;
+        }
         let result_target = self
             .remove_activity(&activity, depth + 1)?
             .map(|result| (result.launcher, result.request_code));
@@ -1040,6 +1157,7 @@ impl dyn FrameworkVm + '_ {
             intent,
             result_target,
             results,
+            saved_state,
         };
         self.dispatch_activity_launch(launch, depth + 1)?;
         Ok(true)
@@ -1070,22 +1188,45 @@ impl dyn FrameworkVm + '_ {
         method_name: &str,
         depth: usize,
     ) -> Result<()> {
+        self.dispatch_activity_method(
+            class_descriptor,
+            activity_receiver,
+            method_name,
+            None,
+            depth,
+        )
+    }
+
+    fn dispatch_activity_method(
+        &self,
+        class_descriptor: &str,
+        activity_receiver: &DexValue,
+        method_name: &str,
+        bundle: Option<DexValue>,
+        depth: usize,
+    ) -> Result<()> {
         let method = DexMethodId {
             class_descriptor: class_descriptor.to_owned(),
             name: method_name.to_owned(),
             proto: crate::dex::DexProto {
-                shorty: "V".to_owned(),
+                shorty: if bundle.is_some() { "VL" } else { "V" }.to_owned(),
                 return_type: "V".to_owned(),
-                parameters: Vec::new(),
+                parameters: bundle
+                    .iter()
+                    .map(|_| "Landroid/os/Bundle;".to_owned())
+                    .collect(),
             },
         };
+        let arguments: Vec<DexValue> = [activity_receiver.clone()]
+            .into_iter()
+            .chain(bundle)
+            .collect();
         let Some(resolved) =
             self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?
         else {
             return Ok(());
         };
-        let result =
-            self.execute_method(None, &resolved, Some(&[activity_receiver.clone()]), depth)?;
+        let result = self.execute_method(None, &resolved, Some(&arguments), depth)?;
 
         match result {
             DexExecutionResult::Void => return Ok(()),
@@ -1258,6 +1399,31 @@ impl dyn FrameworkVm + '_ {
         )))
     }
 
+    // cite: frameworks-base PhoneWindow.java#mContentParent
+    pub(crate) fn activity_content_children(&self, activity: &DexValue) -> Vec<DexValue> {
+        let key = map_identity_key(activity);
+        let app = self.framework().app.borrow();
+        let above = app
+            .activity_stack
+            .iter()
+            .position(|entry| map_identity_key(&entry.receiver) == key)
+            .and_then(|position| app.activity_stack.get(position + 1));
+        if let Some(above) = above {
+            return above.content_view_children_snapshot.clone();
+        }
+        self.content_view_children()
+    }
+
+    fn content_view_children(&self) -> Vec<DexValue> {
+        self.framework()
+            .view
+            .borrow()
+            .view_group_children
+            .get_value(&view_reference(ANDROID_CONTENT_VIEW_ID))
+            .cloned()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn push_activity(
         &self,
         class_descriptor: String,
@@ -1265,15 +1431,7 @@ impl dyn FrameworkVm + '_ {
         method_signature: String,
     ) {
         // cite: frameworks-base Activity.java#attach
-        let content_view_key = map_identity_key(&view_reference(ANDROID_CONTENT_VIEW_ID));
-        let content_view_children_snapshot = self
-            .framework()
-            .view
-            .borrow()
-            .view_group_children
-            .get(&content_view_key)
-            .cloned()
-            .unwrap_or_default();
+        let content_view_children_snapshot = self.content_view_children();
         self.reset_window_decor_tree();
 
         let object_start = self.next_object_id_peek();
@@ -1330,6 +1488,7 @@ impl dyn FrameworkVm + '_ {
             activity: receiver.clone(),
             state: FragmentState::Initializing,
             results: Vec::new(),
+            saved_state: None,
         });
         let content_layout_start = app.content_layouts.len();
         let inflated_layout_start = app.inflated_layouts.len();

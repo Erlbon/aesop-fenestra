@@ -26,6 +26,13 @@ pub(super) enum Op {
         parameters: &'static [&'static str],
         registers: &'static [u8],
     },
+    InvokeSuper {
+        owner: &'static str,
+        name: &'static str,
+        return_type: &'static str,
+        parameters: &'static [&'static str],
+        registers: &'static [u8],
+    },
     InvokeStatic {
         owner: &'static str,
         name: &'static str,
@@ -196,6 +203,13 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
             parameters,
             registers,
         }
+        | Op::InvokeSuper {
+            owner,
+            name,
+            return_type,
+            parameters,
+            registers,
+        }
         | Op::InvokeStatic {
             owner,
             name,
@@ -206,10 +220,10 @@ fn encode(op: &Op, fields: &[(&str, u16)], super_init: u16, refs: &Refs, out: &m
             let index = refs.methods[&method_key(owner, name, return_type, parameters)];
             let register =
                 |position: usize| u16::from(registers.get(position).copied().unwrap_or(0));
-            let opcode = if matches!(op, Op::InvokeStatic { .. }) {
-                0x71
-            } else {
-                0x6e
+            let opcode = match op {
+                Op::InvokeStatic { .. } => 0x71,
+                Op::InvokeSuper { .. } => 0x6f,
+                _ => 0x6e,
             };
             out.push(((registers.len() as u16) << 12) | (register(4) << 8) | opcode);
             out.push(index);
@@ -262,6 +276,13 @@ pub(super) fn build_dex_with_instance_fields(
                 refs.strings.push((text, index));
             }
             Op::InvokeVirtual {
+                owner,
+                name,
+                return_type,
+                parameters,
+                ..
+            }
+            | Op::InvokeSuper {
                 owner,
                 name,
                 return_type,

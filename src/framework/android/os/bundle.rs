@@ -272,6 +272,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Landroid/os/Bundle;)V",
                 handler: put_typed_object,
             },
+            // cite: frameworks-base Bundle.java#putIntegerArrayList, putSparseParcelableArray
+            MethodSpec {
+                name: "putIntegerArrayList",
+                proto: "(Ljava/lang/String;Ljava/util/ArrayList;)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putSparseParcelableArray",
+                proto: "(Ljava/lang/String;Landroid/util/SparseArray;)V",
+                handler: put_typed_object,
+            },
             // cite: frameworks-base Bundle.java#getParcelable
             MethodSpec {
                 name: "getParcelable",
@@ -281,6 +292,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getParcelable",
                 proto: "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+                handler: get_object_entry,
+            },
+            // cite: frameworks-base Bundle.java#getIntegerArrayList, getSparseParcelableArray
+            MethodSpec {
+                name: "getIntegerArrayList",
+                proto: "(Ljava/lang/String;)Ljava/util/ArrayList;",
+                handler: get_object_entry,
+            },
+            MethodSpec {
+                name: "getSparseParcelableArray",
+                proto: "(Ljava/lang/String;)Landroid/util/SparseArray;",
                 handler: get_object_entry,
             },
             // cite: frameworks-base Bundle.java#getBundle

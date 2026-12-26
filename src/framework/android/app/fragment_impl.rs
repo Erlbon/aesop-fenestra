@@ -459,6 +459,15 @@ impl dyn FrameworkVm + '_ {
         "ref:Landroid/app/FragmentManager;".to_owned()
     }
 
+    pub(crate) fn activity_has_managed_fragments(&self, activity: &DexValue) -> bool {
+        let manager_keys = self.activity_fragment_manager_keys(activity);
+        let app = self.framework().app.borrow();
+        manager_keys
+            .iter()
+            .filter_map(|key| app.fragment_managers.get(key))
+            .any(|manager| !manager.fragments.is_empty())
+    }
+
     fn activity_fragment_manager_keys(&self, activity: &DexValue) -> Vec<String> {
         let activity_key = map_identity_key(activity);
         let app = self.framework().app.borrow();
