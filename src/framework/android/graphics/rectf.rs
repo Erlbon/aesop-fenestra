@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::rectf_float_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_PUBLIC,
 };
@@ -76,4 +77,10 @@ fn dimension(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
         .vm()
         .rectf_dimension(invocation, call.method().name.as_str())
         .map(|value| DexExecutionResult::Value(DexValue::Float(value))))
+}
+
+pub(crate) fn write_rectf_edges(call: &FrameworkCall<'_>, rect: &DexValue, edges: [f32; 4]) {
+    for (name, edge) in ["left", "top", "right", "bottom"].into_iter().zip(edges) {
+        call.write_field(rect, &rectf_float_field(name), DexValue::Float(edge));
+    }
 }

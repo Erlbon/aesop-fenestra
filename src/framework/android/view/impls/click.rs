@@ -318,6 +318,14 @@ impl dyn FrameworkVm + '_ {
 
         if view_id == ACTION_BAR_OVERFLOW_TOGGLE_ID {
             let mut runtime = self.framework().app.borrow_mut();
+            let is_showing_sub_menu = runtime
+                .active_menu_overlays
+                .last()
+                .is_some_and(|overlay| overlay.anchor_view_id == Some(view_id));
+            if is_showing_sub_menu {
+                drop(runtime);
+                return Ok(i32::from(self.dismiss_top_menu_overlay()));
+            }
             runtime.action_bar_overflow_open = !runtime.action_bar_overflow_open;
             return Ok(1);
         }
@@ -330,18 +338,17 @@ impl dyn FrameworkVm + '_ {
         // cite: androidx MenuBuilder.java#performItemAction
         // cite: androidx MenuItemImpl.java#invoke
         // cite: androidx AppCompatDelegateImpl.java#onMenuItemSelected
-        if self
-            .framework()
-            .app
-            .borrow()
-            .options_menu
-            .iter()
-            .any(|item| item.item_id == view_id)
-        {
+        if let Some(item) = self.options_menu_item(view_id) {
             trace::event("click", format!("dispatch options item id={view_id}"));
-            self.framework().app.borrow_mut().action_bar_overflow_open = false;
+            let was_in_overflow =
+                std::mem::take(&mut self.framework().app.borrow_mut().action_bar_overflow_open);
             self.dismiss_menu_overlay_containing_item(view_id);
-            return self.dispatch_options_item_selected(view_id, depth);
+            let anchor_view_id = if was_in_overflow {
+                ACTION_BAR_OVERFLOW_TOGGLE_ID
+            } else {
+                view_id
+            };
+            return self.perform_menu_item(&item, Some(anchor_view_id), depth);
         }
 
         if self.active_menu_overlay_item(view_id).is_some() {
@@ -808,64 +815,6 @@ impl dyn FrameworkVm + '_ {
         None
     }
 
-    pub(crate) fn active_menu_overlay_item_listener(&self, item_id: i32) -> Option<DexValue> {
-        let runtime = self.framework().app.borrow();
-        for overlay in runtime.active_menu_overlays.iter().rev() {
-            if overlay.items.iter().any(|item| item.item_id == item_id) {
-                return overlay.menu_item_click_listener.clone();
-            }
-        }
-        None
-    }
-
-    fn dispatch_popup_menu_item_click(
-        &self,
-        listener: &DexValue,
-        item_id: i32,
-        depth: usize,
-    ) -> Result<i32> {
-        let Some(listener_descriptor) = value_class_descriptor(listener) else {
-            return Ok(0);
-        };
-        let method = DexMethodId {
-            class_descriptor: listener_descriptor.to_owned(),
-            name: "onMenuItemClick".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "ZL".to_owned(),
-                return_type: "Z".to_owned(),
-                parameters: vec!["Landroid/view/MenuItem;".to_owned()],
-            },
-        };
-        let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(listener_descriptor, &method)?
-        else {
-            return Err(FenestraError::new(format!(
-                "PopupMenu.OnMenuItemClickListener.onMenuItemClick was not found\nlistener class: {listener_descriptor}"
-            )));
-        };
-
-        let item = DexValue::Reference(std::rc::Rc::from(format!(
-            "Landroid/view/MenuItem;:option/{item_id}"
-        )));
-        let result =
-            self.execute_method(None, &resolved, Some(&[listener.clone(), item]), depth + 1)?;
-        match result {
-            DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
-            DexExecutionResult::Value(DexValue::Int(value)) => Ok(i32::from(value != 0)),
-            DexExecutionResult::Void
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
-                "PopupMenu.OnMenuItemClickListener.onMenuItemClick did not complete normally",
-            )),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "PopupMenu.OnMenuItemClickListener.onMenuItemClick did not complete normally",
-                ))
-            }
-        }
-    }
-
     // cite: androidx AppCompatActivity.java#onSupportNavigateUp
     // cite: frameworks-base Activity.java#onNavigateUp, onOptionsItemSelected
     pub(crate) fn perform_action_bar_navigation(&self, depth: usize) -> Result<i32> {
@@ -879,7 +828,8 @@ impl dyn FrameworkVm + '_ {
             return self.dispatch_view_click_listener(listener, nav_view, depth);
         }
 
-        if self.dispatch_options_item_selected(ANDROID_R_ID_HOME, depth)? != 0 {
+        let home = self.new_menu_item(&DexValue::Null, ANDROID_R_ID_HOME, DexValue::Null);
+        if self.dispatch_options_item_selected(home, depth)? != 0 {
             return Ok(1);
         }
 
@@ -916,7 +866,11 @@ impl dyn FrameworkVm + '_ {
         crate::input_dispatcher::default_activity_on_back_pressed(self, depth)
     }
 
-    pub(crate) fn dispatch_options_item_selected(&self, item_id: i32, depth: usize) -> Result<i32> {
+    pub(crate) fn dispatch_options_item_selected(
+        &self,
+        item: DexValue,
+        depth: usize,
+    ) -> Result<i32> {
         let Some(activity) = self.active_activity_receiver() else {
             return Ok(0);
         };
@@ -939,9 +893,6 @@ impl dyn FrameworkVm + '_ {
             return Ok(0);
         };
 
-        let item = DexValue::Reference(std::rc::Rc::from(format!(
-            "Landroid/view/MenuItem;:option/{item_id}"
-        )));
         let result = self.execute_method(None, &resolved, Some(&[activity, item]), depth + 1)?;
         match result {
             DexExecutionResult::Int(value) => Ok(i32::from(value != 0)),
@@ -1162,13 +1113,21 @@ impl dyn FrameworkVm + '_ {
         }
         let popup_key = self.menu_overlay_popup_key_containing_item(item_id);
 
+        if item.menu_item != DexValue::Null {
+            let anchor_view_id = self.menu_overlay_anchor_containing_item(item_id);
+            let handled = self.perform_menu_item(&item.menu_item, anchor_view_id, depth)?;
+            if let Some(popup_key) = &popup_key {
+                self.dismiss_menu_overlay_with_popup_key(popup_key);
+            }
+            return Ok(handled);
+        }
+
         // cite: androidx SupportMenuInflater.java#setItem, InflatedOnMenuItemClickListener
         // cite: androidx MenuItemImpl.java#invoke
         // cite: androidx MenuBuilder.java#performItemAction, close
         if let Some(method_name) = item.on_click.as_deref() {
-            let menu_item = DexValue::Reference(std::rc::Rc::from(format!(
-                "Landroid/view/MenuItem;:option/{item_id}"
-            )));
+            let title = DexValue::String(Rc::from(item.title.as_str()));
+            let menu_item = self.new_menu_item(&DexValue::Null, item_id, title);
             let handled = self.dispatch_menu_item_declared_on_click_method_name(
                 method_name,
                 menu_item,
@@ -1180,14 +1139,6 @@ impl dyn FrameworkVm + '_ {
                 }
                 return Ok(handled);
             }
-        }
-
-        if let Some(listener) = self.active_menu_overlay_item_listener(item_id) {
-            let handled = self.dispatch_popup_menu_item_click(&listener, item_id, depth)?;
-            if let Some(popup_key) = &popup_key {
-                self.dismiss_menu_overlay_with_popup_key(popup_key);
-            }
-            return Ok(handled);
         }
 
         let listener = self

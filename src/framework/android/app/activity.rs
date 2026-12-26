@@ -1187,15 +1187,11 @@ enum MenuItemIdOutcome {
 }
 
 fn menu_item_id(call: &mut FrameworkCall<'_>, item: &DexValue) -> Result<MenuItemIdOutcome> {
-    if let DexValue::Reference(reference) = item {
-        if let Some(item_id) = reference
-            .strip_prefix("Landroid/view/MenuItem;:option/")
-            .and_then(|id| id.parse::<i32>().ok())
-        {
+    if let Some(desc) = call.value_class_descriptor(item).map(str::to_owned) {
+        if desc == "Landroid/view/MenuItem;" {
+            let item_id = call.vm().menu_item_int(item, "mId");
             return Ok(MenuItemIdOutcome::Id(Some(item_id)));
         }
-    }
-    if let Some(desc) = call.value_class_descriptor(item).map(str::to_owned) {
         let method = crate::dex::DexMethodId {
             class_descriptor: desc.clone(),
             name: "getItemId".to_owned(),

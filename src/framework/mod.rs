@@ -289,6 +289,23 @@ impl FrameworkRegistry {
         self.methods.get(&(class_descriptor, name, proto)).copied()
     }
 
+    // cite: art class.cc#FindInterfaceMethod
+    pub(crate) fn interface_method(
+        &self,
+        interface: &str,
+        name: &str,
+        proto: &str,
+    ) -> Option<FrameworkMethodFn> {
+        let spec = self.class(interface)?;
+        if spec.modifiers & ACC_INTERFACE == 0 {
+            return None;
+        }
+        spec.interfaces.iter().find_map(|parent| {
+            self.method(parent, name, proto)
+                .or_else(|| self.interface_method(parent, name, proto))
+        })
+    }
+
     pub(crate) fn resolve_method_owner(
         &self,
         class_descriptor: &str,

@@ -1,9 +1,19 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::graphics::impls::{
+    paint_font_feature_settings_field, paint_shadow_field, paint_text_locales_field,
+    PAINT_STRIKE_THRU_TEXT_FLAG, PAINT_UNDERLINE_TEXT_FLAG,
+};
+use crate::framework::android::os::locale_list::{default_locale_list, first_locale};
+use crate::framework::android::view::impls::helpers::{
+    canvas_float_argument, paint_color_filter_field, paint_flags_field, paint_style_field,
+    paint_text_locale_field,
+};
+use crate::framework::java::text::impls::paint_font_metrics_int_field;
 use crate::framework::{
-    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ENUM, ACC_FINAL,
-    ACC_PUBLIC,
+    FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, InstanceFieldSpec, MethodSpec,
+    ACC_ENUM, ACC_FINAL, ACC_PUBLIC,
 };
 
 // cite: frameworks-base Paint.java#Paint, Style, Cap, Join, Align, FontMetrics, FontMetricsInt
@@ -276,22 +286,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "setAntiAlias",
                 proto: "(Z)V",
-                handler: set_flag_noop,
+                handler: set_flag,
             },
             MethodSpec {
                 name: "setSubpixelText",
                 proto: "(Z)V",
-                handler: set_flag_noop,
+                handler: set_flag,
             },
             MethodSpec {
                 name: "setFilterBitmap",
                 proto: "(Z)V",
-                handler: set_flag_noop,
+                handler: set_flag,
             },
             MethodSpec {
                 name: "setDither",
                 proto: "(Z)V",
-                handler: set_flag_noop,
+                handler: set_flag,
             },
             // cite: frameworks-base Paint.java#setXfermode, getXfermode
             MethodSpec {
@@ -323,6 +333,120 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getFontMetrics",
                 proto: "(Landroid/graphics/Paint$FontMetrics;)F",
                 handler: get_font_metrics_into,
+            },
+            // cite: frameworks-base Paint.java#getStyle
+            MethodSpec {
+                name: "getStyle",
+                proto: "()Landroid/graphics/Paint$Style;",
+                handler: get_style,
+            },
+            // cite: frameworks-base Paint.java#getColorFilter
+            MethodSpec {
+                name: "getColorFilter",
+                proto: "()Landroid/graphics/ColorFilter;",
+                handler: get_color_filter,
+            },
+            // cite: frameworks-base Paint.java#setPathEffect
+            MethodSpec {
+                name: "setPathEffect",
+                proto: "(Landroid/graphics/PathEffect;)Landroid/graphics/PathEffect;",
+                handler: clear_effect,
+            },
+            // cite: frameworks-base Paint.java#setMaskFilter
+            MethodSpec {
+                name: "setMaskFilter",
+                proto: "(Landroid/graphics/MaskFilter;)Landroid/graphics/MaskFilter;",
+                handler: clear_effect,
+            },
+            // cite: frameworks-base Paint.java#setShadowLayer
+            MethodSpec {
+                name: "setShadowLayer",
+                proto: "(FFFI)V",
+                handler: set_shadow_layer,
+            },
+            // cite: frameworks-base Paint.java#clearShadowLayer
+            MethodSpec {
+                name: "clearShadowLayer",
+                proto: "()V",
+                handler: clear_shadow_layer,
+            },
+            // cite: frameworks-base Paint.java#setUnderlineText
+            MethodSpec {
+                name: "setUnderlineText",
+                proto: "(Z)V",
+                handler: set_flag,
+            },
+            // cite: frameworks-base Paint.java#setStrikeThruText
+            MethodSpec {
+                name: "setStrikeThruText",
+                proto: "(Z)V",
+                handler: set_flag,
+            },
+            // cite: frameworks-base Paint.java#getFontFeatureSettings
+            MethodSpec {
+                name: "getFontFeatureSettings",
+                proto: "()Ljava/lang/String;",
+                handler: get_font_feature_settings,
+            },
+            // cite: frameworks-base Paint.java#setFontFeatureSettings
+            MethodSpec {
+                name: "setFontFeatureSettings",
+                proto: "(Ljava/lang/String;)V",
+                handler: set_font_feature_settings,
+            },
+            // cite: frameworks-base Paint.java#getTextLocales
+            MethodSpec {
+                name: "getTextLocales",
+                proto: "()Landroid/os/LocaleList;",
+                handler: get_text_locales,
+            },
+            // cite: frameworks-base Paint.java#setTextLocales
+            MethodSpec {
+                name: "setTextLocales",
+                proto: "(Landroid/os/LocaleList;)V",
+                handler: set_text_locales,
+            },
+            // cite: frameworks-base Paint.java#isElegantTextHeight
+            MethodSpec {
+                name: "isElegantTextHeight",
+                proto: "()Z",
+                handler: is_elegant_text_height,
+            },
+            // cite: frameworks-base Paint.java#hasGlyph
+            MethodSpec {
+                name: "hasGlyph",
+                proto: "(Ljava/lang/String;)Z",
+                handler: has_glyph,
+            },
+            // cite: frameworks-base Paint.java#ascent
+            MethodSpec {
+                name: "ascent",
+                proto: "()F",
+                handler: ascent,
+            },
+            // cite: frameworks-base Paint.java#getFontMetricsInt
+            MethodSpec {
+                name: "getFontMetricsInt",
+                proto: "()Landroid/graphics/Paint$FontMetricsInt;",
+                handler: get_font_metrics_int,
+            },
+            // cite: frameworks-base Paint.java#getFontMetricsInt
+            MethodSpec {
+                name: "getFontMetricsInt",
+                proto: "(Landroid/graphics/Paint$FontMetricsInt;)I",
+                handler: get_font_metrics_int_into,
+            },
+            // cite: frameworks-base Paint.java#reset
+            MethodSpec {
+                name: "reset",
+                proto: "()V",
+                handler: reset,
+            },
+            // cite: frameworks-base Paint.java#set
+            MethodSpec {
+                name: "set",
+                proto: "(Landroid/graphics/Paint;)V",
+                handler: set,
             },
         ],
     },
@@ -448,7 +572,38 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         new_instance: Some(FrameworkNewInstanceKind::PublicZeroArgumentConstructor),
         enum_constants: &[],
         static_fields: &[],
-        instance_fields: &[],
+        instance_fields: &[
+            InstanceFieldSpec {
+                name: "top",
+                type_descriptor: "I",
+                default: default_int_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "ascent",
+                type_descriptor: "I",
+                default: default_int_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "descent",
+                type_descriptor: "I",
+                default: default_int_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "bottom",
+                type_descriptor: "I",
+                default: default_int_zero,
+                writable: true,
+            },
+            InstanceFieldSpec {
+                name: "leading",
+                type_descriptor: "I",
+                default: default_int_zero,
+                writable: true,
+            },
+        ],
         methods: &[],
     },
 ];
@@ -477,15 +632,18 @@ fn align_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     )))
 }
 
+fn default_int_zero(
+    _ctx: &crate::framework::FrameworkFieldContext<'_>,
+    _object: &DexValue,
+) -> Option<DexValue> {
+    Some(DexValue::Int(0))
+}
+
 fn default_float_zero(
     _ctx: &crate::framework::FrameworkFieldContext<'_>,
     _object: &DexValue,
 ) -> Option<DexValue> {
     Some(DexValue::Float(0.0))
-}
-
-fn set_flag_noop(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Void))
 }
 
 fn read_paint_text_size(call: &FrameworkCall<'_>, paint: &DexValue) -> f32 {
@@ -500,18 +658,34 @@ fn read_paint_text_size(call: &FrameworkCall<'_>, paint: &DexValue) -> f32 {
     }
 }
 
-fn write_font_metrics_fields(call: &mut FrameworkCall<'_>, metrics: &DexValue, text_size: f32) {
-    let top = -text_size * 1.056;
-    let ascent = -text_size * 0.928;
-    let descent = text_size * 0.244;
-    let bottom = text_size * 0.271;
-    let leading = 0.0f32;
+struct FontMetrics {
+    top: f32,
+    ascent: f32,
+    descent: f32,
+    bottom: f32,
+    leading: f32,
+}
+
+impl FontMetrics {
+    fn of_size(text_size: f32) -> Self {
+        Self {
+            top: -text_size * 1.056,
+            ascent: -text_size * 0.928,
+            descent: text_size * 0.244,
+            bottom: text_size * 0.271,
+            leading: 0.0,
+        }
+    }
+}
+
+fn write_font_metrics_fields(call: &FrameworkCall<'_>, metrics: &DexValue, text_size: f32) {
+    let values = FontMetrics::of_size(text_size);
     for (name, val) in [
-        ("top", top),
-        ("ascent", ascent),
-        ("descent", descent),
-        ("bottom", bottom),
-        ("leading", leading),
+        ("top", values.top),
+        ("ascent", values.ascent),
+        ("descent", values.descent),
+        ("bottom", values.bottom),
+        ("leading", values.leading),
     ] {
         call.write_field(
             metrics,
@@ -995,7 +1169,7 @@ fn get_typeface(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResul
     Ok(Some(DexExecutionResult::Value(value)))
 }
 
-fn paint_fake_bold_field() -> DexFieldId {
+pub(crate) fn paint_fake_bold_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/graphics/Paint;".to_owned(),
         type_descriptor: "Z".to_owned(),
@@ -1003,7 +1177,7 @@ fn paint_fake_bold_field() -> DexFieldId {
     }
 }
 
-fn paint_text_skew_x_field() -> DexFieldId {
+pub(crate) fn paint_text_skew_x_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/graphics/Paint;".to_owned(),
         type_descriptor: "F".to_owned(),
@@ -1076,4 +1250,222 @@ fn get_text_skew_x(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         _ => 0.0,
     };
     Ok(Some(DexExecutionResult::Value(DexValue::Float(value))))
+}
+
+// cite: frameworks-base Paint.java#ANTI_ALIAS_FLAG, FILTER_BITMAP_FLAG, DITHER_FLAG, UNDERLINE_TEXT_FLAG, STRIKE_THRU_TEXT_FLAG, SUBPIXEL_TEXT_FLAG
+fn set_flag(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, DexValue::Int(enabled)]) = call.args() else {
+        return Ok(None);
+    };
+    let bit = match call.method().name.as_str() {
+        "setAntiAlias" => 0x01,
+        "setFilterBitmap" => 0x02,
+        "setDither" => 0x04,
+        "setUnderlineText" => PAINT_UNDERLINE_TEXT_FLAG,
+        "setStrikeThruText" => PAINT_STRIKE_THRU_TEXT_FLAG,
+        "setSubpixelText" => 0x80,
+        _ => return Ok(None),
+    };
+    let flags = match call.read_field(paint, &paint_flags_field()) {
+        Some(DexValue::Int(flags)) => flags,
+        _ => 0,
+    };
+    let flags = if *enabled != 0 {
+        flags | bit
+    } else {
+        flags & !bit
+    };
+    call.write_field(paint, &paint_flags_field(), DexValue::Int(flags));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Paint.java#getStyle, sStyleArray
+fn get_style(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call.arg(0).map(|paint| {
+        let style = call
+            .read_field(paint, &paint_style_field())
+            .unwrap_or_else(|| {
+                DexValue::Reference(std::rc::Rc::from("Landroid/graphics/Paint$Style;.FILL"))
+            });
+        DexExecutionResult::Value(style)
+    }))
+}
+
+fn get_color_filter(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(stored_object(call, &paint_color_filter_field()))
+}
+
+fn stored_object(call: &FrameworkCall<'_>, field: &DexFieldId) -> Option<DexExecutionResult> {
+    let stored = call.read_field(call.arg(0)?, field);
+    Some(DexExecutionResult::Value(stored.unwrap_or(DexValue::Null)))
+}
+
+fn clear_effect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let clears = call
+        .arg(1)
+        .is_some_and(|effect| !call.value_is_object_like(effect));
+    Ok(clears.then_some(DexExecutionResult::Value(DexValue::Null)))
+}
+
+fn set_shadow_layer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, radius, dx, dy, DexValue::Int(color)]) = call.args() else {
+        return Ok(None);
+    };
+    let (Some(radius), Some(dx), Some(dy)) = (
+        canvas_float_argument(radius),
+        canvas_float_argument(dx),
+        canvas_float_argument(dy),
+    ) else {
+        return Ok(None);
+    };
+    write_shadow_layer(call, paint, [radius, dx, dy], *color);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn clear_shadow_layer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(paint) = call.arg(0) else {
+        return Ok(None);
+    };
+    write_shadow_layer(call, paint, [0.0; 3], 0);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn write_shadow_layer(call: &FrameworkCall<'_>, paint: &DexValue, layer: [f32; 3], color: i32) {
+    for (part, value) in ["Radius", "Dx", "Dy"].into_iter().zip(layer) {
+        call.write_field(paint, &paint_shadow_field(part), DexValue::Float(value));
+    }
+    call.write_field(paint, &paint_shadow_field("Color"), DexValue::Int(color));
+}
+
+fn get_font_feature_settings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(stored_object(call, &paint_font_feature_settings_field()))
+}
+
+fn set_font_feature_settings(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, settings]) = call.args() else {
+        return Ok(None);
+    };
+    let settings = match call.vm().string_text(settings) {
+        Some(text) if !text.is_empty() => settings.clone(),
+        _ => DexValue::Null,
+    };
+    call.write_field(paint, &paint_font_feature_settings_field(), settings);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Paint.java#getTextLocales
+// cite: frameworks-base LocaleList.java#getAdjustedDefault
+fn get_text_locales(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(paint) = call.arg(0) else {
+        return Ok(None);
+    };
+    let locales = call
+        .read_field(paint, &paint_text_locales_field())
+        .unwrap_or_else(default_locale_list);
+    Ok(Some(DexExecutionResult::Value(locales)))
+}
+
+// cite: frameworks-base Paint.java#setTextLocales, getTextLocale
+fn set_text_locales(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, locales]) = call.args() else {
+        return Ok(None);
+    };
+    let first = if call.value_is_object_like(locales) {
+        first_locale(call, locales)?
+    } else {
+        None
+    };
+    let Some(first) = first else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    };
+    call.write_field(paint, &paint_text_locales_field(), locales.clone());
+    call.write_field(paint, &paint_text_locale_field(), first);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn is_elegant_text_height(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(0)))
+}
+
+fn has_glyph(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(text) = call.arg(1).and_then(|text| call.vm().string_text(text)) else {
+        return Ok(None);
+    };
+    let mut characters = text.chars();
+    let (Some(character), None) = (characters.next(), characters.next()) else {
+        return Ok(None);
+    };
+    let has_glyph = crate::skia_renderer::label_font_has_glyph(character);
+    Ok(Some(DexExecutionResult::Int(i32::from(has_glyph))))
+}
+
+fn ascent(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call.arg(0).map(|paint| {
+        let metrics = FontMetrics::of_size(read_paint_text_size(call, paint));
+        DexExecutionResult::Value(DexValue::Float(metrics.ascent))
+    }))
+}
+
+fn get_font_metrics_int(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(paint) = call.arg(0) else {
+        return Ok(None);
+    };
+    let metrics = call.alloc_object("Landroid/graphics/Paint$FontMetricsInt;");
+    write_font_metrics_int(call, paint, &metrics);
+    Ok(Some(DexExecutionResult::Value(metrics)))
+}
+
+fn get_font_metrics_int_into(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, metrics]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Int(write_font_metrics_int(
+        call, paint, metrics,
+    ))))
+}
+
+// cite: frameworks-base Paint.java#FontMetrics, FontMetricsInt
+fn write_font_metrics_int(call: &FrameworkCall<'_>, paint: &DexValue, target: &DexValue) -> i32 {
+    let metrics = FontMetrics::of_size(read_paint_text_size(call, paint));
+    let ascent = metrics.ascent.round() as i32;
+    let descent = metrics.descent.round() as i32;
+    let leading = metrics.leading.round() as i32;
+    if call.value_is_object_like(target) {
+        for (name, value) in [
+            ("top", metrics.top.floor() as i32),
+            ("ascent", ascent),
+            ("descent", descent),
+            ("bottom", metrics.bottom.ceil() as i32),
+            ("leading", leading),
+        ] {
+            call.write_field(
+                target,
+                &paint_font_metrics_int_field(name),
+                DexValue::Int(value),
+            );
+        }
+    }
+    descent - ascent + leading
+}
+
+fn reset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(call
+        .arg(0)
+        .and_then(|paint| call.vm().paint_reset(paint))
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn set(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint, source]) = call.args() else {
+        return Ok(None);
+    };
+    if !call.value_is_object_like(source) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/NullPointerException;"),
+        )));
+    }
+    call.vm().paint_copy(paint, source);
+    Ok(Some(DexExecutionResult::Void))
 }

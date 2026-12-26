@@ -32,7 +32,8 @@ pub(crate) struct AppState {
     pub(crate) action_bar_overflow_open: bool,
     pub(crate) action_bar_present: bool,
     pub(crate) action_bar_home_as_up: bool,
-    pub(crate) options_menu: Vec<RuntimeMenuItem>,
+    pub(crate) options_menu: Option<DexValue>,
+    pub(crate) menu_items: HashMap<String, Vec<DexValue>>,
     pub(crate) menus: HashMap<String, RuntimeMenu>,
     pub(crate) active_menu_overlays: Vec<RuntimeMenuOverlay>,
     pub(crate) active_dialog_overlays: Vec<RuntimeDialogOverlay>,
@@ -150,7 +151,8 @@ impl AppState {
             action_bar_overflow_open: false,
             action_bar_present: false,
             action_bar_home_as_up: false,
-            options_menu: Vec::new(),
+            options_menu: None,
+            menu_items: HashMap::new(),
             menus: HashMap::new(),
             active_menu_overlays: Vec::new(),
             active_dialog_overlays: Vec::new(),
@@ -300,16 +302,17 @@ pub(crate) struct RuntimeMenuOverlay {
     pub(crate) anchor_view_id: Option<i32>,
     pub(crate) list_view: DexValue,
     pub(crate) items: Vec<RuntimeMenuOverlayItem>,
-    pub(crate) menu_item_click_listener: Option<DexValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RuntimeMenuOverlayItem {
     pub(crate) item_id: i32,
     pub(crate) title: String,
     pub(crate) enabled: bool,
     pub(crate) position: i32,
     pub(crate) on_click: Option<String>,
+    pub(crate) check_mark: Option<crate::framework::model::DexMenuCheckMark>,
+    pub(crate) menu_item: DexValue,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -444,7 +447,7 @@ pub(crate) struct SavedActivityChrome {
     pub(crate) action_bar_nav_click: Option<DexValue>,
     pub(crate) action_bar_present: bool,
     pub(crate) action_bar_home_as_up: bool,
-    pub(crate) options_menu: Vec<RuntimeMenuItem>,
+    pub(crate) options_menu: Option<DexValue>,
     pub(crate) inflated_preferences: Vec<InflatedPreference>,
 }
 
@@ -471,10 +474,13 @@ holds!(RuntimeMenuItem {
     item_id, title, enabled, visible, icon_resource, show_as_action,
 });
 holds!(RuntimeMenuOverlay {
-    popup_key, list_view, items, menu_item_click_listener;
+    popup_key, list_view, items;
     anchor_view_id,
 });
-holds!(RuntimeMenuOverlayItem { on_click; item_id, title, enabled, position });
+holds!(RuntimeMenuOverlayItem {
+    on_click, menu_item;
+    item_id, title, enabled, position, check_mark,
+});
 holds!(RuntimeDialogOverlay {
     dialog_key, items, buttons;
     title, content_layouts,
@@ -624,6 +630,7 @@ impl AppState {
             action_bar_present: _,
             action_bar_home_as_up: _,
             options_menu,
+            menu_items,
             menus,
             active_menu_overlays,
             active_dialog_overlays,
@@ -656,6 +663,7 @@ impl AppState {
         pass.owned(open_fragment_transactions);
         pass.roots(action_bar_nav_click);
         pass.roots(options_menu);
+        pass.owned(menu_items);
         pass.owned(menus);
         pass.roots(active_menu_overlays);
         pass.roots(active_dialog_overlays);

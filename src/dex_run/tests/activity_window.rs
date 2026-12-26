@@ -1181,9 +1181,11 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
             parameters: vec!["I".to_owned(), "Landroid/view/MenuItem;".to_owned()],
         },
     };
-    let home_item =
-        DexValue::Reference(std::rc::Rc::from("Landroid/view/MenuItem;:option/16908332"));
-    let other_item = DexValue::Reference(std::rc::Rc::from("Landroid/view/MenuItem;:option/42"));
+    let [home_item, other_item] = [16908332, 42].map(|item_id| {
+        program
+            .fw()
+            .new_menu_item(&DexValue::Null, item_id, DexValue::Null)
+    });
 
     let make_activity =
         |class_descriptor: &str, receiver: DexValue| crate::framework::state::RuntimeActivity {
@@ -3279,7 +3281,9 @@ fn frameworks_activity_window_attaches_activity_as_default_callback_and_handles_
             Some(&test_invocation(vec![
                 activity,
                 DexValue::Int(0),
-                DexValue::Reference(std::rc::Rc::from("Landroid/view/MenuItem;:option/16908332")),
+                program
+                    .fw()
+                    .new_menu_item(&DexValue::Null, 16908332, DexValue::Null),
             ]))
         ),
         Some(DexExecutionResult::Int(0))

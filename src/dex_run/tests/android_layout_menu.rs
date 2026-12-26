@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
 #[test]
@@ -625,45 +626,353 @@ fn builtin_appcompat_decor_content_parent_set_window_callback_returns_void() {
     );
 }
 
-#[test]
-fn builtin_menu_item_get_item_id_decodes_synthetic_action_bar_item() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Landroid/view/MenuItem;".to_owned(),
-        name: "getItemId".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "I".to_owned(),
-            return_type: "I".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-    let item = DexValue::Reference(std::rc::Rc::from(
-        "Landroid/view/MenuItem;:option/2131034113",
-    ));
+fn new_menu(program: &DexProgram) -> DexValue {
+    program.allocate_object("Landroid/view/Menu;".to_owned())
+}
 
+fn add_item(program: &DexProgram, menu: &DexValue, place: [i32; 3], title: &str) -> DexValue {
+    let [group, id, order] = place.map(DexValue::Int);
+    returned(on(
+        program,
+        menu,
+        "add(IIILjava/lang/CharSequence;)Landroid/view/MenuItem;",
+        &[group, id, order, string_value(title)],
+    ))
+}
+
+fn item_ids(program: &DexProgram, menu: &DexValue) -> Vec<i32> {
+    program
+        .fw()
+        .menu_items(menu)
+        .iter()
+        .map(|item| program.fw().menu_item_int(item, "mId"))
+        .collect()
+}
+
+// cite: frameworks-base MenuBuilder.java#sCategoryToOrder, getOrdering, findInsertIndex, removeItem, getItem
+// cite: frameworks-base Menu.java#CATEGORY_SYSTEM, CATEGORY_ALTERNATIVE
+#[test]
+fn menu_keeps_items_in_category_then_order_sequence() {
+    let program = DexProgram::new(Vec::new());
+    let menu = new_menu(&program);
+    for (id, order) in [(1, 0x0002_0000), (2, 5), (3, 0x0004_0000), (4, 1), (5, 5)] {
+        add_item(&program, &menu, [0, id, order], "item");
+    }
+    assert_eq!(item_ids(&program, &menu), [4, 2, 5, 3, 1]);
+
+    on(&program, &menu, "removeItem(I)V", &[DexValue::Int(5)]);
+    assert_eq!(item_ids(&program, &menu), [4, 2, 3, 1]);
     assert_eq!(
-        program.invoke_method(&method, Some(&test_invocation(vec![item]))),
-        Some(DexExecutionResult::Int(2131034113))
+        on(&program, &menu, "size()I", &[]),
+        Some(DexExecutionResult::Int(4))
+    );
+
+    let past_the_end = on(
+        &program,
+        &menu,
+        "getItem(I)Landroid/view/MenuItem;",
+        &[DexValue::Int(4)],
+    );
+    assert_eq!(
+        thrown_class(past_the_end),
+        "Ljava/lang/IndexOutOfBoundsException;"
+    );
+    let unknown_category = [0, 0, 0x0006_0000, 0].map(DexValue::Int);
+    assert_eq!(
+        thrown_class(on(
+            &program,
+            &menu,
+            "add(IIILjava/lang/CharSequence;)Landroid/view/MenuItem;",
+            &unknown_category,
+        )),
+        "Ljava/lang/IllegalArgumentException;"
     );
 }
 
-// cite: frameworks-base Menu.java#add
+// cite: frameworks-base MenuBuilder.java#addSubMenu, findItem
+// cite: frameworks-base SubMenuBuilder.java#getItem
 #[test]
-fn menu_add_title_resource_returns_a_menu_item() {
+fn menu_finds_items_inside_sub_menus() {
     let program = DexProgram::new(Vec::new());
-    let add = test_method(
-        "Landroid/view/Menu;",
-        "add",
-        "Landroid/view/MenuItem;",
-        &["I"],
-    );
-    let menu = DexValue::Reference(std::rc::Rc::from("Landroid/view/Menu;:options"));
-
-    let Some(DexExecutionResult::Value(DexValue::Object(item))) = program.invoke_method(
-        &add,
-        Some(&test_invocation(vec![menu, DexValue::Int(0x7f05_0001)])),
-    ) else {
-        panic!("Menu.add should return an item");
+    let menu = new_menu(&program);
+    let sub_menu = returned(on(
+        &program,
+        &menu,
+        "addSubMenu(IIILjava/lang/CharSequence;)Landroid/view/SubMenu;",
+        &[
+            DexValue::Int(0),
+            DexValue::Int(7),
+            DexValue::Int(0),
+            string_value("More"),
+        ],
+    ));
+    let inner = add_item(&program, &sub_menu, [0, 8, 0], "Inner");
+    let find = |id| {
+        returned(on(
+            &program,
+            &menu,
+            "findItem(I)Landroid/view/MenuItem;",
+            &[DexValue::Int(id)],
+        ))
     };
-    assert_eq!(item.class_descriptor.as_ref(), "Landroid/view/MenuItem;");
+    let parent = find(7);
+
+    assert_eq!(find(8), inner);
+    assert_eq!(find(9), DexValue::Null);
+    assert_eq!(
+        returned(on(
+            &program,
+            &sub_menu,
+            "getItem()Landroid/view/MenuItem;",
+            &[]
+        )),
+        parent
+    );
+    assert_eq!(
+        on(&program, &parent, "hasSubMenu()Z", &[]),
+        Some(DexExecutionResult::Int(1))
+    );
+}
+
+// cite: frameworks-base MenuItemImpl.java#mFlags, mShortcutAlphabeticModifiers, getTitleCondensed, setAlphabeticShortcut, setShowAsAction, isActionViewExpanded
+// cite: frameworks-base MenuBuilder.java#add
+// cite: frameworks-base Resources.java#getText
+#[test]
+fn menu_item_reports_android_defaults_and_rejects_conflicting_action_flags() {
+    let program = DexProgram::new(Vec::new());
+    let menu = new_menu(&program);
+    let item = returned(on(
+        &program,
+        &menu,
+        "add(I)Landroid/view/MenuItem;",
+        &[DexValue::Int(0x0104_000a)],
+    ));
+    for (signature, expected) in [
+        ("getItemId()I", 0),
+        ("getGroupId()I", 0),
+        ("getOrder()I", 0),
+        ("getAlphabeticShortcut()C", 0),
+        ("isEnabled()Z", 1),
+        ("isVisible()Z", 1),
+        ("isCheckable()Z", 0),
+        ("isChecked()Z", 0),
+        ("isActionViewExpanded()Z", 0),
+        ("expandActionView()Z", 0),
+    ] {
+        assert_eq!(
+            on(&program, &item, signature, &[]),
+            Some(DexExecutionResult::Int(expected)),
+            "{signature}"
+        );
+    }
+    assert_eq!(
+        on(
+            &program,
+            &item,
+            "getTitleCondensed()Ljava/lang/CharSequence;",
+            &[]
+        ),
+        string_outcome("OK")
+    );
+
+    on(
+        &program,
+        &item,
+        "setAlphabeticShortcut(C)Landroid/view/MenuItem;",
+        &[DexValue::Int('S' as i32)],
+    );
+    assert_eq!(
+        on(&program, &item, "getAlphabeticShortcut()C", &[]),
+        Some(DexExecutionResult::Int('s' as i32))
+    );
+    let always_and_if_room = [DexValue::Int(3)];
+    assert_eq!(
+        thrown_class(on(
+            &program,
+            &item,
+            "setShowAsAction(I)V",
+            &always_and_if_room
+        )),
+        "Ljava/lang/IllegalArgumentException;"
+    );
+    let missing_title = [DexValue::Int(0x7f05_0001)];
+    assert_eq!(
+        thrown_class(on(
+            &program,
+            &menu,
+            "add(I)Landroid/view/MenuItem;",
+            &missing_title
+        )),
+        "Landroid/content/res/Resources$NotFoundException;"
+    );
+}
+
+fn menu_start(name: &str, attributes: &[(&str, binary_xml::XmlValue)]) -> XmlEvent {
+    XmlEvent::Start(binary_xml::XmlStartElement {
+        name: name.to_owned(),
+        namespace: None,
+        attributes: attributes
+            .iter()
+            .map(|(name, value)| binary_xml::XmlAttribute {
+                name: (*name).to_owned(),
+                namespace: None,
+                value: value.clone(),
+            })
+            .collect(),
+    })
+}
+
+fn menu_end(name: &str) -> XmlEvent {
+    XmlEvent::End(binary_xml::XmlEndElement {
+        name: name.to_owned(),
+        namespace: None,
+    })
+}
+
+// cite: frameworks-base MenuInflater.java#parseMenu, readGroup, readItem, setItem, addSubMenuItem
+// cite: frameworks-base MenuBuilder.java#setExclusiveItemChecked
+#[test]
+fn menu_inflater_applies_groups_and_nests_sub_menus() {
+    use binary_xml::XmlValue::{Boolean, Integer, Reference, String as Text};
+
+    let program = DexProgram::new(Vec::new());
+    let menu = new_menu(&program);
+    let item = |id, title: &str| {
+        menu_start(
+            "item",
+            &[("id", Reference(id)), ("title", Text(title.to_owned()))],
+        )
+    };
+    let events = vec![
+        menu_start("menu", &[]),
+        menu_start(
+            "group",
+            &[("id", Reference(20)), ("checkableBehavior", Integer(2))],
+        ),
+        menu_start("item", &[("id", Reference(1)), ("checked", Boolean(true))]),
+        menu_end("item"),
+        item(2, "Dark"),
+        menu_end("item"),
+        menu_end("group"),
+        menu_start(
+            "item",
+            &[("id", Reference(3)), ("orderInCategory", Integer(1))],
+        ),
+        menu_start("menu", &[]),
+        item(4, "Inner"),
+        menu_end("item"),
+        menu_end("menu"),
+        menu_end("item"),
+        menu_start("item", &[("id", Reference(5)), ("visible", Boolean(false))]),
+        menu_end("item"),
+        menu_end("menu"),
+    ];
+    program.fw().add_parsed_menu(events, &menu).unwrap();
+
+    assert_eq!(item_ids(&program, &menu), [1, 2, 5, 3]);
+    let items = program.fw().menu_items(&menu);
+    let marks = || {
+        program
+            .fw()
+            .options_menu_snapshot(&menu)
+            .iter()
+            .map(|item| (item.item_id, item.check_mark.map(|mark| mark.checked)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(marks(), [(1, Some(true)), (2, Some(false)), (3, None)]);
+
+    on(
+        &program,
+        &items[1],
+        "setChecked(Z)Landroid/view/MenuItem;",
+        &[DexValue::Int(1)],
+    );
+    assert_eq!(marks(), [(1, Some(false)), (2, Some(true)), (3, None)]);
+    let sub_menu = program.fw().menu_item_value(&items[3], "mSubMenu");
+    assert_eq!(item_ids(&program, &sub_menu), [4]);
+}
+
+fn answering_listener(descriptor: &'static str, handled: i32) -> crate::dex::DexFile {
+    let listener = TestClass {
+        descriptor,
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[],
+        methods: vec![TestMethod {
+            name: "onMenuItemClick",
+            return_type: "Z",
+            parameters: &["Landroid/view/MenuItem;"],
+            constructor: false,
+            registers: 3,
+            code: vec![Op::Const4(0, handled as i8), Op::Return(0)],
+        }],
+    };
+    crate::dex::parse_dex_file(descriptor, build_dex(&listener)).expect("listener dex")
+}
+
+// cite: frameworks-base MenuBuilder.java#performItemAction
+// cite: frameworks-base MenuItemImpl.java#invoke
+// cite: frameworks-base PopupMenu.java#onMenuItemSelected
+#[test]
+fn menu_click_asks_the_item_listener_then_the_popup_then_opens_the_sub_menu() {
+    let program = DexProgram::new(vec![
+        answering_listener("Ltest/Handles;", 1),
+        answering_listener("Ltest/Declines;", 0),
+    ]);
+    let handles = program.allocate_object("Ltest/Handles;".to_owned());
+    let declines = program.allocate_object("Ltest/Declines;".to_owned());
+    let popup = construct(
+        &program,
+        "Landroid/widget/PopupMenu;",
+        &["Landroid/content/Context;", "Landroid/view/View;"],
+        &[DexValue::Null, view_reference(2131034112)],
+    );
+    let menu = returned(on(&program, &popup, "getMenu()Landroid/view/Menu;", &[]));
+    let item = add_item(&program, &menu, [0, 1, 0], "Item");
+    let click = |item: &DexValue| program.fw().perform_menu_item(item, None, 0).unwrap();
+    let listen = |item: &DexValue, listener: &DexValue| {
+        on(
+            &program,
+            item,
+            "setOnMenuItemClickListener(Landroid/view/MenuItem$OnMenuItemClickListener;)Landroid/view/MenuItem;",
+            std::slice::from_ref(listener),
+        );
+    };
+
+    listen(&item, &declines);
+    assert_eq!(click(&item), 0);
+    listen(&item, &handles);
+    assert_eq!(click(&item), 1);
+    listen(&item, &declines);
+    on(
+        &program,
+        &popup,
+        "setOnMenuItemClickListener(Landroid/widget/PopupMenu$OnMenuItemClickListener;)V",
+        std::slice::from_ref(&handles),
+    );
+    assert_eq!(click(&item), 1);
+    on(
+        &program,
+        &item,
+        "setEnabled(Z)Landroid/view/MenuItem;",
+        &[DexValue::Int(0)],
+    );
+    assert_eq!(click(&item), 0);
+
+    let sub_menu = returned(on(
+        &program,
+        &menu,
+        "addSubMenu(IIILjava/lang/CharSequence;)Landroid/view/SubMenu;",
+        &[
+            DexValue::Int(0),
+            DexValue::Int(2),
+            DexValue::Int(0),
+            string_value("More"),
+        ],
+    ));
+    add_item(&program, &sub_menu, [0, 3, 0], "Inner");
+    let parent = program.fw().menu_items(&menu)[1].clone();
+    assert_eq!(click(&parent), 1);
+    let shown = program.fw().activity_overlays();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].items[0].text, "Inner");
 }

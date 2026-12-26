@@ -155,6 +155,49 @@ impl ParcelData {
         self.write_padded(&value.to_le_bytes());
     }
 
+    // cite: frameworks-base Parcel.java#writeBooleanArray, writeCharArray, writeShortArray, writeLongArray, writeFloatArray, writeDoubleArray
+    pub(crate) fn write_primitive(&mut self, value: &DexValue) {
+        match value {
+            DexValue::Long(value) => self.write_i64(*value),
+            DexValue::Float(value) => self.write_i32(value.to_bits() as i32),
+            DexValue::Int(value) => self.write_i32(*value),
+            _ => self.write_i32(0),
+        }
+    }
+
+    // cite: frameworks-base Parcel.java#createBooleanArray, createCharArray, createShortArray, createLongArray, createFloatArray, createDoubleArray, readByte
+    pub(crate) fn read_primitive(&mut self, descriptor: &str) -> DexValue {
+        match descriptor {
+            "J" | "D" => DexValue::Long(self.read_i64()),
+            "F" => DexValue::Float(f32::from_bits(self.read_i32() as u32)),
+            "Z" => DexValue::Int(i32::from(self.read_i32() != 0)),
+            "B" => DexValue::Int(i32::from(self.read_i32() as i8)),
+            "C" => DexValue::Int(i32::from(self.read_i32() as u16)),
+            "S" => DexValue::Int(i32::from(self.read_i32() as i16)),
+            _ => DexValue::Int(self.read_i32()),
+        }
+    }
+
+    // cite: frameworks-base Parcel.java#writeValue
+    // cite: frameworks-base BaseBundle.java#writeToParcelInner
+    pub(crate) fn fill_length(&mut self, length_at: usize, start: usize) {
+        let end = self.position;
+        self.position = length_at;
+        self.write_i32((end - start) as i32);
+        self.position = end;
+    }
+
+    // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_marshall
+    pub(crate) fn marshalled(&self) -> Option<Vec<u8>> {
+        self.objects.is_empty().then(|| self.data.clone())
+    }
+
+    // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_unmarshall
+    pub(crate) fn unmarshall(&mut self, bytes: &[u8]) {
+        self.clear();
+        self.write_padded(bytes);
+    }
+
     // cite: frameworks-native Parcel.cpp#readAligned
     fn read_array<const N: usize>(&mut self) -> Option<[u8; N]> {
         let end = self.position.checked_add(N)?;
@@ -270,6 +313,28 @@ impl ParcelData {
         let mut bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
         bytes.extend_from_slice(&[0, 0]);
         self.write_padded(&bytes);
+    }
+
+    // cite: frameworks-base android_os_Parcel.cpp#android_os_Parcel_writeString8
+    pub(crate) fn write_string8(&mut self, value: Option<&str>) {
+        let Some(value) = value else {
+            self.write_i32(-1);
+            return;
+        };
+        self.write_i32(value.len() as i32);
+        let mut bytes = value.as_bytes().to_vec();
+        bytes.push(0);
+        self.write_padded(&bytes);
+    }
+
+    // cite: frameworks-native Parcel.cpp#readString8Inplace
+    pub(crate) fn read_string8(&mut self) -> Option<String> {
+        let size = self.read_i32();
+        if !(0..i32::MAX).contains(&size) {
+            return None;
+        }
+        let (end, text) = self.read_padded(size as usize + 1)?.split_last()?;
+        (*end == 0).then(|| String::from_utf8_lossy(text).into_owned())
     }
 
     // cite: frameworks-native Parcel.cpp#readString16Inplace

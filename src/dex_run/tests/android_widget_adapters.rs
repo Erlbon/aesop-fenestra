@@ -1067,7 +1067,8 @@ fn popup_window_available_height_subtracts_background_padding() {
 }
 
 #[test]
-fn popup_menu_constructor_records_anchor_and_get_menu_returns_a_menu_reference() {
+// cite: frameworks-base PopupMenu.java#PopupMenu, getMenu
+fn popup_menu_keeps_one_menu_for_its_lifetime() {
     let program = DexProgram::new(Vec::new());
     let popup = DexValue::Reference(std::rc::Rc::from("Landroid/widget/PopupMenu;:1"));
     let context = DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;:1"));
@@ -1106,14 +1107,12 @@ fn popup_menu_constructor_records_anchor_and_get_menu_returns_a_menu_reference()
             parameters: Vec::new(),
         },
     };
-    let menu = program.invoke_method(&get_menu, Some(&test_invocation(vec![popup])));
-    let Some(DexExecutionResult::Value(DexValue::Reference(menu_ref))) = menu else {
-        panic!("getMenu should return a Menu reference");
+    let get = || program.invoke_method(&get_menu, Some(&test_invocation(vec![popup.clone()])));
+    let Some(DexExecutionResult::Value(menu)) = get() else {
+        panic!("getMenu should return a Menu");
     };
-    assert!(
-        menu_ref.starts_with("Landroid/view/Menu;:popup/"),
-        "menu ref should be popup-scoped: {menu_ref}"
-    );
+    assert_eq!(value_class_descriptor(&menu), Some("Landroid/view/Menu;"));
+    assert_eq!(get(), Some(DexExecutionResult::Value(menu)));
 }
 
 // cite: frameworks-base ArrayAdapter.java#ArrayAdapter, getCount, getItem, getPosition, add, clear

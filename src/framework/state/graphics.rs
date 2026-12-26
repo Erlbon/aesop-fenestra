@@ -79,6 +79,10 @@ pub(crate) struct RuntimeCanvasFrame {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CanvasDrawOp {
     Save,
+    SaveLayer {
+        bounds: Option<[f32; 4]>,
+        paint: DexValue,
+    },
     Restore,
     Translate {
         dx: f32,
@@ -92,7 +96,7 @@ pub(crate) enum CanvasDrawOp {
         degrees: f32,
     },
     ConcatMatrix {
-        matrix: DexValue,
+        values: [f32; 9],
     },
     ClipRect {
         left: f32,
@@ -125,6 +129,20 @@ pub(crate) enum CanvasDrawOp {
         radius: f32,
         paint: DexValue,
     },
+    Arc {
+        oval: [f32; 4],
+        start_angle: f32,
+        sweep_angle: f32,
+        use_center: bool,
+        paint: DexValue,
+    },
+    Points {
+        points: Vec<(f32, f32)>,
+        paint: DexValue,
+    },
+    FillClip {
+        paint: DexValue,
+    },
     RoundRect {
         left: f32,
         top: f32,
@@ -151,8 +169,8 @@ pub(crate) enum CanvasDrawOp {
     },
     Bitmap {
         bitmap: DexValue,
-        source: DexValue,
-        destination: DexValue,
+        source: Option<[f32; 4]>,
+        destination: [f32; 4],
         paint: DexValue,
     },
     RenderNode {
@@ -172,12 +190,16 @@ impl Holds for CanvasDrawOp {
             Self::Save | Self::Restore => {}
             Self::Translate { dx: _, dy: _ }
             | Self::Scale { sx: _, sy: _ }
-            | Self::Rotate { degrees: _ } => {}
-            Self::ConcatMatrix { matrix } => matrix.held(numbers),
+            | Self::Rotate { degrees: _ }
+            | Self::ConcatMatrix { values: _ } => {}
             Self::ClipRect { op, .. } | Self::ClipPath { op, .. } => op.held(numbers),
-            Self::Line { paint, .. }
+            Self::SaveLayer { paint, .. }
+            | Self::Line { paint, .. }
             | Self::Rect { paint, .. }
             | Self::Circle { paint, .. }
+            | Self::Arc { paint, .. }
+            | Self::Points { paint, .. }
+            | Self::FillClip { paint }
             | Self::RoundRect { paint, .. }
             | Self::Text { paint, .. }
             | Self::Path { paint, .. } => paint.held(numbers),
@@ -191,13 +213,11 @@ impl Holds for CanvasDrawOp {
             }
             Self::Bitmap {
                 bitmap,
-                source,
-                destination,
+                source: _,
+                destination: _,
                 paint,
             } => {
                 bitmap.held(numbers);
-                source.held(numbers);
-                destination.held(numbers);
                 paint.held(numbers);
             }
             Self::RenderNode { render_node } => render_node.held(numbers),

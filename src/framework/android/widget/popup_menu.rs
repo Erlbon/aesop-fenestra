@@ -1,8 +1,8 @@
-use std::rc::Rc;
-
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::popup_menu_menu_field;
+use crate::framework::android::view::menu::menu_popup_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -141,18 +141,21 @@ fn init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     };
     if let (Some(receiver), Some(anchor)) = (args.first(), args.get(2)) {
         call.write_field(receiver, &anchor_field(), anchor.clone());
+        let menu = call.alloc_object("Landroid/view/Menu;");
+        call.write_field(&menu, &menu_popup_field(), receiver.clone());
+        call.write_field(receiver, &popup_menu_menu_field(), menu);
     }
     Ok(Some(DexExecutionResult::Void))
 }
 
+// cite: frameworks-base PopupMenu.java#getMenu
 fn get_menu(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0) else {
+    let Some([popup]) = call.args() else {
         return Ok(None);
     };
-    let owner = call.value_identity_key(receiver);
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from(format!("Landroid/view/Menu;:popup/{owner}")),
-    ))))
+    Ok(call
+        .read_field(popup, &popup_menu_menu_field())
+        .map(DexExecutionResult::Value))
 }
 
 fn get_menu_inflater(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -161,14 +164,16 @@ fn get_menu_inflater(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     )))
 }
 
+// cite: frameworks-base PopupMenu.java#inflate
 fn inflate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let Some([popup, DexValue::Int(resource_id)]) = call.args() else {
         return Ok(None);
     };
-    Ok(call
-        .vm()
-        .inflate_popup_menu(invocation)
-        .map(|()| DexExecutionResult::Void))
+    let Some(menu) = call.read_field(popup, &popup_menu_menu_field()) else {
+        return Ok(None);
+    };
+    call.vm().inflate_menu(*resource_id, &menu)?;
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn set_on_menu_item_click_listener(

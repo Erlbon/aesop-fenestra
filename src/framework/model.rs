@@ -73,9 +73,16 @@ pub struct DexMenuItem {
     pub item_id: i32,
     pub title: String,
     pub icon_resource: Option<u32>,
+    pub icon_tint: Option<u32>,
     pub show_as_action: i32,
     pub enabled: bool,
-    pub visible: bool,
+    pub check_mark: Option<DexMenuCheckMark>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DexMenuCheckMark {
+    pub is_exclusive: bool,
+    pub checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,8 +150,12 @@ pub use crate::ui::{
     ActivityRuntimeCanvasClipOp as DexRuntimeCanvasClipOp,
     ActivityRuntimeCanvasColorFilter as DexRuntimeCanvasColorFilter,
     ActivityRuntimeCanvasOp as DexRuntimeCanvasOp,
+    ActivityRuntimeCanvasPaint as DexRuntimeCanvasPaint,
     ActivityRuntimeCanvasPaintStyle as DexRuntimeCanvasPaintStyle,
+    ActivityRuntimeCanvasShadow as DexRuntimeCanvasShadow,
     ActivityRuntimeCanvasStrokeCap as DexRuntimeCanvasStrokeCap,
+    ActivityRuntimeCanvasStrokeJoin as DexRuntimeCanvasStrokeJoin,
+    ActivityRuntimeCanvasTextAlign as DexRuntimeCanvasTextAlign,
 };
 #[cfg(test)]
 pub use crate::ui::{
@@ -239,6 +250,7 @@ pub struct DexActivityOverlayItem {
     pub item_id: i32,
     pub text: String,
     pub enabled: bool,
+    pub check_mark: Option<DexMenuCheckMark>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

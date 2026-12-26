@@ -2365,6 +2365,7 @@ fn popup_window_show_records_menu_overlay_from_adapter_menu() {
                 item_id: 0x7f09_0010,
                 text: "Settings".to_owned(),
                 enabled: true,
+                check_mark: None,
             }],
         }]
     );
@@ -2464,6 +2465,7 @@ fn popup_window_supports_two_phase_list_adapter_and_rejects_unsupported_content(
                 item_id: 0x7f09_0010,
                 text: "Settings".to_owned(),
                 enabled: true,
+                check_mark: None,
             }],
         }]
     );

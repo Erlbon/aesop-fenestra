@@ -186,6 +186,7 @@ pub(crate) const ALL_CLASS_GROUPS: &[&'static [FrameworkClassSpec]] = &[
     view::inputmethod::CLASSES,
     view::key_event::CLASSES,
     view::layout_inflater::CLASSES,
+    view::menu::CLASSES,
     view::menu_inflater::CLASSES,
     view::menu_item::CLASSES,
     view::scale_gesture_detector::CLASSES,

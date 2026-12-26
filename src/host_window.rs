@@ -433,6 +433,7 @@ mod tests {
                 item_id: 7,
                 text: "Update".to_owned(),
                 enabled: true,
+                check_mark: None,
             }],
         };
         let frame = activity_overlay_frame(420, 760, &[], &overlay);
@@ -450,11 +451,13 @@ mod tests {
                     item_id: 1,
                     text: "Help".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 },
                 ActivityOverlayItem {
                     item_id: 2,
                     text: "Settings".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 },
             ],
         };
@@ -576,6 +579,7 @@ mod tests {
                 item_id: 2131296592,
                 text: "Settings".to_owned(),
                 enabled: true,
+                check_mark: None,
             }],
         }];
 
@@ -587,6 +591,7 @@ mod tests {
                     item_id: 2131296592,
                     text: "Settings".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 }],
             }]
         );
@@ -673,11 +678,13 @@ mod tests {
                     item_id: 1,
                     text: "Settings".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 },
                 ActivityOverlayItem {
                     item_id: 2,
                     text: "About".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 },
             ],
         };
@@ -994,6 +1001,7 @@ mod tests {
                     item_id: 20,
                     text: "Settings".to_owned(),
                     enabled: true,
+                    check_mark: None,
                 }],
             }],
             dialogs: vec![ActivityDialogOverlay {

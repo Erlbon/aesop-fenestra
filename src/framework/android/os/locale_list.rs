@@ -107,9 +107,18 @@ fn for_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
 }
 
 fn get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
-        Rc::from("Landroid/os/LocaleList;.bootstrap"),
-    ))))
+    Ok(Some(DexExecutionResult::Value(default_locale_list())))
+}
+
+pub(crate) fn default_locale_list() -> DexValue {
+    DexValue::Reference(Rc::from("Landroid/os/LocaleList;.bootstrap"))
+}
+
+pub(crate) fn first_locale(call: &FrameworkCall<'_>, list: &DexValue) -> Result<Option<DexValue>> {
+    match call.read_field(list, &locales_field()) {
+        Some(locales) => Ok(call.vm().array_get(&locales, 0)),
+        None => call.vm().default_locale(call.depth()).map(Some),
+    }
 }
 
 fn to_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

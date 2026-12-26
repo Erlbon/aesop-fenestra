@@ -295,14 +295,33 @@ fn porter_duff_xfermode_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     }
     let receiver = receiver.clone();
     let mode = mode.clone();
-    call.write_field(
-        &receiver,
-        &DexFieldId {
-            class_descriptor: "Landroid/graphics/PorterDuffXfermode;".to_owned(),
-            name: "mode".to_owned(),
-            type_descriptor: "Landroid/graphics/PorterDuff$Mode;".to_owned(),
-        },
-        mode,
-    );
+    call.write_field(&receiver, &porter_duff_xfermode_mode_field(), mode);
     Ok(Some(DexExecutionResult::Void))
+}
+
+pub(crate) fn porter_duff_xfermode_mode_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/graphics/PorterDuffXfermode;".to_owned(),
+        name: "mode".to_owned(),
+        type_descriptor: "Landroid/graphics/PorterDuff$Mode;".to_owned(),
+    }
+}
+
+// cite: frameworks-base BlendMode.java#fromValue
+// cite: frameworks-base PorterDuff.java#Mode
+pub(crate) fn blend_mode_of_porter_duff(mode: &DexValue) -> DexValue {
+    let DexValue::Reference(reference) = mode else {
+        return mode.clone();
+    };
+    let Some(name) = reference.strip_prefix("Landroid/graphics/PorterDuff$Mode;.") else {
+        return mode.clone();
+    };
+    let name = match name {
+        "MULTIPLY" => "MODULATE",
+        "ADD" => "PLUS",
+        name => name,
+    };
+    DexValue::Reference(std::rc::Rc::from(format!(
+        "Landroid/graphics/BlendMode;.{name}"
+    )))
 }

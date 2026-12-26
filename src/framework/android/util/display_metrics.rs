@@ -2,7 +2,7 @@ use crate::dex_interpreter::DexValue;
 use crate::framework::{FrameworkClassSpec, FrameworkFieldContext, InstanceFieldSpec, ACC_PUBLIC};
 
 const BOOTSTRAP_DISPLAY_DENSITY: f32 = 1.0;
-const BOOTSTRAP_DISPLAY_DENSITY_DPI: i32 = 160;
+pub(crate) const BOOTSTRAP_DISPLAY_DENSITY_DPI: i32 = 160;
 
 // cite: frameworks-base DisplayMetrics.java#DisplayMetrics, setToDefaults
 // cite: frameworks-base ResourcesManager.java#getDisplayMetrics

@@ -58,6 +58,7 @@ fn trace_activity_runtime_canvas_ops(
                 trace_activity_runtime_canvas_ops(label, frame_index, ops, depth + 1);
             }
             ActivityRuntimeCanvasOp::Save
+            | ActivityRuntimeCanvasOp::SaveLayer { .. }
             | ActivityRuntimeCanvasOp::Restore
             | ActivityRuntimeCanvasOp::Translate { .. }
             | ActivityRuntimeCanvasOp::Scale { .. }
@@ -68,6 +69,9 @@ fn trace_activity_runtime_canvas_ops(
             | ActivityRuntimeCanvasOp::Line { .. }
             | ActivityRuntimeCanvasOp::Rect { .. }
             | ActivityRuntimeCanvasOp::Circle { .. }
+            | ActivityRuntimeCanvasOp::Arc { .. }
+            | ActivityRuntimeCanvasOp::Points { .. }
+            | ActivityRuntimeCanvasOp::FillClip { .. }
             | ActivityRuntimeCanvasOp::RoundRect { .. }
             | ActivityRuntimeCanvasOp::Path { .. }
             | ActivityRuntimeCanvasOp::Text { .. }
@@ -81,6 +85,9 @@ fn trace_activity_runtime_canvas_ops(
 fn activity_runtime_canvas_op_line(op: &ActivityRuntimeCanvasOp) -> String {
     match op {
         ActivityRuntimeCanvasOp::Save => "save".to_owned(),
+        ActivityRuntimeCanvasOp::SaveLayer { bounds, paint } => {
+            format!("save_layer bounds={bounds:?} {paint:x?}")
+        }
         ActivityRuntimeCanvasOp::Restore => "restore".to_owned(),
         ActivityRuntimeCanvasOp::Translate { dx, dy } => {
             format!("translate dx={dx:.2} dy={dy:.2}")
@@ -105,35 +112,43 @@ fn activity_runtime_canvas_op_line(op: &ActivityRuntimeCanvasOp) -> String {
             y1,
             x2,
             y2,
-            color,
-            blend_mode,
-            stroke_width,
-            stroke_cap,
+            paint,
         } => format!(
-            "line {x1:.2},{y1:.2}->{x2:.2},{y2:.2} color=0x{color:08x} blend={blend_mode:?} stroke={stroke_width:.2} cap={stroke_cap:?}"
+            "line {x1:.2},{y1:.2}->{x2:.2},{y2:.2} {paint:x?}"
         ),
         ActivityRuntimeCanvasOp::Rect {
             left,
             top,
             right,
             bottom,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => format!(
-            "rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?}"
+            "rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} {paint:x?}"
         ),
         ActivityRuntimeCanvasOp::Circle {
             cx,
             cy,
             radius,
-            color,
-            blend_mode,
-            paint_style,
-            stroke_width,
+            paint,
         } => format!(
-            "circle cx={cx:.2} cy={cy:.2} r={radius:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?} stroke={stroke_width:.2}"
+            "circle cx={cx:.2} cy={cy:.2} r={radius:.2} {paint:x?}"
         ),
+        ActivityRuntimeCanvasOp::Arc {
+            left,
+            top,
+            right,
+            bottom,
+            start_angle,
+            sweep_angle,
+            use_center,
+            paint,
+        } => format!(
+            "arc left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} start={start_angle:.2} sweep={sweep_angle:.2} use_center={use_center} {paint:x?}"
+        ),
+        ActivityRuntimeCanvasOp::Points { points, paint } => {
+            format!("points {points:?} {paint:x?}")
+        }
+        ActivityRuntimeCanvasOp::FillClip { paint } => format!("fill_clip {paint:x?}"),
         ActivityRuntimeCanvasOp::RoundRect {
             left,
             top,
@@ -141,29 +156,28 @@ fn activity_runtime_canvas_op_line(op: &ActivityRuntimeCanvasOp) -> String {
             bottom,
             rx,
             ry,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => format!(
-            "round_rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} rx={rx:.2} ry={ry:.2} color=0x{color:08x} blend={blend_mode:?} style={paint_style:?}"
+            "round_rect left={left:.2} top={top:.2} right={right:.2} bottom={bottom:.2} rx={rx:.2} ry={ry:.2} {paint:x?}"
         ),
         ActivityRuntimeCanvasOp::Path {
             ops,
-            color,
-            blend_mode,
-            paint_style,
+            paint,
         } => format!(
-            "path color=0x{color:08x} blend={blend_mode:?} style={paint_style:?} path_ops={}",
+            "path {paint:x?} path_ops={}",
             ops.len()
         ),
         ActivityRuntimeCanvasOp::Text {
             text,
             x,
             y,
-            color,
+            paint,
             text_size,
+            align,
+            underline,
+            strike_through,
         } => {
-            format!("text {text:?} x={x:.2} y={y:.2} color=0x{color:08x} size={text_size:.2}")
+            format!("text {text:?} x={x:.2} y={y:.2} size={text_size:.2} align={align:?} underline={underline} strike={strike_through} {paint:x?}")
         }
         ActivityRuntimeCanvasOp::Bitmap {
             left,
@@ -987,6 +1001,10 @@ fn overlay_dump_node(
         item.enabled = item_frame.item.enabled;
         item.clickable = item_frame.item.enabled;
         item.focusable = item_frame.item.enabled;
+        if let Some(mark) = item_frame.item.check_mark {
+            item.checkable = true;
+            item.checked = mark.checked;
+        }
         list.children.push(item);
     }
 

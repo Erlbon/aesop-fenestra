@@ -1,5 +1,9 @@
-use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
+use crate::dex::DexFieldId;
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::reflect_impl::{
+    class_reference_descriptor_from_value, BOOT_CLASS_LOADER,
+};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_INTERFACE,
     ACC_PUBLIC,
@@ -142,6 +146,38 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;D)V",
                 handler: put_scalar,
             },
+            // cite: frameworks-base BaseBundle.java#putBooleanArray, putIntArray, putLongArray, putDoubleArray, putStringArray
+            MethodSpec {
+                name: "putBooleanArray",
+                proto: "(Ljava/lang/String;[Z)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putIntArray",
+                proto: "(Ljava/lang/String;[I)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putLongArray",
+                proto: "(Ljava/lang/String;[J)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putDoubleArray",
+                proto: "(Ljava/lang/String;[D)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putStringArray",
+                proto: "(Ljava/lang/String;[Ljava/lang/String;)V",
+                handler: put_typed_object,
+            },
+            // cite: frameworks-base BaseBundle.java#getStringArray
+            MethodSpec {
+                name: "getStringArray",
+                proto: "(Ljava/lang/String;)[Ljava/lang/String;",
+                handler: get_object_entry,
+            },
             // cite: frameworks-base BaseBundle.java#get
             MethodSpec {
                 name: "get",
@@ -283,6 +319,76 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;Landroid/util/SparseArray;)V",
                 handler: put_typed_object,
             },
+            // cite: frameworks-base Bundle.java#putByte, putChar, putShort
+            MethodSpec {
+                name: "putByte",
+                proto: "(Ljava/lang/String;B)V",
+                handler: put_scalar,
+            },
+            MethodSpec {
+                name: "putChar",
+                proto: "(Ljava/lang/String;C)V",
+                handler: put_scalar,
+            },
+            MethodSpec {
+                name: "putShort",
+                proto: "(Ljava/lang/String;S)V",
+                handler: put_scalar,
+            },
+            // cite: frameworks-base Bundle.java#putByteArray, putCharArray, putShortArray, putFloatArray
+            MethodSpec {
+                name: "putByteArray",
+                proto: "(Ljava/lang/String;[B)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putCharArray",
+                proto: "(Ljava/lang/String;[C)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putShortArray",
+                proto: "(Ljava/lang/String;[S)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putFloatArray",
+                proto: "(Ljava/lang/String;[F)V",
+                handler: put_typed_object,
+            },
+            // cite: frameworks-base Bundle.java#putBinder, putSize, putSizeF
+            MethodSpec {
+                name: "putBinder",
+                proto: "(Ljava/lang/String;Landroid/os/IBinder;)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putSize",
+                proto: "(Ljava/lang/String;Landroid/util/Size;)V",
+                handler: put_typed_object,
+            },
+            MethodSpec {
+                name: "putSizeF",
+                proto: "(Ljava/lang/String;Landroid/util/SizeF;)V",
+                handler: put_typed_object,
+            },
+            // cite: frameworks-base Bundle.java#getSerializable
+            MethodSpec {
+                name: "getSerializable",
+                proto: "(Ljava/lang/String;)Ljava/io/Serializable;",
+                handler: get_object_entry,
+            },
+            // cite: frameworks-base Bundle.java#getParcelableArray
+            MethodSpec {
+                name: "getParcelableArray",
+                proto: "(Ljava/lang/String;)[Landroid/os/Parcelable;",
+                handler: get_object_entry,
+            },
+            MethodSpec {
+                name: "getParcelableArray",
+                proto: "(Ljava/lang/String;Ljava/lang/Class;)[Ljava/lang/Object;",
+                handler: get_object_entry,
+            },
             // cite: frameworks-base Bundle.java#getParcelable
             MethodSpec {
                 name: "getParcelable",
@@ -360,14 +466,45 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "setClassLoader",
                 proto: "(Ljava/lang/ClassLoader;)V",
-                handler: noop_void,
+                handler: set_class_loader,
+            },
+            // cite: frameworks-base Bundle.java#getClassLoader
+            MethodSpec {
+                name: "getClassLoader",
+                proto: "()Ljava/lang/ClassLoader;",
+                handler: get_class_loader,
             },
         ],
     },
 ];
 
-fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+// cite: frameworks-base BaseBundle.java#mClassLoader
+pub(crate) fn bundle_class_loader_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/os/Bundle;".to_owned(),
+        type_descriptor: "Ljava/lang/ClassLoader;".to_owned(),
+        name: "mClassLoader".to_owned(),
+    }
+}
+
+// cite: frameworks-base BaseBundle.java#setClassLoader
+fn set_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([bundle, loader]) = call.args() else {
+        return Ok(None);
+    };
+    call.write_field(bundle, &bundle_class_loader_field(), loader.clone());
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base BaseBundle.java#BaseBundle, getClassLoader
+fn get_class_loader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([bundle]) = call.args() else {
+        return Ok(None);
+    };
+    let loader = call
+        .read_field(bundle, &bundle_class_loader_field())
+        .unwrap_or_else(|| DexValue::Reference(BOOT_CLASS_LOADER.into()));
+    Ok(Some(DexExecutionResult::Value(loader)))
 }
 
 fn contains_key(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -446,24 +583,15 @@ fn get_scalar(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
 }
 
 fn put_scalar(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    if let Some(invocation) = call.invocation() {
-        let box_descriptor = match call.method().name.as_str() {
-            "putBoolean" => "Ljava/lang/Boolean;",
-            "putInt" => "Ljava/lang/Integer;",
-            "putLong" => "Ljava/lang/Long;",
-            "putFloat" => "Ljava/lang/Float;",
-            "putDouble" => "Ljava/lang/Double;",
-            _ => return Ok(None),
-        };
-        if call
-            .vm()
-            .write_bundle_scalar(invocation, box_descriptor)
-            .is_none()
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(DexExecutionResult::Void))
+    let (Some(invocation), Some(primitive)) =
+        (call.invocation(), call.method().proto.parameters.get(1))
+    else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .write_bundle_scalar(invocation, primitive)
+        .map(|()| DexExecutionResult::Void))
 }
 
 fn put_typed_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -517,27 +645,32 @@ fn init_copy(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
 
 // cite: frameworks-base Bundle.java#clone
 fn clone_bundle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(source) = call.arg(0).cloned() else {
+    let Some(source) = call.arg(0) else {
         return Ok(None);
     };
-    let copy = call.alloc_object("Landroid/os/Bundle;");
-    let invocation = DexInvocation {
-        kind: DexInvokeKind::Direct,
-        range: false,
-        method_index: 0,
-        argument_registers: Default::default(),
-        arguments: smallvec::smallvec![copy.clone(), source],
-    };
-    Ok(call
-        .vm()
-        .initialize_bundle_copy(&invocation)
-        .map(|()| DexExecutionResult::Value(copy)))
+    Ok(Some(DexExecutionResult::Value(
+        call.vm().copied_bundle(source),
+    )))
 }
 
+// cite: frameworks-base BaseBundle.java#get, getValueAt, getStringArray
+// cite: frameworks-base Bundle.java#getParcelable, getParcelableArray, getParcelableArrayList, getSparseParcelableArray, getSerializable, getBundle
 fn get_object_entry(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let expected = match (call.method().name.as_str(), call.arg(2)) {
+        ("getParcelableArray", _) => "[Landroid/os/Parcelable;",
+        (_, Some(class)) => match class_reference_descriptor_from_value(class) {
+            Some(descriptor) => descriptor,
+            None => return Ok(None),
+        },
+        _ => &call.method().proto.return_type,
+    };
     let value = call
         .invocation()
         .and_then(|invocation| call.vm().bundle_get_object_entry(invocation))
+        .filter(|value| {
+            call.value_class_descriptor(value)
+                .is_some_and(|class| call.vm().descriptor_matches_type(class, expected))
+        })
         .unwrap_or(DexValue::Null);
     Ok(Some(DexExecutionResult::Value(value)))
 }

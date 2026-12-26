@@ -164,8 +164,8 @@ mod tests {
     use super::*;
     use crate::media::{h264_test_access_units, VideoCodec, VideoDecoder};
     use crate::ui::{
-        ActivityRuntimeCanvasBlendMode, ActivityRuntimeCanvasFrame, ActivityRuntimeCanvasOp,
-        ActivityRuntimeCanvasPaintStyle, ActivitySurfaceState,
+        ActivityRuntimeCanvasFrame, ActivityRuntimeCanvasOp, ActivityRuntimeCanvasPaint,
+        ActivitySurfaceState,
     };
 
     const VIDEO: (u32, u32) = (66, 34);
@@ -257,9 +257,7 @@ mod tests {
                         top: 0.0,
                         right: 5.0,
                         bottom: 5.0,
-                        color: WHITE,
-                        blend_mode: ActivityRuntimeCanvasBlendMode::SrcOver,
-                        paint_style: ActivityRuntimeCanvasPaintStyle::Fill,
+                        paint: ActivityRuntimeCanvasPaint::fill(WHITE),
                     },
                 ),
             ],

@@ -51,6 +51,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         instance_fields: &[],
         methods: &[],
     },
+    // cite: frameworks-base Parcelable.java#ClassLoaderCreator
+    FrameworkClassSpec {
+        descriptor: "Landroid/os/Parcelable$ClassLoaderCreator;",
+        superclass: None,
+        interfaces: &[CREATOR],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
     FrameworkClassSpec {
         descriptor: ACCOUNT,
         superclass: Some("Ljava/lang/Object;"),

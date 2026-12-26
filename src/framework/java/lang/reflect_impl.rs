@@ -699,51 +699,88 @@ impl dyn FrameworkVm + '_ {
         };
 
         if let Some(loaded_class) = self.load_class(descriptor) {
-            for encoded_field in loaded_class
-                .class_def
-                .static_fields
-                .iter()
-                .chain(loaded_class.class_def.instance_fields.iter())
-            {
-                let field = self
-                    .field_id(loaded_class.dex_file_index, encoded_field.field_index)
-                    .ok()?;
-                if field.name == **field_name {
-                    return Some(DexExecutionResult::Value(reflect_dex_field_value(
-                        &field,
-                        encoded_field.access_flags,
-                    )));
-                }
-            }
             // cite: libcore Class.java#getDeclaredField
-            return Some(DexExecutionResult::Throw(
-                self.allocate_generated_exception(DexGeneratedException {
-                    class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
-                    detail_message: Some(field_name.to_string()),
-                }),
-            ));
+            return Some(match self.dex_class_field(&loaded_class, field_name) {
+                Some((field, access_flags)) => {
+                    DexExecutionResult::Value(reflect_dex_field_value(&field, access_flags))
+                }
+                None => self.no_such_field(field_name),
+            });
         }
 
         let Some(field) = reflect_bootstrap_field(descriptor, field_name) else {
             // cite: libcore Buffer.java#Buffer
             let absent = descriptor == "Ljava/nio/Buffer;"
                 || framework_class_never_has(descriptor, field_name);
-            return absent.then(|| {
-                DexExecutionResult::Throw(self.allocate_generated_exception(
-                    DexGeneratedException {
-                        class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
-                        detail_message: Some(field_name.to_string()),
-                    },
-                ))
-            });
+            return absent.then(|| self.no_such_field(field_name));
         };
 
-        Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from(format!(
-                "Ljava/lang/reflect/Field;:{}:{}",
-                field.class_descriptor, field.name
-            )),
+        Some(DexExecutionResult::Value(reflect_framework_field_value(
+            &field,
         )))
+    }
+
+    // cite: libcore Class.java#getField
+    pub(crate) fn class_get_field(&self, invocation: &DexInvocation) -> Option<DexExecutionResult> {
+        let [class, DexValue::String(field_name)] = invocation.arguments.as_slice() else {
+            return None;
+        };
+        let classes = self.field_lookup_order(class_reference_descriptor_from_value(class)?);
+        let field = classes.iter().find_map(|class| {
+            let Some(loaded_class) = self.load_class(class) else {
+                return reflect_bootstrap_field(class, field_name)
+                    .map(|field| reflect_framework_field_value(&field));
+            };
+            self.dex_class_field(&loaded_class, field_name)
+                .filter(|(_, access_flags)| access_flags & crate::framework::ACC_PUBLIC != 0)
+                .map(|(field, access_flags)| reflect_dex_field_value(&field, access_flags))
+        });
+        if let Some(field) = field {
+            return Some(DexExecutionResult::Value(field));
+        }
+        classes
+            .iter()
+            .all(|class| {
+                self.load_class(class).is_some() || framework_class_never_has(class, field_name)
+            })
+            .then(|| self.no_such_field(field_name))
+    }
+
+    // cite: art java_lang_Class.cc#GetPublicFieldRecursive
+    fn field_lookup_order(&self, class_descriptor: &str) -> Vec<String> {
+        let mut order = vec![class_descriptor.to_owned()];
+        for interface in self.class_interface_descriptors(class_descriptor) {
+            order.extend(self.field_lookup_order(&interface));
+        }
+        if let Some(superclass) = self.superclass_descriptor(class_descriptor) {
+            order.extend(self.field_lookup_order(&superclass));
+        }
+        order
+    }
+
+    fn dex_class_field(
+        &self,
+        loaded_class: &LoadedClass,
+        field_name: &str,
+    ) -> Option<(std::rc::Rc<DexFieldId>, u32)> {
+        let class = &loaded_class.class_def;
+        class
+            .static_fields
+            .iter()
+            .chain(class.instance_fields.iter())
+            .find_map(|encoded_field| {
+                let field = self
+                    .field_id(loaded_class.dex_file_index, encoded_field.field_index)
+                    .ok()?;
+                (field.name == field_name).then_some((field, encoded_field.access_flags))
+            })
+    }
+
+    fn no_such_field(&self, field_name: &str) -> DexExecutionResult {
+        DexExecutionResult::Throw(self.allocate_generated_exception(DexGeneratedException {
+            class_descriptor: "Ljava/lang/NoSuchFieldException;".to_owned(),
+            detail_message: Some(field_name.to_owned()),
+        }))
     }
 
     pub(crate) fn class_is_assignable_from(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2645,25 +2682,11 @@ pub(crate) fn reflect_constructor_reference(value: &DexValue) -> Option<(&str, &
     constructor_reference.split_once(':')
 }
 
-pub(crate) fn class_get_field(invocation: &DexInvocation) -> Option<DexValue> {
-    if invocation.arguments.len() != 2 {
-        return None;
-    }
-
-    if invocation.arguments[0] == DexValue::Null {
-        return Some(DexValue::Null);
-    }
-
-    let descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
-    let DexValue::String(field_name) = &invocation.arguments[1] else {
-        return None;
-    };
-    let field = reflect_bootstrap_field(descriptor, field_name)?;
-
-    Some(DexValue::Reference(std::rc::Rc::from(format!(
+fn reflect_framework_field_value(field: &DexFieldId) -> DexValue {
+    DexValue::Reference(std::rc::Rc::from(format!(
         "Ljava/lang/reflect/Field;:{}:{}",
         field.class_descriptor, field.name
-    ))))
+    )))
 }
 
 fn runtime_visible(annotations: Vec<DexAnnotation>) -> Vec<DexAnnotation> {

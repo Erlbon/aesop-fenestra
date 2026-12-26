@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, TestClass};
 use super::helpers::*;
 
 #[test]
@@ -2891,5 +2892,50 @@ fn class_loaders_have_parents_and_miss_resources_that_do_not_exist() {
             vec![proxy]
         ),
         Some(DexExecutionResult::Int(1))
+    );
+}
+
+// cite: libcore Class.java#getField
+// cite: art java_lang_Class.cc#GetPublicFieldRecursive
+#[test]
+fn class_get_field_finds_public_fields_of_app_classes_and_their_parents() {
+    let class = |descriptor, superclass, static_fields| {
+        let bytes = build_dex(&TestClass {
+            descriptor,
+            superclass,
+            static_fields,
+            methods: Vec::new(),
+        });
+        crate::dex::parse_dex_file("test.dex", bytes).expect("dex")
+    };
+    let program = DexProgram::new(vec![
+        class("Ltest/Parent;", "Ljava/lang/Object;", &[("SHARED", "I")]),
+        class("Ltest/Child;", "Ltest/Parent;", &[("OWN", "I")]),
+    ]);
+    let child = DexValue::Reference(std::rc::Rc::from("Ljava/lang/Class;:Ltest/Child;"));
+    let get_field = |name| {
+        on(
+            &program,
+            &child,
+            "getField(Ljava/lang/String;)Ljava/lang/reflect/Field;",
+            &[string_value(name)],
+        )
+    };
+    for (name, owner) in [("OWN", "Ltest/Child;"), ("SHARED", "Ltest/Parent;")] {
+        let field = returned(get_field(name));
+        let declaring = on(
+            &program,
+            &field,
+            "getDeclaringClass()Ljava/lang/Class;",
+            &[],
+        );
+        assert_eq!(
+            returned(declaring),
+            DexValue::Reference(format!("Ljava/lang/Class;:{owner}").into())
+        );
+    }
+    assert_eq!(
+        thrown_class(get_field("ABSENT")),
+        "Ljava/lang/NoSuchFieldException;"
     );
 }

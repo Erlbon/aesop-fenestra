@@ -185,8 +185,9 @@ fn chosen_menu_item_removes_its_popup_window_even_after_a_new_activity_aosp_menu
                 enabled: true,
                 position: 0,
                 on_click: None,
+                check_mark: None,
+                menu_item: DexValue::Null,
             }],
-            menu_item_click_listener: None,
         });
     let popup_key = program
         .fw()

@@ -3787,19 +3787,18 @@ fn androidx_menuitemimpl_invoke_routes_options_item_before_popup_overlay_dismiss
         last_view_snapshot: std::cell::RefCell::new(None),
     };
     let item_id = 2131296357;
+    let menu = runtime
+        .program
+        .allocate_object("Landroid/view/Menu;".to_owned());
+    runtime
+        .program
+        .fw()
+        .add_menu_item(&menu, [0, item_id, 0], string_value("Settings"));
 
     {
         let mut state = runtime.program.runtime.framework.app.borrow_mut();
         state.action_bar_overflow_open = true;
-        state.options_menu.push(RuntimeMenuItem {
-            item_id,
-            title: "Settings".to_owned(),
-            enabled: true,
-            visible: true,
-            on_click: None,
-            icon_resource: None,
-            show_as_action: 0,
-        });
+        state.options_menu = Some(menu);
         state.active_menu_overlays.push(RuntimeMenuOverlay {
             popup_key: "overflow-popup".to_owned(),
             anchor_view_id: Some(2131296591),
@@ -3810,8 +3809,9 @@ fn androidx_menuitemimpl_invoke_routes_options_item_before_popup_overlay_dismiss
                 enabled: true,
                 position: 0,
                 on_click: None,
+                check_mark: None,
+                menu_item: DexValue::Null,
             }],
-            menu_item_click_listener: None,
         });
     }
 
@@ -3844,8 +3844,9 @@ fn popupwindow_dismiss_visible_overlay_changes_view_snapshot() {
                 enabled: true,
                 position: 0,
                 on_click: None,
+                check_mark: None,
+                menu_item: DexValue::Null,
             }],
-            menu_item_click_listener: None,
         });
 
     let with_overlay = program.fw().view_snapshot();

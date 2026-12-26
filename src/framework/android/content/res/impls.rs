@@ -2750,7 +2750,7 @@ fn modulate_color_alpha(base_color: u32, alpha_mod: f32) -> u32 {
     (base_color & 0x00ff_ffff) | (modulated << 24)
 }
 
-fn color_state_list_default_color_field() -> DexFieldId {
+pub(crate) fn color_state_list_default_color_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/res/ColorStateList;".to_owned(),
         type_descriptor: "I".to_owned(),
@@ -4361,7 +4361,7 @@ fn invalid_resource_id_error(resource_kind: &str, resource_id: i32) -> FenestraE
     ))
 }
 
-fn resource_type_error(resource_kind: &str, resource_id: u32) -> FenestraError {
+pub(crate) fn resource_type_error(resource_kind: &str, resource_id: u32) -> FenestraError {
     FenestraError::new(format!(
         "resource 0x{resource_id:08x} is missing or is not a {resource_kind}"
     ))

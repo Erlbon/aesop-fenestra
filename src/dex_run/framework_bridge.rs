@@ -89,11 +89,10 @@ impl DexProgram {
                 .map(|(_, handler)| handler)
         };
         let exact = receiver_class.and_then(owned_by);
-        let declared = registry.method(
-            method.class_descriptor.as_str(),
-            method.name.as_str(),
-            proto.as_str(),
-        );
+        let [class, name, proto] = [&method.class_descriptor, &method.name, &proto];
+        let declared = registry
+            .method(class, name, proto)
+            .or_else(|| registry.interface_method(class, name, proto));
         let mut call = FrameworkCall::new(self, method, invocation, depth, caller_class);
         for handler in exact.into_iter().chain(declared) {
             if let Some(result) = handler(&mut call)? {

@@ -806,7 +806,7 @@ fn get_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
-    Ok(reflection::class_get_field(invocation).map(DexExecutionResult::Value))
+    Ok(call.vm().class_get_field(invocation))
 }
 
 fn get_declared_field(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

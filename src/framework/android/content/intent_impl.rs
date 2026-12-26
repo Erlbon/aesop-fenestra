@@ -1,9 +1,187 @@
 use crate::framework::android::content::intent::{
-    component_name_package_field, intent_component_field,
+    allocate_component_name, component_name_class_field, component_name_package_field,
+    descriptor_to_dotted_name, intent_categories_field, intent_component_field,
+    intent_extras_field, intent_flags_field, intent_package_field, intent_type_field,
 };
+use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
 
+const INTENT: &str = "Landroid/content/Intent;";
+
+// cite: frameworks-base Uri.java#NULL_TYPE_ID, StringUri, TYPE_ID
+const NULL_URI: i32 = 0;
+const STRING_URI: i32 = 1;
+const HIERARCHICAL_URI: i32 = 3;
+// cite: frameworks-base UserHandle.java#USER_CURRENT
+const USER_CURRENT: i32 = -2;
+
 impl dyn FrameworkVm + '_ {
+    // cite: frameworks-base Intent.java#getComponent
+    pub(super) fn intent_component(&self, intent: &DexValue) -> DexValue {
+        if let Some(component) = self.read_stored_instance_field(intent, &intent_component_field())
+        {
+            return component;
+        }
+        self.read_stored_instance_field(intent, &intent_target_class_field())
+            .as_ref()
+            .and_then(class_reference_descriptor_from_value)
+            .map_or(DexValue::Null, |descriptor| {
+                let package = self.bootstrap_process_name();
+                allocate_component_name(self, &package, &descriptor_to_dotted_name(descriptor))
+            })
+    }
+
+    // cite: frameworks-base Intent.java#setComponent
+    pub(super) fn set_intent_component(&self, intent: &DexValue, component: &DexValue) {
+        self.write_stored_instance_field(intent, &intent_component_field(), component.clone());
+        let target_class =
+            match self.read_stored_instance_field(component, &component_name_class_field()) {
+                Some(DexValue::String(class_name)) => DexValue::Reference(Rc::from(format!(
+                    "Ljava/lang/Class;:L{};",
+                    class_name.replace('.', "/")
+                ))),
+                _ => DexValue::Null,
+            };
+        self.write_stored_instance_field(intent, &intent_target_class_field(), target_class);
+    }
+
+    // cite: frameworks-base Intent.java#writeToParcel, mContentUserHint
+    // cite: frameworks-base Uri.java#writeToParcel
+    // cite: frameworks-base ComponentName.java#writeToParcel
+    pub(super) fn write_intent(
+        &self,
+        parcel: &DexValue,
+        intent: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<()>> {
+        let text = |object: &DexValue, field| {
+            self.read_stored_instance_field(object, &field)
+                .and_then(|value| self.string_text(&value))
+        };
+        let uri = self
+            .read_stored_instance_field(intent, &intent_data_uri_field())
+            .and_then(|uri| self.uri_text(&uri));
+        let flags = match self.read_stored_instance_field(intent, &intent_flags_field()) {
+            Some(DexValue::Int(flags)) => flags,
+            _ => 0,
+        };
+        let component = self.intent_component(intent);
+        let categories: Vec<String> = self
+            .read_stored_instance_field(intent, &intent_categories_field())
+            .and_then(|categories| self.array_to_vec(&categories))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|category| self.string_text(category))
+            .collect();
+        self.with_parcel(parcel, |data| {
+            data.write_string8(text(intent, intent_action_field()).as_deref());
+            match &uri {
+                Some(uri) => {
+                    data.write_i32(STRING_URI);
+                    data.write_string8(Some(uri));
+                }
+                None => data.write_i32(NULL_URI),
+            }
+            data.write_string8(text(intent, intent_type_field()).as_deref());
+            data.write_string8(None);
+            data.write_i32(flags);
+            data.write_string8(text(intent, intent_package_field()).as_deref());
+            data.write_string(text(&component, component_name_package_field()).as_deref());
+            if component != DexValue::Null {
+                data.write_string(text(&component, component_name_class_field()).as_deref());
+            }
+            let source_bounds = 0;
+            data.write_i32(source_bounds);
+            data.write_i32(categories.len() as i32);
+            for category in &categories {
+                data.write_string8(Some(category));
+            }
+            let [selector, clip_data] = [0, 0];
+            data.write_i32(selector);
+            data.write_i32(clip_data);
+            data.write_i32(USER_CURRENT);
+        })?;
+        let extras = self
+            .read_stored_instance_field(intent, &intent_extras_field())
+            .unwrap_or(DexValue::Null);
+        guest!(self.write_bundle(parcel, &extras, depth));
+        let original_intent = 0;
+        self.with_parcel(parcel, |data| data.write_i32(original_intent))?;
+        Ok(Ok(()))
+    }
+
+    // cite: frameworks-base Intent.java#readFromParcel
+    // cite: frameworks-base Uri.java#createFromParcel
+    // cite: frameworks-base ComponentName.java#readFromParcel
+    pub(super) fn read_intent(
+        &self,
+        parcel: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<DexValue>> {
+        let intent = self.allocate_object(INTENT.to_owned());
+        let set = |field, value| self.write_stored_instance_field(&intent, &field, value);
+        let string = |text: Option<String>| {
+            text.map_or(DexValue::Null, |text| DexValue::String(Rc::from(text)))
+        };
+        let read_string8 = || self.with_parcel(parcel, ParcelData::read_string8);
+        let read_i32 = || self.with_parcel(parcel, ParcelData::read_i32);
+        let absent = |part: &str| {
+            if read_i32()? == 0 {
+                return Ok(());
+            }
+            Err(FenestraError::new(format!(
+                "Intent.readFromParcel cannot read {part}\nnext missing primitive: {INTENT}.readFromParcel {part}"
+            )))
+        };
+
+        set(intent_action_field(), string(read_string8()?));
+        match read_i32()? {
+            NULL_URI => {}
+            STRING_URI..=HIERARCHICAL_URI => {
+                let uri = self.allocate_object("Landroid/net/Uri;".to_owned());
+                let text = string(read_string8()?);
+                self.write_stored_instance_field(&uri, &uri_string_field(), text);
+                set(intent_data_uri_field(), uri);
+            }
+            unknown => {
+                return self.thrown(
+                    "Ljava/lang/IllegalArgumentException;",
+                    format!("Unknown URI type: {unknown}"),
+                )
+            }
+        }
+        set(intent_type_field(), string(read_string8()?));
+        if read_string8()?.is_some() {
+            return Err(FenestraError::new(format!(
+                "Intent identifiers are not kept\nnext missing primitive: {INTENT}.setIdentifier"
+            )));
+        }
+        set(intent_flags_field(), DexValue::Int(read_i32()?));
+        set(intent_package_field(), string(read_string8()?));
+        if let Some(package) = self.with_parcel(parcel, ParcelData::read_string)? {
+            let class = self.with_parcel(parcel, ParcelData::read_string)?;
+            let component = allocate_component_name(self, &package, &class.unwrap_or_default());
+            self.set_intent_component(&intent, &component);
+        }
+        absent("source bounds")?;
+        let mut categories = Vec::new();
+        for _ in 0..read_i32()? {
+            categories.push(string(read_string8()?));
+        }
+        if !categories.is_empty() {
+            let categories =
+                self.allocate_filled_array("[Ljava/lang/String;".to_owned(), categories);
+            set(intent_categories_field(), categories);
+        }
+        absent("a selector")?;
+        absent("clip data")?;
+        read_i32()?;
+        let extras = guest!(self.read_bundle(parcel, &DexValue::Null, depth));
+        set(intent_extras_field(), extras);
+        absent("an original intent")?;
+        Ok(Ok(intent))
+    }
+
     pub(crate) fn initialize_intent_for_class(&self, invocation: &DexInvocation) -> Option<()> {
         if invocation.arguments.len() != 3 {
             return None;
@@ -30,23 +208,10 @@ impl dyn FrameworkVm + '_ {
 
         let descriptor = class_reference_descriptor_from_value(&invocation.arguments[2])?;
         let pkg = self.bootstrap_process_name();
-        let class_name = descriptor
-            .strip_prefix('L')
-            .and_then(|s| s.strip_suffix(';'))
-            .unwrap_or(descriptor)
-            .replace('/', ".");
-        let component = crate::framework::android::content::intent::allocate_component_name(
-            self,
-            &pkg,
-            &class_name,
-        );
+        let component = allocate_component_name(self, &pkg, &descriptor_to_dotted_name(descriptor));
         self.write_stored_instance_field(
             &invocation.arguments[0],
-            &DexFieldId {
-                class_descriptor: "Landroid/content/Intent;".to_owned(),
-                name: "mComponent".to_owned(),
-                type_descriptor: "Landroid/content/ComponentName;".to_owned(),
-            },
+            &intent_component_field(),
             component,
         );
         self.write_stored_instance_field(
@@ -123,15 +288,7 @@ impl dyn FrameworkVm + '_ {
             | DexValue::Object(_)
             | DexValue::Reference(_) => return None,
         };
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &DexFieldId {
-                class_descriptor: "Landroid/content/Intent;".to_owned(),
-                type_descriptor: "Ljava/lang/String;".to_owned(),
-                name: "mType".to_owned(),
-            },
-            mime_type,
-        );
+        self.write_stored_instance_field(&invocation.arguments[0], &intent_type_field(), mime_type);
 
         Some(invocation.arguments[0].clone())
     }

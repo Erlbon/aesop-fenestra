@@ -2748,3 +2748,108 @@ fn unconfigurable_executor_service_returns_the_executor_and_rejects_null() {
         Some(DexExecutionResult::Throw(_))
     ));
 }
+
+// cite: frameworks-base Bundle.java#putByte, putChar, putShort, putSizeF, getParcelableArray, getSerializable, getClassLoader, setClassLoader
+// cite: frameworks-base BaseBundle.java#putIntArray, getStringArray, mClassLoader
+// cite: frameworks-base SizeF.java#SizeF
+#[test]
+fn builtin_bundle_typed_getters_answer_null_for_another_type() {
+    let program = DexProgram::new(Vec::new());
+    let bundle = construct(&program, "Landroid/os/Bundle;", &[], &[]);
+    let array = |kind: &str| program.allocate_filled_array(kind.to_owned(), Vec::new());
+    let [ints, strings, parcelables] =
+        ["[I", "[Ljava/lang/String;", "[Landroid/os/Parcelable;"].map(array);
+    let size = construct(
+        &program,
+        "Landroid/util/SizeF;",
+        &["F", "F"],
+        &[DexValue::Float(1.5), DexValue::Float(2.0)],
+    );
+    let on_bundle = |bundle: &DexValue, signature: &str, arguments: &[DexValue]| {
+        on(&program, bundle, signature, arguments)
+    };
+    for (signature, key, value) in [
+        ("putByte(Ljava/lang/String;B)V", "byte", DexValue::Int(-3)),
+        ("putChar(Ljava/lang/String;C)V", "char", DexValue::Int(65)),
+        ("putShort(Ljava/lang/String;S)V", "short", DexValue::Int(9)),
+        ("putIntArray(Ljava/lang/String;[I)V", "ints", ints.clone()),
+        (
+            "putStringArray(Ljava/lang/String;[Ljava/lang/String;)V",
+            "strings",
+            strings.clone(),
+        ),
+        (
+            "putParcelableArray(Ljava/lang/String;[Landroid/os/Parcelable;)V",
+            "parcelables",
+            parcelables.clone(),
+        ),
+        (
+            "putSizeF(Ljava/lang/String;Landroid/util/SizeF;)V",
+            "size",
+            size.clone(),
+        ),
+    ] {
+        assert_eq!(
+            on_bundle(&bundle, signature, &[string_value(key), value]),
+            Some(DexExecutionResult::Void),
+            "{signature}"
+        );
+    }
+
+    let boxed = |text: &str| DexValue::Reference(std::rc::Rc::from(text));
+    let string_array = "getStringArray(Ljava/lang/String;)[Ljava/lang/String;";
+    let parcelable_array = "getParcelableArray(Ljava/lang/String;)[Landroid/os/Parcelable;";
+    let parcelable = "getParcelable(Ljava/lang/String;)Landroid/os/Parcelable;";
+    let serializable = "getSerializable(Ljava/lang/String;)Ljava/io/Serializable;";
+    let get = "get(Ljava/lang/String;)Ljava/lang/Object;";
+    for (signature, key, expected) in [
+        (get, "byte", boxed("Ljava/lang/Byte;:-3")),
+        (get, "char", boxed("Ljava/lang/Character;:65")),
+        (get, "short", boxed("Ljava/lang/Short;:9")),
+        (get, "ints", ints),
+        (string_array, "strings", strings.clone()),
+        (string_array, "ints", DexValue::Null),
+        (string_array, "absent", DexValue::Null),
+        (parcelable_array, "parcelables", parcelables),
+        (parcelable_array, "strings", DexValue::Null),
+        (parcelable, "size", size.clone()),
+        (parcelable, "strings", DexValue::Null),
+        (serializable, "strings", strings),
+        (serializable, "size", DexValue::Null),
+    ] {
+        assert_eq!(
+            on_bundle(&bundle, signature, &[string_value(key)]),
+            Some(DexExecutionResult::Value(expected)),
+            "{signature} {key}"
+        );
+    }
+    let size_class = boxed("Ljava/lang/Class;:Landroid/util/SizeF;");
+    let intent_class = boxed("Ljava/lang/Class;:Landroid/content/Intent;");
+    for (class, expected) in [(size_class, size), (intent_class, DexValue::Null)] {
+        assert_eq!(
+            on_bundle(
+                &bundle,
+                "getParcelable(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;",
+                &[string_value("size"), class]
+            ),
+            Some(DexExecutionResult::Value(expected))
+        );
+    }
+
+    let app_loader = boxed("Ljava/lang/ClassLoader;.app");
+    on_bundle(
+        &bundle,
+        "setClassLoader(Ljava/lang/ClassLoader;)V",
+        std::slice::from_ref(&app_loader),
+    );
+    let copy = construct(
+        &program,
+        "Landroid/os/Bundle;",
+        &["Landroid/os/Bundle;"],
+        &[bundle],
+    );
+    assert_eq!(
+        on_bundle(&copy, "getClassLoader()Ljava/lang/ClassLoader;", &[]),
+        Some(DexExecutionResult::Value(app_loader))
+    );
+}

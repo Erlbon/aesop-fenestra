@@ -9,6 +9,7 @@ pub(crate) mod input_event;
 pub(crate) mod inputmethod;
 pub(crate) mod key_event;
 pub(crate) mod layout_inflater;
+pub(crate) mod menu;
 pub(crate) mod menu_inflater;
 pub(crate) mod menu_item;
 pub(crate) mod saved_state;
