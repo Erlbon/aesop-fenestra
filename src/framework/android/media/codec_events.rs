@@ -5,6 +5,8 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::media::media_codec::{buffer_info_field, fill_output_buffer};
 use crate::framework::android::os::message_pool;
+use crate::framework::android::view::surface_view::SurfaceTarget;
+use crate::framework::android::view::video_layer::VideoLayer;
 use crate::framework::helpers::map_identity_key;
 use crate::framework::state::{
     CodecCallback, MediaCodecEntry, MediaCodecQueuedOutput, MediaCodecState,
@@ -109,14 +111,18 @@ enum CodecEvent {
     Error(String),
 }
 
-fn take_video_progress(entry: &mut MediaCodecEntry) -> Option<CodecEvent> {
+fn take_video_progress(
+    entry: &mut MediaCodecEntry,
+    frames_on_surface: usize,
+) -> Option<CodecEvent> {
     let worker = entry.video.as_ref()?.worker.as_ref()?;
     if let Some(error) = worker.take_error() {
         entry.state = MediaCodecState::Error;
         return Some(CodecEvent::Error(error.to_string()));
     }
     entry.free_input_slots.extend(worker.take_consumed_slots());
-    while entry.queued_outputs.len() < entry.free_output_slots.len() {
+    // cite: frameworks-base MediaCodec.java#releaseOutputBuffer
+    while entry.queued_outputs.len() + frames_on_surface < entry.free_output_slots.len() {
         let output = match worker.take_output() {
             Some(VideoOutput::Frame(frame)) => {
                 entry.last_pts_us = frame.pts_us();
@@ -140,8 +146,8 @@ fn take_video_progress(entry: &mut MediaCodecEntry) -> Option<CodecEvent> {
     None
 }
 
-fn take_events(entry: &mut MediaCodecEntry) -> Vec<CodecEvent> {
-    if let Some(error) = take_video_progress(entry) {
+fn take_events(entry: &mut MediaCodecEntry, frames_on_surface: usize) -> Vec<CodecEvent> {
+    if let Some(error) = take_video_progress(entry, frames_on_surface) {
         return vec![error];
     }
     let mut events = Vec::new();
@@ -191,7 +197,17 @@ pub(crate) fn deliver_codec_events(vm: &dyn FrameworkVm, codec_key: &str) -> usi
         if entry.state != MediaCodecState::Executing {
             return 0;
         }
-        (callback, take_events(entry))
+        let frames_on_surface = match entry.video.as_ref().map(|video| &video.target) {
+            Some(SurfaceTarget::View(view_key)) => vm
+                .framework()
+                .gles
+                .borrow()
+                .video_layers
+                .get(view_key)
+                .map_or(0, VideoLayer::waiting_frame_count),
+            _ => 0,
+        };
+        (callback, take_events(entry, frames_on_surface))
     };
     let count = events.len();
     for event in events {

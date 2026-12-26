@@ -262,6 +262,34 @@ pub fn render_surface_state_pixels_with_nav_bar_into_scaled(
     )
 }
 
+#[cfg(windows)]
+pub(crate) fn with_premultiplied_surface_pixels<R>(
+    width: u32,
+    height: u32,
+    surface: &ActivitySurfaceState,
+    pixel_scale: f32,
+    nav_bar: Option<crate::ui::GuiNavBarState>,
+    use_pixels: impl FnOnce(&[u8], (u32, u32)) -> Result<R>,
+) -> Result<R> {
+    with_rendered_activity_surface(
+        width,
+        height,
+        &surface.message,
+        &surface.text_elements,
+        &surface.runtime_canvas_frames,
+        &surface.overlays,
+        &surface.dialogs,
+        &surface.window_layers,
+        surface.action_bar.as_ref(),
+        surface.floating_panel,
+        surface.window_background,
+        nav_bar,
+        pixel_scale,
+        false,
+        |_png, pixel_bytes, width, height| use_pixels(pixel_bytes, (width as u32, height as u32)),
+    )
+}
+
 #[cfg(test)]
 pub fn render_activity_surface(
     width: u32,
@@ -2075,6 +2103,18 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
         } => {
             draw_rgba_image_op(canvas, *left, *top, *right, *bottom, *width, *height, rgba);
         }
+        ActivityRuntimeCanvasOp::Video {
+            left,
+            top,
+            right,
+            bottom,
+            video,
+        } => match video.rgba() {
+            Ok((width, height, rgba)) => {
+                draw_rgba_image_op(canvas, *left, *top, *right, *bottom, width, height, &rgba);
+            }
+            Err(error) => eprintln!("video picture not drawn: {error}"),
+        },
         ActivityRuntimeCanvasOp::DirectGpuTexture {
             left,
             top,

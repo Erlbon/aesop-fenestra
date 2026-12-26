@@ -208,20 +208,30 @@ impl DecodedVideoFrame {
         match *self {}
     }
 
-    pub(crate) fn start_scaling(
-        self,
+    pub(crate) fn to_rgba(
+        &self,
         _: (u32, u32),
         _: (u32, u32),
-        _: f32,
-    ) -> Result<ScalingVideoFrame, MediaError> {
-        match self {}
+    ) -> Result<(u32, u32, Vec<u8>), MediaError> {
+        match *self {}
     }
 }
 
-pub(crate) enum ScalingVideoFrame {}
+#[cfg(windows)]
+impl DecodedVideoFrame {
+    pub(crate) fn chip(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
+        match *self {}
+    }
 
-impl ScalingVideoFrame {
-    pub(crate) fn finish(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
-        match self {}
+    pub(crate) fn rgba_size(&self, _: (u32, u32), _: (u32, u32)) -> (u32, u32) {
+        match *self {}
+    }
+
+    pub(crate) fn draw(
+        &self,
+        _: (u32, u32),
+        _: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+    ) -> windows::core::Result<()> {
+        match *self {}
     }
 }

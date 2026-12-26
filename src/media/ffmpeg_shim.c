@@ -1349,16 +1349,11 @@ int wd_video_decoder_available(int hevc) {
         }                                                    \
     } while (0)
 
-#define SPARE_PICTURES 4
-
 typedef struct WdChipScaler {
     ID3D11VideoDevice *video_device;
     ID3D11VideoContext1 *video_context;
     ID3D11VideoProcessorEnumerator *enumerator;
     ID3D11VideoProcessor *processor;
-    ID3D11Texture2D *target;
-    ID3D11Texture2D *spare[SPARE_PICTURES];
-    ID3D11VideoProcessorOutputView *output;
     int source_width;
     int source_height;
     int width;
@@ -1366,11 +1361,6 @@ typedef struct WdChipScaler {
 } WdChipScaler;
 
 static void forget_sizes(WdChipScaler *scaler) {
-    RELEASE(scaler->output);
-    for (int i = 0; i < SPARE_PICTURES; i++) {
-        RELEASE(scaler->spare[i]);
-    }
-    RELEASE(scaler->target);
     RELEASE(scaler->processor);
     RELEASE(scaler->enumerator);
     scaler->width = scaler->height = 0;
@@ -1444,7 +1434,6 @@ static enum AVPixelFormat choose_format(AVCodecContext *ctx, const enum AVPixelF
 
 static HRESULT remember_sizes(
     WdChipScaler *scaler,
-    ID3D11Device *device,
     int source_width,
     int source_height,
     int width,
@@ -1465,34 +1454,12 @@ static HRESULT remember_sizes(
         .OutputHeight = height,
         .Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
     };
-    D3D11_TEXTURE2D_DESC picture = {
-        .Width = width,
-        .Height = height,
-        .MipLevels = 1,
-        .ArraySize = 1,
-        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
-        .SampleDesc = {1, 0},
-        .Usage = D3D11_USAGE_DEFAULT,
-        .BindFlags = D3D11_BIND_RENDER_TARGET,
-    };
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view = {
-        .ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D,
-    };
     HRESULT hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(
         scaler->video_device, &content, &scaler->enumerator
     );
     if (SUCCEEDED(hr)) {
         hr = ID3D11VideoDevice_CreateVideoProcessor(
             scaler->video_device, scaler->enumerator, 0, &scaler->processor
-        );
-    }
-    if (SUCCEEDED(hr)) {
-        hr = ID3D11Device_CreateTexture2D(device, &picture, NULL, &scaler->target);
-    }
-    if (SUCCEEDED(hr)) {
-        hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(
-            scaler->video_device, (ID3D11Resource *)scaler->target, scaler->enumerator, &view,
-            &scaler->output
         );
     }
     if (SUCCEEDED(hr)) {
@@ -1508,7 +1475,8 @@ static HRESULT draw_middle(
     WdChipScaler *scaler,
     const AVFrame *frame,
     int kept_width,
-    int kept_height
+    int kept_height,
+    ID3D11VideoProcessorOutputView *output_view
 ) {
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC view = {
         .ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -1550,128 +1518,47 @@ static HRESULT draw_middle(
     ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(context, processor, 0, input);
     ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(context, processor, output);
     hr = ID3D11VideoContext1_VideoProcessorBlt(
-        context, processor, scaler->output, 0, 1, &stream
+        context, processor, output_view, 0, 1, &stream
     );
     RELEASE(stream.pInputSurface);
     return hr;
 }
 
-typedef struct WdChipPicture {
-    AVBufferRef *device;
-    ID3D11Texture2D *staging;
-    int width;
-    int height;
-} WdChipPicture;
-
-static HRESULT take_staging(
-    WdChipScaler *scaler,
-    ID3D11Device *device,
-    ID3D11Texture2D **staging
-) {
-    for (int i = 0; i < SPARE_PICTURES; i++) {
-        if (scaler->spare[i]) {
-            *staging = scaler->spare[i];
-            scaler->spare[i] = NULL;
-            return S_OK;
-        }
-    }
-    D3D11_TEXTURE2D_DESC readable;
-    ID3D11Texture2D_GetDesc(scaler->target, &readable);
-    readable.Usage = D3D11_USAGE_STAGING;
-    readable.BindFlags = 0;
-    readable.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    return ID3D11Device_CreateTexture2D(device, &readable, NULL, staging);
+ID3D11Device *wd_video_frame_chip(const AVFrame *frame) {
+    AVHWFramesContext *frames = (AVHWFramesContext *)frame->hw_frames_ctx->data;
+    return ((AVD3D11VADeviceContext *)frames->device_ctx->hwctx)->device;
 }
 
-void wd_chip_picture_free(WdChipPicture *picture) {
-    AVHWDeviceContext *hw = (AVHWDeviceContext *)picture->device->data;
-    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
-    WdChipScaler *scaler = (WdChipScaler *)hw->user_opaque;
-    d3d->lock(d3d->lock_ctx);
-    if (picture->width == scaler->width && picture->height == scaler->height) {
-        for (int i = 0; i < SPARE_PICTURES && picture->staging; i++) {
-            if (!scaler->spare[i]) {
-                scaler->spare[i] = picture->staging;
-                picture->staging = NULL;
-            }
-        }
-    }
-    RELEASE(picture->staging);
-    d3d->unlock(d3d->lock_ctx);
-    av_buffer_unref(&picture->device);
-    free(picture);
-}
-
-WdChipPicture *wd_video_frame_start_scaling(
+HRESULT wd_video_frame_draw(
     const AVFrame *frame,
     int kept_width,
     int kept_height,
-    int width,
-    int height,
-    char *err_buf,
-    size_t err_cap
+    ID3D11Texture2D *target
 ) {
     AVHWFramesContext *frames = (AVHWFramesContext *)frame->hw_frames_ctx->data;
     AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)frames->device_ctx->hwctx;
     WdChipScaler *scaler = (WdChipScaler *)frames->device_ctx->user_opaque;
-    WdChipPicture *picture = (WdChipPicture *)calloc(1, sizeof(WdChipPicture));
-    AVBufferRef *device = av_buffer_ref(frames->device_ref);
-    if (!picture || !device) {
-        free(picture);
-        av_buffer_unref(&device);
-        write_err(err_buf, err_cap, "out of memory scaling video", 0);
-        return NULL;
-    }
-    picture->device = device;
-    picture->width = width;
-    picture->height = height;
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view = {
+        .ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D,
+    };
+    ID3D11VideoProcessorOutputView *output_view = NULL;
+    D3D11_TEXTURE2D_DESC size;
+    ID3D11Texture2D_GetDesc(target, &size);
     d3d->lock(d3d->lock_ctx);
     HRESULT hr = remember_sizes(
-        scaler, d3d->device, frame->width, frame->height, width, height
+        scaler, frame->width, frame->height, (int)size.Width, (int)size.Height
     );
     if (SUCCEEDED(hr)) {
-        hr = take_staging(scaler, d3d->device, &picture->staging);
-    }
-    if (SUCCEEDED(hr)) {
-        hr = draw_middle(scaler, frame, kept_width, kept_height);
-    }
-    if (SUCCEEDED(hr)) {
-        ID3D11DeviceContext_CopyResource(
-            d3d->device_context, (ID3D11Resource *)picture->staging,
-            (ID3D11Resource *)scaler->target
+        hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(
+            scaler->video_device, (ID3D11Resource *)target, scaler->enumerator, &view, &output_view
         );
-        ID3D11DeviceContext_Flush(d3d->device_context);
     }
+    if (SUCCEEDED(hr)) {
+        hr = draw_middle(scaler, frame, kept_width, kept_height, output_view);
+    }
+    RELEASE(output_view);
     d3d->unlock(d3d->lock_ctx);
-    if (FAILED(hr)) {
-        wd_chip_picture_free(picture);
-        snprintf(err_buf, err_cap, "scaling video on the graphics chip failed: 0x%08lx", hr);
-        return NULL;
-    }
-    return picture;
-}
-
-int wd_chip_picture_read(const WdChipPicture *picture, uint8_t *rgba, char *err_buf, size_t err_cap) {
-    AVHWDeviceContext *hw = (AVHWDeviceContext *)picture->device->data;
-    AVD3D11VADeviceContext *d3d = (AVD3D11VADeviceContext *)hw->hwctx;
-    D3D11_MAPPED_SUBRESOURCE mapped;
-    HRESULT hr = ID3D11DeviceContext_Map(
-        d3d->device_context, (ID3D11Resource *)picture->staging, 0, D3D11_MAP_READ, 0, &mapped
-    );
-    if (FAILED(hr)) {
-        snprintf(err_buf, err_cap, "reading video from the graphics chip failed: 0x%08lx", hr);
-        return AVERROR_EXTERNAL;
-    }
-    const size_t row_bytes = (size_t)picture->width * 4;
-    for (int row = 0; row < picture->height; row++) {
-        memcpy(
-            rgba + row * row_bytes,
-            (const uint8_t *)mapped.pData + (size_t)row * mapped.RowPitch,
-            row_bytes
-        );
-    }
-    ID3D11DeviceContext_Unmap(d3d->device_context, (ID3D11Resource *)picture->staging, 0);
-    return 0;
+    return hr;
 }
 
 #endif

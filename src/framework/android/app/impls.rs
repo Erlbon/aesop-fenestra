@@ -4025,14 +4025,12 @@ fn runtime_canvas_frame_snapshot(runtime: &dyn FrameworkVm) -> Vec<DexRuntimeCan
                 y,
                 width,
                 height,
-                ops: vec![DexRuntimeCanvasOp::RgbaImage {
+                ops: vec![DexRuntimeCanvasOp::Video {
                     left: 0.0,
                     top: 0.0,
                     right: width as f32,
                     bottom: height as f32,
-                    width: shown.width,
-                    height: shown.height,
-                    rgba: shown.rgba.clone(),
+                    video: shown.clone(),
                 }],
             });
         }
