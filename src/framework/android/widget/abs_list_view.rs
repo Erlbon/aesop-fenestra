@@ -174,7 +174,7 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn abs_list_choice_mode_field() -> DexFieldId {
+pub(crate) fn abs_list_choice_mode_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/AbsListView;".to_owned(),
         type_descriptor: "I".to_owned(),
@@ -261,6 +261,8 @@ fn set_item_checked(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
         entries.push((position, DexValue::Int(i32::from(checked))));
         entries.sort_by_key(|(k, _)| *k);
     }
+    drop(collections);
+    call.vm().update_checked_row_views(&receiver);
     Ok(Some(DexExecutionResult::Void))
 }
 

@@ -131,10 +131,6 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         &self.runtime.framework
     }
 
-    fn next_object_id_peek(&self) -> u64 {
-        self.runtime.heap.borrow().numbers.peek_object()
-    }
-
     fn collect_garbage_if_due(&self) {
         DexProgram::collect_garbage_if_due(self);
     }
@@ -257,28 +253,6 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
             .heap
             .borrow_mut()
             .insert_field((owner_key.to_owned(), signature.to_owned()), value)
-    }
-
-    fn snapshot_owners_with_any_field(
-        &self,
-        field_signatures: &[&str],
-    ) -> Vec<(String, Vec<(String, DexValue)>)> {
-        let heap = self.runtime.heap.borrow();
-        heap.iter_owners_with_any_field(field_signatures)
-            .map(|(owner, fields)| {
-                let key = match owner {
-                    super::vm_heap::OwnerRef::Object(id) => format!("object:{id}"),
-                    super::vm_heap::OwnerRef::Reference(r) => format!("reference:{r}"),
-                };
-                (
-                    key,
-                    fields
-                        .iter()
-                        .map(|(sig, val)| (sig.to_owned(), val.clone()))
-                        .collect(),
-                )
-            })
-            .collect()
     }
 
     fn snapshot_reference_fields(&self) -> Vec<(String, Vec<(String, DexValue)>)> {

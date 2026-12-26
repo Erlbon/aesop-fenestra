@@ -50,6 +50,7 @@ pub struct LayoutTextElement {
     pub background_border_width: u32,
     pub elevation_px: u32,
     pub alignment: LayoutTextAlignment,
+    pub accessory: Option<crate::ui::ActivityTextAccessory>,
     pub editable: bool,
     pub enabled: bool,
     pub depth: usize,
@@ -139,6 +140,7 @@ pub(crate) mod tests {
             view_visibilities: Vec::new(),
             transparent_view_ids: Vec::new(),
             view_enabled_states: Vec::new(),
+            view_checked_states: Vec::new(),
             click_listeners: Vec::new(),
             declared_on_click_handlers: Vec::new(),
             adapter_rows: Vec::new(),
@@ -253,6 +255,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -441,6 +444,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -508,6 +512,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: true,
                 enabled: true,
                 depth: 1,
@@ -638,6 +643,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -707,6 +713,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -779,6 +786,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -1405,6 +1413,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: Some(0xff12_3456),
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 0,
@@ -1510,6 +1519,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -1882,6 +1892,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -2058,6 +2069,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: true,
                     enabled: true,
                     depth: 2,
@@ -2089,6 +2101,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 1,
@@ -2198,6 +2211,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -2298,6 +2312,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2329,6 +2344,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2360,6 +2376,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2447,6 +2464,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2478,6 +2496,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2565,6 +2584,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2596,6 +2616,7 @@ pub(crate) mod tests {
                     text_color: None,
                     background_color: None,
                     alignment: LayoutTextAlignment::Start,
+                    accessory: None,
                     editable: false,
                     enabled: true,
                     depth: 2,
@@ -2669,6 +2690,7 @@ pub(crate) mod tests {
                 text_color: None,
                 background_color: None,
                 alignment: LayoutTextAlignment::Start,
+                accessory: None,
                 editable: false,
                 enabled: true,
                 depth: 1,
@@ -3282,16 +3304,20 @@ pub(crate) mod tests {
         let rows = vec![
             AdapterRowRender {
                 click_id: 0x6F00_0000,
-                layout_id: None,
+                layout: None,
                 background_color: None,
+                enabled_states: BTreeMap::new(),
+                checked_states: BTreeMap::new(),
                 texts: BTreeMap::from([(0x10, "USD".to_owned()), (0x11, "US dollar".to_owned())]),
                 images: BTreeMap::new(),
                 visibilities: BTreeMap::new(),
             },
             AdapterRowRender {
                 click_id: 0x6F00_0001,
-                layout_id: None,
+                layout: None,
                 background_color: None,
+                enabled_states: BTreeMap::new(),
+                checked_states: BTreeMap::new(),
                 texts: BTreeMap::from([(0x10, "GBP".to_owned()), (0x11, "Pound".to_owned())]),
                 images: BTreeMap::new(),
                 visibilities: BTreeMap::new(),
@@ -3348,6 +3374,120 @@ pub(crate) mod tests {
             .iter()
             .filter(|element| !element.text.is_empty())
             .all(|element| element.view_id.is_none()));
+    }
+
+    // cite: frameworks-base LinearLayout.java#measureHorizontal
+    // cite: frameworks-base Switch.java#getCompoundPaddingRight
+    #[test]
+    fn settings_row_gives_its_text_the_width_the_switch_leaves() {
+        let wrap = || view_attribute("layout_height", XmlValue::Integer(WRAP_CONTENT));
+        let mut row = ViewNode {
+            name: "LinearLayout".to_owned(),
+            attributes: vec![wrap()],
+            children: vec![
+                ViewNode {
+                    name: "TextView".to_owned(),
+                    attributes: vec![
+                        view_attribute("layout_width", XmlValue::Integer(0)),
+                        wrap(),
+                        view_attribute("layout_weight", XmlValue::Integer(1)),
+                        view_attribute(
+                            "text",
+                            XmlValue::String("Vibrate when a button is pressed".to_owned()),
+                        ),
+                    ],
+                    children: Vec::new(),
+                },
+                ViewNode {
+                    name: "androidx.appcompat.widget.SwitchCompat".to_owned(),
+                    attributes: vec![
+                        view_attribute("id", XmlValue::Reference(0x10)),
+                        view_attribute("layout_width", XmlValue::Integer(WRAP_CONTENT)),
+                        wrap(),
+                    ],
+                    children: Vec::new(),
+                },
+            ],
+        };
+        apply_runtime_checked(&mut row, &BTreeMap::from([(0x10, true)]));
+
+        assert_eq!(wrap_content_height(&row, 1000, 400), CHOICE_MARK_SIZE);
+
+        let mut elements = Vec::new();
+        collect_text_elements(
+            &row,
+            0,
+            LayoutFrame {
+                x: 0,
+                y: 0,
+                width: 400,
+                height: CHOICE_MARK_SIZE,
+            },
+            None,
+            None,
+            &mut elements,
+        )
+        .expect("row should render");
+        let widths: Vec<u32> = elements
+            .iter()
+            .map(|element| element.frame.expect("frame").width)
+            .collect();
+        assert_eq!(widths, vec![400 - SWITCH_WIDTH, SWITCH_WIDTH]);
+        assert_eq!(
+            elements[1].accessory,
+            Some(crate::ui::ActivityTextAccessory::Switch { checked: true })
+        );
+    }
+
+    // cite: frameworks-base AlertDialogLayout.java#tryOnMeasure
+    // cite: frameworks-base FrameLayout.java#onMeasure
+    // cite: frameworks-base ListView.java#onMeasure, measureHeightOfChildren
+    #[test]
+    fn dialog_list_is_as_tall_as_its_rows_and_leaves_room_for_the_buttons() {
+        let list = ViewNode {
+            name: "ListView".to_owned(),
+            attributes: vec![
+                view_attribute("id", XmlValue::Reference(0x20)),
+                view_attribute("layout_height", XmlValue::Integer(MATCH_PARENT)),
+            ],
+            children: Vec::new(),
+        };
+        let panel = |name: &str, height: i32, children: Vec<ViewNode>| ViewNode {
+            name: name.to_owned(),
+            attributes: vec![view_attribute("layout_height", XmlValue::Integer(height))],
+            children,
+        };
+        let mut dialog = panel(
+            "androidx.appcompat.widget.AlertDialogLayout",
+            WRAP_CONTENT,
+            vec![
+                panel("FrameLayout", WRAP_CONTENT, vec![list]),
+                panel("View", 50, Vec::new()),
+            ],
+        );
+        let rows = |count: usize| ViewNode {
+            name: "LinearLayout".to_owned(),
+            attributes: vec![view_attribute("orientation", XmlValue::Integer(1))],
+            children: (0..count).map(|_| panel("View", 48, Vec::new())).collect(),
+        };
+        let window = LayoutFrame {
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 400,
+        };
+        let panels = |dialog: &ViewNode| -> Vec<(u32, u32)> {
+            measure_child_frames(dialog, window)
+                .into_iter()
+                .map(|(_, frame)| (frame.y, frame.height))
+                .collect()
+        };
+
+        apply_adapter_rows_height(&mut dialog, 0x20, 300, &rows(4));
+        assert_eq!(panels(&dialog), vec![(0, 192), (192, 50)]);
+
+        apply_adapter_rows_height(&mut dialog, 0x20, 300, &rows(20));
+        assert_eq!(panels(&dialog), vec![(0, 350), (350, 50)]);
     }
 
     // cite: frameworks-base ResourceTypes.cpp#ResTable::getResource

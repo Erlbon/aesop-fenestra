@@ -813,14 +813,14 @@ fn builtin_context_obtain_styled_attributes_returns_typed_array() {
             theme_styled_attribute_set_typed_array
         ))
     );
-    // cite: frameworks-base TypedArray.java#hasValue
+    // cite: frameworks-base TypedArray.java#hasValue, getBoolean
     assert_eq!(
         program.invoke_method(&has_value, Some(&has_value_invocation)),
         Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
         program.invoke_method(&get_boolean, Some(&get_action_bar_invocation)),
-        Some(DexExecutionResult::Int(1))
+        Some(DexExecutionResult::Int(0))
     );
     assert_eq!(
         program.invoke_method(&get_boolean, Some(&get_boolean_invocation)),
@@ -1317,6 +1317,53 @@ fn typed_array_null_and_at_null_xml_values_follow_type_null_contracts() {
             Some(DexExecutionResult::Int(0))
         );
     }
+}
+
+#[test]
+// cite: frameworks-base AttributeResolution.cpp#RetrieveAttributes
+// cite: frameworks-base TypedArray.java#getBoolean, hasValue
+fn typed_array_reads_an_xml_boolean_when_the_style_supplies_another_attribute() {
+    let program = DexProgram::new(Vec::new());
+    let typed_array = single_xml_attribute_typed_array(
+        &program,
+        "defaultValue",
+        binary_xml::XmlValue::Boolean(true),
+    );
+    program
+        .runtime
+        .framework
+        .resources
+        .borrow_mut()
+        .typed_arrays
+        .insert(
+            map_identity_key(&typed_array),
+            crate::framework::state::RuntimeTypedArray {
+                values: HashMap::from([(1, resource_table::ResourcePrimitive::Boolean(false))]),
+            },
+        );
+    let call = |name: &str, parameters: &[&str], arguments: &[i32]| {
+        let mut values = vec![typed_array.clone()];
+        values.extend(arguments.iter().copied().map(DexValue::Int));
+        program.invoke_method(
+            &test_method("Landroid/content/res/TypedArray;", name, "Z", parameters),
+            Some(&test_invocation(values)),
+        )
+    };
+
+    for index in [0, 1] {
+        assert_eq!(
+            call("hasValue", &["I"], &[index]),
+            Some(DexExecutionResult::Int(1))
+        );
+    }
+    assert_eq!(
+        call("getBoolean", &["I", "Z"], &[0, 0]),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        call("getBoolean", &["I", "Z"], &[1, 1]),
+        Some(DexExecutionResult::Int(0))
+    );
 }
 
 #[test]

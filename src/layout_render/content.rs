@@ -36,8 +36,7 @@ pub(crate) fn node_render_content_cached(
         dimension_attribute(node, "aesopfenestraBackgroundBorderWidth").unwrap_or(0);
     // cite: frameworks-base TextView.java#readTextAppearance, setRawTextSize
     let text_size = dimension_attribute(node, "textSize");
-    // cite: frameworks-base TextView.java#getCompoundPaddingLeft, getCompoundPaddingRight
-    let text_padding = padding_edges(node);
+    let text_padding = compound_padding_edges(node);
 
     if let Some(text) = node_text(node) {
         return Ok(Some(NodeRenderContent {
@@ -193,7 +192,7 @@ pub(crate) fn node_on_click(node: &ViewNode) -> Option<String> {
 }
 
 pub(crate) fn is_button_node(node: &ViewNode) -> bool {
-    node.name.ends_with("Button")
+    node.name.ends_with("Button") && !node.name.ends_with("RadioButton")
 }
 
 pub(crate) fn is_floating_action_button_node(node: &ViewNode) -> bool {
@@ -235,8 +234,74 @@ pub(crate) fn is_text_view_node(node: &ViewNode) -> bool {
         || is_button_node(node)
         || node.name.ends_with("CheckBox")
         || node.name.ends_with("RadioButton")
-        || node.name.ends_with("Switch")
+        || is_switch_node(node)
         || node.name.ends_with("CheckedTextView")
+}
+
+fn is_switch_node(node: &ViewNode) -> bool {
+    node.name.ends_with("Switch") || node.name.ends_with("SwitchCompat")
+}
+
+pub(crate) const SWITCH_WIDTH: u32 = 42;
+pub(crate) const CHOICE_MARK_SIZE: u32 = 32;
+
+// cite: frameworks-base Switch.java#onDraw
+// cite: frameworks-base CompoundButton.java#onDraw
+// cite: frameworks-base CheckedTextView.java#onDraw
+// cite: frameworks-base attrs.xml#listChoiceIndicatorSingle, listChoiceIndicatorMultiple
+pub(crate) fn node_accessory(node: &ViewNode) -> Option<crate::ui::ActivityTextAccessory> {
+    use crate::ui::ActivityTextAccessory;
+    const LIST_CHOICE_INDICATOR_SINGLE: u32 = 0x0101_0219;
+    const LIST_CHOICE_INDICATOR_MULTIPLE: u32 = 0x0101_021a;
+
+    let checked = bool_attribute(node, "checked");
+    if is_switch_node(node) {
+        return Some(ActivityTextAccessory::Switch { checked });
+    }
+    let start = padding_edges(node).left;
+    if node.name.ends_with("RadioButton") {
+        return Some(ActivityTextAccessory::Radio { checked, start });
+    }
+    if node.name.ends_with("CheckBox") {
+        return Some(ActivityTextAccessory::CheckBox { checked, start });
+    }
+    if !node.name.ends_with("CheckedTextView") {
+        return None;
+    }
+    [
+        "drawableStartCompat",
+        "drawableLeftCompat",
+        "drawableStart",
+        "drawableLeft",
+    ]
+    .into_iter()
+    .find_map(|name| match attribute(node, name)?.typed_value {
+        XmlValue::AttributeReference(LIST_CHOICE_INDICATOR_SINGLE) => {
+            Some(ActivityTextAccessory::Radio { checked, start })
+        }
+        XmlValue::AttributeReference(LIST_CHOICE_INDICATOR_MULTIPLE) => {
+            Some(ActivityTextAccessory::CheckBox { checked, start })
+        }
+        _ => None,
+    })
+}
+
+// cite: frameworks-base TextView.java#getCompoundPaddingLeft, getCompoundPaddingRight
+// cite: frameworks-base CompoundButton.java#getCompoundPaddingLeft
+// cite: frameworks-base Switch.java#getCompoundPaddingRight
+pub(crate) fn compound_padding_edges(node: &ViewNode) -> Edges {
+    use crate::ui::ActivityTextAccessory;
+
+    let mut padding = padding_edges(node);
+    match node_accessory(node) {
+        Some(ActivityTextAccessory::Switch { .. }) => padding.right += SWITCH_WIDTH,
+        Some(ActivityTextAccessory::Radio { .. } | ActivityTextAccessory::CheckBox { .. }) => {
+            padding.left +=
+                CHOICE_MARK_SIZE + dimension_attribute(node, "drawablePadding").unwrap_or(0);
+        }
+        Some(ActivityTextAccessory::ListValue) | None => {}
+    }
+    padding
 }
 
 pub(crate) fn is_renderable_image_button(node: &ViewNode) -> bool {

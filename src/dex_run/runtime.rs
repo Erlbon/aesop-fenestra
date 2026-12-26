@@ -269,19 +269,6 @@ impl VmHeap {
         }
     }
 
-    pub(super) fn iter_owners_with_any_field<'a>(
-        &'a self,
-        field_signatures: &'a [&'a str],
-    ) -> impl Iterator<Item = (OwnerRef<'a>, FieldsView<'a>)> + 'a {
-        self.instance_fields
-            .iter_objects_with_any_field(field_signatures)
-            .chain(
-                self.reference_fields
-                    .iter_references_with_any_field(field_signatures)
-                    .map(|(reference, fields)| (OwnerRef::Reference(reference), fields)),
-            )
-    }
-
     pub(super) fn iter_reference_fields(&self) -> impl Iterator<Item = (&str, FieldsView<'_>)> {
         self.reference_fields.iter_references()
     }

@@ -1674,7 +1674,7 @@ fn art_object_inl_reference_fields_stay_out_of_allocated_object_store() {
     assert!(runtime
         .instance_fields
         .iter_objects()
-        .all(|(owner, _)| !owner.matches_key(&owner_key)));
+        .all(|(owner, _)| format!("object:{owner}") != owner_key));
 }
 
 #[test]

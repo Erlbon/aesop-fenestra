@@ -14,7 +14,7 @@ pub(crate) struct DrawablePadding {
 }
 
 // cite: frameworks-base Drawable.java#getPadding
-const NO_PADDING: DrawablePadding = DrawablePadding {
+pub(super) const NO_PADDING: DrawablePadding = DrawablePadding {
     left: 0,
     top: 0,
     right: 0,
@@ -29,6 +29,9 @@ const VECTOR_DRAWABLE: &str = "Landroid/graphics/drawable/VectorDrawable;";
 const ANIMATED_VECTOR_DRAWABLE: &str = "Landroid/graphics/drawable/AnimatedVectorDrawable;";
 const GRADIENT_DRAWABLE: &str = "Landroid/graphics/drawable/GradientDrawable;";
 const INSET_DRAWABLE: &str = "Landroid/graphics/drawable/InsetDrawable;";
+const LAYER_DRAWABLE: &str = "Landroid/graphics/drawable/LayerDrawable;";
+const STATE_LIST_DRAWABLE: &str = "Landroid/graphics/drawable/StateListDrawable;";
+const ANIMATED_STATE_LIST_DRAWABLE: &str = "Landroid/graphics/drawable/AnimatedStateListDrawable;";
 
 fn inset_field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {
@@ -50,6 +53,10 @@ impl dyn FrameworkVm + '_ {
             INSET_DRAWABLE => self.inset_drawable_padding(drawable),
             GRADIENT_DRAWABLE => self.gradient_drawable_padding(drawable),
             BITMAP_DRAWABLE => self.bitmap_drawable_padding(drawable),
+            LAYER_DRAWABLE => self.layer_drawable_padding(drawable),
+            STATE_LIST_DRAWABLE | ANIMATED_STATE_LIST_DRAWABLE => {
+                self.state_list_drawable_padding(drawable)
+            }
             COLOR_DRAWABLE | VECTOR_DRAWABLE | ANIMATED_VECTOR_DRAWABLE => Some(NO_PADDING),
             GENERIC_DRAWABLE => match drawable {
                 DexValue::Object(_) => Some(NO_PADDING),
@@ -245,10 +252,18 @@ pub(super) fn inset_drawable_get_padding(
     get_padding_with(call, |vm, receiver| vm.inset_drawable_padding(receiver))
 }
 
-// cite: frameworks-base LayerDrawable.java#getPadding, computeNestedPadding, computeStackedPadding
-// cite: frameworks-base DrawableContainer.java#getPadding
-pub(super) fn unmodelled_get_padding(
-    _call: &mut FrameworkCall<'_>,
+// cite: frameworks-base LayerDrawable.java#getPadding
+pub(super) fn layer_drawable_get_padding(
+    call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
-    Ok(None)
+    get_padding_with(call, |vm, receiver| vm.layer_drawable_padding(receiver))
+}
+
+// cite: frameworks-base DrawableContainer.java#getPadding
+pub(super) fn state_list_drawable_get_padding(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    get_padding_with(call, |vm, receiver| {
+        vm.state_list_drawable_padding(receiver)
+    })
 }

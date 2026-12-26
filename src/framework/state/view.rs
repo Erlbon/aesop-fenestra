@@ -1,5 +1,5 @@
 use crate::framework::reachability::{holds, Pass};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
 use crate::framework::model::{DexAdapterRows, DexRuntimeViewRoot};
@@ -20,6 +20,12 @@ const ADAPTER_ITEM_CLICK_ID_MAX: i32 = 0x6FFF_FFFF;
 pub(crate) struct TraversalRequest {
     pub(crate) layout_requested: bool,
     pub(crate) draw_requested: bool,
+}
+
+pub(crate) struct IncludedLayout {
+    pub(crate) activity: Option<String>,
+    pub(crate) tree_root: String,
+    pub(crate) instance_id: Option<u64>,
 }
 
 pub(crate) struct ViewState {
@@ -59,7 +65,9 @@ pub(crate) struct ViewState {
     pub(crate) traversal_request: TraversalRequest,
     pub(crate) window_visible_frame: Option<(i32, i32)>,
     pub(crate) inflated_view_children: HashMap<(String, i32), DexValue>,
-    pub(crate) inflated_layout_roots: HashSet<i32>,
+    pub(crate) inflated_layout_roots: HashMap<i32, Option<String>>,
+    pub(crate) activity_layout_instances: HashMap<(String, i32), u64>,
+    pub(crate) included_layouts: HashMap<i32, Vec<IncludedLayout>>,
     pub(crate) next_layout_instance_id: u64,
     pub(crate) layout_root_descriptors: HashMap<i32, Option<String>>,
     pub(crate) view_lookup_ids: Vec<i32>,
@@ -100,7 +108,9 @@ impl ViewState {
             traversal_request: TraversalRequest::default(),
             window_visible_frame: None,
             inflated_view_children: HashMap::new(),
-            inflated_layout_roots: HashSet::new(),
+            inflated_layout_roots: HashMap::new(),
+            activity_layout_instances: HashMap::new(),
+            included_layouts: HashMap::new(),
             next_layout_instance_id: 1,
             layout_root_descriptors: HashMap::new(),
             view_lookup_ids: Vec::new(),
@@ -178,6 +188,8 @@ impl ViewState {
             window_visible_frame: _,
             inflated_view_children,
             inflated_layout_roots: _,
+            activity_layout_instances: _,
+            included_layouts: _,
             next_layout_instance_id: _,
             layout_root_descriptors: _,
             view_lookup_ids: _,

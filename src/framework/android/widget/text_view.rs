@@ -182,6 +182,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/graphics/Typeface;)V",
                 handler: noop_void,
             },
+            MethodSpec {
+                name: "setTypeface",
+                proto: "(Landroid/graphics/Typeface;I)V",
+                handler: set_typeface_with_style,
+            },
             // cite: frameworks-base TextView.java#setEnabled
             // cite: frameworks-base View.java#setEnabled
             MethodSpec {
@@ -1245,4 +1250,12 @@ fn set_input_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     };
     call.write_field(&receiver, &field, DexValue::Int(input_type));
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base TextView.java#setTypeface
+fn set_typeface_with_style(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(match call.arg(2) {
+        Some(DexValue::Int(style)) if *style <= 0 => Some(DexExecutionResult::Void),
+        _ => None,
+    })
 }

@@ -1400,7 +1400,6 @@ impl dyn FrameworkVm + '_ {
                 let Some(adapter_view_id) = self.view_id_from_value(&view) else {
                     continue;
                 };
-                let adapts_preference_group = self.recycler_view_adapts_preference_group(&view);
                 let (measure_w, measure_h) = self
                     .framework()
                     .view
@@ -1453,7 +1452,7 @@ impl dyn FrameworkVm + '_ {
                 for child in &children {
                     if let Some(layout_id) = self.row_view_layout_id(child) {
                         item_layout_id.get_or_insert(layout_id);
-                        let mut row = self.capture_adapter_row(child, layout_id)?;
+                        let mut row = self.capture_adapter_row(child, layout_id);
                         let click_id = self
                             .framework()
                             .view
@@ -1483,11 +1482,8 @@ impl dyn FrameworkVm + '_ {
                         captured_rows.push(row);
                     }
                 }
-                // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter
                 match item_layout_id {
-                    Some(item_layout_id)
-                        if !captured_rows.is_empty() && !adapts_preference_group =>
-                    {
+                    Some(item_layout_id) if !captured_rows.is_empty() => {
                         self.store_adapter_rows(DexAdapterRows {
                             adapter_view_id,
                             item_layout_id,
@@ -1617,92 +1613,106 @@ impl dyn FrameworkVm + '_ {
             measure_spec_size(height_spec),
         );
 
-        // cite: frameworks-base View.java#layout, setFrame, sizeChange
-        let old_left = self
-            .view_int_field(view, &view_bounds_int_field("left"))
-            .unwrap_or(0);
-        let old_top = self
-            .view_int_field(view, &view_bounds_int_field("top"))
-            .unwrap_or(0);
-        let old_right = self
-            .view_int_field(view, &view_bounds_int_field("right"))
-            .unwrap_or(0);
-        let old_bottom = self
-            .view_int_field(view, &view_bounds_int_field("bottom"))
-            .unwrap_or(0);
-        let old_width = old_right - old_left;
-        let old_height = old_bottom - old_top;
-        let bounds_changed = old_left != 0
-            || old_top != 0
-            || old_right != measured_width
-            || old_bottom != measured_height;
-        let size_changed = measured_width != old_width || measured_height != old_height;
+        self.lay_out_view(view, [0, 0, measured_width, measured_height], depth)?;
+        self.dispatch_runtime_child_frames(view, measured_width, measured_height, depth)
+    }
+
+    // cite: frameworks-base ViewGroup.java#layout
+    // cite: frameworks-base View.java#layout
+    fn dispatch_runtime_child_frames(
+        &self,
+        view: &DexValue,
+        width: i32,
+        height: i32,
+        depth: usize,
+    ) -> Result<()> {
+        for child in self.view_group_child_snapshot(view) {
+            let _span = trace::span("runtime", "runtime View child measure/layout");
+            let placed_by_layout = matches!(
+                self.read_stored_instance_field(&child, &view_placed_by_layout_field()),
+                Some(DexValue::Int(value)) if value != 0
+            );
+            if !placed_by_layout {
+                self.dispatch_runtime_view_frame(
+                    &child,
+                    exact_measure_spec(width),
+                    exact_measure_spec(height),
+                    depth + 1,
+                )?;
+                continue;
+            }
+            let size_or = |start, end, available| match self.read_view_bound(&child, end)
+                - self.read_view_bound(&child, start)
+            {
+                size if size > 0 => size,
+                _ => available,
+            };
+            self.dispatch_runtime_child_frames(
+                &child,
+                size_or("left", "right", width),
+                size_or("top", "bottom", height),
+                depth + 1,
+            )?;
+        }
+
+        Ok(())
+    }
+
+    // cite: frameworks-base View.java#layout, setFrame, sizeChange
+    pub(crate) fn lay_out_view(
+        &self,
+        view: &DexValue,
+        bounds: [i32; 4],
+        depth: usize,
+    ) -> Result<()> {
+        let [left, top, right, bottom] = bounds;
+        let old_bounds =
+            ["left", "top", "right", "bottom"].map(|side| self.read_view_bound(view, side));
+        let bounds_changed = old_bounds != bounds;
         let layout_required = matches!(
             self.read_stored_instance_field(view, &view_layout_required_field()),
             Some(DexValue::Int(value)) if value != 0
         );
 
         if bounds_changed || layout_required {
-            self.write_view_bounds(view, 0, 0, measured_width, measured_height);
-            self.mark_view_render_node_dirty(view);
-            if size_changed {
+            self.write_view_bounds(view, left, top, right, bottom);
+            let (width, height) = (right - left, bottom - top);
+            let old_width = old_bounds[2] - old_bounds[0];
+            let old_height = old_bounds[3] - old_bounds[1];
+            if width != old_width || height != old_height {
                 self.execute_optional_view_void_method(
                     view,
                     "onSizeChanged",
-                    vec![
-                        "I".to_owned(),
-                        "I".to_owned(),
-                        "I".to_owned(),
-                        "I".to_owned(),
-                    ],
+                    ["I"; 4].map(str::to_owned).to_vec(),
                     vec![
                         view.clone(),
-                        DexValue::Int(measured_width),
-                        DexValue::Int(measured_height),
+                        DexValue::Int(width),
+                        DexValue::Int(height),
                         DexValue::Int(old_width),
                         DexValue::Int(old_height),
                     ],
                     depth,
                 )?;
             }
-            {
-                let _span = trace::span("runtime", "View.onLayout");
-                let _stat = trace::stat_span("perf", "runtime View.onLayout");
-                self.execute_optional_view_void_method(
-                    view,
-                    "onLayout",
-                    vec![
-                        "Z".to_owned(),
-                        "I".to_owned(),
-                        "I".to_owned(),
-                        "I".to_owned(),
-                        "I".to_owned(),
-                    ],
-                    vec![
-                        view.clone(),
-                        DexValue::Int(i32::from(bounds_changed)),
-                        DexValue::Int(0),
-                        DexValue::Int(0),
-                        DexValue::Int(measured_width),
-                        DexValue::Int(measured_height),
-                    ],
-                    depth,
-                )?;
-            }
+            let _span = trace::span("runtime", "View.onLayout");
+            let _stat = trace::stat_span("perf", "runtime View.onLayout");
+            self.execute_optional_view_void_method(
+                view,
+                "onLayout",
+                ["Z", "I", "I", "I", "I"].map(str::to_owned).to_vec(),
+                vec![
+                    view.clone(),
+                    DexValue::Int(i32::from(bounds_changed)),
+                    DexValue::Int(left),
+                    DexValue::Int(top),
+                    DexValue::Int(right),
+                    DexValue::Int(bottom),
+                ],
+                depth,
+            )?;
             self.write_stored_instance_field(view, &view_layout_required_field(), DexValue::Int(0));
         }
         self.write_stored_instance_field(view, &view_layout_requested_field(), DexValue::Int(0));
-
-        for child in self.view_group_child_snapshot(view) {
-            let _span = trace::span("runtime", "runtime View child measure/layout");
-            self.dispatch_runtime_view_frame(
-                &child,
-                exact_measure_spec(measured_width),
-                exact_measure_spec(measured_height),
-                depth + 1,
-            )?;
-        }
-
         Ok(())
     }
 

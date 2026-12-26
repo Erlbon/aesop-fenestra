@@ -228,7 +228,6 @@ fn tapped_dialog_field_takes_focus_as_the_dialogs_own_view_aosp_view_root_impl()
             content_layouts: vec![layout_id],
             items: Vec::new(),
             buttons: Vec::new(),
-            input_value: None,
         });
     program
         .fw()
@@ -298,39 +297,6 @@ fn typed_text_goes_to_the_dialog_window_not_the_activity_behind_it_aosp_view_roo
         1
     );
     assert_eq!(program.fw().view_text(501).unwrap(), Some("y".to_owned()));
-}
-
-// cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter, mPreferenceGroup
-#[test]
-fn minified_adapter_holding_a_preference_group_is_a_preference_adapter_aosp_preference_group_adapter(
-) {
-    let program = DexProgram::new(Vec::new());
-    let group = program.allocate_object("Landroidx/preference/PreferenceGroup;".to_owned());
-    let preference_adapter = program.allocate_object("La/b/c;".to_owned());
-    let other_adapter = program.allocate_object("La/b/d;".to_owned());
-    program.fw().write_stored_instance_field(
-        &preference_adapter,
-        &DexFieldId {
-            class_descriptor: "La/b/c;".to_owned(),
-            type_descriptor: "Landroidx/preference/PreferenceGroup;".to_owned(),
-            name: "e".to_owned(),
-        },
-        group,
-    );
-    program.fw().write_stored_instance_field(
-        &other_adapter,
-        &DexFieldId {
-            class_descriptor: "La/b/d;".to_owned(),
-            type_descriptor: "Ljava/util/List;".to_owned(),
-            name: "e".to_owned(),
-        },
-        DexValue::Null,
-    );
-
-    assert!(program
-        .fw()
-        .adapter_adapts_preference_group(&preference_adapter));
-    assert!(!program.fw().adapter_adapts_preference_group(&other_adapter));
 }
 
 // cite: frameworks-base View.java#onTouchEvent, requestFocus

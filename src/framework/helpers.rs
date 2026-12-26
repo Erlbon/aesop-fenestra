@@ -60,31 +60,10 @@ pub(crate) fn map_identity_key(value: &DexValue) -> String {
     }
 }
 
-pub(crate) fn identity_key_is_in_active_object_scope(
-    value: &str,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-) -> bool {
-    let Some(id) = identity_object_id(value) else {
-        return min_object_id == 0;
-    };
-    if min_object_id != 0 && id < min_object_id {
-        return false;
-    }
-
-    !excluded_ranges
-        .iter()
-        .any(|&(start, end)| id >= start && id < end)
-}
-
 pub(crate) fn identity_object_id(value: &str) -> Option<u64> {
     value
         .strip_prefix("object:")
         .and_then(|id| id.parse::<u64>().ok())
-}
-
-pub(crate) fn object_identity_sort_key(value: &str) -> u64 {
-    identity_object_id(value).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn descriptor_shorty(descriptor: &str) -> Option<char> {

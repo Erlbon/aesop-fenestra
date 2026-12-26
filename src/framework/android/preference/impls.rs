@@ -360,6 +360,13 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
+    // cite: frameworks-base Preference.java#performClick
+    pub(crate) fn perform_preference_click(&self, preference_key: &str) -> Result<i32> {
+        Err(FenestraError::new(format!(
+            "preference click is not implemented\npreference key: {preference_key}\nnext missing primitive: android.preference.Preference.performClick"
+        )))
+    }
+
     pub(crate) fn inflated_preference_snapshot(&self) -> Vec<DexPreferenceSnapshot> {
         self.framework()
             .app

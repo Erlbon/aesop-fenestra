@@ -520,6 +520,16 @@ pub(crate) fn measure_vertical_linear_children(
         total_weight += share;
         measured.push((width, natural, margins, share));
     }
+    // cite: frameworks-base AlertDialogLayout.java#tryOnMeasure
+    if parent.name.ends_with("AlertDialogLayout") {
+        let middle_panel = children
+            .iter()
+            .position(|child| child.name.ends_with("FrameLayout"));
+        if let Some(index) = middle_panel {
+            let excess = total_used.saturating_sub(content.height);
+            measured[index].1 = measured[index].1.saturating_sub(excess);
+        }
+    }
     let remaining = content.height.saturating_sub(total_used);
 
     // cite: frameworks-base LinearLayout.java#layoutVertical
@@ -1135,6 +1145,7 @@ fn inset_frame(frame: LayoutFrame, edges: Edges) -> LayoutFrame {
     }
 }
 
+pub(crate) const ADAPTER_ROWS_HEIGHT_ATTR: &str = "aesopfenestraAdapterRowsHeight";
 pub(crate) const INTRINSIC_IMAGE_WIDTH_ATTR: &str = "aesopfenestraIntrinsicImageWidth";
 pub(crate) const INTRINSIC_IMAGE_HEIGHT_ATTR: &str = "aesopfenestraIntrinsicImageHeight";
 
@@ -1235,23 +1246,36 @@ pub(crate) fn wrap_content_width(node: &ViewNode, available_width: u32) -> u32 {
     available_width
 }
 
+// cite: frameworks-base View.java#getSuggestedMinimumHeight
 pub(crate) fn wrap_content_height(
     node: &ViewNode,
     available_height: u32,
     measured_width: u32,
 ) -> u32 {
+    content_height(node, available_height, measured_width)
+        .max(dimension_attribute(node, "minHeight").unwrap_or(0))
+        .min(available_height)
+}
+
+fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -> u32 {
     if is_floating_action_button_node(node) {
         return floating_action_button_size(node).min(available_height);
     }
 
-    if node_text(node).is_some() {
+    if node_text(node).is_some() || node_accessory(node).is_some() {
         return text_height(node, measured_width).min(available_height);
+    }
+
+    // cite: frameworks-base ListView.java#onMeasure, measureHeightOfChildren
+    if let Some(rows_height) = dimension_attribute(node, ADAPTER_ROWS_HEIGHT_ATTR) {
+        return rows_height
+            .saturating_add(padding_edges(node).vertical())
+            .min(available_height);
     }
 
     // cite: frameworks-base ImageView.java#onMeasure, getSuggestedMinimumWidth
     if node.name.ends_with("ImageView") || is_image_button_node(node) {
         let padding = padding_edges(node);
-        let min_height = dimension_attribute(node, "minHeight").unwrap_or(0);
         let height =
             if let Some((intrinsic_width, intrinsic_height)) = node_intrinsic_image_size(node) {
                 let inner_width = measured_width.saturating_sub(padding.horizontal());
@@ -1267,7 +1291,7 @@ pub(crate) fn wrap_content_height(
             } else {
                 DEFAULT_IMAGE_HEIGHT.max(padding.vertical())
             };
-        return height.max(min_height).min(available_height);
+        return height.min(available_height);
     }
 
     if node.name.ends_with("ProgressBar") {
@@ -1318,7 +1342,40 @@ pub(crate) fn wrap_content_height(
             .min(available_height);
     }
 
+    if node.name.ends_with("FrameLayout") {
+        if let Some(height) = frame_wrap_content_height(node, available_height, measured_width) {
+            return height;
+        }
+    }
+
     DEFAULT_VIEW_HEIGHT.min(available_height)
+}
+
+// cite: frameworks-base FrameLayout.java#onMeasure
+fn frame_wrap_content_height(
+    node: &ViewNode,
+    available_height: u32,
+    measured_width: u32,
+) -> Option<u32> {
+    let padding = padding_edges(node);
+    let content_width = measured_width.saturating_sub(padding.horizontal());
+    let inner_available = available_height.saturating_sub(padding.vertical());
+    visible_children(node)
+        .map(|child| {
+            let margins = margin_edges(child);
+            let child_width = measured_width_for_wrap_child(child, content_width, margins);
+            let child_height = match signed_dimension_attribute(child, "layout_height") {
+                Some(MATCH_PARENT) => wrap_content_height(child, inner_available, child_width),
+                _ => measured_height(child, inner_available, child_width),
+            };
+            child_height.saturating_add(margins.vertical())
+        })
+        .max()
+        .map(|tallest| {
+            tallest
+                .saturating_add(padding.vertical())
+                .min(available_height)
+        })
 }
 
 // cite: frameworks-base RelativeLayout.java#onMeasure
@@ -1412,26 +1469,30 @@ pub(crate) fn constraint_wrap_content_height(
         .min(available_height)
 }
 
+// cite: frameworks-base LinearLayout.java#measureHorizontal
 pub(crate) fn horizontal_wrap_content_height(
     node: &ViewNode,
     available_height: u32,
     measured_width: u32,
 ) -> u32 {
     let padding = padding_edges(node);
-    let content_width = measured_width.saturating_sub(padding.horizontal());
-    let inner_available = available_height.saturating_sub(padding.vertical());
     let mut content_max = 0;
     let mut image_max = 0;
 
-    for child in visible_children(node) {
+    let frame = LayoutFrame {
+        x: 0,
+        y: 0,
+        width: measured_width,
+        height: available_height,
+    };
+    for (child, child_frame) in measure_horizontal_linear_children(node, frame) {
         if signed_dimension_attribute(child, "layout_height") == Some(MATCH_PARENT) {
             continue;
         }
 
-        let margins = margin_edges(child);
-        let child_width = measured_width_for_wrap_child(child, content_width, margins);
-        let child_height =
-            measured_height(child, inner_available, child_width).saturating_add(margins.vertical());
+        let child_height = child_frame
+            .height
+            .saturating_add(margin_edges(child).vertical());
 
         if child.name.ends_with("ImageView") && node_intrinsic_image_size(child).is_none() {
             image_max = image_max.max(child_height);
@@ -1485,7 +1546,7 @@ pub(crate) fn text_height(node: &ViewNode, measured_width: u32) -> u32 {
         .unwrap_or(DEFAULT_TEXT_HEIGHT);
 
     // cite: frameworks-base StaticLayout.java#generate
-    let padding = padding_edges(node);
+    let padding = compound_padding_edges(node);
     let text_size = dimension_attribute(node, "textSize").unwrap_or(DEFAULT_TEXT_SIZE);
     let line_count = node_text(node)
         .map(|text| {
@@ -1498,8 +1559,14 @@ pub(crate) fn text_height(node: &ViewNode, measured_width: u32) -> u32 {
         })
         .unwrap_or(1);
 
+    let mark_height = if node_accessory(node).is_some() {
+        CHOICE_MARK_SIZE
+    } else {
+        0
+    };
     line_height
         .saturating_mul(line_count)
+        .max(mark_height)
         .saturating_add(padding.vertical())
 }
 
@@ -1509,7 +1576,7 @@ pub(crate) fn text_height(node: &ViewNode, measured_width: u32) -> u32 {
 pub(crate) fn measured_text_width(node: &ViewNode, text: &str) -> u32 {
     const BUTTON_HORIZONTAL_PADDING_PX: u32 = 16;
     let text_size = dimension_attribute(node, "textSize").unwrap_or(DEFAULT_TEXT_SIZE);
-    let padding = padding_edges(node);
+    let padding = compound_padding_edges(node);
     if is_button_node(node) && !node.name.ends_with("ImageButton") {
         return crate::skia_renderer::measured_button_text_width(text, text_size as f32)
             .saturating_add(padding.horizontal().max(BUTTON_HORIZONTAL_PADDING_PX));

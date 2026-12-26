@@ -51,6 +51,7 @@ pub struct DexViewSnapshot {
     pub view_visibilities: Vec<DexViewVisibility>,
     pub transparent_view_ids: Vec<i32>,
     pub view_enabled_states: Vec<DexViewEnabled>,
+    pub view_checked_states: Vec<DexViewChecked>,
     pub click_listeners: Vec<DexViewClickListener>,
     pub declared_on_click_handlers: Vec<DexDeclaredOnClickHandler>,
     pub adapter_rows: Vec<DexAdapterRows>,
@@ -111,9 +112,7 @@ pub struct DexAdapterRow {
     pub click_id: i32,
     pub layout_id: Option<i32>,
     pub background_color: Option<u32>,
-    pub texts: Vec<DexViewText>,
-    pub images: Vec<DexViewImage>,
-    pub visibilities: Vec<DexViewVisibility>,
+    pub views: DexViewFields,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +185,12 @@ pub struct DexViewEnabled {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DexViewChecked {
+    pub view_id: i32,
+    pub checked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DexViewClickListener {
     pub view_id: i32,
     pub listener: String,
@@ -236,13 +241,15 @@ pub struct DexActivityOverlayItem {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DexDialogViewFields {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DexViewFields {
     pub texts: Vec<DexViewText>,
     pub images: Vec<DexViewImage>,
     pub visibilities: Vec<DexViewVisibility>,
     pub enabled_states: Vec<DexViewEnabled>,
+    pub checked_states: Vec<DexViewChecked>,
     pub click_listeners: Vec<DexViewClickListener>,
+    pub container_layouts: Vec<(u32, i32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,7 +258,7 @@ pub struct DexDialogOverlay {
     pub content_layouts: Vec<i32>,
     pub items: Vec<DexDialogItem>,
     pub buttons: Vec<DexDialogButton>,
-    pub view_fields: Option<DexDialogViewFields>,
+    pub view_fields: Option<DexViewFields>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

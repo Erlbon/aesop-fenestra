@@ -149,10 +149,6 @@ impl dyn FrameworkVm + '_ {
         key: InputKey,
         depth: usize,
     ) -> Result<i32> {
-        if self.edit_active_dialog_input(characters, key) == 1 {
-            return Ok(1);
-        }
-
         let Some(view) = self.focused_view() else {
             return Ok(0);
         };

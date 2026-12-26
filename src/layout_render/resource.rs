@@ -47,7 +47,8 @@ pub fn summarize_activity_layouts(
         .iter()
         .filter_map(|view_id| Some((u32::try_from(*view_id).ok()?, ANDROID_VIEW_INVISIBLE)))
         .collect();
-    let runtime_enabled_by_id = runtime_enabled_by_id(snapshot);
+    let runtime_enabled_by_id = runtime_enabled_by_id(&snapshot.view_enabled_states);
+    let runtime_checked_by_id = runtime_checked_by_id(&snapshot.view_checked_states);
     let runtime_texts_by_id = runtime_texts_by_id(snapshot);
 
     let adapter_render = load_adapter_rows_render(apk, &table, &theme, snapshot)?;
@@ -127,10 +128,30 @@ pub fn summarize_activity_layouts(
         }
         apply_runtime_visibility(&mut tree, &runtime_visibility_by_id);
         apply_runtime_enabled(&mut tree, &runtime_enabled_by_id);
+        apply_runtime_checked(&mut tree, &runtime_checked_by_id);
         apply_runtime_texts(&mut tree, &runtime_texts_by_id);
         apply_style_attributes(&mut tree, resources, &theme, &mut cache);
         apply_theme_attribute_dimensions(&mut tree, resources, &theme, &mut cache);
         populate_tree_color_state_lists(apk, resources, &theme, &mut cache, &tree);
+        let window_frame = LayoutFrame {
+            x: 0,
+            y: 0,
+            width: window_width,
+            height: window_height,
+        };
+        if !adapter_ids.is_empty() {
+            let mut list_frames = BTreeMap::new();
+            collect_adapter_view_frames(&tree, window_frame, &adapter_ids, &mut list_frames);
+            for (view_id, frame) in list_frames {
+                let rows = adapter_rows_container(
+                    &adapter_render[&view_id],
+                    Some(resources),
+                    Some(&theme),
+                    &cache,
+                )?;
+                apply_adapter_rows_height(&mut tree, view_id, frame.width, &rows);
+            }
+        }
 
         lines.push(format_layout_summary(&resource, &events));
         lines.extend(render_view_tree_lines(
@@ -147,12 +168,7 @@ pub fn summarize_activity_layouts(
             collect_text_elements_recording_subtree_ends(
                 &tree,
                 0,
-                LayoutFrame {
-                    x: 0,
-                    y: 0,
-                    width: window_width,
-                    height: window_height,
-                },
+                window_frame,
                 Some(resources),
                 Some(&theme),
                 &mut cache,
@@ -162,12 +178,6 @@ pub fn summarize_activity_layouts(
         }
         if !adapter_render.is_empty() {
             let _span = trace::stat_span("perf", "layout expand adapter rows");
-            let window_frame = LayoutFrame {
-                x: 0,
-                y: 0,
-                width: window_width,
-                height: window_height,
-            };
             let mut adapter_frames = BTreeMap::new();
             collect_adapter_view_frames(&tree, window_frame, &adapter_ids, &mut adapter_frames);
             for (view_id, list_frame) in adapter_frames {
@@ -333,16 +343,18 @@ fn load_adapter_rows_render(
         }
 
         let mut item_trees = BTreeMap::new();
-        item_trees.insert(item_layout_id, item_tree.clone());
+        item_trees.insert((item_layout_id, BTreeMap::new()), item_tree.clone());
         {
             let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
             for row in &adapter.rows {
-                let Some(row_layout_id) = row.layout_id.and_then(positive_resource_id) else {
+                let Some(layout) = adapter_row_layout(row) else {
                     continue;
                 };
-                if item_trees.contains_key(&row_layout_id) {
+                if item_trees.contains_key(&layout) {
                     continue;
                 }
+                let (row_layout_id, container_layouts) = &layout;
+                let row_layout_id = *row_layout_id;
                 if let Ok(row_resource) =
                     resolve_layout_resource_from_table(table, row_layout_id, theme.config)
                 {
@@ -354,6 +366,15 @@ fn load_adapter_rows_render(
                         0,
                         &mut BTreeSet::new(),
                     ) {
+                        splice_container_layouts(
+                            &mut row_tree,
+                            apk,
+                            table,
+                            resources,
+                            theme,
+                            container_layouts,
+                            0,
+                        )?;
                         apply_style_attributes(&mut row_tree, resources, theme, &mut cache);
                         apply_theme_attribute_dimensions(
                             &mut row_tree,
@@ -361,7 +382,7 @@ fn load_adapter_rows_render(
                             theme,
                             &mut cache,
                         );
-                        item_trees.insert(row_layout_id, row_tree);
+                        item_trees.insert(layout, row_tree);
                     }
                 }
             }
@@ -372,9 +393,10 @@ fn load_adapter_rows_render(
             .iter()
             .map(|row| AdapterRowRender {
                 click_id: row.click_id as u32,
-                layout_id: row.layout_id.and_then(positive_resource_id),
+                layout: adapter_row_layout(row),
                 background_color: row.background_color,
                 texts: row
+                    .views
                     .texts
                     .iter()
                     .filter_map(|text| {
@@ -384,6 +406,7 @@ fn load_adapter_rows_render(
                     })
                     .collect(),
                 images: row
+                    .views
                     .images
                     .iter()
                     .filter_map(|image| {
@@ -392,7 +415,10 @@ fn load_adapter_rows_render(
                             .map(|view_id| (view_id, image.drawable_resource_id))
                     })
                     .collect(),
+                enabled_states: runtime_enabled_by_id(&row.views.enabled_states),
+                checked_states: runtime_checked_by_id(&row.views.checked_states),
                 visibilities: row
+                    .views
                     .visibilities
                     .iter()
                     .filter_map(|visibility| {
@@ -418,6 +444,19 @@ fn load_adapter_rows_render(
     }
 
     Ok(adapter_render)
+}
+
+fn adapter_row_layout(row: &crate::dex_run::DexAdapterRow) -> Option<AdapterRowLayout> {
+    Some((
+        row.layout_id.and_then(positive_resource_id)?,
+        row.views
+            .container_layouts
+            .iter()
+            .filter_map(|(container_id, layout_id)| {
+                Some((*container_id, positive_resource_id(*layout_id)?))
+            })
+            .collect(),
+    ))
 }
 
 fn adapter_row_image_intrinsic_sizes(
@@ -813,14 +852,17 @@ pub(crate) fn runtime_visibility_by_id(snapshot: &DexViewSnapshot) -> BTreeMap<u
         .collect()
 }
 
-pub(crate) fn runtime_enabled_by_id(snapshot: &DexViewSnapshot) -> BTreeMap<u32, bool> {
-    snapshot
-        .view_enabled_states
+fn runtime_enabled_by_id(states: &[crate::dex_run::DexViewEnabled]) -> BTreeMap<u32, bool> {
+    states
         .iter()
-        .filter_map(|state| {
-            let view_id = u32::try_from(state.view_id).ok()?;
-            Some((view_id, state.enabled))
-        })
+        .filter_map(|state| Some((u32::try_from(state.view_id).ok()?, state.enabled)))
+        .collect()
+}
+
+fn runtime_checked_by_id(states: &[crate::dex_run::DexViewChecked]) -> BTreeMap<u32, bool> {
+    states
+        .iter()
+        .filter_map(|state| Some((u32::try_from(state.view_id).ok()?, state.checked)))
         .collect()
 }
 
@@ -850,6 +892,7 @@ pub(crate) fn positive_resource_id(value: i32) -> Option<u32> {
     Some(value as u32)
 }
 
+// cite: frameworks-base ResourcesImpl.java#loadXmlResourceParser
 pub(crate) fn resolve_layout_resource_from_table(
     table: &resource_table::ResourceTable,
     layout_id: u32,
@@ -860,13 +903,6 @@ pub(crate) fn resolve_layout_resource_from_table(
             "layout resource 0x{layout_id:08x} was not found in resources.arsc"
         )));
     };
-
-    if resource.type_name != "layout" {
-        return Err(FenestraError::new(format!(
-            "resource 0x{layout_id:08x} resolved to type `{}`, expected `layout`",
-            resource.type_name
-        )));
-    }
 
     Ok(resource)
 }
@@ -883,13 +919,6 @@ pub(crate) fn resolve_layout_resource(
             "layout resource 0x{layout_id:08x} was not found in resources.arsc"
         )));
     };
-
-    if resource.type_name != "layout" {
-        return Err(FenestraError::new(format!(
-            "resource 0x{layout_id:08x} resolved to type `{}`, expected `layout`",
-            resource.type_name
-        )));
-    }
 
     Ok(resource)
 }
@@ -1844,24 +1873,24 @@ pub(crate) fn resolve_layout_theme_dimension_attribute_cached(
     cache: &mut LayoutResolutionCache,
     attribute_id: u32,
 ) -> Result<i32> {
-    if let Some(value) = android_framework::framework_attr_dimension_px(attribute_id) {
-        return Ok(value);
-    }
-
-    let Some(theme) = theme else {
-        return Err(FenestraError::new(format!(
-            "layout dimension attribute 0x{attribute_id:08x} needs an active theme"
-        )));
-    };
-    let Some(primitive) =
+    let themed = theme.and_then(|theme| {
         resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)
-    else {
-        return Err(FenestraError::new(format!(
-            "layout dimension attribute 0x{attribute_id:08x} was not found in active theme"
-        )));
-    };
-
-    resolve_layout_dimension_primitive_cached(resources, theme, cache, attribute_id, primitive)
+            .map(|primitive| (theme, primitive))
+    });
+    match themed {
+        Some((theme, primitive)) => resolve_layout_dimension_primitive_cached(
+            resources,
+            theme,
+            cache,
+            attribute_id,
+            primitive,
+        ),
+        None => android_framework::framework_attr_dimension_px(attribute_id).ok_or_else(|| {
+            FenestraError::new(format!(
+                "layout dimension attribute 0x{attribute_id:08x} was not found in active theme"
+            ))
+        }),
+    }
 }
 
 pub(crate) fn resolve_layout_dimension_primitive_cached(
@@ -1899,10 +1928,6 @@ fn resolve_layout_dimension_primitive_inner(
             resolve_layout_dimension_resource_inner(resources, Some(theme), cache, resource_id)
         }
         resource_table::ResourcePrimitive::Attribute(next_attribute_id) => {
-            if let Some(pixels) = android_framework::framework_attr_dimension_px(next_attribute_id)
-            {
-                return Ok(pixels);
-            }
             // cite: frameworks-base ResourceTypes.cpp#ResTable::Theme::getAttribute
             if attribute_reference_count == MAX_THEME_ATTRIBUTE_REFERENCE_COUNT {
                 return Err(FenestraError::new(format!(
@@ -1914,12 +1939,16 @@ fn resolve_layout_dimension_primitive_inner(
                     "layout dimension attribute reference cycle reached 0x{next_attribute_id:08x} from 0x{origin_attribute_id:08x}"
                 )));
             }
-            let value = resolve_layout_theme_attribute_cached(resources, theme, cache, next_attribute_id)
-                .ok_or_else(|| {
-                    FenestraError::new(format!(
-                        "layout dimension attribute 0x{origin_attribute_id:08x} references missing attribute 0x{next_attribute_id:08x}"
-                    ))
-                })?;
+            let Some(value) =
+                resolve_layout_theme_attribute_cached(resources, theme, cache, next_attribute_id)
+            else {
+                return android_framework::framework_attr_dimension_px(next_attribute_id)
+                    .ok_or_else(|| {
+                        FenestraError::new(format!(
+                            "layout dimension attribute 0x{origin_attribute_id:08x} references missing attribute 0x{next_attribute_id:08x}"
+                        ))
+                    });
+            };
             resolve_layout_dimension_primitive_inner(
                 resources,
                 theme,

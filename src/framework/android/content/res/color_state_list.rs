@@ -128,7 +128,7 @@ fn get_default_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
 }
 
 // cite: frameworks-base StateSet.java#stateSetMatches
-fn state_set_matches(state_spec: &[i32], state_set: Option<&[i32]>) -> bool {
+pub(crate) fn state_set_matches(state_spec: &[i32], state_set: Option<&[i32]>) -> bool {
     let Some(state_set) = state_set else {
         return state_spec.is_empty() || state_spec[0] == 0;
     };
@@ -228,21 +228,24 @@ pub(crate) fn color_for_state(
     Ok(Some(DexExecutionResult::Int(default_color)))
 }
 
-// cite: frameworks-base ColorStateList.java#isStateful
 fn is_stateful(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(receiver) = call.arg(0).cloned() else {
+    let Some(receiver) = call.arg(0) else {
         return Ok(None);
     };
-    let stateful = call
-        .read_field(&receiver, &csl_field("mStateSpecs", "[[I"))
+    let stateful = color_state_list_is_stateful(call, receiver);
+    Ok(Some(DexExecutionResult::Int(i32::from(stateful))))
+}
+
+// cite: frameworks-base ColorStateList.java#isStateful
+pub(crate) fn color_state_list_is_stateful(call: &FrameworkCall<'_>, colors: &DexValue) -> bool {
+    call.read_field(colors, &csl_field("mStateSpecs", "[[I"))
         .and_then(|specs_arr| call.vm().array_to_vec(&specs_arr))
         .is_some_and(|specs| {
             specs
                 .first()
                 .and_then(|first| int_array_values(call, first))
                 .is_some_and(|first| !first.is_empty())
-        });
-    Ok(Some(DexExecutionResult::Int(i32::from(stateful))))
+        })
 }
 
 // cite: frameworks-base ColorStateList.java#withAlpha

@@ -276,6 +276,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: engine::of_values,
             },
             MethodSpec {
+                name: "ofFloat",
+                proto: "(Ljava/lang/Object;Landroid/util/Property;[F)Landroid/animation/ObjectAnimator;",
+                handler: engine::of_values,
+            },
+            MethodSpec {
+                name: "setAutoCancel",
+                proto: "(Z)V",
+                handler: engine::set_auto_cancel,
+            },
+            MethodSpec {
                 name: "ofArgb",
                 proto: "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;",
                 handler: engine::of_argb,

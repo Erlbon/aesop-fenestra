@@ -5,6 +5,12 @@ use std::env;
 use crate::framework::android::app::activity::activity_flag_field;
 use crate::framework::android::content::res::impls::bitmap_drawable_resource_id_field;
 use crate::framework::android::view::impls::helpers::layout_id_from_reference_str;
+use crate::framework::android::widget::abs_list_view::{
+    abs_list_check_states_field, abs_list_choice_mode_field,
+};
+use crate::framework::android::widget::controls::{
+    checked_text_view_checked_field, compound_checked_field,
+};
 use crate::framework::prelude::*;
 use crate::window_manager::{self, WindowRegistration};
 
@@ -61,6 +67,7 @@ impl dyn FrameworkVm + '_ {
             self.container_layouts_snapshot(&content_layouts, &inflated_layouts);
         let view_field_snapshot =
             view_field_snapshot(self, focused_view_key.as_deref(), &content_layouts);
+        let layout_instances = self.active_layout_instances();
         let display_size = self.display_size();
         let windows = {
             let mut window_state = self.framework().window.borrow_mut();
@@ -88,9 +95,14 @@ impl dyn FrameworkVm + '_ {
             view_visibilities: view_field_snapshot.visibilities,
             transparent_view_ids: view_field_snapshot.transparent_view_ids,
             view_enabled_states: view_field_snapshot.enabled_states,
-            click_listeners: click_listener_snapshot(&view_state.view_click_listeners),
+            view_checked_states: view_field_snapshot.checked_states,
+            click_listeners: click_listener_snapshot(
+                &view_state.view_click_listeners,
+                &layout_instances,
+            ),
             declared_on_click_handlers: declared_on_click_snapshot(
                 &view_state.view_declared_on_click_handlers,
+                &layout_instances,
             ),
             adapter_rows: adapter_rows_snapshot(&view_state.adapter_rows),
             dynamic_children,
@@ -128,442 +140,6 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or(0);
 
         runtime.dialog_content_layouts[dialog_content_layout_start..].to_vec()
-    }
-
-    pub(crate) fn preference_snapshot(&self) -> Result<Vec<DexPreferenceSnapshot>> {
-        let inflated = self.inflated_preference_snapshot();
-        if !inflated.is_empty() {
-            return Ok(inflated);
-        }
-
-        let (min_object_id, excluded_ranges) = self.active_object_scope();
-        preference_snapshot_from_runtime(self, self, min_object_id, &excluded_ranges, 0)
-    }
-
-    pub(crate) fn has_preference_groups(&self) -> bool {
-        let (min_object_id, excluded_ranges) = self.active_object_scope();
-        !self.inflated_preference_snapshot().is_empty()
-            || !preference_group_lists(self, min_object_id, &excluded_ranges).is_empty()
-    }
-
-    fn active_object_scope(&self) -> (u64, Vec<(u64, u64)>) {
-        let app = self.framework().app.borrow();
-        let min_object_id = app
-            .activity_stack
-            .last()
-            .map_or(0, |activity| activity.object_start);
-        (min_object_id, app.finished_object_ranges.clone())
-    }
-
-    pub(crate) fn perform_preference_click(
-        &self,
-        preference_key: &str,
-        depth: usize,
-    ) -> Result<i32> {
-        let preference = self
-            .preference_value(preference_key, depth)?
-            .ok_or_else(|| {
-                FenestraError::new(format!(
-                    "preference click target was not found\npreference key: {preference_key}"
-                ))
-            })?;
-        let Some(class_descriptor) = value_class_descriptor(&preference).map(str::to_owned) else {
-            return Err(FenestraError::new(format!(
-                "preference click target has no class descriptor\npreference key: {preference_key}"
-            )));
-        };
-        let perform_click_method = DexMethodId {
-            class_descriptor: class_descriptor.clone(),
-            name: "performClick".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "V".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: Vec::new(),
-            },
-        };
-        let dialog_count = self.framework().app.borrow().active_dialog_overlays.len();
-        // cite: androidx Preference.java#mClickListener, performClick
-        let result = if let Some(resolved) =
-            self.resolve_exact_method_in_class_hierarchy(&class_descriptor, &perform_click_method)?
-        {
-            self.execute_method(None, &resolved, Some(&[preference]), depth + 1)?
-        } else if let Some(listener) = preference_click_listener(self, preference_key) {
-            let Some(listener_class) = value_class_descriptor(&listener).map(str::to_owned) else {
-                return Err(FenestraError::new(format!(
-                    "Preference click listener has no class descriptor\npreference key: {preference_key}"
-                )));
-            };
-            let on_click_method = DexMethodId {
-                class_descriptor: listener_class.clone(),
-                name: "onClick".to_owned(),
-                proto: crate::dex::DexProto {
-                    shorty: "VL".to_owned(),
-                    return_type: "V".to_owned(),
-                    parameters: vec!["Landroid/view/View;".to_owned()],
-                },
-            };
-            let Some(resolved) =
-                self.resolve_exact_method_in_class_hierarchy(&listener_class, &on_click_method)?
-            else {
-                return Err(FenestraError::new(format!(
-                    "Preference click listener onClick was not found\nclass: {listener_class}\nnext missing primitive: AndroidX Preference click dispatch"
-                )));
-            };
-            let synthetic_view = self.allocate_object("Landroid/view/View;".to_owned());
-            self.execute_method(
-                None,
-                &resolved,
-                Some(&[listener, synthetic_view]),
-                depth + 1,
-            )?
-        } else {
-            return Err(FenestraError::new(format!(
-                "Preference click method was not found\nclass: {class_descriptor}\nnext missing primitive: AndroidX Preference click dispatch"
-            )));
-        };
-
-        match result {
-            DexExecutionResult::Void => {
-                self.show_list_preference_dialog_if_needed(
-                    preference_key,
-                    &class_descriptor,
-                    dialog_count,
-                )?;
-                self.show_edit_text_preference_dialog_if_needed(
-                    preference_key,
-                    &class_descriptor,
-                    dialog_count,
-                )?;
-
-                Ok(1)
-            }
-            DexExecutionResult::Int(_)
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
-                "Preference click method did not complete normally",
-            )),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "Preference click method did not complete normally",
-                ))
-            }
-        }
-    }
-
-    fn preference_value(&self, preference_key: &str, depth: usize) -> Result<Option<DexValue>> {
-        let (min_object_id, excluded_ranges) = {
-            let app = self.framework().app.borrow();
-            let min_id = app
-                .activity_stack
-                .last()
-                .map(|activity| activity.object_start)
-                .unwrap_or(0);
-            (min_id, app.finished_object_ranges.clone())
-        };
-        let group_children =
-            preference_group_children(self, min_object_id, &excluded_ranges, depth)?;
-
-        for children in group_children.values() {
-            for child in children {
-                if map_identity_key(child) == preference_key {
-                    return Ok(Some(child.clone()));
-                }
-            }
-        }
-
-        Ok(None)
-    }
-
-    fn show_list_preference_dialog_if_needed(
-        &self,
-        preference_key: &str,
-        class_descriptor: &str,
-        dialog_count_before_click: usize,
-    ) -> Result<()> {
-        if !self.descriptor_matches_type(class_descriptor, "Landroidx/preference/ListPreference;")
-            && !self.descriptor_matches_type(
-                class_descriptor,
-                "Landroid/support/v7/preference/ListPreference;",
-            )
-        {
-            return Ok(());
-        }
-        if self.framework().app.borrow().active_dialog_overlays.len() != dialog_count_before_click {
-            return Ok(());
-        }
-
-        let (title, entries, entry_values, current_value) = {
-            let title = preference_title_and_summary(self, preference_key).map(|(title, _)| title);
-            let (entries, entry_values, current_value) =
-                list_preference_entries_and_values(self, preference_key);
-
-            (title, entries, entry_values, current_value)
-        };
-
-        if entries.is_empty() {
-            return Err(FenestraError::new(format!(
-                "ListPreference click reached no entries\npreference key: {preference_key}\nclass: {class_descriptor}\nnext missing primitive: Android ListPreference entries"
-            )));
-        }
-        if entries.len() != entry_values.len() {
-            return Err(FenestraError::new(format!(
-                "ListPreference entry and value arrays have different lengths\npreference key: {preference_key}\nentries: {}\nentry values: {}\nnext missing primitive: Android ListPreference entryValues",
-                entries.len(),
-                entry_values.len()
-            )));
-        }
-
-        let items = entries
-            .into_iter()
-            .zip(entry_values)
-            .map(|(text, value)| RuntimeDialogItem {
-                selected: current_value.as_deref() == Some(value.as_str()),
-                action: RuntimeDialogItemAction::ListPreferenceValue {
-                    preference_key: preference_key.to_owned(),
-                    value,
-                },
-                text,
-                enabled: true,
-            })
-            .collect();
-
-        let mut runtime = self.framework().app.borrow_mut();
-        let dialog_key = format!("androidx-preference-list-dialog:{preference_key}");
-        runtime
-            .active_dialog_overlays
-            .retain(|dialog| dialog.dialog_key != dialog_key);
-        runtime.active_dialog_overlays.push(RuntimeDialogOverlay {
-            dialog_key,
-            title,
-            content_layouts: Vec::new(),
-            items,
-            buttons: Vec::new(),
-            input_value: None,
-        });
-
-        Ok(())
-    }
-
-    fn show_edit_text_preference_dialog_if_needed(
-        &self,
-        preference_key: &str,
-        class_descriptor: &str,
-        dialog_count_before_click: usize,
-    ) -> Result<()> {
-        if !self
-            .descriptor_matches_type(class_descriptor, "Landroidx/preference/EditTextPreference;")
-            && !self.descriptor_matches_type(
-                class_descriptor,
-                "Landroid/support/v7/preference/EditTextPreference;",
-            )
-        {
-            return Ok(());
-        }
-        if self.framework().app.borrow().active_dialog_overlays.len() != dialog_count_before_click {
-            return Ok(());
-        }
-
-        let (title, current_value) = {
-            let title = preference_title_and_summary(self, preference_key).map(|(title, _)| title);
-            let current_value = edit_text_preference_text(self, preference_key);
-
-            (title, current_value)
-        };
-
-        let mut runtime = self.framework().app.borrow_mut();
-        let dialog_key = format!("androidx-preference-edit-dialog:{preference_key}");
-        runtime
-            .active_dialog_overlays
-            .retain(|dialog| dialog.dialog_key != dialog_key);
-        runtime.active_dialog_overlays.push(RuntimeDialogOverlay {
-            dialog_key,
-            title,
-            content_layouts: Vec::new(),
-            items: Vec::new(),
-            buttons: vec![
-                RuntimeDialogButton {
-                    text: "Cancel".to_owned(),
-                    enabled: true,
-                    action: RuntimeDialogButtonAction::Dismiss,
-                },
-                RuntimeDialogButton {
-                    text: "OK".to_owned(),
-                    enabled: true,
-                    action: RuntimeDialogButtonAction::CommitEditTextPreference {
-                        preference_key: preference_key.to_owned(),
-                    },
-                },
-            ],
-            input_value: Some(current_value.unwrap_or_default()),
-        });
-
-        Ok(())
-    }
-
-    pub(crate) fn edit_active_dialog_input(
-        &self,
-        characters: &str,
-        key: crate::input::InputKey,
-    ) -> i32 {
-        let mut runtime = self.framework().app.borrow_mut();
-        let Some(dialog) = runtime
-            .active_dialog_overlays
-            .iter_mut()
-            .rev()
-            .find(|dialog| dialog.input_value.is_some())
-        else {
-            return 0;
-        };
-        let Some(value) = dialog.input_value.as_mut() else {
-            return 0;
-        };
-
-        if key == crate::input::InputKey::DeleteBackward {
-            value.pop();
-            return 1;
-        }
-
-        let printable = characters
-            .chars()
-            .filter(|character| !character.is_control())
-            .collect::<String>();
-        if printable.is_empty() {
-            return 0;
-        }
-        value.push_str(&printable);
-
-        1
-    }
-
-    fn set_edit_text_preference_value(
-        &self,
-        preference_key: &str,
-        value: &str,
-        depth: usize,
-    ) -> Result<()> {
-        let preference = self
-            .preference_value(preference_key, depth)?
-            .ok_or_else(|| {
-                FenestraError::new(format!(
-                "EditTextPreference commit target was not found\npreference key: {preference_key}"
-            ))
-            })?;
-        let Some(class_descriptor) = value_class_descriptor(&preference) else {
-            return Err(FenestraError::new(format!(
-                "EditTextPreference commit target has no class descriptor\npreference key: {preference_key}"
-            )));
-        };
-
-        let method = DexMethodId {
-            class_descriptor: class_descriptor.to_owned(),
-            name: "setText".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "VL".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: vec!["Ljava/lang/String;".to_owned()],
-            },
-        };
-        let resolved = self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?;
-        let Some(resolved) = resolved else {
-            return Err(FenestraError::new(format!(
-                "EditTextPreference setText was not found\nclass: {class_descriptor}\nnext missing primitive: AndroidX EditTextPreference text commit"
-            )));
-        };
-        let result = self.execute_method(
-            None,
-            &resolved,
-            Some(&[
-                preference,
-                DexValue::String(std::rc::Rc::from(value.to_owned())),
-            ]),
-            depth + 1,
-        )?;
-
-        match result {
-            DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Int(_)
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
-                "EditTextPreference setText did not complete normally",
-            )),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "EditTextPreference setText did not complete normally",
-                ))
-            }
-        }
-    }
-
-    fn set_list_preference_value(
-        &self,
-        preference_key: &str,
-        value: &str,
-        depth: usize,
-    ) -> Result<()> {
-        let preference = self
-            .preference_value(preference_key, depth)?
-            .ok_or_else(|| {
-                FenestraError::new(format!(
-                "ListPreference selection target was not found\npreference key: {preference_key}"
-            ))
-            })?;
-        let Some(class_descriptor) = value_class_descriptor(&preference) else {
-            return Err(FenestraError::new(format!(
-                "ListPreference selection target has no class descriptor\npreference key: {preference_key}"
-            )));
-        };
-        if !self.descriptor_matches_type(class_descriptor, "Landroidx/preference/ListPreference;")
-            && !self.descriptor_matches_type(
-                class_descriptor,
-                "Landroid/support/v7/preference/ListPreference;",
-            )
-        {
-            return Err(FenestraError::new(format!(
-                "dialog item target is not a ListPreference\npreference key: {preference_key}\nclass: {class_descriptor}"
-            )));
-        }
-
-        let method = DexMethodId {
-            class_descriptor: class_descriptor.to_owned(),
-            name: "setValue".to_owned(),
-            proto: crate::dex::DexProto {
-                shorty: "VL".to_owned(),
-                return_type: "V".to_owned(),
-                parameters: vec!["Ljava/lang/String;".to_owned()],
-            },
-        };
-        let resolved = self.resolve_exact_method_in_class_hierarchy(class_descriptor, &method)?;
-        let Some(resolved) = resolved else {
-            return Err(FenestraError::new(format!(
-                "ListPreference value setter was not found\npreference key: {preference_key}\nclass: {class_descriptor}\nnext missing primitive: AndroidX ListPreference value commit"
-            )));
-        };
-        let result = self.execute_method(
-            None,
-            &resolved,
-            Some(&[
-                preference,
-                DexValue::String(std::rc::Rc::from(value.to_owned())),
-            ]),
-            depth + 1,
-        )?;
-
-        match result {
-            DexExecutionResult::Void => Ok(()),
-            DexExecutionResult::Int(_)
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => Err(FenestraError::new(
-                "ListPreference value setter did not complete normally",
-            )),
-            DexExecutionResult::Parked(execution) => {
-                self.discard_parked_execution(&execution);
-                Err(FenestraError::new(
-                    "ListPreference value setter did not complete normally",
-                ))
-            }
-        }
     }
 
     pub(crate) fn active_activity_start(&self) -> Option<RuntimeActivityStart> {
@@ -1062,6 +638,7 @@ impl dyn FrameworkVm + '_ {
     // cite: frameworks-base ActivityThread.java#performDestroyActivity
     fn destroy_activity(&self, activity: &DexValue, depth: usize) -> Result<()> {
         self.lower_activity_state(activity, FragmentState::Initializing, depth)?;
+        self.release_activity_layouts(activity);
         let mut app = self.framework().app.borrow_mut();
         app.activity_lifecycle_callbacks
             .remove(&map_identity_key(activity));
@@ -1434,7 +1011,6 @@ impl dyn FrameworkVm + '_ {
         let content_view_children_snapshot = self.content_view_children();
         self.reset_window_decor_tree();
 
-        let object_start = self.next_object_id_peek();
         let (
             runtime_view_root_start,
             layout_managed_view_start,
@@ -1502,7 +1078,6 @@ impl dyn FrameworkVm + '_ {
             receiver,
             method_signature,
             result: "pending".to_owned(),
-            object_start,
             content_layout_start,
             inflated_layout_start,
             initial_inflated_layout_end: inflated_layout_start,
@@ -1655,15 +1230,6 @@ impl dyn FrameworkVm + '_ {
                 {
                     let finished = app.activity_stack.remove(pos);
                     result = finished.pending_result();
-                    let object_end = app
-                        .activity_stack
-                        .get(pos)
-                        .map(|next| next.object_start)
-                        .unwrap_or_else(|| self.next_object_id_peek());
-                    if finished.object_start < object_end {
-                        app.finished_object_ranges
-                            .push((finished.object_start, object_end));
-                    }
                     if let Some(above) = app.activity_stack.get_mut(pos) {
                         above.content_view_children_snapshot =
                             finished.content_view_children_snapshot;
@@ -1700,9 +1266,6 @@ impl dyn FrameworkVm + '_ {
                 .activity_stack
                 .pop()
                 .expect("active Activity was checked before pop");
-            let object_end = self.next_object_id_peek();
-            app.finished_object_ranges
-                .push((finished.object_start, object_end));
             let result = finished.pending_result();
             let removed_layouts: HashSet<i32> = app.content_layouts
                 [finished.content_layout_start..]
@@ -1724,11 +1287,6 @@ impl dyn FrameworkVm + '_ {
             {
                 let content_view_key = map_identity_key(&view_reference(ANDROID_CONTENT_VIEW_ID));
                 let mut view = self.framework().view.borrow_mut();
-                for layout_id in &removed_layouts {
-                    if !remaining_layouts.contains(layout_id) {
-                        view.inflated_layout_roots.remove(layout_id);
-                    }
-                }
                 view.inflated_view_children.retain(|(owner_key, _), _| {
                     layout_id_from_identity_key(owner_key).is_none_or(|lid| {
                         !removed_layouts.contains(&lid) || remaining_layouts.contains(&lid)
@@ -2192,7 +1750,7 @@ impl dyn FrameworkVm + '_ {
             return Ok(None);
         };
 
-        let root = self.layout_reference_for_id(layout_id);
+        let root = self.claim_window_layout(layout_id);
         self.register_initialized_layout_tree(layout_id, &root, depth + 1)?;
 
         let content_invocation = DexInvocation {
@@ -2476,6 +2034,16 @@ impl dyn FrameworkVm + '_ {
         self.read_stored_instance_field(dialog, &dialog_on_cancel_listener_field())
     }
 
+    // cite: frameworks-base Dialog.java#hide
+    pub(crate) fn hide_dialog(&self, dialog: &DexValue) {
+        let dialog_key = map_identity_key(dialog);
+        self.framework()
+            .app
+            .borrow_mut()
+            .active_dialog_overlays
+            .retain(|overlay| overlay.dialog_key != dialog_key);
+    }
+
     pub(crate) fn dialog_is_showing(&self, invocation: &DexInvocation) -> Option<i32> {
         if invocation.arguments.len() != 1 {
             return None;
@@ -2497,7 +2065,7 @@ impl dyn FrameworkVm + '_ {
         dialog_index: usize,
         button_index: usize,
     ) -> Result<i32> {
-        let (action, input_value, dialog_key) = {
+        let (action, dialog_key) = {
             let mut app = self.framework().app.borrow_mut();
             let Some(dialog) = app.active_dialog_overlays.get(dialog_index) else {
                 return Err(FenestraError::new(format!(
@@ -2514,10 +2082,9 @@ impl dyn FrameworkVm + '_ {
             }
 
             let action = button.action.clone();
-            let input_value = dialog.input_value.clone();
             let dialog_key = dialog.dialog_key.clone();
             app.active_dialog_overlays.remove(dialog_index);
-            (action, input_value, dialog_key)
+            (action, dialog_key)
         };
         self.framework()
             .window
@@ -2530,13 +2097,6 @@ impl dyn FrameworkVm + '_ {
         );
 
         match action {
-            RuntimeDialogButtonAction::CommitEditTextPreference { preference_key } => {
-                self.set_edit_text_preference_value(
-                    &preference_key,
-                    input_value.as_deref().unwrap_or_default(),
-                    0,
-                )?;
-            }
             // cite: androidx AlertController.java#ButtonHandler
             // cite: frameworks-base DialogInterface.java#OnClickListener
             RuntimeDialogButtonAction::DialogInterfaceClick {
@@ -2600,9 +2160,6 @@ impl dyn FrameworkVm + '_ {
                 )));
             };
             let Some(item) = dialog.items.get(item_index) else {
-                if dialog.input_value.is_some() {
-                    return Ok(0);
-                }
                 return Err(FenestraError::new(format!(
                     "dialog item click referenced missing item\ndialog index: {dialog_index}\nitem index: {item_index}"
                 )));
@@ -2616,12 +2173,6 @@ impl dyn FrameworkVm + '_ {
 
         match action {
             RuntimeDialogItemAction::None => return Ok(0),
-            RuntimeDialogItemAction::ListPreferenceValue {
-                preference_key,
-                value,
-            } => {
-                self.set_list_preference_value(&preference_key, &value, depth + 1)?;
-            }
             RuntimeDialogItemAction::DialogInterfaceClick {
                 dialog,
                 listener,
@@ -2813,7 +2364,6 @@ impl dyn FrameworkVm + '_ {
                     .chain(rows.rows.iter().filter_map(|row| row.layout_id))
             })
             .collect::<std::collections::BTreeSet<i32>>();
-        let preference_row_layout_ids = self.preference_row_layout_ids();
 
         let content_set: std::collections::BTreeSet<i32> =
             content_layouts.iter().copied().collect();
@@ -2828,7 +2378,6 @@ impl dyn FrameworkVm + '_ {
             // cite: frameworks-base ViewGroup.java#getChildAt
             // cite: frameworks-base ListView.java#obtainView
             .filter(|layout_id| !adapter_item_layout_ids.contains(layout_id))
-            .filter(|layout_id| !preference_row_layout_ids.contains(layout_id))
             .filter(|layout_id| !self.layout_is_only_in_hidden_views(*layout_id))
             .filter(|layout_id| {
                 content_set.contains(layout_id)
@@ -2871,25 +2420,6 @@ impl dyn FrameworkVm + '_ {
                 }
                 false
             })
-    }
-
-    // cite: androidx PreferenceGroupAdapter.java#onCreateViewHolder
-    fn preference_row_layout_ids(&self) -> std::collections::BTreeSet<i32> {
-        let containers: Vec<(String, Vec<DexValue>)> = self
-            .framework()
-            .view
-            .borrow()
-            .view_group_children
-            .iter_other()
-            .filter(|(_, children)| !children.is_empty())
-            .map(|(key, children)| (key.to_owned(), children.clone()))
-            .collect();
-        containers
-            .into_iter()
-            .filter(|(key, _)| self.container_key_adapts_preference_group(key))
-            .flat_map(|(_, children)| children)
-            .filter_map(|child| layout_id_from_view_value(&child))
-            .collect()
     }
 
     // cite: frameworks-base ViewGroup.java#findViewTraversal
@@ -3011,7 +2541,7 @@ impl dyn FrameworkVm + '_ {
         &self,
         row_view: &DexValue,
         item_layout_id: i32,
-    ) -> Result<DexAdapterRow> {
+    ) -> DexAdapterRow {
         let mut row = DexAdapterRow {
             layout_id: Some(item_layout_id),
             ..DexAdapterRow::default()
@@ -3028,62 +2558,9 @@ impl dyn FrameworkVm + '_ {
                 let resource_id = drawable_resource_id_from_value(&drawable)?;
                 crate::android_framework::color_resource(resource_id)
             });
-        let Some(events) = self.layout_xml_events(item_layout_id)? else {
-            return Ok(row);
-        };
-
-        for event in events {
-            let crate::binary_xml::XmlEvent::Start(element) = event else {
-                continue;
-            };
-            let Some(view_id) = xml_element_view_id(&element) else {
-                continue;
-            };
-            let Some(child) = self.registered_view_for_receiver(row_view, view_id) else {
-                continue;
-            };
-
-            if let Some(value) = self.read_stored_instance_field(&child, &text_view_text_field()) {
-                if let Some(text) = self.char_sequence_text(&value) {
-                    row.texts.push(DexViewText { view_id, text });
-                }
-            }
-            if let Some(value) =
-                self.read_stored_instance_field(&child, &image_view_drawable_field())
-            {
-                if let Some(drawable_resource_id) = self.image_view_drawable_resource_id(&value) {
-                    row.images.push(DexViewImage {
-                        view_id,
-                        drawable_resource_id,
-                    });
-                }
-            }
-            if let Some(DexValue::Int(visibility)) =
-                self.read_stored_instance_field(&child, &view_visibility_field())
-            {
-                row.visibilities.push(DexViewVisibility {
-                    view_id,
-                    visibility,
-                });
-            }
-        }
-
-        Ok(row)
-    }
-
-    // cite: frameworks-base BitmapFactory.java#decodeResource
-    // cite: frameworks-base BitmapDrawable.java#BitmapDrawable
-    pub(crate) fn image_view_drawable_resource_id(&self, value: &DexValue) -> Option<u32> {
-        match value {
-            DexValue::Reference(_) => drawable_resource_id_from_value(value),
-            DexValue::Object(_) => {
-                match self.read_stored_instance_field(value, &bitmap_drawable_resource_id_field()) {
-                    Some(DexValue::Int(resource_id)) => u32::try_from(resource_id).ok(),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        let view_state = self.framework().view.borrow();
+        row.views = view_fields_in_subtree(self, &view_state, row_view.clone());
+        row
     }
 
     pub(crate) fn register_adapter_item_click(
@@ -3135,6 +2612,70 @@ impl dyn FrameworkVm + '_ {
             .borrow_mut()
             .adapter_rows
             .insert(rows.adapter_view_id, rows);
+    }
+
+    // cite: frameworks-base ListView.java#setupChild
+    // cite: frameworks-base AbsListView.java#updateOnScreenCheckedViews
+    pub(crate) fn update_checked_row_views(&self, list_view: &DexValue) {
+        if !matches!(
+            self.read_stored_instance_field(list_view, &abs_list_choice_mode_field()),
+            Some(DexValue::Int(mode)) if mode != 0
+        ) {
+            return;
+        }
+        let Some(states) =
+            self.read_stored_instance_field(list_view, &abs_list_check_states_field())
+        else {
+            return;
+        };
+        let checked_positions: HashSet<i32> = self
+            .framework()
+            .collections
+            .borrow()
+            .sparse_array_entries
+            .get(&map_identity_key(&states))
+            .into_iter()
+            .flatten()
+            .filter(|(_, checked)| matches!(checked, DexValue::Int(value) if *value != 0))
+            .map(|(position, _)| *position)
+            .collect();
+        let children = self
+            .framework()
+            .view
+            .borrow()
+            .view_group_children
+            .get(&map_identity_key(list_view))
+            .cloned()
+            .unwrap_or_default();
+        let mut row_views = Vec::new();
+        for (position, child) in children.iter().enumerate() {
+            let Some(layout_id) = self.row_view_layout_id(child) else {
+                continue;
+            };
+            if value_class_descriptor(child) == Some("Landroid/widget/CheckedTextView;") {
+                let checked = checked_positions.contains(&(position as i32));
+                self.write_stored_instance_field(
+                    child,
+                    &checked_text_view_checked_field(),
+                    DexValue::Int(i32::from(checked)),
+                );
+            }
+            row_views.push(self.capture_adapter_row(child, layout_id).views);
+        }
+        let Some(view_id) = self.view_id_from_value(list_view) else {
+            return;
+        };
+        if let Some(rows) = self
+            .framework()
+            .view
+            .borrow_mut()
+            .adapter_rows
+            .get_mut(&view_id)
+        {
+            for (row, views) in rows.rows.iter_mut().zip(row_views) {
+                row.views = views;
+            }
+        }
     }
 
     pub(crate) fn clear_adapter_rows(&self, adapter_view_id: i32) {
@@ -3327,6 +2868,14 @@ fn activity_requested_orientation_field() -> DexFieldId {
     }
 }
 
+pub(crate) fn dialog_created_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/app/Dialog;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "mCreated".to_owned(),
+    }
+}
+
 fn dialog_showing_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/app/Dialog;".to_owned(),
@@ -3391,7 +2940,6 @@ fn runtime_dialog_overlay_from_graph(
         content_layouts,
         items: Vec::new(),
         buttons,
-        input_value: None,
     }
 }
 
@@ -3528,7 +3076,6 @@ fn alert_controller_dialog_overlay(
         content_layouts: dialog_content_layouts(runtime, dialog_key, &BTreeSet::new()),
         items,
         buttons,
-        input_value: None,
     })
 }
 
@@ -3839,460 +3386,6 @@ fn layout_id_from_reference(reference: &str) -> Option<i32> {
     }
 
     token.parse().ok()
-}
-
-fn preference_snapshot_from_runtime(
-    program: &dyn FrameworkVm,
-    runtime: &dyn FrameworkVm,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-    depth: usize,
-) -> Result<Vec<DexPreferenceSnapshot>> {
-    let group_children = preference_group_children(runtime, min_object_id, excluded_ranges, depth)?;
-    if group_children.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let child_group_keys = preference_child_group_keys(&group_children);
-    let mut root_group_keys = group_children
-        .keys()
-        .filter(|key| !child_group_keys.contains(*key))
-        .cloned()
-        .collect::<Vec<_>>();
-    root_group_keys.sort_by_key(|key| object_identity_sort_key(key));
-
-    let mut snapshot = Vec::new();
-    let mut visited_groups = HashSet::new();
-    let mut visited_preferences = HashSet::new();
-
-    for root_group_key in root_group_keys {
-        append_preference_group_snapshot(
-            program,
-            runtime,
-            &group_children,
-            &root_group_key,
-            min_object_id,
-            excluded_ranges,
-            0,
-            &mut visited_groups,
-            &mut visited_preferences,
-            &mut snapshot,
-        );
-    }
-
-    Ok(snapshot)
-}
-
-// cite: androidx PreferenceGroup.java#mPreferences
-const PREFERENCE_GROUP_CANONICAL_FIELDS: &[&str] = &[
-    "Landroidx/preference/PreferenceGroup;.mPreferences:Ljava/util/List;",
-    "Landroid/support/v7/preference/PreferenceGroup;.mPreferences:Ljava/util/List;",
-    "Landroidx/preference/PreferenceGroup;.N:Ljava/util/ArrayList;",
-];
-
-fn preference_group_children(
-    runtime: &dyn FrameworkVm,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-    depth: usize,
-) -> Result<HashMap<String, Vec<DexValue>>> {
-    let mut groups = HashMap::new();
-    for (owner_key, list) in preference_group_lists(runtime, min_object_id, excluded_ranges) {
-        let children = runtime
-            .java_collection_values(&list, depth)?
-            .map_err(|thrown| FenestraError::new(format!("preference group list {thrown}")))?;
-        groups.insert(owner_key, children);
-    }
-
-    Ok(groups)
-}
-
-// cite: androidx PreferenceGroup.java#mPreferences
-fn preference_group_lists(
-    runtime: &dyn FrameworkVm,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-) -> Vec<(String, DexValue)> {
-    let mut lists = Vec::new();
-
-    for (owner_key, object_fields) in
-        runtime.snapshot_owners_with_any_field(PREFERENCE_GROUP_CANONICAL_FIELDS)
-    {
-        if !identity_key_is_in_active_object_scope(&owner_key, min_object_id, excluded_ranges) {
-            continue;
-        }
-        let Some(value) = PREFERENCE_GROUP_CANONICAL_FIELDS.iter().find_map(|field| {
-            object_fields
-                .iter()
-                .find(|(sig, _)| sig == field)
-                .map(|(_, val)| val.clone())
-        }) else {
-            continue;
-        };
-
-        if runtime.value_matches_type(&value, "Ljava/util/List;") {
-            lists.push((owner_key, value));
-        }
-    }
-
-    lists
-}
-
-fn preference_child_group_keys(groups: &HashMap<String, Vec<DexValue>>) -> HashSet<String> {
-    let mut child_group_keys = HashSet::new();
-
-    for children in groups.values() {
-        for child in children {
-            let child_key = map_identity_key(child);
-            if groups.contains_key(&child_key) {
-                child_group_keys.insert(child_key);
-            }
-        }
-    }
-
-    child_group_keys
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_preference_group_snapshot(
-    program: &dyn FrameworkVm,
-    runtime: &dyn FrameworkVm,
-    group_children: &HashMap<String, Vec<DexValue>>,
-    group_key: &str,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-    depth: usize,
-    visited_groups: &mut HashSet<String>,
-    visited_preferences: &mut HashSet<String>,
-    snapshot: &mut Vec<DexPreferenceSnapshot>,
-) {
-    if !visited_groups.insert(group_key.to_owned()) {
-        return;
-    }
-
-    let Some(children) = group_children.get(group_key) else {
-        return;
-    };
-
-    for child in children {
-        append_preference_snapshot(
-            program,
-            runtime,
-            group_children,
-            child,
-            min_object_id,
-            excluded_ranges,
-            depth,
-            visited_groups,
-            visited_preferences,
-            snapshot,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_preference_snapshot(
-    program: &dyn FrameworkVm,
-    runtime: &dyn FrameworkVm,
-    group_children: &HashMap<String, Vec<DexValue>>,
-    preference: &DexValue,
-    min_object_id: u64,
-    excluded_ranges: &[(u64, u64)],
-    depth: usize,
-    visited_groups: &mut HashSet<String>,
-    visited_preferences: &mut HashSet<String>,
-    snapshot: &mut Vec<DexPreferenceSnapshot>,
-) {
-    let preference_key = map_identity_key(preference);
-    if !identity_key_is_in_active_object_scope(&preference_key, min_object_id, excluded_ranges) {
-        return;
-    }
-    if !visited_preferences.insert(preference_key.clone()) {
-        return;
-    }
-
-    if let Some(item) =
-        preference_snapshot_item(program, runtime, preference, &preference_key, depth)
-    {
-        snapshot.push(item);
-    }
-
-    if group_children.contains_key(&preference_key) {
-        append_preference_group_snapshot(
-            program,
-            runtime,
-            group_children,
-            &preference_key,
-            min_object_id,
-            excluded_ranges,
-            depth + 1,
-            visited_groups,
-            visited_preferences,
-            snapshot,
-        );
-    }
-}
-
-// cite: androidx Preference.java#mTitle, mSummary, mKey, mIcon, mIconResId, mClickListener
-const PREFERENCE_TITLE_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mTitle:Ljava/lang/CharSequence;",
-    "Landroid/support/v7/preference/Preference;.mTitle:Ljava/lang/CharSequence;",
-    "Landroidx/preference/Preference;.g:Ljava/lang/CharSequence;",
-];
-const PREFERENCE_SUMMARY_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mSummary:Ljava/lang/CharSequence;",
-    "Landroid/support/v7/preference/Preference;.mSummary:Ljava/lang/CharSequence;",
-    "Landroidx/preference/Preference;.h:Ljava/lang/CharSequence;",
-];
-const PREFERENCE_KEY_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mKey:Ljava/lang/String;",
-    "Landroid/support/v7/preference/Preference;.mKey:Ljava/lang/String;",
-    "Landroidx/preference/Preference;.k:Ljava/lang/String;",
-];
-const PREFERENCE_ICON_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mIcon:Landroid/graphics/drawable/Drawable;",
-    "Landroid/support/v7/preference/Preference;.mIcon:Landroid/graphics/drawable/Drawable;",
-    "Landroidx/preference/Preference;.j:Landroid/graphics/drawable/Drawable;",
-];
-const PREFERENCE_ICON_RES_ID_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mIconResId:I",
-    "Landroid/support/v7/preference/Preference;.mIconResId:I",
-    "Landroidx/preference/Preference;.i:I",
-];
-const PREFERENCE_CLICK_LISTENER_FIELDS: &[&str] = &[
-    "Landroidx/preference/Preference;.mClickListener:Landroid/view/View$OnClickListener;",
-    "Landroid/support/v7/preference/Preference;.mClickListener:Landroid/view/View$OnClickListener;",
-];
-
-// cite: androidx TwoStatePreference.java#mChecked
-const TWO_STATE_PREFERENCE_CHECKED_FIELDS: &[&str] = &[
-    "Landroidx/preference/TwoStatePreference;.mChecked:Z",
-    "Landroid/support/v7/preference/TwoStatePreference;.mChecked:Z",
-    "Landroidx/preference/TwoStatePreference;.M:Z",
-];
-
-// cite: androidx ListPreference.java#mEntries, mEntryValues, mValue
-const LIST_PREFERENCE_ENTRIES_FIELDS: &[&str] = &[
-    "Landroidx/preference/ListPreference;.mEntries:[Ljava/lang/CharSequence;",
-    "Landroid/support/v7/preference/ListPreference;.mEntries:[Ljava/lang/CharSequence;",
-    "Landroidx/preference/ListPreference;.S:[Ljava/lang/CharSequence;",
-];
-const LIST_PREFERENCE_ENTRY_VALUES_FIELDS: &[&str] = &[
-    "Landroidx/preference/ListPreference;.mEntryValues:[Ljava/lang/CharSequence;",
-    "Landroid/support/v7/preference/ListPreference;.mEntryValues:[Ljava/lang/CharSequence;",
-    "Landroidx/preference/ListPreference;.T:[Ljava/lang/CharSequence;",
-];
-const LIST_PREFERENCE_VALUE_FIELDS: &[&str] = &[
-    "Landroidx/preference/ListPreference;.mValue:Ljava/lang/String;",
-    "Landroid/support/v7/preference/ListPreference;.mValue:Ljava/lang/String;",
-    "Landroidx/preference/ListPreference;.U:Ljava/lang/String;",
-];
-
-// cite: androidx EditTextPreference.java#mText
-const EDIT_TEXT_PREFERENCE_TEXT_FIELDS: &[&str] = &[
-    "Landroidx/preference/EditTextPreference;.mText:Ljava/lang/String;",
-    "Landroid/support/v7/preference/EditTextPreference;.mText:Ljava/lang/String;",
-];
-
-fn preference_title_and_summary(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-) -> Option<(String, Option<String>)> {
-    let title = preference_field_text(runtime, owner_key, PREFERENCE_TITLE_FIELDS)?;
-    let summary = preference_field_text(runtime, owner_key, PREFERENCE_SUMMARY_FIELDS)
-        .filter(|summary| summary != &title);
-    Some((title, summary))
-}
-
-fn preference_key_field(runtime: &dyn FrameworkVm, owner_key: &str) -> Option<String> {
-    preference_field_string(runtime, owner_key, PREFERENCE_KEY_FIELDS)
-}
-
-fn preference_click_listener(runtime: &dyn FrameworkVm, owner_key: &str) -> Option<DexValue> {
-    preference_field_value(runtime, owner_key, PREFERENCE_CLICK_LISTENER_FIELDS)
-        .filter(|listener| !matches!(listener, DexValue::Null))
-}
-
-fn two_state_preference_checked(runtime: &dyn FrameworkVm, owner_key: &str) -> bool {
-    preference_bool_field(runtime, owner_key, TWO_STATE_PREFERENCE_CHECKED_FIELDS).unwrap_or(false)
-}
-
-fn char_sequence_array_values(runtime: &dyn FrameworkVm, value: &DexValue) -> Vec<String> {
-    let Some(dex_values) = runtime.array_to_vec(value) else {
-        return Vec::new();
-    };
-    dex_values
-        .iter()
-        .filter_map(|item| runtime_char_sequence_text(runtime, item))
-        .collect()
-}
-
-fn list_preference_entries_and_values(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-) -> (Vec<String>, Vec<String>, Option<String>) {
-    let entries = preference_string_array_field(runtime, owner_key, LIST_PREFERENCE_ENTRIES_FIELDS);
-    let entry_values =
-        preference_string_array_field(runtime, owner_key, LIST_PREFERENCE_ENTRY_VALUES_FIELDS);
-    let current_value = preference_field_string(runtime, owner_key, LIST_PREFERENCE_VALUE_FIELDS);
-    (entries, entry_values, current_value)
-}
-
-fn edit_text_preference_text(runtime: &dyn FrameworkVm, owner_key: &str) -> Option<String> {
-    preference_field_string(runtime, owner_key, EDIT_TEXT_PREFERENCE_TEXT_FIELDS)
-}
-
-fn preference_snapshot_item(
-    program: &dyn FrameworkVm,
-    runtime: &dyn FrameworkVm,
-    preference: &DexValue,
-    preference_key: &str,
-    depth: usize,
-) -> Option<DexPreferenceSnapshot> {
-    let class_descriptor = value_class_descriptor(preference)?.to_owned();
-    if !class_descriptor.starts_with("Landroidx/preference/")
-        && !class_descriptor.starts_with("Landroid/support/v7/preference/")
-        && !program.descriptor_matches_type(&class_descriptor, "Landroidx/preference/Preference;")
-        && !program.descriptor_matches_type(
-            &class_descriptor,
-            "Landroid/support/v7/preference/Preference;",
-        )
-    {
-        return None;
-    }
-
-    let (title, summary) = preference_title_and_summary(runtime, preference_key)?;
-    let key = preference_key_field(runtime, preference_key);
-    let icon_resource_id = preference_icon_resource_id(runtime, preference_key);
-    let kind = preference_kind(program, runtime, preference_key, &class_descriptor);
-
-    Some(DexPreferenceSnapshot {
-        runtime_key: preference_key.to_owned(),
-        key,
-        title,
-        summary,
-        icon_resource_id,
-        class_descriptor,
-        kind,
-        depth,
-    })
-}
-
-fn preference_kind(
-    program: &dyn FrameworkVm,
-    runtime: &dyn FrameworkVm,
-    preference_key: &str,
-    class_descriptor: &str,
-) -> DexPreferenceKind {
-    if program.descriptor_matches_type(class_descriptor, "Landroidx/preference/PreferenceCategory;")
-        || program.descriptor_matches_type(
-            class_descriptor,
-            "Landroid/support/v7/preference/PreferenceCategory;",
-        )
-    {
-        return DexPreferenceKind::Category;
-    }
-
-    if program.descriptor_matches_type(class_descriptor, "Landroidx/preference/TwoStatePreference;")
-        || program.descriptor_matches_type(
-            class_descriptor,
-            "Landroid/support/v7/preference/TwoStatePreference;",
-        )
-    {
-        return DexPreferenceKind::Switch {
-            checked: two_state_preference_checked(runtime, preference_key),
-        };
-    }
-
-    if program.descriptor_matches_type(class_descriptor, "Landroidx/preference/ListPreference;")
-        || program.descriptor_matches_type(
-            class_descriptor,
-            "Landroid/support/v7/preference/ListPreference;",
-        )
-    {
-        let (entries, entry_values, value) =
-            list_preference_entries_and_values(runtime, preference_key);
-        return DexPreferenceKind::List {
-            value,
-            entries,
-            entry_values,
-        };
-    }
-
-    DexPreferenceKind::Plain
-}
-
-fn preference_bool_field(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-    field_signatures: &[&str],
-) -> Option<bool> {
-    let value = preference_field_value(runtime, owner_key, field_signatures)?;
-    let DexValue::Int(value) = value else {
-        return None;
-    };
-
-    Some(value != 0)
-}
-
-fn preference_field_value(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-    field_signatures: &[&str],
-) -> Option<DexValue> {
-    field_signatures
-        .iter()
-        .find_map(|field_signature| runtime.get_raw_field(owner_key, field_signature))
-}
-
-fn preference_string_array_field(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-    field_signatures: &[&str],
-) -> Vec<String> {
-    let Some(value) = preference_field_value(runtime, owner_key, field_signatures) else {
-        return Vec::new();
-    };
-    char_sequence_array_values(runtime, &value)
-}
-
-fn preference_icon_resource_id(runtime: &dyn FrameworkVm, owner_key: &str) -> Option<u32> {
-    let drawable = preference_field_value(runtime, owner_key, PREFERENCE_ICON_FIELDS)
-        .as_ref()
-        .and_then(drawable_resource_id_from_value);
-
-    if drawable.is_some() {
-        return drawable;
-    }
-
-    preference_field_value(runtime, owner_key, PREFERENCE_ICON_RES_ID_FIELDS)
-        .as_ref()
-        .and_then(dex_int_value)
-        .and_then(|resource_id| u32::try_from(resource_id).ok())
-        .filter(|resource_id| *resource_id != 0)
-}
-
-fn preference_field_text(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-    field_signatures: &[&str],
-) -> Option<String> {
-    let value = preference_field_value(runtime, owner_key, field_signatures)?;
-
-    runtime_char_sequence_text(runtime, &value)
-}
-
-fn preference_field_string(
-    runtime: &dyn FrameworkVm,
-    owner_key: &str,
-    field_signatures: &[&str],
-) -> Option<String> {
-    let value = preference_field_value(runtime, owner_key, field_signatures)?;
-    let DexValue::String(text) = value else {
-        return None;
-    };
-
-    Some(text.to_string())
 }
 
 fn runtime_canvas_frame_snapshot(runtime: &dyn FrameworkVm) -> Vec<DexRuntimeCanvasFrame> {
@@ -5136,6 +4229,7 @@ struct ViewFieldSnapshot {
     visibilities: Vec<DexViewVisibility>,
     transparent_view_ids: Vec<i32>,
     enabled_states: Vec<DexViewEnabled>,
+    checked_states: Vec<DexViewChecked>,
 }
 
 fn view_field_snapshot(
@@ -5147,6 +4241,8 @@ fn view_field_snapshot(
     let visibility_field = view_visibility_field().display_signature();
     let alpha_field = view_float_field("alpha").display_signature();
     let enabled_field = view_enabled_field().display_signature();
+    let compound_checked_field = compound_checked_field().display_signature();
+    let text_checked_field = checked_text_view_checked_field().display_signature();
     let drawable_field = image_view_drawable_field().display_signature();
     let start_field = text_view_selection_start_field().display_signature();
     let end_field = text_view_selection_end_field().display_signature();
@@ -5156,6 +4252,7 @@ fn view_field_snapshot(
     let mut visibilities: BTreeMap<i32, (u8, i32)> = BTreeMap::new();
     let mut transparent: BTreeMap<i32, (u8, bool)> = BTreeMap::new();
     let mut enabled_states: BTreeMap<i32, (u8, bool)> = BTreeMap::new();
+    let mut checked_states: BTreeMap<i32, (u8, bool)> = BTreeMap::new();
     let mut images: BTreeMap<i32, (u8, u32)> = BTreeMap::new();
     let mut cursors = Vec::new();
 
@@ -5170,11 +4267,12 @@ fn view_field_snapshot(
     ];
 
     let _ = (&signatures, &mut slot_cache);
+    let layout_instances = runtime.active_layout_instances();
     for (reference_key, object_fields) in runtime.snapshot_reference_fields() {
         let reference = reference_key
             .strip_prefix("reference:")
             .unwrap_or(&reference_key);
-        if reference.contains("/inst/") {
+        if !is_active_layout_view(reference, &layout_instances) {
             continue;
         }
         let Some(view_id) = view_id_from_reference(reference) else {
@@ -5228,6 +4326,19 @@ fn view_field_snapshot(
                 Some((existing, _)) if *existing > priority => {}
                 _ => {
                     enabled_states.insert(view_id, (priority, enabled != 0));
+                }
+            }
+        }
+
+        // cite: frameworks-base CompoundButton.java#setChecked, isChecked
+        // cite: frameworks-base CheckedTextView.java#setChecked, isChecked
+        if let Some(DexValue::Int(checked)) =
+            field(6, &compound_checked_field).or_else(|| field(6, &text_checked_field))
+        {
+            match checked_states.get(&view_id) {
+                Some((existing, _)) if *existing > priority => {}
+                _ => {
+                    checked_states.insert(view_id, (priority, checked != 0));
                 }
             }
         }
@@ -5300,6 +4411,10 @@ fn view_field_snapshot(
         enabled_states: enabled_states
             .into_iter()
             .map(|(view_id, (_, enabled))| DexViewEnabled { view_id, enabled })
+            .collect(),
+        checked_states: checked_states
+            .into_iter()
+            .map(|(view_id, (_, checked))| DexViewChecked { view_id, checked })
             .collect(),
     }
 }
@@ -5471,27 +4586,39 @@ fn dialog_subtree_view_fields(
     runtime: &dyn FrameworkVm,
     view_state: &ViewState,
     dialog_key: &str,
-) -> Option<DexDialogViewFields> {
+) -> Option<DexViewFields> {
     let decor = dialog_decor_view_reference(dialog_key);
     let decor_key = map_identity_key(&decor);
     if !view_state.view_group_children.contains_key(&decor_key) {
         return None;
     }
+    Some(view_fields_in_subtree(runtime, view_state, decor))
+}
+
+// cite: frameworks-base ViewGroup.java#getChildAt, findViewTraversal
+fn view_fields_in_subtree(
+    runtime: &dyn FrameworkVm,
+    view_state: &ViewState,
+    root: DexValue,
+) -> DexViewFields {
     let text_field = text_view_text_field();
     let visibility_field = view_visibility_field();
     let enabled_field = view_enabled_field();
+    let compound_checked_field = compound_checked_field();
+    let text_checked_field = checked_text_view_checked_field();
     let drawable_field = image_view_drawable_field();
 
     let mut texts: BTreeMap<i32, String> = BTreeMap::new();
     let mut images: BTreeMap<i32, u32> = BTreeMap::new();
     let mut visibilities: BTreeMap<i32, i32> = BTreeMap::new();
     let mut enabled_states: BTreeMap<i32, bool> = BTreeMap::new();
+    let mut checked_states: BTreeMap<i32, bool> = BTreeMap::new();
     let mut click_listeners: BTreeMap<i32, String> = BTreeMap::new();
+    let mut container_layouts: BTreeMap<u32, i32> = BTreeMap::new();
 
     let mut visited = HashSet::new();
     let mut queue = std::collections::VecDeque::new();
-    queue.push_back(decor);
-    let mut found_any_view = false;
+    queue.push_back(root);
 
     while let Some(node) = queue.pop_front() {
         let node_key = map_identity_key(&node);
@@ -5499,6 +4626,12 @@ fn dialog_subtree_view_fields(
             continue;
         }
         if let Some(children) = view_state.view_group_children.get(&node_key) {
+            if let (Some(container_id), Some(layout_id)) = (
+                view_id_from_layout_child_reference_key(&node_key),
+                layout_added_to_container(runtime, &node_key, children),
+            ) {
+                container_layouts.insert(container_id, layout_id);
+            }
             for child in children {
                 queue.push_back(child.clone());
             }
@@ -5512,7 +4645,6 @@ fn dialog_subtree_view_fields(
         if view_id == ANDROID_CONTENT_VIEW_ID {
             continue;
         }
-        found_any_view = true;
         if let Some(value) = runtime.read_stored_instance_field(&node, &text_field) {
             if let Some(text) = runtime.char_sequence_text(&value) {
                 texts.insert(view_id, text);
@@ -5528,6 +4660,12 @@ fn dialog_subtree_view_fields(
         {
             enabled_states.insert(view_id, enabled != 0);
         }
+        if let Some(DexValue::Int(checked)) = runtime
+            .read_stored_instance_field(&node, &compound_checked_field)
+            .or_else(|| runtime.read_stored_instance_field(&node, &text_checked_field))
+        {
+            checked_states.insert(view_id, checked != 0);
+        }
         if let Some(value) = runtime.read_stored_instance_field(&node, &drawable_field) {
             if let Some(resource_id) = drawable_resource_id_from_snapshot_field(runtime, &value) {
                 images.insert(view_id, resource_id);
@@ -5540,11 +4678,7 @@ fn dialog_subtree_view_fields(
         }
     }
 
-    if !found_any_view {
-        return None;
-    }
-
-    Some(DexDialogViewFields {
+    DexViewFields {
         texts: texts
             .into_iter()
             .map(|(view_id, text)| DexViewText { view_id, text })
@@ -5567,11 +4701,16 @@ fn dialog_subtree_view_fields(
             .into_iter()
             .map(|(view_id, enabled)| DexViewEnabled { view_id, enabled })
             .collect(),
+        checked_states: checked_states
+            .into_iter()
+            .map(|(view_id, checked)| DexViewChecked { view_id, checked })
+            .collect(),
         click_listeners: click_listeners
             .into_iter()
             .map(|(view_id, listener)| DexViewClickListener { view_id, listener })
             .collect(),
-    })
+        container_layouts: container_layouts.into_iter().collect(),
+    }
 }
 
 fn dialog_overlays_snapshot(
@@ -5592,11 +4731,6 @@ fn dialog_overlays_snapshot(
                     enabled: item.enabled,
                     selected: item.selected,
                 })
-                .chain(overlay.input_value.iter().map(|value| DexDialogItem {
-                    text: format!("{value}\u{2038}"),
-                    enabled: true,
-                    selected: false,
-                }))
                 .collect(),
             buttons: overlay
                 .buttons
@@ -5617,11 +4751,14 @@ fn adapter_rows_snapshot(adapter_rows: &HashMap<i32, DexAdapterRows>) -> Vec<Dex
     snapshot
 }
 
-fn click_listener_snapshot(listeners: &HashMap<String, DexValue>) -> Vec<DexViewClickListener> {
+fn click_listener_snapshot(
+    listeners: &HashMap<String, DexValue>,
+    layout_instances: &HashMap<i32, u64>,
+) -> Vec<DexViewClickListener> {
     let mut snapshot = Vec::new();
 
     for (view_key, listener) in listeners {
-        if view_key.contains("/inst/") {
+        if !is_active_layout_view(view_key, layout_instances) {
             continue;
         }
         let Some(view_id) = view_id_from_identity_key(view_key) else {
@@ -5640,11 +4777,12 @@ fn click_listener_snapshot(listeners: &HashMap<String, DexValue>) -> Vec<DexView
 
 fn declared_on_click_snapshot(
     handlers: &HashMap<String, String>,
+    layout_instances: &HashMap<i32, u64>,
 ) -> Vec<DexDeclaredOnClickHandler> {
     let mut snapshot = Vec::new();
 
     for (view_key, method_name) in handlers {
-        if view_key.contains("/inst/") {
+        if !is_active_layout_view(view_key, layout_instances) {
             continue;
         }
         let Some(view_id) = view_id_from_identity_key(view_key) else {
@@ -5659,6 +4797,12 @@ fn declared_on_click_snapshot(
 
     snapshot.sort_by_key(|handler| handler.view_id);
     snapshot
+}
+
+fn is_active_layout_view(reference: &str, layout_instances: &HashMap<i32, u64>) -> bool {
+    layout_id_from_reference_str(reference).is_none_or(|layout_id| {
+        layout_instance_from_reference_str(reference) == layout_instances.get(&layout_id).copied()
+    })
 }
 
 fn view_id_from_identity_key(value: &str) -> Option<i32> {

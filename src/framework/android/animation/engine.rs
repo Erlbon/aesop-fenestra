@@ -3,7 +3,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::{FenestraError, Result};
 use crate::framework::java::lang::reflect_impl::box_reflected_field_value;
 use crate::framework::prelude::*;
-use crate::framework::state::{AnimatorKind, AnimatorState};
+use crate::framework::state::{AnimatedProperty, AnimatorKind, AnimatorState};
 use crate::framework::FrameworkCall;
 
 const ANIMATOR: &str = "Landroid/animation/ValueAnimator;";
@@ -260,6 +260,62 @@ fn int_value(state: &AnimatorState, value: f32) -> Option<i32> {
     })
 }
 
+fn boxed_float_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Ljava/lang/Float;".to_owned(),
+        name: "value".to_owned(),
+        type_descriptor: "F".to_owned(),
+    }
+}
+
+// cite: frameworks-base PropertyValuesHolder.java#setupValue
+// cite: frameworks-base Property.java#get
+fn read_property_object(
+    call: &FrameworkCall<'_>,
+    target: &DexValue,
+    property: &DexValue,
+) -> Result<Option<f32>> {
+    let result = invoke_method(
+        call,
+        property,
+        "get",
+        &["Ljava/lang/Object;"],
+        "Ljava/lang/Object;",
+        vec![target.clone()],
+    )?;
+    let Some(DexExecutionResult::Value(value)) = result else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .unbox_reflected_field_value(&boxed_float_field(), &value)
+        .as_ref()
+        .and_then(float_of))
+}
+
+// cite: frameworks-base PropertyValuesHolder.java#setAnimatedValue
+// cite: frameworks-base Property.java#set
+fn set_property_object(
+    call: &FrameworkCall<'_>,
+    target: &DexValue,
+    property: &DexValue,
+    value: f32,
+) -> Result<bool> {
+    let Some(boxed) = box_reflected_field_value(&boxed_float_field(), DexValue::Float(value))
+    else {
+        return Ok(false);
+    };
+    let result = invoke_method(
+        call,
+        property,
+        "set",
+        &["Ljava/lang/Object;", "Ljava/lang/Object;"],
+        "V",
+        vec![target.clone(), boxed],
+    )?;
+    Ok(result.is_some())
+}
+
 // cite: frameworks-base ObjectAnimator.java#setupSetter, animateValue
 fn set_property(
     call: &FrameworkCall<'_>,
@@ -370,9 +426,42 @@ pub(crate) fn begin(call: &FrameworkCall<'_>, animator: &DexValue) {
     schedule_frame(call, animator);
 }
 
+// cite: frameworks-base ObjectAnimator.java#start, shouldAutoCancel, hasSameTargetAndProperties
+// cite: frameworks-base AnimationHandler.java#autoCancelBasedOn
+fn cancel_replaced_animators(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
+    let Some(kind @ AnimatorKind::Object { .. }) = state_of(call, animator).map(|state| state.kind)
+    else {
+        return Ok(());
+    };
+    let replaced: Vec<DexValue> = call
+        .animation()
+        .animators
+        .values()
+        .filter(|state| state.running && state.kind == kind)
+        .filter_map(|state| state.auto_cancelled.clone())
+        .collect();
+    for animator in &replaced {
+        cancel_animator(call, animator)?;
+    }
+    Ok(())
+}
+
+// cite: frameworks-base ObjectAnimator.java#setAutoCancel
+pub(super) fn set_auto_cancel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([animator, DexValue::Int(cancel)]) = call.args() else {
+        return Ok(None);
+    };
+    let auto_cancelled = (*cancel != 0).then(|| animator.clone());
+    with_state(call, animator, |state| {
+        state.auto_cancelled = auto_cancelled
+    });
+    Ok(Some(DexExecutionResult::Void))
+}
+
 // cite: frameworks-base ValueAnimator.java#start, startAnimation, notifyStartListeners
 // cite: frameworks-base AnimatorSet.java#start, updateAnimatorsDuration
 fn start_animator(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<()> {
+    cancel_replaced_animators(call, animator)?;
     begin(call, animator);
     let Some(state) = state_of(call, animator) else {
         return Ok(());
@@ -401,11 +490,24 @@ pub(crate) fn start(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
 }
 
 // cite: frameworks-base ViewPropertyAnimator.java#startAnimation
+// cite: frameworks-base PropertyValuesHolder.java#setupSetterAndGetter
 fn read_start_values(call: &FrameworkCall<'_>, animator: &DexValue) -> Result<bool> {
-    let Some(AnimatorKind::ViewProperty { view, mut targets }) =
-        state_of(call, animator).map(|state| state.kind)
-    else {
+    let Some(state) = state_of(call, animator) else {
         return Ok(true);
+    };
+    let (view, mut targets) = match state.kind {
+        AnimatorKind::ViewProperty { view, targets } => (view, targets),
+        AnimatorKind::Object {
+            target,
+            property: AnimatedProperty::Property(property),
+        } if state.values.len() == 1 => {
+            let Some(start) = read_property_object(call, &target, &property)? else {
+                return Ok(false);
+            };
+            with_state(call, animator, |state| state.values.insert(0, start));
+            return Ok(true);
+        }
+        _ => return Ok(true),
     };
     for target in &mut targets {
         let Some(start) =
@@ -434,7 +536,15 @@ fn apply_fraction(
         AnimatorKind::Value | AnimatorKind::Set { .. } => {}
         AnimatorKind::Object { target, property } => {
             let value = value_at(&state.values, eased);
-            if !set_property(call, target, property, value, int_value(state, value))? {
+            let applied = match property {
+                AnimatedProperty::Name(name) => {
+                    set_property(call, target, name, value, int_value(state, value))?
+                }
+                AnimatedProperty::Property(property) => {
+                    set_property_object(call, target, property, value)?
+                }
+            };
+            if !applied {
                 return Ok(false);
             }
         }
@@ -765,7 +875,14 @@ pub(super) fn of_values(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         [target, DexValue::String(property), array] => (
             AnimatorKind::Object {
                 target: target.clone(),
-                property: property.to_string(),
+                property: AnimatedProperty::Name(property.to_string()),
+            },
+            array,
+        ),
+        [target, property @ DexValue::Object(_), array] => (
+            AnimatorKind::Object {
+                target: target.clone(),
+                property: AnimatedProperty::Property(property.clone()),
             },
             array,
         ),
@@ -919,7 +1036,7 @@ pub(super) fn of_argb(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
         [target, DexValue::String(property), array] => (
             AnimatorKind::Object {
                 target: target.clone(),
-                property: property.to_string(),
+                property: AnimatedProperty::Name(property.to_string()),
             },
             array,
         ),

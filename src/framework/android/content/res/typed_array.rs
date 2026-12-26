@@ -140,6 +140,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(ILandroid/util/TypedValue;)Z",
             handler: get_value,
         },
+        // cite: frameworks-base TypedArray.java#peekValue
+        MethodSpec {
+            name: "peekValue",
+            proto: "(I)Landroid/util/TypedValue;",
+            handler: peek_value,
+        },
         // cite: frameworks-base TypedArray.java#recycle
         MethodSpec {
             name: "recycle",
@@ -173,7 +179,7 @@ fn get_boolean(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     };
     Ok(call
         .vm()
-        .typed_array_get_boolean(invocation)
+        .typed_array_get_boolean(invocation)?
         .map(DexExecutionResult::Int))
 }
 
@@ -382,6 +388,25 @@ fn get_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>>
             call.vm()
                 .resource_not_found_for_request(invocation, "typed value"),
         ))),
+        Err(error) => Ok(Some(DexExecutionResult::Throw(
+            call.vm().resource_not_found_exception(error),
+        ))),
+    }
+}
+
+fn peek_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(invocation) = call.invocation() else {
+        return Ok(None);
+    };
+    let value = call
+        .vm()
+        .allocate_object("Landroid/util/TypedValue;".to_owned());
+    let mut request = invocation.clone();
+    request.arguments.push(value.clone());
+    match call.vm().typed_array_get_value(&request) {
+        Ok(Some(0)) => Ok(Some(DexExecutionResult::Value(DexValue::Null))),
+        Ok(Some(_)) => Ok(Some(DexExecutionResult::Value(value))),
+        Ok(None) => Ok(None),
         Err(error) => Ok(Some(DexExecutionResult::Throw(
             call.vm().resource_not_found_exception(error),
         ))),

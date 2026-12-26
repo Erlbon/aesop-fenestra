@@ -886,7 +886,12 @@ fn text_element_dump_node(
     node.focusable = node.clickable;
     node.focused = element.cursor.is_some();
     node.scrollable = element.clip.is_some();
-    if let Some(ActivityTextAccessory::Switch { checked }) = element.accessory {
+    if let Some(
+        ActivityTextAccessory::Switch { checked }
+        | ActivityTextAccessory::Radio { checked, .. }
+        | ActivityTextAccessory::CheckBox { checked, .. },
+    ) = element.accessory
+    {
         node.checkable = true;
         node.checked = checked;
     }

@@ -586,6 +586,8 @@ pub enum ActivityTextKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivityTextAccessory {
     Switch { checked: bool },
+    Radio { checked: bool, start: u32 },
+    CheckBox { checked: bool, start: u32 },
     ListValue,
 }
 

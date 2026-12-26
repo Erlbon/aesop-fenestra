@@ -263,6 +263,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()V",
                 handler: noop_void,
             },
+            // cite: frameworks-base View.java#getDrawableState, onCreateDrawableState, mergeDrawableStates
+            MethodSpec {
+                name: "getDrawableState",
+                proto: "()[I",
+                handler: get_drawable_state,
+            },
+            MethodSpec {
+                name: "onCreateDrawableState",
+                proto: "(I)[I",
+                handler: on_create_drawable_state,
+            },
+            MethodSpec {
+                name: "mergeDrawableStates",
+                proto: "([I[I)[I",
+                handler: merge_drawable_states,
+            },
             MethodSpec {
                 name: "setMeasuredDimension",
                 proto: "(II)V",
@@ -1978,6 +1994,124 @@ fn is_hardware_accelerated(call: &mut FrameworkCall<'_>) -> Result<Option<DexExe
     Ok(Some(DexExecutionResult::Int(value)))
 }
 
+// cite: frameworks-base View.java#getDrawableState
+fn get_drawable_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    call.vm()
+        .call_java_method(
+            receiver,
+            "onCreateDrawableState",
+            &["I"],
+            "[I",
+            &[DexValue::Int(0)],
+            call.depth() + 1,
+        )
+        .map(|states| Some(DexExecutionResult::Value(states)))
+}
+
+// cite: frameworks-base View.java#onCreateDrawableState
+fn on_create_drawable_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(extra_space)]) = call.args() else {
+        return Ok(None);
+    };
+    let states = view_drawable_states(call, receiver, *extra_space as usize);
+    Ok(Some(DexExecutionResult::Value(drawable_state_array(
+        call, states,
+    ))))
+}
+
+// cite: frameworks-base CompoundButton.java#onCreateDrawableState, CHECKED_STATE_SET
+// cite: frameworks-base CheckedTextView.java#onCreateDrawableState, CHECKED_STATE_SET
+pub(crate) fn create_checkable_drawable_state(
+    call: &FrameworkCall<'_>,
+    view: &DexValue,
+    extra_space: i32,
+    checked: bool,
+) -> DexValue {
+    const STATE_CHECKED: i32 = 0x0101_00a0;
+    let mut states = view_drawable_states(call, view, extra_space as usize + 1);
+    if checked {
+        append_drawable_states(&mut states, &[STATE_CHECKED]);
+    }
+    drawable_state_array(call, states)
+}
+
+// cite: frameworks-base View.java#onCreateDrawableState
+// cite: frameworks-base StateSet.java#get, VIEW_STATE_IDS
+fn view_drawable_states(call: &FrameworkCall<'_>, view: &DexValue, extra_space: usize) -> Vec<i32> {
+    const STATE_FOCUSED: i32 = 0x0101_009c;
+    const STATE_WINDOW_FOCUSED: i32 = 0x0101_009d;
+    const STATE_ENABLED: i32 = 0x0101_009e;
+    const STATE_PRESSED: i32 = 0x0101_00a7;
+    const STATE_ACCELERATED: i32 = 0x0101_031b;
+    let flag = |name, default| match call.read_field(view, &view_field("Z", name)) {
+        Some(DexValue::Int(value)) => value != 0,
+        _ => default,
+    };
+    let attached = call.vm().view_value_is_attached_to_window(view);
+    let mut states: Vec<i32> = [
+        (STATE_FOCUSED, flag("focused", false)),
+        (STATE_WINDOW_FOCUSED, attached),
+        (STATE_ENABLED, flag("enabled", true)),
+        (STATE_PRESSED, flag("pressed", false)),
+        (STATE_ACCELERATED, attached),
+    ]
+    .into_iter()
+    .filter_map(|(state, on)| on.then_some(state))
+    .collect();
+    states.resize(states.len() + extra_space, 0);
+    states
+}
+
+fn drawable_state_array(call: &FrameworkCall<'_>, states: Vec<i32>) -> DexValue {
+    call.vm().allocate_filled_array(
+        "[I".to_owned(),
+        states.into_iter().map(DexValue::Int).collect(),
+    )
+}
+
+// cite: frameworks-base View.java#mergeDrawableStates
+fn append_drawable_states(base: &mut [i32], additional: &[i32]) -> bool {
+    let end = base
+        .iter()
+        .rposition(|state| *state != 0)
+        .map_or(0, |last| last + 1);
+    let Some(free) = base.get_mut(end..end + additional.len()) else {
+        return false;
+    };
+    free.copy_from_slice(additional);
+    true
+}
+
+fn merge_drawable_states(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([base, additional]) = call.args() else {
+        return Ok(None);
+    };
+    let ints = |array: &DexValue| -> Option<Vec<i32>> {
+        call.vm()
+            .array_to_vec(array)?
+            .iter()
+            .map(|value| match value {
+                DexValue::Int(state) => Some(*state),
+                _ => None,
+            })
+            .collect()
+    };
+    let (Some(mut states), Some(additional)) = (ints(base), ints(additional)) else {
+        return Ok(None);
+    };
+    if !append_drawable_states(&mut states, &additional) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/ArrayIndexOutOfBoundsException;"),
+        )));
+    }
+    let states = states.into_iter().map(DexValue::Int).collect();
+    call.vm().array_replace_values(base, states);
+    Ok(Some(DexExecutionResult::Value(base.clone())))
+}
+
 fn has_window_focus(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let value = call
         .invocation()
@@ -2006,9 +2140,13 @@ fn layout(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let old_t = read_bound("top");
     let old_r = read_bound("right");
     let old_b = read_bound("bottom");
-    if call.vm().write_view_layout(&invocation).is_none() {
-        return Ok(None);
-    }
+    call.write_field(
+        receiver,
+        &crate::framework::prelude::view_placed_by_layout_field(),
+        DexValue::Int(1),
+    );
+    call.vm()
+        .lay_out_view(receiver, [*left, *top, *right, *bottom], call.depth() + 1)?;
     let key = call.value_identity_key(receiver);
     let listeners = call
         .view()

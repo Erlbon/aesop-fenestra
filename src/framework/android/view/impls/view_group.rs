@@ -682,34 +682,6 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
-    pub(crate) fn write_view_layout(&self, invocation: &DexInvocation) -> Option<()> {
-        if invocation.arguments.len() != 5 {
-            return None;
-        }
-
-        if !dex_value_is_object_like(&invocation.arguments[0]) {
-            return None;
-        }
-
-        for (index, name) in ["left", "top", "right", "bottom"].iter().enumerate() {
-            let DexValue::Int(value) = invocation.arguments[index + 1] else {
-                return None;
-            };
-            self.write_stored_instance_field(
-                &invocation.arguments[0],
-                &view_bounds_int_field(name),
-                DexValue::Int(value),
-            );
-        }
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &view_layout_requested_field(),
-            DexValue::Int(0),
-        );
-
-        Some(())
-    }
-
     pub(crate) fn read_view_measured_dimension(
         &self,
         invocation: &DexInvocation,

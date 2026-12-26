@@ -1,3 +1,4 @@
+use crate::framework::android::app::impls::dialog_created_field;
 use crate::framework::prelude::*;
 
 // cite: frameworks-base MenuInflater.java#inflate
@@ -391,7 +392,7 @@ impl dyn FrameworkVm + '_ {
             if dex_value_is_object_like(&view) {
                 if let Some(layout_id) = self.row_view_layout_id(&view) {
                     item_layout_id.get_or_insert(layout_id);
-                    let mut row = self.capture_adapter_row(&view, layout_id)?;
+                    let mut row = self.capture_adapter_row(&view, layout_id);
                     if let Some(adapter_view_id) = adapter_view_id {
                         row.click_id = self.register_adapter_item_click(
                             adapter_view,
@@ -416,6 +417,7 @@ impl dyn FrameworkVm + '_ {
             (Some(adapter_view_id), _) => self.clear_adapter_rows(adapter_view_id),
             _ => {}
         }
+        self.update_checked_row_views(adapter_view);
 
         Ok(())
     }
@@ -529,7 +531,7 @@ impl dyn FrameworkVm + '_ {
             if dex_value_is_object_like(&item_view) {
                 if let Some(layout_id) = self.row_view_layout_id(&item_view) {
                     item_layout_id.get_or_insert(layout_id);
-                    let mut row = self.capture_adapter_row(&item_view, layout_id)?;
+                    let mut row = self.capture_adapter_row(&item_view, layout_id);
                     if let Some(adapter_view_id) = adapter_view_id {
                         row.click_id = self.register_adapter_item_click(
                             recycler_view,
@@ -550,13 +552,8 @@ impl dyn FrameworkVm + '_ {
             ),
         );
 
-        // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter
-        let is_preference_group_adapter = self.adapter_adapts_preference_group(adapter);
-
         match (adapter_view_id, item_layout_id) {
-            (Some(adapter_view_id), Some(item_layout_id))
-                if !captured_rows.is_empty() && !is_preference_group_adapter =>
-            {
+            (Some(adapter_view_id), Some(item_layout_id)) if !captured_rows.is_empty() => {
                 self.store_adapter_rows(DexAdapterRows {
                     adapter_view_id,
                     item_layout_id,
@@ -719,9 +716,22 @@ impl dyn FrameworkVm + '_ {
     ) -> Result<()> {
         // cite: frameworks-base Dialog.java#show
         let dialog = invocation.arguments[0].clone();
-        let lifecycle = self
-            .dispatch_dialog_lifecycle_method(&dialog, "onCreate", "(Landroid/os/Bundle;)V", depth)
-            .and_then(|()| self.dispatch_dialog_lifecycle_method(&dialog, "onStart", "()V", depth));
+        let created = self.read_stored_instance_field(&dialog, &dialog_created_field())
+            == Some(DexValue::Int(1));
+        let lifecycle = if self.dialog_is_showing(invocation) == Some(1) {
+            Ok(())
+        } else if created {
+            self.dispatch_dialog_lifecycle_method(&dialog, "onStart", "()V", depth)
+        } else {
+            self.write_stored_instance_field(&dialog, &dialog_created_field(), DexValue::Int(1));
+            self.dispatch_dialog_lifecycle_method(
+                &dialog,
+                "onCreate",
+                "(Landroid/os/Bundle;)V",
+                depth,
+            )
+            .and_then(|()| self.dispatch_dialog_lifecycle_method(&dialog, "onStart", "()V", depth))
+        };
         if lifecycle.is_err() {
             self.dialog_show_with_overlay(invocation, true)
                 .ok_or_else(|| FenestraError::new("Dialog.show() received invalid arguments"))?;

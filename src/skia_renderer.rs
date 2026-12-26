@@ -24,6 +24,8 @@ use crate::ui::{
     ACTIVITY_OVERLAY_ITEM_HEIGHT,
 };
 
+use crate::layout_render::{CHOICE_MARK_SIZE, SWITCH_WIDTH};
+
 const BACKGROUND: Color = Color::from_argb(255, 244, 246, 248);
 const FLOATING_SCRIM: u32 = 0x99_00_00_00;
 const FLOATING_PANEL_FILL: u32 = 0xff_fa_fa_fa;
@@ -2548,6 +2550,8 @@ fn draw_label(
     );
     let cleaned = clean_render_text(&element.text);
 
+    draw_label_accessory(canvas, &frame, element, theme_colors);
+
     // cite: frameworks-base GradientDrawable.java#draw
     if let Some(background_color) = element.background_color {
         let paint = fill_paint(android_argb_color(background_color));
@@ -2632,8 +2636,6 @@ fn draw_label(
 
     Ok(())
 }
-
-const LABEL_TEXT_INSET: f32 = 4.0;
 
 fn draw_wrapped_label_lines(
     canvas: &skia_safe::Canvas,
@@ -3060,7 +3062,8 @@ fn list_item_text_right(rect: &Rect, accessory: Option<ActivityTextAccessory>) -
     match accessory {
         Some(ActivityTextAccessory::Switch { .. }) => rect.right() - 76.0,
         Some(ActivityTextAccessory::ListValue) => rect.right() - 42.0,
-        None => rect.right() - 14.0,
+        Some(ActivityTextAccessory::Radio { .. } | ActivityTextAccessory::CheckBox { .. })
+        | None => rect.right() - 14.0,
     }
     .max(rect.left() + 24.0)
 }
@@ -3093,18 +3096,81 @@ fn draw_list_item_accessory(
 ) {
     match accessory {
         Some(ActivityTextAccessory::Switch { checked }) => {
-            draw_switch_accessory(canvas, rect, checked)
+            let switch_rect =
+                Rect::new(rect.left(), rect.top(), rect.right() - 16.0, rect.bottom());
+            draw_switch_accessory(canvas, &switch_rect, checked)
         }
         Some(ActivityTextAccessory::ListValue) => draw_chevron_accessory(canvas, rect),
-        None => {}
+        Some(ActivityTextAccessory::Radio { .. } | ActivityTextAccessory::CheckBox { .. })
+        | None => {}
+    }
+}
+
+// cite: frameworks-base Switch.java#onDraw
+// cite: frameworks-base CompoundButton.java#onDraw
+fn draw_label_accessory(
+    canvas: &skia_safe::Canvas,
+    frame: &Rect,
+    element: &ActivityTextElement,
+    theme_colors: SurfaceThemeColors,
+) {
+    let mark_center = |start: u32| {
+        Point::new(
+            frame.left() + start as f32 + CHOICE_MARK_SIZE as f32 / 2.0,
+            frame.top() + frame.height() / 2.0,
+        )
+    };
+    let color = |checked: bool| {
+        if checked {
+            SWITCH_TRACK_ON
+        } else {
+            element
+                .text_color
+                .map(android_argb_color)
+                .unwrap_or_else(|| theme_colors.foreground_color_or(LABEL_TEXT))
+        }
+    };
+    match element.accessory {
+        Some(ActivityTextAccessory::Switch { checked }) => {
+            let text_right = frame.right() - element.text_padding_right as f32;
+            let switch_rect = Rect::new(
+                frame.left(),
+                frame.top(),
+                text_right + SWITCH_WIDTH as f32,
+                frame.bottom(),
+            );
+            draw_switch_accessory(canvas, &switch_rect, checked);
+        }
+        Some(ActivityTextAccessory::Radio { checked, start }) => {
+            let center = mark_center(start);
+            canvas.draw_circle(center, 9.0, &stroke_paint(color(checked), 2.0));
+            if checked {
+                canvas.draw_circle(center, 5.0, &fill_paint(color(checked)));
+            }
+        }
+        Some(ActivityTextAccessory::CheckBox { checked, start }) => {
+            let center = mark_center(start);
+            let square = Rect::from_xywh(center.x - 9.0, center.y - 9.0, 18.0, 18.0);
+            if checked {
+                canvas.draw_round_rect(square, 2.0, 2.0, &fill_paint(color(checked)));
+                let tick = stroke_paint(SWITCH_THUMB, 2.0);
+                let corner = Point::new(center.x - 1.5, center.y + 4.0);
+                canvas.draw_line(Point::new(center.x - 5.5, center.y), corner, &tick);
+                canvas.draw_line(corner, Point::new(center.x + 5.5, center.y - 4.5), &tick);
+            } else {
+                let outline = square.with_inset((1.0, 1.0));
+                canvas.draw_round_rect(outline, 2.0, 2.0, &stroke_paint(color(checked), 2.0));
+            }
+        }
+        Some(ActivityTextAccessory::ListValue) | None => {}
     }
 }
 
 fn draw_switch_accessory(canvas: &skia_safe::Canvas, rect: &Rect, checked: bool) {
-    let track_width = 42.0;
+    let track_width = SWITCH_WIDTH as f32;
     let track_height = 24.0;
     let track = Rect::from_xywh(
-        rect.right() - track_width - 16.0,
+        rect.right() - track_width,
         rect.top() + (rect.height() - track_height) / 2.0,
         track_width,
         track_height,
@@ -3773,8 +3839,7 @@ pub fn measure_label_text_height(text: &str, width: u32, font_size: f32) -> u32 
 pub fn label_line_count(text: &str, width: u32, font_size: f32) -> usize {
     let font = ui_font(font_size, false);
     let paint = fill_paint(android_argb_color(0xff00_0000));
-    let wrap_width = width as f32 - LABEL_TEXT_INSET;
-    wrap_render_lines(&clean_render_text_lines(text), &font, &paint, wrap_width).len()
+    wrap_render_lines(&clean_render_text_lines(text), &font, &paint, width as f32).len()
 }
 
 fn clean_render_text_lines(text: &str) -> Vec<String> {

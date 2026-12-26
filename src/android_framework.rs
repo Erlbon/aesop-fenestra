@@ -17,7 +17,9 @@ pub(crate) fn is_framework_package_resource_id(resource_id: u32) -> bool {
 // cite: frameworks-base public-final.xml#gravity, layout_gravity, layout_width, layout_height, layout_margin, layout_marginStart, layout_marginEnd, padding, paddingStart, paddingEnd, visibility, tint, minWidth, minHeight, scaleType, elevation, textSize, orientation, layout_weight
 pub(crate) fn framework_layout_attribute_name(attribute_id: u32) -> Option<&'static str> {
     match attribute_id {
+        0x0101_0034 => Some("textAppearance"),
         0x0101_0095 => Some("textSize"),
+        0x0101_0098 => Some("textColor"),
         0x0101_00af => Some("gravity"),
         0x0101_00b3 => Some("layout_gravity"),
         0x0101_00c4 => Some("orientation"),
@@ -161,10 +163,36 @@ pub(crate) fn framework_theme_color_attribute(
 }
 
 // cite: frameworks-base attrs.xml#actionBarSize
-// cite: frameworks-base dimens_material.xml#action_bar_default_height_material
+// cite: frameworks-base dimens_material.xml#action_bar_default_height_material, list_item_padding_horizontal_material, action_bar_content_inset_material
+// cite: frameworks-base themes_material.xml#listPreferredItemHeight, listPreferredItemHeightSmall, listPreferredItemPaddingLeft, listPreferredItemPaddingRight, listPreferredItemPaddingStart, listPreferredItemPaddingEnd
 pub(crate) fn framework_attr_dimension_px(attribute_id: u32) -> Option<i32> {
     match attribute_id {
         0x0101_02eb => Some(56),
+        0x0101_004d => Some(64),
+        0x0101_0387 => Some(48),
+        0x0101_03a3 | 0x0101_03a4 | 0x0101_03bd | 0x0101_03be => Some(16),
+        _ => None,
+    }
+}
+
+// cite: frameworks-base themes_material.xml#textAppearanceLarge, textAppearanceMedium, textAppearanceSmall, textAppearanceListItem, textAppearanceListItemSmall, textAppearanceListItemSecondary
+// cite: frameworks-base dimens_material.xml#text_size_large_material, text_size_medium_material, text_size_small_material, text_size_subhead_material, text_size_body_1_material
+pub(crate) fn framework_text_appearance_size_px(attribute_id: u32) -> Option<i32> {
+    match attribute_id {
+        0x0101_0040 => Some(22),
+        0x0101_0041 => Some(18),
+        0x0101_0042 | 0x0101_0432 => Some(14),
+        0x0101_039e | 0x0101_039f => Some(16),
+        _ => None,
+    }
+}
+
+// cite: frameworks-base public-final.xml#cancel, ok
+// cite: frameworks-base strings.xml#cancel, ok
+pub(crate) fn string_resource(resource_id: u32) -> Option<&'static str> {
+    match resource_id {
+        0x0104_0000 => Some("Cancel"),
+        0x0104_000a => Some("OK"),
         _ => None,
     }
 }

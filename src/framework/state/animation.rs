@@ -11,12 +11,18 @@ pub(crate) enum AnimatorKind {
     },
     Object {
         target: DexValue,
-        property: String,
+        property: AnimatedProperty,
     },
     ViewProperty {
         view: DexValue,
         targets: Vec<ViewPropertyTarget>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AnimatedProperty {
+    Name(String),
+    Property(DexValue),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +41,7 @@ pub(crate) struct AnimatorState {
     pub(crate) start_delay_millis: i64,
     pub(crate) repeat_count: i32,
     pub(crate) repeat_mode: i32,
+    pub(crate) auto_cancelled: Option<DexValue>,
     pub(crate) interpolator: Option<DexValue>,
     pub(crate) listeners: Vec<DexValue>,
     pub(crate) update_listeners: Vec<DexValue>,
@@ -57,6 +64,7 @@ impl AnimatorState {
             start_delay_millis: 0,
             repeat_count: 0,
             repeat_mode: 1,
+            auto_cancelled: None,
             interpolator: None,
             listeners: Vec::new(),
             update_listeners: Vec::new(),
@@ -88,17 +96,19 @@ impl Holds for AnimatorKind {
         match self {
             Self::Value => {}
             Self::Set { children } => children.held(numbers),
-            Self::Object {
-                target,
-                property: _,
-            } => target.held(numbers),
+            Self::Object { target, property } => {
+                target.held(numbers);
+                if let AnimatedProperty::Property(property) = property {
+                    property.held(numbers);
+                }
+            }
             Self::ViewProperty { view, targets: _ } => view.held(numbers),
         }
     }
 }
 
 holds!(AnimatorState {
-    kind, interpolator, listeners, update_listeners, start_action, end_action;
+    kind, auto_cancelled, interpolator, listeners, update_listeners, start_action, end_action;
     values, is_int, colors, start_delay_millis, repeat_count, repeat_mode, start_nanos, running,
     scheduled, start_notified, fraction,
 });
