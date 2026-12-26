@@ -277,8 +277,9 @@ fn shown_colour(program: &DexProgram, view: &DexValue) -> Option<[bool; 3]> {
         .get(&map_identity_key(view))?
         .shown
         .as_ref()?;
-    assert_eq!((shown.width, shown.height), (66, 34));
-    Some([0, 1, 2].map(|channel| shown.rgba[channel] > 127))
+    let (width, height, rgba) = shown.rgba().unwrap();
+    assert_eq!((width, height), (66, 34));
+    Some([0, 1, 2].map(|channel| rgba[channel] > 127))
 }
 
 // cite: frameworks-base MediaCodec.java#setCallback, setOutputSurface, onInputBufferAvailable, onOutputBufferAvailable, onOutputFormatChanged, releaseOutputBuffer, flush, start

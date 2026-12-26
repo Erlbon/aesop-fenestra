@@ -14,6 +14,64 @@ pub struct ActivitySurfaceState {
     pub resource_id_names: std::sync::Arc<std::collections::BTreeMap<i32, String>>,
 }
 
+#[cfg(windows)]
+pub(crate) struct PlacedVideo {
+    pub(crate) video: std::sync::Arc<crate::media::ShownVideo>,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+}
+
+#[cfg(windows)]
+impl ActivitySurfaceState {
+    // cite: frameworks-base SurfaceView.java#clearSurfaceViewPort
+    pub(crate) fn cut_out_videos(&self) -> Option<(Self, Vec<PlacedVideo>)> {
+        let is_video =
+            |op: &ActivityRuntimeCanvasOp| matches!(op, ActivityRuntimeCanvasOp::Video { .. });
+        if !self
+            .runtime_canvas_frames
+            .iter()
+            .any(|frame| frame.ops.iter().any(is_video))
+        {
+            return None;
+        }
+        let mut cut_out = self.clone();
+        let mut videos = Vec::new();
+        for frame in &mut cut_out.runtime_canvas_frames {
+            for op in &mut frame.ops {
+                let ActivityRuntimeCanvasOp::Video {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    video,
+                } = op
+                else {
+                    continue;
+                };
+                videos.push(PlacedVideo {
+                    video: video.clone(),
+                    left: frame.x as f32 + *left,
+                    top: frame.y as f32 + *top,
+                    width: *right - *left,
+                    height: *bottom - *top,
+                });
+                *op = ActivityRuntimeCanvasOp::Rect {
+                    left: *left,
+                    top: *top,
+                    right: *right,
+                    bottom: *bottom,
+                    color: 0,
+                    blend_mode: ActivityRuntimeCanvasBlendMode::Clear,
+                    paint_style: ActivityRuntimeCanvasPaintStyle::Fill,
+                };
+            }
+        }
+        Some((cut_out, videos))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityActionBar {
     pub title: String,
@@ -299,6 +357,13 @@ pub enum ActivityRuntimeCanvasOp {
         width: u32,
         height: u32,
         rgba: std::sync::Arc<[u8]>,
+    },
+    Video {
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        video: std::sync::Arc<crate::media::ShownVideo>,
     },
     DirectGpuTexture {
         left: f32,

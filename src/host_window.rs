@@ -3,6 +3,8 @@ use std::rc::Rc;
 use crate::error::{FenestraError, Result};
 use crate::input::{HostInputEvent, InputDispatchOutcome, InputKey};
 
+#[cfg(windows)]
+pub(crate) mod composition;
 mod headless;
 mod session;
 

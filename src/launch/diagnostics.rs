@@ -166,6 +166,7 @@ fn collect_runtime_canvas_op_lines(
             | dex_run::DexRuntimeCanvasOp::Path { .. }
             | dex_run::DexRuntimeCanvasOp::Text { .. }
             | dex_run::DexRuntimeCanvasOp::RgbaImage { .. }
+            | dex_run::DexRuntimeCanvasOp::Video { .. }
             | dex_run::DexRuntimeCanvasOp::DirectGpuTexture { .. } => {}
         }
     }
@@ -321,6 +322,13 @@ fn runtime_canvas_op_line(op: &dex_run::DexRuntimeCanvasOp, depth: usize) -> Str
         } => format!(
             "{indent}rgba_image dst={left:.2},{top:.2},{right:.2},{bottom:.2} size={width}x{height}"
         ),
+        dex_run::DexRuntimeCanvasOp::Video {
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        } => format!("{indent}video dst={left:.2},{top:.2},{right:.2},{bottom:.2}"),
         dex_run::DexRuntimeCanvasOp::DirectGpuTexture {
             left,
             top,
@@ -479,6 +487,7 @@ impl RuntimeCanvasOpSummary {
                 self.record_ops(ops);
             }
             dex_run::DexRuntimeCanvasOp::RgbaImage { .. }
+            | dex_run::DexRuntimeCanvasOp::Video { .. }
             | dex_run::DexRuntimeCanvasOp::DirectGpuTexture { .. } => {
                 self.bitmap += 1;
             }

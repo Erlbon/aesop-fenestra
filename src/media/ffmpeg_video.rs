@@ -2,6 +2,22 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::NonNull;
 
+#[cfg(windows)]
+use windows::{
+    core::Interface,
+    Win32::{
+        Foundation::E_POINTER,
+        Graphics::{
+            Direct3D11::{
+                ID3D11Device, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ,
+                D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC,
+                D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+            },
+            Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
+        },
+    },
+};
+
 use super::ffmpeg::read_err_buf;
 use super::yuv::{yuv420_to_rgba, YuvFormat, YuvPlane};
 use super::{MediaError, VideoCodec};
@@ -69,22 +85,13 @@ extern "C" {
 
 #[cfg(windows)]
 extern "C" {
-    fn wd_video_frame_start_scaling(
+    fn wd_video_frame_chip(frame: *const c_void) -> *mut c_void;
+    fn wd_video_frame_draw(
         frame: *const c_void,
         kept_width: c_int,
         kept_height: c_int,
-        width: c_int,
-        height: c_int,
-        err_buf: *mut c_char,
-        err_cap: usize,
-    ) -> *mut c_void;
-    fn wd_chip_picture_read(
-        picture: *const c_void,
-        rgba: *mut u8,
-        err_buf: *mut c_char,
-        err_cap: usize,
-    ) -> c_int;
-    fn wd_chip_picture_free(picture: *mut c_void);
+        target: *mut c_void,
+    ) -> windows::core::HRESULT;
 }
 
 impl VideoCodec {
@@ -353,32 +360,17 @@ impl DecodedVideoFrame {
         self.info.pts_us
     }
 
-    pub(crate) fn start_scaling(
-        self,
+    pub(crate) fn to_rgba(
+        &self,
         kept: (u32, u32),
         view: (u32, u32),
-        pixel_scale: f32,
-    ) -> Result<ScalingVideoFrame, MediaError> {
+    ) -> Result<(u32, u32, Vec<u8>), MediaError> {
         #[cfg(windows)]
-        if self.info.on_chip != 0 {
-            let in_window_pixels = |length: u32, video_pixels: u32| {
-                ((length as f32 * pixel_scale).round() as u32)
-                    .min(video_pixels)
-                    .max(1)
-            };
-            let size = (
-                in_window_pixels(view.0, kept.0),
-                in_window_pixels(view.1, kept.1),
-            );
-            return ChipPicture::start(&self, kept, size).map(ScalingVideoFrame::OnChip);
+        if let Some(chip) = self.chip() {
+            let size = self.rgba_size(kept, view);
+            return Ok((size.0, size.1, self.read_from_chip(&chip, kept, size)?));
         }
-        #[cfg(not(windows))]
-        let _ = pixel_scale;
-        Ok(ScalingVideoFrame::InMemory {
-            frame: self,
-            kept,
-            view,
-        })
+        Ok(self.middle_to_rgba(kept, view))
     }
 
     fn middle_to_rgba(
@@ -391,7 +383,7 @@ impl DecodedVideoFrame {
         const AVCOL_SPC_SMPTE170M: c_int = 6;
         const AVCOL_SPC_BT2020_NCL: c_int = 9;
         const HIGH_DEFINITION_ROWS: c_int = 720;
-        let halved = width >= 2 * view_width && height >= 2 * view_height;
+        let halved = is_halved((width, height), (view_width, view_height));
         let (kr, kb) = match self.info.matrix {
             AVCOL_SPC_BT2020_NCL => (0.2627, 0.0593),
             AVCOL_SPC_BT470BG | AVCOL_SPC_SMPTE170M => (0.299, 0.114),
@@ -439,90 +431,102 @@ impl DecodedVideoFrame {
     }
 }
 
+fn is_halved(kept: (u32, u32), view: (u32, u32)) -> bool {
+    kept.0 >= 2 * view.0 && kept.1 >= 2 * view.1
+}
+
+#[cfg(windows)]
+impl DecodedVideoFrame {
+    pub(crate) fn chip(&self) -> Option<ID3D11Device> {
+        if self.info.on_chip == 0 {
+            return None;
+        }
+        unsafe {
+            let raw = wd_video_frame_chip(self.raw.as_ptr());
+            ID3D11Device::from_raw_borrowed(&raw).cloned()
+        }
+    }
+
+    pub(crate) fn rgba_size(&self, kept: (u32, u32), view: (u32, u32)) -> (u32, u32) {
+        if self.info.on_chip != 0 {
+            (view.0.min(kept.0), view.1.min(kept.1))
+        } else if is_halved(kept, view) {
+            (kept.0 / 2, kept.1 / 2)
+        } else {
+            kept
+        }
+    }
+
+    pub(crate) fn draw(
+        &self,
+        kept: (u32, u32),
+        target: &ID3D11Texture2D,
+    ) -> windows::core::Result<()> {
+        unsafe {
+            wd_video_frame_draw(
+                self.raw.as_ptr(),
+                kept.0 as c_int,
+                kept.1 as c_int,
+                target.as_raw(),
+            )
+        }
+        .ok()
+    }
+
+    fn read_from_chip(
+        &self,
+        chip: &ID3D11Device,
+        kept: (u32, u32),
+        (width, height): (u32, u32),
+    ) -> windows::core::Result<Vec<u8>> {
+        let mut description = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            ..Default::default()
+        };
+        let texture = |description: &D3D11_TEXTURE2D_DESC| {
+            let mut texture = None;
+            unsafe { chip.CreateTexture2D(description, None, Some(&mut texture)) }?;
+            texture.ok_or_else(|| windows::core::Error::from(E_POINTER))
+        };
+        let drawn = texture(&description)?;
+        description.Usage = D3D11_USAGE_STAGING;
+        description.BindFlags = 0;
+        description.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        let readable = texture(&description)?;
+        self.draw(kept, &drawn)?;
+        let row_bytes = width as usize * 4;
+        let mut rgba = Vec::with_capacity(row_bytes * height as usize);
+        unsafe {
+            let context = chip.GetImmediateContext()?;
+            context.CopyResource(&readable, &drawn);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&readable, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            for row in 0..height as usize {
+                let start = mapped
+                    .pData
+                    .cast::<u8>()
+                    .add(row * mapped.RowPitch as usize);
+                rgba.extend_from_slice(std::slice::from_raw_parts(start, row_bytes));
+            }
+            context.Unmap(&readable, 0);
+        }
+        Ok(rgba)
+    }
+}
+
 impl Drop for DecodedVideoFrame {
     fn drop(&mut self) {
         unsafe { wd_video_frame_free(self.raw.as_ptr()) }
-    }
-}
-
-pub(crate) enum ScalingVideoFrame {
-    InMemory {
-        frame: DecodedVideoFrame,
-        kept: (u32, u32),
-        view: (u32, u32),
-    },
-    #[cfg(windows)]
-    OnChip(ChipPicture),
-}
-
-impl ScalingVideoFrame {
-    pub(crate) fn finish(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
-        match self {
-            Self::InMemory { frame, kept, view } => Ok(frame.middle_to_rgba(kept, view)),
-            #[cfg(windows)]
-            Self::OnChip(picture) => picture.read(),
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(crate) struct ChipPicture {
-    raw: NonNull<c_void>,
-    size: (u32, u32),
-}
-
-#[cfg(windows)]
-unsafe impl Send for ChipPicture {}
-
-#[cfg(windows)]
-impl ChipPicture {
-    fn start(
-        frame: &DecodedVideoFrame,
-        kept: (u32, u32),
-        size: (u32, u32),
-    ) -> Result<Self, MediaError> {
-        let mut err_buf = [0 as c_char; 256];
-        let raw = unsafe {
-            wd_video_frame_start_scaling(
-                frame.raw.as_ptr(),
-                kept.0 as c_int,
-                kept.1 as c_int,
-                size.0 as c_int,
-                size.1 as c_int,
-                err_buf.as_mut_ptr(),
-                err_buf.len(),
-            )
-        };
-        NonNull::new(raw)
-            .map(|raw| Self { raw, size })
-            .ok_or_else(|| MediaError::new(read_err_buf(&err_buf)))
-    }
-
-    fn read(self) -> Result<(u32, u32, Vec<u8>), MediaError> {
-        let (width, height) = self.size;
-        let len = width as usize * height as usize * 4;
-        let mut rgba = Vec::with_capacity(len);
-        let mut err_buf = [0 as c_char; 256];
-        let ret = unsafe {
-            wd_chip_picture_read(
-                self.raw.as_ptr(),
-                rgba.as_mut_ptr(),
-                err_buf.as_mut_ptr(),
-                err_buf.len(),
-            )
-        };
-        if ret < 0 {
-            return Err(MediaError::new(read_err_buf(&err_buf)));
-        }
-        unsafe { rgba.set_len(len) };
-        Ok((width, height, rgba))
-    }
-}
-
-#[cfg(windows)]
-impl Drop for ChipPicture {
-    fn drop(&mut self) {
-        unsafe { wd_chip_picture_free(self.raw.as_ptr()) }
     }
 }
 
@@ -598,8 +602,7 @@ mod tests {
                 assert_eq!((frame.width(), frame.height()), (66, 34));
                 assert_eq!(frame.pts_us(), index as i64 * 40_000);
                 let expected = if index < 2 { [255, 0, 0] } else { [0, 0, 255] };
-                let scaling = frame.start_scaling(kept, view, 1.0).unwrap();
-                let (width, height, rgba) = scaling.finish().unwrap();
+                let (width, height, rgba) = frame.to_rgba(kept, view).unwrap();
                 assert_eq!((width, height), view);
                 assert_eq!(rgba.len(), (width * height * 4) as usize);
                 for pixel in rgba.chunks_exact(4) {
@@ -616,18 +619,22 @@ mod tests {
         if !VideoCodec::Avc.is_available() {
             return;
         }
-        for (pixel_scale, on_chip_size) in [(1.75, (58, 30)), (4.0, (66, 34))] {
+        for (view, on_chip_size, in_memory_size) in [
+            ((58, 30), (58, 30), (66, 34)),
+            ((132, 68), (66, 34), (66, 34)),
+            ((33, 17), (33, 17), (33, 17)),
+        ] {
             let frames = decode_fixture(
                 VideoCodec::Avc,
                 include_bytes!("fixtures/red_blue_66x34.h264"),
             );
             for frame in frames {
-                let on_chip = frame.info.on_chip != 0;
-                let scaling = frame
-                    .start_scaling((66, 34), (33, 17), pixel_scale)
-                    .unwrap();
-                let (width, height, rgba) = scaling.finish().unwrap();
-                let expected = if on_chip { on_chip_size } else { (33, 17) };
+                let expected = if frame.info.on_chip != 0 {
+                    on_chip_size
+                } else {
+                    in_memory_size
+                };
+                let (width, height, rgba) = frame.to_rgba((66, 34), view).unwrap();
                 assert_eq!((width, height), expected);
                 assert_eq!(rgba.len(), (width * height * 4) as usize);
             }
@@ -648,11 +655,7 @@ mod tests {
                 assert_eq!(frame.info.on_chip, 0);
             }
             let expected = if index < 2 { [255, 0, 0] } else { [0, 0, 255] };
-            let (_, _, rgba) = frame
-                .start_scaling((66, 34), (66, 34), 1.0)
-                .unwrap()
-                .finish()
-                .unwrap();
+            let (_, _, rgba) = frame.to_rgba((66, 34), (66, 34)).unwrap();
             for (actual, expected) in rgba[..3].iter().zip(expected) {
                 assert!(actual.abs_diff(expected) <= 6, "frame {index}: {rgba:?}");
             }

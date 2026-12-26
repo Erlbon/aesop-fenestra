@@ -72,6 +72,7 @@ fn trace_activity_runtime_canvas_ops(
             | ActivityRuntimeCanvasOp::Path { .. }
             | ActivityRuntimeCanvasOp::Text { .. }
             | ActivityRuntimeCanvasOp::RgbaImage { .. }
+            | ActivityRuntimeCanvasOp::Video { .. }
             | ActivityRuntimeCanvasOp::DirectGpuTexture { .. } => {}
         }
     }
@@ -216,6 +217,13 @@ fn activity_runtime_canvas_op_line(op: &ActivityRuntimeCanvasOp) -> String {
         } => format!(
             "rgba_image dst={left:.2},{top:.2},{right:.2},{bottom:.2} size={width}x{height}"
         ),
+        ActivityRuntimeCanvasOp::Video {
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        } => format!("video dst={left:.2},{top:.2},{right:.2},{bottom:.2}"),
         ActivityRuntimeCanvasOp::DirectGpuTexture {
             left,
             top,

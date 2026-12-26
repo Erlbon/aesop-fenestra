@@ -17,6 +17,8 @@ use winit::window::{CursorIcon, Fullscreen, Window, WindowAttributes, WindowId};
 
 use crate::error::{FenestraError, Result};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
+#[cfg(windows)]
+use crate::host_window::composition::{AppPicture, Composition};
 use crate::host_window::session::{
     apply_runtime_frame_interval, auto_click_targets, autoclose_after,
     automation_interactive_input, automation_script_from_env, click_rendered_target,
@@ -150,6 +152,8 @@ struct DesktopApp {
     context: Context<OwnedDisplayHandle>,
     window: Option<Arc<Window>>,
     surface: Option<Surface<OwnedDisplayHandle, Arc<Window>>>,
+    #[cfg(windows)]
+    composition: Option<Composition>,
     #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
     wgpu_presenter: Option<crate::gles2::wgpu_presenter::WgpuWindowPresenter>,
     #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
@@ -189,6 +193,8 @@ impl DesktopApp {
             context,
             window: None,
             surface: None,
+            #[cfg(windows)]
+            composition: None,
             #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
             wgpu_presenter: None,
             #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
@@ -584,9 +590,105 @@ impl DesktopApp {
     }
 
     fn present(&mut self) -> Result<()> {
-        if let Some(scale) = self.window_pixel_scale() {
-            crate::framework::android::view::video_layer::set_window_pixel_scale(scale);
+        #[cfg(windows)]
+        {
+            let dumps_whole_pictures = std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_some();
+            let scale = self.window_pixel_scale().filter(|_| !dumps_whole_pictures);
+            crate::framework::android::view::video_layer::show_video_in_window(scale);
+            if self.screenshot_flash.is_none() && self.present_over_videos()? {
+                return Ok(());
+            }
         }
+        self.present_whole_picture()?;
+        #[cfg(windows)]
+        {
+            self.composition = None;
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn present_over_videos(&mut self) -> Result<bool> {
+        let (width, height) = self.logical_size;
+        let cut_out =
+            with_scrolled_active_render_surface(width, height, |state| state.cut_out_videos());
+        let Some((app, videos)) = cut_out.flatten() else {
+            return Ok(false);
+        };
+        if videos.iter().any(|placed| placed.video.queue().is_none()) {
+            return Ok(false);
+        }
+        let had_composition = self.composition.is_some();
+        match self.compose(&app, &videos) {
+            Err(_) if had_composition => {
+                self.composition = None;
+                self.compose(&app, &videos)?;
+            }
+            result => result?,
+        }
+        Ok(true)
+    }
+
+    #[cfg(windows)]
+    fn compose(
+        &mut self,
+        app: &crate::ui::ActivitySurfaceState,
+        videos: &[crate::ui::PlacedVideo],
+    ) -> Result<()> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let Some(window) = self.window.as_ref() else {
+            return Ok(());
+        };
+        let failed = |error: windows::core::Error| {
+            FenestraError::new(format!("failed to show the app over its video: {error}"))
+        };
+        if self.composition.is_none() {
+            let Ok(RawWindowHandle::Win32(handle)) =
+                window.window_handle().map(|handle| handle.as_raw())
+            else {
+                return Ok(());
+            };
+            self.composition = Some(Composition::new(handle.hwnd.get()).map_err(failed)?);
+        }
+        let window_size = window.inner_size();
+        let (scale, offset) = match self.surface_fit() {
+            Some(fit) => (fit.scale, (fit.offset_x, fit.offset_y)),
+            None => (window.scale_factor() as f32, (0, 0)),
+        };
+        let nav_bar = self.nav_bar_render_state();
+        let (width, height) = self.logical_size;
+        let Some(composition) = self.composition.as_mut() else {
+            return Ok(());
+        };
+        let videos = videos.iter().filter_map(|placed| {
+            let place = [
+                offset.0 as f32 + placed.left * scale,
+                offset.1 as f32 + placed.top * scale,
+                placed.width * scale,
+                placed.height * scale,
+            ];
+            placed.video.queue().map(|queue| (queue, place))
+        });
+        skia_renderer::with_premultiplied_surface_pixels(
+            width,
+            height,
+            app,
+            scale,
+            nav_bar,
+            |premultiplied_bgra, size| {
+                let picture = AppPicture {
+                    premultiplied_bgra,
+                    size,
+                    offset,
+                    window: (window_size.width, window_size.height),
+                };
+                composition.show(videos, &picture).map_err(failed)
+            },
+        )
+    }
+
+    fn present_whole_picture(&mut self) -> Result<()> {
         let include_png = std::env::var_os("AESOP_FENESTRA_RENDER_DUMP_PNG").is_some();
         if self.screenshot_flash.is_none() {
             if include_png {

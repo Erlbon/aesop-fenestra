@@ -4,6 +4,7 @@ use std::fmt;
 mod ffmpeg;
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
 mod ffmpeg_video;
+mod shown_video;
 #[cfg(not(all(feature = "media-ffmpeg", not(target_family = "wasm"))))]
 mod stub;
 mod video_worker;
@@ -15,11 +16,15 @@ pub(crate) use ffmpeg::{AudioDecoder, AudioEncoder, MediaExtractorReader, MediaM
 #[cfg(all(test, feature = "media-ffmpeg", not(target_family = "wasm")))]
 pub(crate) use ffmpeg_video::h264_test_access_units;
 #[cfg(all(feature = "media-ffmpeg", not(target_family = "wasm")))]
-pub(crate) use ffmpeg_video::{DecodedVideoFrame, ScalingVideoFrame, VideoDecoder};
+pub(crate) use ffmpeg_video::{DecodedVideoFrame, VideoDecoder};
+#[cfg(windows)]
+pub(crate) use shown_video::window::PictureQueue;
+pub use shown_video::ShownVideo;
+pub(crate) use shown_video::VideoPicture;
 #[cfg(not(all(feature = "media-ffmpeg", not(target_family = "wasm"))))]
 pub(crate) use stub::{
     AudioDecoder, AudioEncoder, DecodedVideoFrame, MediaExtractorReader, MediaMuxerWriter,
-    ScalingVideoFrame, VideoDecoder,
+    VideoDecoder,
 };
 pub(crate) use video_worker::{VideoInput, VideoOutput, VideoWorker};
 
@@ -39,6 +44,13 @@ impl fmt::Display for MediaError {
 }
 
 impl std::error::Error for MediaError {}
+
+#[cfg(windows)]
+impl From<windows::core::Error> for MediaError {
+    fn from(error: windows::core::Error) -> Self {
+        Self::new(error.to_string())
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AudioEncoderConfig {
