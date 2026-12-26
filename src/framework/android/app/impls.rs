@@ -1265,6 +1265,10 @@ impl dyn FrameworkVm + '_ {
                         app.finished_object_ranges
                             .push((finished.object_start, object_end));
                     }
+                    if let Some(above) = app.activity_stack.get_mut(pos) {
+                        above.content_view_children_snapshot =
+                            finished.content_view_children_snapshot;
+                    }
                     app.activity_lifecycle_callbacks
                         .remove(&map_identity_key(&finished.receiver));
                     let closed_windows = self
@@ -1352,11 +1356,20 @@ impl dyn FrameworkVm + '_ {
                 }
                 view.adapter_rows = finished.adapter_rows_snapshot;
                 view.adapter_item_clicks = finished.adapter_item_clicks_snapshot;
-                if finished.content_view_children_snapshot.is_empty() {
-                    view.view_group_children.remove(&content_view_key);
-                } else {
-                    view.view_group_children
-                        .insert(content_view_key, finished.content_view_children_snapshot);
+                // cite: frameworks-base ViewRootImpl.java#setView, dispatchDetachedFromWindow
+                let closed = view.view_group_children.remove(&content_view_key);
+                for child in closed.iter().flatten() {
+                    view.view_parents.remove(&map_identity_key(child));
+                }
+                let uncovered = finished.content_view_children_snapshot;
+                for child in &uncovered {
+                    view.view_parents.insert(
+                        map_identity_key(child),
+                        view_reference(ANDROID_CONTENT_VIEW_ID),
+                    );
+                }
+                if !uncovered.is_empty() {
+                    view.view_group_children.insert(content_view_key, uncovered);
                 }
             }
             // cite: frameworks-base WindowManagerGlobal.java#closeAll

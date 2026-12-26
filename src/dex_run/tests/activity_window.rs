@@ -3809,6 +3809,57 @@ fn activity_finish_isolates_runtime_view_roots_and_canvas_frames() {
     );
 }
 
+// cite: frameworks-base ViewRootImpl.java#setView, dispatchDetachedFromWindow
+// cite: frameworks-base SurfaceView.java#onAttachedToWindow, onDetachedFromWindow
+#[test]
+fn finishing_an_activity_puts_only_the_views_of_the_activity_below_back_on_screen() {
+    let program = DexProgram::new(Vec::new());
+    let open = |name: &str, contents: &[&DexValue]| {
+        let class = format!("Lcom/example/{name};");
+        let activity = program.allocate_object(class.clone());
+        program.fw().push_activity(
+            class,
+            activity.clone(),
+            "onCreate(Landroid/os/Bundle;)V".to_owned(),
+        );
+        for content in contents {
+            program
+                .fw()
+                .append_view_child(&view_reference(ANDROID_CONTENT_VIEW_ID), content);
+        }
+        activity
+    };
+    let finish = |activity| {
+        program
+            .fw()
+            .finish_activity(&test_invocation(vec![activity]), 0)
+            .expect("finish_activity should succeed");
+    };
+    let is_on_screen = |view| {
+        let fw = program.fw();
+        let attached = fw.view_value_is_attached_to_window(view);
+        assert_eq!(fw.view_value_is_shown(view), attached);
+        attached
+    };
+    let shared = program.fw().layout_reference_for_id(100);
+    let [below, splash, video] =
+        [(); 3].map(|()| program.allocate_object("Landroid/view/SurfaceView;".to_owned()));
+    open("MainActivity", &[&shared, &below]);
+    let splash_activity = open("SplashActivity", &[&splash]);
+    let player_activity = open("PlayerActivity", &[&shared, &video]);
+    finish(splash_activity);
+    assert_eq!(
+        [&shared, &below, &splash, &video].map(is_on_screen),
+        [true, false, false, true]
+    );
+
+    finish(player_activity);
+    assert_eq!(
+        [&shared, &below, &splash, &video].map(is_on_screen),
+        [true, true, false, false]
+    );
+}
+
 // cite: frameworks-base Activity.java#recreate
 // cite: frameworks-base ActivityThread.java#handleRelaunchActivity
 #[test]
