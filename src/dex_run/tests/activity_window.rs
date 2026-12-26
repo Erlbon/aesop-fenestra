@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
 #[test]
@@ -787,25 +788,6 @@ fn builtin_context_set_theme_returns_void() {
     assert_eq!(
         program.invoke_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Void)
-    );
-}
-
-#[test]
-fn builtin_activity_is_finishing_returns_false() {
-    let program = DexProgram::new(Vec::new());
-    let method = DexMethodId {
-        class_descriptor: "Landroid/app/Activity;".to_owned(),
-        name: "isFinishing".to_owned(),
-        proto: crate::dex::DexProto {
-            shorty: "Z".to_owned(),
-            return_type: "Z".to_owned(),
-            parameters: Vec::new(),
-        },
-    };
-
-    assert_eq!(
-        program.invoke_method(&method, None),
-        Some(DexExecutionResult::Int(0))
     );
 }
 
@@ -3858,6 +3840,122 @@ fn finishing_an_activity_puts_only_the_views_of_the_activity_below_back_on_scree
         [&shared, &below, &splash, &video].map(is_on_screen),
         [true, true, false, false]
     );
+}
+
+const CLOSING: &str = "Ltest/Closing;";
+const FINISH: Op = Op::InvokeVirtual {
+    owner: CLOSING,
+    name: "finish",
+    return_type: "V",
+    parameters: &[],
+    registers: &[1],
+};
+
+fn open_closing_activity(on_create: Vec<Op>) -> DexProgram {
+    let recording = |name: &'static str, code: i8, mut rest: Vec<Op>| {
+        let mut ops = vec![
+            Op::Sget(0, "order"),
+            Op::MulLit8(0, 0, 10),
+            Op::AddLit8(0, 0, code),
+            Op::Sput(0, "order"),
+            Op::SputObject(1, "opened"),
+        ];
+        ops.append(&mut rest);
+        ops.push(Op::ReturnVoid);
+        TestMethod {
+            name,
+            return_type: "V",
+            parameters: &[],
+            constructor: false,
+            registers: 2,
+            code: ops,
+        }
+    };
+    let class = TestClass {
+        descriptor: CLOSING,
+        superclass: "Landroid/app/Activity;",
+        static_fields: &[("order", "I"), ("opened", CLOSING)],
+        methods: vec![
+            TestMethod {
+                name: "<init>",
+                return_type: "V",
+                parameters: &[],
+                constructor: true,
+                registers: 1,
+                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+            },
+            TestMethod {
+                parameters: &["Landroid/os/Bundle;"],
+                registers: 3,
+                ..recording("onCreate", 1, on_create)
+            },
+            recording("onStart", 2, Vec::new()),
+            recording("onResume", 3, Vec::new()),
+            recording("onPause", 4, vec![FINISH]),
+            recording("onStop", 5, Vec::new()),
+            recording("onDestroy", 6, Vec::new()),
+        ],
+    };
+    let dex = crate::dex::parse_dex_file("closing.dex", build_dex(&class)).expect("closing dex");
+    let program = DexProgram::new(vec![dex]);
+    program
+        .fw()
+        .post_main_thread_activity_launch(CLOSING.to_owned(), None);
+    run_main_loop(&program);
+    program
+}
+
+fn run_main_loop(program: &DexProgram) {
+    program
+        .fw()
+        .dispatch_pending_main_loop(420, 760, 0)
+        .expect("main loop");
+}
+
+fn callback_order_and_finishing(program: &DexProgram) -> [i32; 2] {
+    let read = |name: &str, type_descriptor: &str| {
+        program.read_static_field(&DexFieldId {
+            class_descriptor: CLOSING.to_owned(),
+            type_descriptor: type_descriptor.to_owned(),
+            name: name.to_owned(),
+        })
+    };
+    let opened = read("opened", CLOSING).expect("the activity should have opened");
+    let is_finishing = test_method("Landroid/app/Activity;", "isFinishing", "Z", &[]);
+    match (
+        read("order", "I"),
+        program.invoke_method(&is_finishing, Some(&test_invocation(vec![opened]))),
+    ) {
+        (Some(DexValue::Int(order)), Some(DexExecutionResult::Int(finishing))) => {
+            [order, finishing]
+        }
+        other => panic!("unexpected activity state: {other:?}"),
+    }
+}
+
+// cite: frameworks-base ActivityThread.java#performPauseActivity, performDestroyActivity
+// cite: frameworks-base Activity.java#finish, isFinishing, mFinished
+#[test]
+fn finishing_an_activity_pauses_stops_and_destroys_it_once_after_the_current_code() {
+    let program = open_closing_activity(Vec::new());
+    assert_eq!(callback_order_and_finishing(&program), [123, 0]);
+
+    let activity = program.fw().active_activity_receiver().expect("activity");
+    program
+        .fw()
+        .finish_activity(&test_invocation(vec![activity]), 0)
+        .expect("finish");
+    assert_eq!(callback_order_and_finishing(&program), [123, 1]);
+
+    run_main_loop(&program);
+    assert_eq!(callback_order_and_finishing(&program), [123_456, 1]);
+}
+
+// cite: frameworks-base ActivityThread.java#handleStartActivity, performResumeActivity, performDestroyActivity
+#[test]
+fn an_activity_that_finishes_in_on_create_is_destroyed_without_being_started() {
+    let program = open_closing_activity(vec![FINISH]);
+    assert_eq!(callback_order_and_finishing(&program), [16, 1]);
 }
 
 // cite: frameworks-base Activity.java#recreate

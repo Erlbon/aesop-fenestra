@@ -3722,6 +3722,9 @@ impl DexProgram {
                 self.fw()
                     .dispatch_activity_launch(&class_descriptor, launch_intent, depth)?;
             }
+            MainThreadTask::DestroyActivity { activity, reached } => {
+                self.fw().destroy_activity(&activity, reached, depth)?;
+            }
             MainThreadTask::InvalidateOptionsMenu { activity } => {
                 let Some(class_descriptor) = value_class_descriptor(&activity).map(str::to_owned)
                 else {

@@ -2,6 +2,7 @@ use crate::framework::android::view::impls::helpers::adapter_view_selected_posit
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::env;
 
+use crate::framework::android::app::activity::activity_flag_field;
 use crate::framework::android::content::res::impls::bitmap_drawable_resource_id_field;
 use crate::framework::android::view::impls::helpers::layout_id_from_reference_str;
 use crate::framework::prelude::*;
@@ -749,6 +750,14 @@ impl dyn FrameworkVm + '_ {
         activity_receiver: &DexValue,
         depth: usize,
     ) -> Result<()> {
+        // cite: frameworks-base ActivityThread.java#handleStartActivity
+        if self.activity_state(activity_receiver).is_none() {
+            self.post_main_thread_activity_destroy(
+                activity_receiver.clone(),
+                FragmentState::Created,
+            );
+            return Ok(());
+        }
         let _ = self.exec_pending_activity_fragments(activity_receiver, depth + 1)?;
         self.dispatch_optional_activity_lifecycle_callback(
             class_descriptor,
@@ -773,6 +782,14 @@ impl dyn FrameworkVm + '_ {
             None,
             depth + 1,
         )?;
+        // cite: frameworks-base ActivityThread.java#performResumeActivity
+        if self.activity_state(activity_receiver).is_none() {
+            self.post_main_thread_activity_destroy(
+                activity_receiver.clone(),
+                FragmentState::Started,
+            );
+            return Ok(());
+        }
         let _ = self.exec_pending_activity_fragments(activity_receiver, depth + 1)?;
         self.dispatch_optional_activity_lifecycle_callback(
             class_descriptor,
@@ -786,6 +803,7 @@ impl dyn FrameworkVm + '_ {
             None,
             depth + 1,
         )?;
+        let finished = self.activity_state(activity_receiver).is_none();
         self.dispatch_activity_fragments_state(
             activity_receiver,
             crate::framework::state::FragmentState::Resumed,
@@ -799,6 +817,13 @@ impl dyn FrameworkVm + '_ {
             depth + 1,
         )?;
         // cite: frameworks-base ActivityThread.java#handleResumeActivity
+        if finished {
+            self.post_main_thread_activity_destroy(
+                activity_receiver.clone(),
+                FragmentState::Resumed,
+            );
+            return Ok(());
+        }
         // cite: frameworks-base DecorView.java#onAttachedToWindow
         self.dispatch_optional_activity_lifecycle_callback(
             class_descriptor,
@@ -824,6 +849,56 @@ impl dyn FrameworkVm + '_ {
                 depth + 1,
             )?;
         }
+        Ok(())
+    }
+
+    fn activity_state(&self, activity: &DexValue) -> Option<FragmentState> {
+        let key = map_identity_key(activity);
+        self.framework()
+            .app
+            .borrow()
+            .activity_stack
+            .iter()
+            .find(|entry| map_identity_key(&entry.receiver) == key)
+            .map(|entry| entry.fragment_state)
+    }
+
+    // cite: frameworks-base ActivityThread.java#performDestroyActivity
+    // cite: frameworks-base Activity.java#performPause, performStop, performDestroy
+    pub(crate) fn destroy_activity(
+        &self,
+        activity: &DexValue,
+        reached: FragmentState,
+        depth: usize,
+    ) -> Result<()> {
+        if let Some(class_descriptor) = value_class_descriptor(activity) {
+            for (state, method_name, event) in [
+                (FragmentState::Resumed, "onPause", "Paused"),
+                (FragmentState::Started, "onStop", "Stopped"),
+                (FragmentState::Created, "onDestroy", "Destroyed"),
+            ] {
+                if reached < state {
+                    continue;
+                }
+                let notify = |callback: String| {
+                    self.dispatch_activity_lifecycle_callbacks(activity, &callback, None, depth + 1)
+                };
+                notify(format!("onActivityPre{event}"))?;
+                self.dispatch_optional_activity_lifecycle_callback(
+                    class_descriptor,
+                    activity,
+                    method_name,
+                    depth + 1,
+                )?;
+                notify(format!("onActivity{event}"))?;
+                notify(format!("onActivityPost{event}"))?;
+            }
+        }
+        self.framework()
+            .app
+            .borrow_mut()
+            .activity_lifecycle_callbacks
+            .remove(&map_identity_key(activity));
         Ok(())
     }
 
@@ -1215,7 +1290,15 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: frameworks-base Activity.java#finish, mFinished
     pub(crate) fn finish_activity(&self, invocation: &DexInvocation, depth: usize) -> Result<()> {
+        if let [activity] = invocation.arguments.as_slice() {
+            let finished = activity_flag_field("mFinished");
+            if self.read_stored_instance_field(activity, &finished) == Some(DexValue::Int(1)) {
+                return Ok(());
+            }
+            self.write_stored_instance_field(activity, &finished, DexValue::Int(1));
+        }
         self.finish_activity_inner(invocation, depth, true)
     }
 
@@ -1239,6 +1322,9 @@ impl dyn FrameworkVm + '_ {
             )));
         }
 
+        if self.activity_state(receiver) == Some(FragmentState::Resumed) {
+            self.post_main_thread_activity_destroy(receiver.clone(), FragmentState::Resumed);
+        }
         self.destroy_activity_fragments(receiver, depth + 1)?;
         let receiver_key = map_identity_key(receiver);
         let pending_result = {
@@ -1269,8 +1355,6 @@ impl dyn FrameworkVm + '_ {
                         above.content_view_children_snapshot =
                             finished.content_view_children_snapshot;
                     }
-                    app.activity_lifecycle_callbacks
-                        .remove(&map_identity_key(&finished.receiver));
                     let closed_windows = self
                         .framework()
                         .window
@@ -1310,8 +1394,6 @@ impl dyn FrameworkVm + '_ {
                 .result_target
                 .clone()
                 .map(|target| (target, finished.result_code, finished.result_intent.clone()));
-            app.activity_lifecycle_callbacks
-                .remove(&map_identity_key(&finished.receiver));
             let removed_layouts: HashSet<i32> = app.content_layouts
                 [finished.content_layout_start..]
                 .iter()
@@ -1502,6 +1584,11 @@ impl dyn FrameworkVm + '_ {
             type_descriptor: "Landroid/content/Intent;".to_owned(),
         };
         let current_intent = self.read_stored_instance_field(receiver, &intent_field);
+        self.write_stored_instance_field(
+            receiver,
+            &activity_flag_field("mChangingConfigurations"),
+            DexValue::Int(1),
+        );
         self.finish_activity_inner(invocation, depth + 1, false)?;
         self.start_activity_on_create(&class_descriptor, current_intent, depth + 1)?;
         Ok(())
