@@ -1393,35 +1393,6 @@ fn slot_header(layout: u32, tags: &mut Vec<u8>, words: &mut Vec<u64>) -> JitObje
 
 // cite: art object-inl.h#GetField32, SetField32, GetFieldObject, SetFieldObject
 #[derive(Clone, Copy)]
-pub(crate) enum OwnerRef<'a> {
-    Object(u64),
-    Reference(&'a str),
-}
-
-impl std::fmt::Display for OwnerRef<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            OwnerRef::Object(id) => write!(f, "object:{id}"),
-            OwnerRef::Reference(value) => write!(f, "reference:{value}"),
-        }
-    }
-}
-
-impl OwnerRef<'_> {
-    #[cfg(test)]
-    pub(in crate::dex_run) fn matches_key(&self, key: &str) -> bool {
-        match self {
-            OwnerRef::Object(id) => key
-                .strip_prefix("object:")
-                .is_some_and(|rest| rest.parse() == Ok(*id)),
-            OwnerRef::Reference(value) => key
-                .strip_prefix("reference:")
-                .is_some_and(|rest| rest == *value),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(crate) struct FieldsView<'a> {
     kind: FieldsViewKind<'a>,
 }
@@ -1585,18 +1556,6 @@ impl ReferenceFieldStore {
         self.fields
             .iter()
             .map(|(reference, fields)| (reference.as_str(), FieldsView::map(fields)))
-    }
-
-    pub(in crate::dex_run) fn iter_references_with_any_field<'a>(
-        &'a self,
-        field_signatures: &'a [&'a str],
-    ) -> impl Iterator<Item = (&'a str, FieldsView<'a>)> + 'a {
-        self.fields.iter().filter_map(move |(reference, fields)| {
-            field_signatures
-                .iter()
-                .any(|sig| fields.contains_key(*sig))
-                .then(|| (reference.as_str(), FieldsView::map(fields)))
-        })
     }
 }
 
@@ -2300,9 +2259,7 @@ impl InstanceFieldStore {
     }
 
     #[cfg(test)]
-    pub(in crate::dex_run) fn iter_objects(
-        &self,
-    ) -> impl Iterator<Item = (OwnerRef<'_>, FieldsView<'_>)> {
+    pub(in crate::dex_run) fn iter_objects(&self) -> impl Iterator<Item = (u64, FieldsView<'_>)> {
         let layouts = self.layouts.as_slice();
         let object_classes = self.object_classes.as_slice();
         self.objects
@@ -2311,45 +2268,9 @@ impl InstanceFieldStore {
             .filter_map(move |(slot, entry)| {
                 let data = entry.as_ref()?;
                 Some((
-                    OwnerRef::Object(self.object_number_at(slot)),
+                    self.object_number_at(slot),
                     FieldsView::object(data, layouts, object_classes),
                 ))
-            })
-    }
-
-    pub(in crate::dex_run) fn iter_objects_with_any_field<'a>(
-        &'a self,
-        field_signatures: &'a [&'a str],
-    ) -> impl Iterator<Item = (OwnerRef<'a>, FieldsView<'a>)> + 'a {
-        let layouts = self.layouts.as_slice();
-        let object_classes = self.object_classes.as_slice();
-        let matching_layouts: smallvec::SmallVec<[u32; 4]> = layouts
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, layout)| {
-                field_signatures
-                    .iter()
-                    .any(|sig| layout.slots.contains_key(*sig))
-                    .then_some(idx as u32)
-            })
-            .collect();
-        self.objects
-            .iter()
-            .enumerate()
-            .filter_map(move |(slot, entry)| {
-                let data = entry.as_ref()?;
-                let matches = match &data.storage {
-                    FieldStorage::Slots { layout, .. } => matching_layouts.contains(layout),
-                    FieldStorage::Map(map) => {
-                        field_signatures.iter().any(|sig| map.contains_key(*sig))
-                    }
-                };
-                matches.then(|| {
-                    (
-                        OwnerRef::Object(self.object_number_at(slot)),
-                        FieldsView::object(data, layouts, object_classes),
-                    )
-                })
             })
     }
 

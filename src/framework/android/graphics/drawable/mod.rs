@@ -1,6 +1,7 @@
 use crate::framework::android::graphics::color_filter::{
     porter_duff_color_filter_color_field, porter_duff_color_filter_mode_field,
 };
+mod metrics;
 mod padding;
 
 use crate::dex::DexFieldId;
@@ -21,6 +22,7 @@ use crate::framework::{
 // cite: frameworks-base StateListDrawable.java#StateListDrawable
 // cite: frameworks-base VectorDrawable.java#VectorDrawable
 // cite: frameworks-base AnimatedVectorDrawable.java#AnimatedVectorDrawable
+// cite: frameworks-base AnimatedStateListDrawable.java#AnimatedStateListDrawable
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/Drawable$Callback;",
@@ -100,6 +102,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Landroid/content/res/ColorStateList;)V",
                 handler: drawable_set_tint_list,
             },
+            // cite: frameworks-base Drawable.java#setTint
+            MethodSpec {
+                name: "setTint",
+                proto: "(I)V",
+                handler: drawable_set_tint,
+            },
             MethodSpec {
                 name: "setTintMode",
                 proto: "(Landroid/graphics/PorterDuff$Mode;)V",
@@ -116,6 +124,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getPadding",
                 proto: "(Landroid/graphics/Rect;)Z",
                 handler: padding::drawable_get_padding,
+            },
+            // cite: frameworks-base Drawable.java#isStateful, getIntrinsicWidth, getIntrinsicHeight, getOpticalInsets
+            MethodSpec {
+                name: "isStateful",
+                proto: "()Z",
+                handler: metrics::is_stateful,
+            },
+            MethodSpec {
+                name: "getIntrinsicWidth",
+                proto: "()I",
+                handler: metrics::get_intrinsic_width,
+            },
+            MethodSpec {
+                name: "getIntrinsicHeight",
+                proto: "()I",
+                handler: metrics::get_intrinsic_height,
+            },
+            MethodSpec {
+                name: "getOpticalInsets",
+                proto: "()Landroid/graphics/Insets;",
+                handler: metrics::get_optical_insets,
             },
             // cite: frameworks-base Drawable.java#setCallback, getCallback
             MethodSpec {
@@ -200,11 +229,16 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
-            // cite: frameworks-base LayerDrawable.java#getPadding
+            // cite: frameworks-base LayerDrawable.java#LayerDrawable, getPadding
+            MethodSpec {
+                name: "<init>",
+                proto: "([Landroid/graphics/drawable/Drawable;)V",
+                handler: metrics::layer_drawable_init,
+            },
             MethodSpec {
                 name: "getPadding",
                 proto: "(Landroid/graphics/Rect;)Z",
-                handler: padding::unmodelled_get_padding,
+                handler: padding::layer_drawable_get_padding,
             },
         ],
     },
@@ -331,9 +365,20 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "getPadding",
                 proto: "(Landroid/graphics/Rect;)Z",
-                handler: padding::unmodelled_get_padding,
+                handler: padding::state_list_drawable_get_padding,
             },
         ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/graphics/drawable/AnimatedStateListDrawable;",
+        superclass: Some("Landroid/graphics/drawable/StateListDrawable;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/graphics/drawable/InsetDrawable;",
@@ -775,6 +820,14 @@ fn drawable_tint_list_field() -> DexFieldId {
     }
 }
 
+fn layer_drawables_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/graphics/drawable/LayerDrawable;".to_owned(),
+        type_descriptor: "[Landroid/graphics/drawable/Drawable;".to_owned(),
+        name: "mChildren".to_owned(),
+    }
+}
+
 fn drawable_tint_mode_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/graphics/drawable/Drawable;".to_owned(),
@@ -797,6 +850,26 @@ fn drawable_set_tint_list(call: &mut FrameworkCall<'_>) -> Result<Option<DexExec
     };
     if !call.write_field(receiver, &drawable_tint_list_field(), stored) {
         return Ok(None);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Drawable.java#setTint
+fn drawable_set_tint(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(color)]) = call.args() else {
+        return Ok(None);
+    };
+    let tint = call.vm().color_state_list_of(*color);
+    let parameters = ["Landroid/content/res/ColorStateList;".to_owned()].to_vec();
+    let overridden = call.vm().execute_optional_view_void_method(
+        receiver,
+        "setTintList",
+        parameters,
+        vec![receiver.clone(), tint.clone()],
+        call.depth() + 1,
+    )?;
+    if !overridden {
+        call.write_field(receiver, &drawable_tint_list_field(), tint);
     }
     Ok(Some(DexExecutionResult::Void))
 }

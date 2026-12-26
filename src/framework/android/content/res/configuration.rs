@@ -49,6 +49,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Landroid/content/res/Configuration;)I",
             handler: update_from,
         },
+        // cite: frameworks-base Configuration.java#equals
+        MethodSpec {
+            name: "equals",
+            proto: "(Landroid/content/res/Configuration;)Z",
+            handler: equals,
+        },
+        MethodSpec {
+            name: "equals",
+            proto: "(Ljava/lang/Object;)Z",
+            handler: equals,
+        },
         // cite: frameworks-base Configuration.java#getLocales
         MethodSpec {
             name: "getLocales",
@@ -94,6 +105,15 @@ fn set_to(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
         .vm()
         .configuration_copy_from(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn equals(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, other]) = call.args() else {
+        return Ok(None);
+    };
+    let equal = call.value_class_descriptor(other) == Some("Landroid/content/res/Configuration;")
+        && call.vm().configurations_are_equal(receiver, other);
+    Ok(Some(DexExecutionResult::Int(i32::from(equal))))
 }
 
 fn update_from(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

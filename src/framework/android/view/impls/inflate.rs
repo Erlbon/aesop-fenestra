@@ -1,4 +1,5 @@
 use crate::framework::prelude::*;
+use crate::framework::state::IncludedLayout;
 
 impl dyn FrameworkVm + '_ {
     // cite: frameworks-base PhoneWindow.java#setContentView
@@ -39,7 +40,7 @@ impl dyn FrameworkVm + '_ {
         };
 
         if let Some(dialog_key) = dialog_key {
-            let root = self.layout_reference_for_id(layout_id);
+            let root = self.claim_window_layout(layout_id);
             self.register_initialized_layout_tree(layout_id, &root, depth)?;
             self.dialog_window_set_content_view(&dialog_key, root, None);
             return Ok(Some(()));
@@ -50,7 +51,7 @@ impl dyn FrameworkVm + '_ {
             .borrow_mut()
             .content_layouts
             .push(layout_id);
-        let root = self.layout_reference_for_id(layout_id);
+        let root = self.claim_window_layout(layout_id);
         self.register_initialized_layout_tree(layout_id, &root, depth)?;
 
         // cite: frameworks-base PhoneWindow.java#generateLayout
@@ -117,7 +118,7 @@ impl dyn FrameworkVm + '_ {
 
         // cite: frameworks-base PhoneWindow.java#setContentView
         if is_layout_resource {
-            let root = self.layout_reference_for_id(layout_id);
+            let root = self.claim_window_layout(layout_id);
             match initialization_depth {
                 Some(depth) => self.register_initialized_layout_tree(layout_id, &root, depth)?,
                 None => self.register_inflated_layout_tree(layout_id, &root)?,
@@ -303,12 +304,7 @@ impl dyn FrameworkVm + '_ {
 
         if let Some(parent) = attach_parent {
             if self.view_id_from_value(parent) == Some(ANDROID_CONTENT_VIEW_ID) {
-                self.framework()
-                    .view
-                    .borrow_mut()
-                    .inflated_layout_roots
-                    .insert(layout_id);
-                let root = self.layout_reference_for_id(layout_id);
+                let root = self.claim_window_layout(layout_id);
                 let root_key = map_identity_key(&root);
                 self.register_layout_file_views(
                     layout_id,
@@ -318,7 +314,7 @@ impl dyn FrameworkVm + '_ {
                     None,
                     0,
                     initialization_depth,
-                    None,
+                    self.layout_instance_of(&root),
                 )?;
                 let mut runtime = self.framework().app.borrow_mut();
                 if runtime.content_layouts.last() != Some(&layout_id) {
@@ -327,15 +323,9 @@ impl dyn FrameworkVm + '_ {
                 return Ok(parent.clone());
             }
 
-            let instance_id = {
-                let mut view = self.framework().view.borrow_mut();
-                if view.inflated_layout_roots.insert(layout_id) {
-                    None
-                } else {
-                    Some(view.allocate_layout_instance_id())
-                }
-            };
+            let instance_id = self.claim_inflated_layout(layout_id);
             let parent_key = map_identity_key(parent);
+            let siblings = self.view_group_child_snapshot(parent).len();
             self.register_layout_file_views(
                 layout_id,
                 None,
@@ -346,23 +336,19 @@ impl dyn FrameworkVm + '_ {
                 initialization_depth,
                 instance_id,
             )?;
+            if let [root] = &self.view_group_child_snapshot(parent)[siblings..] {
+                self.write_stored_instance_field(
+                    root,
+                    &view_attached_layout_root_field(),
+                    DexValue::Int(1),
+                );
+            }
             return Ok(parent.clone());
         }
 
         // cite: frameworks-base LayoutInflater.java#inflate
-        let base_root = self.layout_reference_for_id(layout_id);
-        let instance_id = {
-            let mut view = self.framework().view.borrow_mut();
-            if view.inflated_layout_roots.insert(layout_id) {
-                None
-            } else {
-                Some(view.allocate_layout_instance_id())
-            }
-        };
-        let root = match instance_id {
-            Some(instance_id) => self.layout_instance_reference_for_id(layout_id, instance_id),
-            None => base_root,
-        };
+        let instance_id = self.claim_inflated_layout(layout_id);
+        let root = self.layout_instance_reference(layout_id, instance_id);
         let root_key = map_identity_key(&root);
         self.register_layout_file_views(
             layout_id,
@@ -442,26 +428,171 @@ impl dyn FrameworkVm + '_ {
     }
 
     pub(crate) fn layout_reference_for_id(&self, layout_id: i32) -> DexValue {
-        let Ok(Some(class_descriptor)) = self.layout_root_class_descriptor(layout_id) else {
-            return layout_reference(layout_id);
-        };
-
-        DexValue::Reference(std::rc::Rc::from(format!(
-            "{class_descriptor}:layout/{layout_id}"
-        )))
+        let instance_id = self.active_layout_instances().get(&layout_id).copied();
+        self.layout_instance_reference(layout_id, instance_id)
     }
 
     // cite: frameworks-base LayoutInflater.java#inflate
-    fn layout_instance_reference_for_id(&self, layout_id: i32, instance_id: u64) -> DexValue {
-        let descriptor = self
-            .layout_root_class_descriptor(layout_id)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| "Landroid/view/View;".to_owned());
+    fn layout_instance_reference(&self, layout_id: i32, instance_id: Option<u64>) -> DexValue {
+        let descriptor = self.layout_root_class_descriptor(layout_id).ok().flatten();
+        match (descriptor, instance_id) {
+            (None, None) => layout_reference(layout_id),
+            (Some(descriptor), None) => DexValue::Reference(std::rc::Rc::from(format!(
+                "{descriptor}:layout/{layout_id}"
+            ))),
+            (descriptor, Some(instance_id)) => {
+                let descriptor = descriptor.unwrap_or_else(|| "Landroid/view/View;".to_owned());
+                DexValue::Reference(std::rc::Rc::from(format!(
+                    "{descriptor}:layout/{layout_id}/inst/{instance_id}"
+                )))
+            }
+        }
+    }
 
-        DexValue::Reference(std::rc::Rc::from(format!(
-            "{descriptor}:layout/{layout_id}/inst/{instance_id}"
-        )))
+    fn layout_instance_of(&self, root: &DexValue) -> Option<u64> {
+        match root {
+            DexValue::Reference(reference) => layout_instance_from_reference_str(reference),
+            _ => None,
+        }
+    }
+
+    fn active_activity_key(&self) -> Option<String> {
+        let app = self.framework().app.borrow();
+        app.activity_stack
+            .last()
+            .map(|activity| map_identity_key(&activity.receiver))
+    }
+
+    pub(crate) fn active_layout_instances(&self) -> HashMap<i32, u64> {
+        let Some(active) = self.active_activity_key() else {
+            return HashMap::new();
+        };
+        let view = self.framework().view.borrow();
+        let mut instances: HashMap<i32, u64> = view
+            .activity_layout_instances
+            .iter()
+            .filter(|((activity, _), _)| *activity == active)
+            .map(|((_, layout_id), instance_id)| (*layout_id, *instance_id))
+            .collect();
+        for (layout_id, included) in &view.included_layouts {
+            let shown = included.iter().rev().find(|known| {
+                known.activity.as_ref() == Some(&active)
+                    && self.tree_is_window_content(&known.tree_root)
+            });
+            match shown {
+                Some(IncludedLayout {
+                    instance_id: Some(instance_id),
+                    ..
+                }) => {
+                    instances.insert(*layout_id, *instance_id);
+                }
+                Some(_) => {
+                    instances.remove(layout_id);
+                }
+                None => {}
+            }
+        }
+        instances
+    }
+
+    // cite: frameworks-base PhoneWindow.java#setContentView
+    pub(crate) fn claim_window_layout(&self, layout_id: i32) -> DexValue {
+        let active = self.active_activity_key();
+        let claimed_here = {
+            let view = self.framework().view.borrow();
+            let instances = &view.activity_layout_instances;
+            view.inflated_layout_roots.get(&layout_id) == Some(&active)
+                || active.is_some_and(|active| instances.contains_key(&(active, layout_id)))
+        };
+        if !claimed_here {
+            self.claim_inflated_layout(layout_id);
+        }
+        self.layout_reference_for_id(layout_id)
+    }
+
+    // cite: frameworks-base LayoutInflater.java#inflate
+    fn claim_inflated_layout(&self, layout_id: i32) -> Option<u64> {
+        let active = self.active_activity_key();
+        let mut view = self.framework().view.borrow_mut();
+        let Some(owner) = view.inflated_layout_roots.get(&layout_id).cloned() else {
+            view.inflated_layout_roots.insert(layout_id, active);
+            return None;
+        };
+        let instance_id = view.allocate_layout_instance_id();
+        if let Some(active) = active.filter(|active| owner.as_ref() != Some(active)) {
+            view.activity_layout_instances
+                .entry((active, layout_id))
+                .or_insert(instance_id);
+        }
+        Some(instance_id)
+    }
+
+    // cite: frameworks-base LayoutInflater.java#parseInclude
+    pub(crate) fn claim_included_layout(
+        &self,
+        layout_id: i32,
+        tree_root: &str,
+        instance_id: Option<u64>,
+    ) -> Option<u64> {
+        let active = self.active_activity_key();
+        if let Some(instance_id) = instance_id {
+            let instances = self.active_layout_instances();
+            if let (Some(active), true) = (
+                active,
+                instances.values().any(|claimed| *claimed == instance_id),
+            ) {
+                let mut view = self.framework().view.borrow_mut();
+                view.activity_layout_instances
+                    .entry((active, layout_id))
+                    .or_insert(instance_id);
+            }
+            return Some(instance_id);
+        }
+        let mut view = self.framework().view.borrow_mut();
+        let included = view.included_layouts.entry(layout_id).or_default();
+        if let Some(known) = included.iter().find(|known| known.tree_root == tree_root) {
+            return known.instance_id;
+        }
+        let instance_id = (!included.is_empty()).then(|| view.allocate_layout_instance_id());
+        view.included_layouts
+            .entry(layout_id)
+            .or_default()
+            .push(IncludedLayout {
+                activity: active,
+                tree_root: tree_root.to_owned(),
+                instance_id,
+            });
+        instance_id
+    }
+
+    // cite: frameworks-base ViewGroup.java#findViewTraversal
+    fn tree_is_window_content(&self, tree_root: &str) -> bool {
+        let view = self.framework().view.borrow();
+        let mut visited = HashSet::new();
+        let mut key = tree_root.to_owned();
+        while visited.insert(key.clone()) {
+            let Some(parent) = view.view_parents.get(&key) else {
+                return false;
+            };
+            match self.view_id_from_value(parent) {
+                Some(ANDROID_CONTENT_VIEW_ID) => return true,
+                Some(id) if view.adapter_rows.contains_key(&id) => return false,
+                _ => key = map_identity_key(parent),
+            }
+        }
+        false
+    }
+
+    pub(crate) fn release_activity_layouts(&self, activity: &DexValue) {
+        let released = map_identity_key(activity);
+        let mut view = self.framework().view.borrow_mut();
+        view.inflated_layout_roots
+            .retain(|_, owner| owner.as_ref() != Some(&released));
+        view.activity_layout_instances
+            .retain(|(activity, _), _| *activity != released);
+        for included in view.included_layouts.values_mut() {
+            included.retain(|known| known.activity.as_ref() != Some(&released));
+        }
     }
 
     pub(crate) fn layout_root_class_descriptor(&self, layout_id: i32) -> Result<Option<String>> {
@@ -491,6 +622,7 @@ impl dyn FrameworkVm + '_ {
         Ok(descriptor)
     }
 
+    // cite: frameworks-base ResourcesImpl.java#loadXmlResourceParser
     pub(crate) fn layout_xml_events(&self, layout_id: i32) -> Result<Option<Vec<XmlEvent>>> {
         if layout_id <= 0 {
             return Ok(None);
@@ -504,10 +636,6 @@ impl dyn FrameworkVm + '_ {
         let Some(resource) = self.resolve_resource_file(resource_id)? else {
             return Ok(None);
         };
-        if resource.type_name != "layout" {
-            return Ok(None);
-        }
-
         let events = apk.read_xml_events(&resource.path)?.to_vec();
         Ok(Some(events))
     }
@@ -518,13 +646,18 @@ impl dyn FrameworkVm + '_ {
         layout_id: i32,
         root: &DexValue,
     ) -> Result<()> {
-        self.framework()
-            .view
-            .borrow_mut()
-            .inflated_layout_roots
-            .insert(layout_id);
         let root_key = map_identity_key(root);
-        self.register_layout_file_views(layout_id, Some(root), &root_key, None, None, 0, None, None)
+        let instance_id = self.layout_instance_of(root);
+        self.register_layout_file_views(
+            layout_id,
+            Some(root),
+            &root_key,
+            None,
+            None,
+            0,
+            None,
+            instance_id,
+        )
     }
 
     pub(crate) fn register_initialized_layout_tree(
@@ -533,11 +666,6 @@ impl dyn FrameworkVm + '_ {
         root: &DexValue,
         initialization_depth: usize,
     ) -> Result<()> {
-        self.framework()
-            .view
-            .borrow_mut()
-            .inflated_layout_roots
-            .insert(layout_id);
         let root_key = map_identity_key(root);
         self.register_layout_file_views(
             layout_id,
@@ -547,7 +675,7 @@ impl dyn FrameworkVm + '_ {
             None,
             0,
             Some(initialization_depth),
-            None,
+            self.layout_instance_of(root),
         )
     }
 
@@ -700,6 +828,11 @@ impl dyn FrameworkVm + '_ {
                         // cite: frameworks-base LayoutInflater.java#parseInclude
                         let parent = stack.last().map(|(view, _)| view.clone());
                         if let Some(included_layout_id) = xml_element_layout_reference(&element) {
+                            let included_instance = self.claim_included_layout(
+                                included_layout_id,
+                                flat_root_key,
+                                instance_id,
+                            );
                             self.register_layout_file_views(
                                 included_layout_id,
                                 None,
@@ -708,7 +841,7 @@ impl dyn FrameworkVm + '_ {
                                 xml_element_view_id(&element),
                                 depth + 1,
                                 initialization_depth,
-                                instance_id,
+                                included_instance,
                             )?;
                         }
                         stack.push((parent.unwrap_or(DexValue::Null), false));

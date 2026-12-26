@@ -3,6 +3,8 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::Result;
+use crate::framework::android::app::impls::dialog_created_field;
+use crate::framework::android::view::saved_state::{restore_window_state, save_window_state};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
 // cite: frameworks-base Dialog.java#Dialog
@@ -159,6 +161,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             name: "isShowing",
             proto: "()Z",
             handler: is_showing,
+        },
+        // cite: frameworks-base Dialog.java#hide, onSaveInstanceState, onRestoreInstanceState
+        MethodSpec {
+            name: "hide",
+            proto: "()V",
+            handler: hide,
+        },
+        MethodSpec {
+            name: "onSaveInstanceState",
+            proto: "()Landroid/os/Bundle;",
+            handler: on_save_instance_state,
+        },
+        MethodSpec {
+            name: "onRestoreInstanceState",
+            proto: "(Landroid/os/Bundle;)V",
+            handler: on_restore_instance_state,
         },
         MethodSpec {
             name: "onWindowAttributesChanged",
@@ -501,6 +519,106 @@ fn on_window_attributes_changed(
         .window
         .borrow_mut()
         .update_window_layout(&dialog_key, params, None);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn hide(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([dialog]) = call.args() else {
+        return Ok(None);
+    };
+    call.vm().hide_dialog(dialog);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base Dialog.java#DIALOG_SHOWING_TAG, DIALOG_HIERARCHY_TAG
+const DIALOG_SHOWING_TAG: &str = "android:dialogShowing";
+const DIALOG_HIERARCHY_TAG: &str = "android:dialogHierarchy";
+
+fn dialog_was_created(call: &FrameworkCall<'_>, dialog: &DexValue) -> bool {
+    call.read_field(dialog, &dialog_created_field()) == Some(DexValue::Int(1))
+}
+
+fn dialog_content(call: &FrameworkCall<'_>) -> Vec<DexValue> {
+    call.arg(0)
+        .and_then(|dialog| call.vm().dialog_stored_content_view(dialog))
+        .into_iter()
+        .collect()
+}
+
+// cite: frameworks-base Dialog.java#onSaveInstanceState
+fn on_save_instance_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some([dialog]), Some(invocation)) = (call.args(), call.invocation()) else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth() + 1);
+    let bundle = vm.new_java_object("Landroid/os/Bundle;", &[], &[], depth)?;
+    let showing = vm.dialog_is_showing(invocation).unwrap_or(0);
+    vm.call_java_method(
+        &bundle,
+        "putBoolean",
+        &["Ljava/lang/String;", "Z"],
+        "V",
+        &[
+            DexValue::String(Rc::from(DIALOG_SHOWING_TAG)),
+            DexValue::Int(showing),
+        ],
+        depth,
+    )?;
+    if dialog_was_created(call, dialog) {
+        let hierarchy = save_window_state(vm, &dialog_content(call), depth)?;
+        vm.call_java_method(
+            &bundle,
+            "putBundle",
+            &["Ljava/lang/String;", "Landroid/os/Bundle;"],
+            "V",
+            &[DexValue::String(Rc::from(DIALOG_HIERARCHY_TAG)), hierarchy],
+            depth,
+        )?;
+    }
+    Ok(Some(DexExecutionResult::Value(bundle)))
+}
+
+// cite: frameworks-base Dialog.java#onRestoreInstanceState, dispatchOnCreate
+fn on_restore_instance_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([dialog, bundle]) = call.args() else {
+        return Ok(None);
+    };
+    let (vm, depth) = (call.vm(), call.depth() + 1);
+    let hierarchy = vm.call_java_method(
+        bundle,
+        "getBundle",
+        &["Ljava/lang/String;"],
+        "Landroid/os/Bundle;",
+        &[DexValue::String(Rc::from(DIALOG_HIERARCHY_TAG))],
+        depth,
+    )?;
+    if hierarchy == DexValue::Null {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    if !dialog_was_created(call, dialog) {
+        call.write_field(dialog, &dialog_created_field(), DexValue::Int(1));
+        let saved = std::slice::from_ref(bundle);
+        vm.call_java_method(
+            dialog,
+            "onCreate",
+            &["Landroid/os/Bundle;"],
+            "V",
+            saved,
+            depth,
+        )?;
+    }
+    restore_window_state(vm, &dialog_content(call), &hierarchy, depth)?;
+    let showing = vm.call_java_method(
+        bundle,
+        "getBoolean",
+        &["Ljava/lang/String;"],
+        "Z",
+        &[DexValue::String(Rc::from(DIALOG_SHOWING_TAG))],
+        depth,
+    )?;
+    if showing == DexValue::Int(1) {
+        vm.call_java_method(dialog, "show", &[], "V", &[], depth)?;
+    }
     Ok(Some(DexExecutionResult::Void))
 }
 

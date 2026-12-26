@@ -67,7 +67,6 @@ impl MethodIntrinsicArguments for DexInvocation {
 pub(crate) trait FrameworkVm {
     fn framework(&self) -> &FrameworkState;
 
-    fn next_object_id_peek(&self) -> u64;
     fn alloc_object_id(&self) -> u64;
     fn collect_garbage_if_due(&self);
     fn allocate_object(&self, class_descriptor: String) -> DexValue;
@@ -103,10 +102,6 @@ pub(crate) trait FrameworkVm {
         signature: &str,
         value: DexValue,
     ) -> Option<DexValue>;
-    fn snapshot_owners_with_any_field(
-        &self,
-        field_signatures: &[&str],
-    ) -> Vec<(String, Vec<(String, DexValue)>)>;
     fn snapshot_reference_fields(&self) -> Vec<(String, Vec<(String, DexValue)>)>;
     fn default_field_value(&self, field: &DexFieldId) -> Option<DexValue>;
     fn bootstrap_static_field(&self, field: &DexFieldId) -> Option<DexValue>;

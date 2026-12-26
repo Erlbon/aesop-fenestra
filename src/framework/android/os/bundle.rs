@@ -334,6 +334,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/CharSequence;",
                 handler: get_object_entry,
             },
+            // cite: frameworks-base Bundle.java#putCharSequenceArray, getCharSequenceArray
+            MethodSpec {
+                name: "putCharSequenceArray",
+                proto: "(Ljava/lang/String;[Ljava/lang/CharSequence;)V",
+                handler: put_char_sequence,
+            },
+            MethodSpec {
+                name: "getCharSequenceArray",
+                proto: "(Ljava/lang/String;)[Ljava/lang/CharSequence;",
+                handler: get_object_entry,
+            },
             // cite: frameworks-base Bundle.java#getParcelableArrayList, getStringArrayList
             MethodSpec {
                 name: "getParcelableArrayList",

@@ -160,7 +160,6 @@ impl dyn FrameworkVm + '_ {
             content_layouts: Vec::new(),
             items,
             buttons: Vec::new(),
-            input_value: None,
         });
         Ok(())
     }

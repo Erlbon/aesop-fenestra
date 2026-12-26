@@ -3,6 +3,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::view::impls::helpers::adapter_view_selected_position_field;
 use crate::framework::android::view::saved_state;
+use crate::framework::android::view::view::create_checkable_drawable_state;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -104,6 +105,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 handler: compound_toggle,
             },
             MethodSpec {
+                name: "onCreateDrawableState",
+                proto: "(I)[I",
+                handler: compound_on_create_drawable_state,
+            },
+            MethodSpec {
                 name: "setOnCheckedChangeListener",
                 proto: "(Landroid/widget/CompoundButton$OnCheckedChangeListener;)V",
                 handler: compound_set_listener,
@@ -123,6 +129,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "onRestoreInstanceState",
                 proto: "(Landroid/os/Parcelable;)V",
                 handler: saved_state::restore_compound_button,
+            },
+        ],
+    },
+    // cite: frameworks-base CheckedTextView.java#CheckedTextView, setChecked, isChecked, toggle
+    FrameworkClassSpec {
+        descriptor: "Landroid/widget/CheckedTextView;",
+        superclass: Some("Landroid/widget/TextView;"),
+        interfaces: &["Landroid/widget/Checkable;"],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "setChecked",
+                proto: "(Z)V",
+                handler: checked_text_view_set_checked,
+            },
+            MethodSpec {
+                name: "isChecked",
+                proto: "()Z",
+                handler: checked_text_view_is_checked,
+            },
+            MethodSpec {
+                name: "toggle",
+                proto: "()V",
+                handler: checked_text_view_toggle,
+            },
+            MethodSpec {
+                name: "onCreateDrawableState",
+                proto: "(I)[I",
+                handler: checked_text_view_on_create_drawable_state,
             },
         ],
     },
@@ -576,9 +615,75 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn compound_checked_field() -> DexFieldId {
+pub(crate) fn compound_checked_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/CompoundButton;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "mChecked".to_owned(),
+    }
+}
+
+fn checked_text_view_checked(call: &FrameworkCall<'_>, receiver: &DexValue) -> bool {
+    matches!(
+        call.read_field(receiver, &checked_text_view_checked_field()),
+        Some(DexValue::Int(value)) if value != 0
+    )
+}
+
+fn checked_text_view_set_checked(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(checked)]) = call.args() else {
+        return Ok(None);
+    };
+    let (receiver, checked) = (receiver.clone(), i32::from(*checked != 0));
+    call.write_field(
+        &receiver,
+        &checked_text_view_checked_field(),
+        DexValue::Int(checked),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn checked_text_view_is_checked(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let checked = checked_text_view_checked(call, receiver);
+    Ok(Some(DexExecutionResult::Int(i32::from(checked))))
+}
+
+// cite: frameworks-base CheckedTextView.java#onCreateDrawableState
+fn checked_text_view_on_create_drawable_state(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(extra_space)]) = call.args() else {
+        return Ok(None);
+    };
+    let checked = checked_text_view_checked(call, receiver);
+    let states = create_checkable_drawable_state(call, receiver, *extra_space, checked);
+    Ok(Some(DexExecutionResult::Value(states)))
+}
+
+fn checked_text_view_toggle(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver]) = call.args() else {
+        return Ok(None);
+    };
+    let receiver = receiver.clone();
+    let toggled = i32::from(!checked_text_view_checked(call, &receiver));
+    call.write_field(
+        &receiver,
+        &checked_text_view_checked_field(),
+        DexValue::Int(toggled),
+    );
+    Ok(Some(DexExecutionResult::Void))
+}
+
+pub(crate) fn checked_text_view_checked_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/widget/CheckedTextView;".to_owned(),
         type_descriptor: "Z".to_owned(),
         name: "mChecked".to_owned(),
     }
@@ -590,6 +695,21 @@ fn compound_listener_field() -> DexFieldId {
         type_descriptor: "Landroid/widget/CompoundButton$OnCheckedChangeListener;".to_owned(),
         name: "mOnCheckedChangeListener".to_owned(),
     }
+}
+
+// cite: frameworks-base CompoundButton.java#onCreateDrawableState
+fn compound_on_create_drawable_state(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, DexValue::Int(extra_space)]) = call.args() else {
+        return Ok(None);
+    };
+    let checked = matches!(
+        call.read_field(receiver, &compound_checked_field()),
+        Some(DexValue::Int(value)) if value != 0
+    );
+    let states = create_checkable_drawable_state(call, receiver, *extra_space, checked);
+    Ok(Some(DexExecutionResult::Value(states)))
 }
 
 fn compound_is_checked(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

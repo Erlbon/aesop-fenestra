@@ -228,6 +228,24 @@ impl dyn FrameworkVm + '_ {
         Some(changed)
     }
 
+    // cite: frameworks-base Configuration.java#equals, compareTo
+    pub(crate) fn configurations_are_equal(&self, one: &DexValue, other: &DexValue) -> bool {
+        let compared = |configuration: &DexValue| -> Option<BTreeMap<String, DexValue>> {
+            let key = instance_field_owner_key(configuration)?;
+            let mut fields = self.configuration_field_updates(&key);
+            fields.retain(|(signature, value)| {
+                let name = configuration_field_name(signature).unwrap_or_default();
+                let is_default = match value {
+                    DexValue::Float(scale) => *scale == BOOTSTRAP_FONT_SCALE,
+                    value => matches!(value, DexValue::Int(0) | DexValue::Null),
+                };
+                !is_default && name != "seq" && !name.starts_with("compat")
+            });
+            Some(fields.into_iter().collect())
+        };
+        compared(one) == compared(other)
+    }
+
     fn configuration_field_updates(&self, delta_key: &str) -> Vec<(String, DexValue)> {
         let Some(fields) = self.raw_fields_of_owner(delta_key) else {
             return Vec::new();
@@ -765,11 +783,6 @@ impl dyn FrameworkVm + '_ {
                     }
                 }
                 resource_table::ResourcePrimitive::Attribute(attribute_id) => {
-                    if let Some(px) =
-                        crate::android_framework::framework_attr_dimension_px(attribute_id)
-                    {
-                        return Ok(px);
-                    }
                     let theme_ref = self
                         .active_activity_receiver()
                         .and_then(|activity| self.ensure_context_theme(&activity));
@@ -778,7 +791,12 @@ impl dyn FrameworkVm + '_ {
                         .and_then(|theme| self.resolve_theme_attribute(theme, attribute_id))
                     {
                         Some(next) => current = next,
-                        None => return Ok(default_value),
+                        None => {
+                            return Ok(crate::android_framework::framework_attr_dimension_px(
+                                attribute_id,
+                            )
+                            .unwrap_or(default_value));
+                        }
                     }
                 }
                 _ => return Err("Ljava/lang/UnsupportedOperationException;"),
@@ -883,10 +901,11 @@ impl dyn FrameworkVm + '_ {
         {
             // cite: frameworks-base AttributeResolution.cpp#ResolveAttrs, ApplyStyle
             // cite: frameworks-base TypedArray.java#hasValue
-            return Some(i32::from(matches!(
-                typed_array.values.get(&index),
-                Some(value) if value != &resource_table::ResourcePrimitive::Reference(0)
-            )));
+            if let Some(value) = typed_array.values.get(&index) {
+                return Some(i32::from(
+                    value != &resource_table::ResourcePrimitive::Reference(0),
+                ));
+            }
         }
 
         let value = self.typed_array_xml_attribute_value(&invocation.arguments[0], index);
@@ -896,13 +915,45 @@ impl dyn FrameworkVm + '_ {
         )))
     }
 
-    pub(crate) fn typed_array_get_boolean(&self, invocation: &DexInvocation) -> Option<i32> {
-        let (index, default_value) = typed_array_index_and_default_int(invocation)?;
-        if let Some(value) = self.typed_array_resolved_value(&invocation.arguments[0], index) {
-            return Some(resource_primitive_bool(&value).unwrap_or(default_value != 0) as i32);
-        }
-
-        typed_array_default_boolean(invocation)
+    // cite: frameworks-base TypedArray.java#getBoolean
+    // cite: frameworks-base XmlUtils.java#convertValueToBoolean
+    pub(crate) fn typed_array_get_boolean(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Result<Option<i32>> {
+        let Some((index, default_value)) = typed_array_index_and_default_int(invocation) else {
+            return Ok(None);
+        };
+        let typed_array = &invocation.arguments[0];
+        let value = match self.typed_array_resolved_value(typed_array, index) {
+            Some(resource_table::ResourcePrimitive::Reference(resource_id)) => self
+                .typed_array_value_from_resource_reference(resource_id)?
+                .map(|(_, value)| value),
+            Some(value) => typed_value_from_resource_primitive(value),
+            None => match self.typed_array_xml_attribute_value(typed_array, index) {
+                Some(value) => self
+                    .typed_value_from_xml_attribute_value(value)?
+                    .map(|(_, value)| value),
+                None => None,
+            },
+        };
+        let result = match value {
+            None => default_value,
+            Some(RuntimeTypedValue {
+                value_type: 0x10..=0x1f,
+                data,
+                ..
+            }) => data,
+            Some(RuntimeTypedValue {
+                string: Some(DexValue::String(text)),
+                ..
+            }) => match &*text {
+                "" => default_value,
+                text => i32::from(matches!(text, "1" | "true" | "TRUE")),
+            },
+            Some(_) => 0,
+        };
+        Ok(Some(i32::from(result != 0)))
     }
 
     // cite: frameworks-base TypedArray.java#getInt
@@ -1316,12 +1367,8 @@ impl dyn FrameworkVm + '_ {
     }
 
     pub(crate) fn resolve_string_resource_text(&self, resource_id: u32) -> Result<Option<String>> {
-        // cite: frameworks-base public-final.xml#cancel, ok
-        // cite: frameworks-base strings.xml#cancel, ok
-        match resource_id {
-            0x0104_0000 => return Ok(Some("Cancel".to_owned())),
-            0x0104_000a => return Ok(Some("OK".to_owned())),
-            _ => {}
+        if let Some(text) = android_framework::string_resource(resource_id) {
+            return Ok(Some(text.to_owned()));
         }
         let Some(value) = self.resolve_resource_primitive_references(resource_id, None)? else {
             return Ok(None);
@@ -1573,6 +1620,13 @@ impl dyn FrameworkVm + '_ {
             .map(DexExecutionResult::Value))
     }
 
+    pub(crate) fn state_attribute_id(&self, name: &str) -> Option<u32> {
+        android_state_attr_resource_id(name).or_else(|| {
+            let id = self.resource_identifier(name, "attr", self.package_name()?);
+            (id > 0).then_some(id as u32)
+        })
+    }
+
     // cite: frameworks-base ColorStateList.java#inflate, onColorsChanged
     fn parse_color_state_list_xml_entries(
         &self,
@@ -1622,13 +1676,7 @@ impl dyn FrameworkVm + '_ {
                         if matches!(attr.name.as_str(), "color" | "alpha" | "lStar") {
                             continue;
                         }
-                        let Some(attr_id) =
-                            android_state_attr_resource_id(&attr.name).or_else(|| {
-                                let pkg = self.package_name()?;
-                                let id = self.resource_identifier(&attr.name, "attr", pkg);
-                                (id > 0).then_some(id as u32)
-                            })
-                        else {
+                        let Some(attr_id) = self.state_attribute_id(&attr.name) else {
                             continue;
                         };
                         if attr_id == 0 {
@@ -2640,14 +2688,19 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
 
+        Some(self.color_state_list_of(color))
+    }
+
+    // cite: frameworks-base ColorStateList.java#valueOf
+    pub(crate) fn color_state_list_of(&self, color: i32) -> DexValue {
         let color_state_list =
             self.allocate_object("Landroid/content/res/ColorStateList;".to_owned());
         self.write_stored_instance_field(
             &color_state_list,
             &color_state_list_default_color_field(),
             DexValue::Int(color),
-        )
-        .then_some(color_state_list)
+        );
+        color_state_list
     }
 
     pub(crate) fn color_state_list_get_default_color(
@@ -2743,6 +2796,7 @@ impl dyn FrameworkVm + '_ {
             "animated-vector" => Some("Landroid/graphics/drawable/AnimatedVectorDrawable;"),
             "shape" => Some("Landroid/graphics/drawable/GradientDrawable;"),
             "selector" => Some("Landroid/graphics/drawable/StateListDrawable;"),
+            "animated-selector" => Some("Landroid/graphics/drawable/AnimatedStateListDrawable;"),
             "layer-list" => Some("Landroid/graphics/drawable/LayerDrawable;"),
             "ripple" => Some("Landroid/graphics/drawable/RippleDrawable;"),
             "color" => Some("Landroid/graphics/drawable/ColorDrawable;"),
@@ -3575,11 +3629,19 @@ impl dyn FrameworkVm + '_ {
                 let Ok(index_i32) = i32::try_from(index) else {
                     continue;
                 };
-                if self
-                    .typed_array_xml_attribute_value(&base_typed_array, index_i32)
-                    .is_some()
-                {
-                    continue;
+                match self.typed_array_xml_attribute_value(&base_typed_array, index_i32) {
+                    Some(binary_xml::XmlValue::AttributeReference(attribute_id)) => {
+                        let resolved = self.resolve_attribute_primitive_in_theme(
+                            &theme,
+                            resource_table::ResourcePrimitive::Attribute(attribute_id),
+                        );
+                        if let Some(resolved) = resolved {
+                            values.insert(index_i32, resolved);
+                        }
+                        continue;
+                    }
+                    Some(_) => continue,
+                    None => {}
                 }
                 let Some(attribute_id) = Self::styleable_attribute_resource_id(entry) else {
                     continue;
@@ -3903,28 +3965,6 @@ fn resource_primitive_coerce_to_string(
     }
 }
 
-fn resource_primitive_bool(value: &resource_table::ResourcePrimitive) -> Option<bool> {
-    match value {
-        resource_table::ResourcePrimitive::Boolean(value) => Some(*value),
-        resource_table::ResourcePrimitive::Integer(value) => Some(*value != 0),
-        resource_table::ResourcePrimitive::Hex(value) => Some(*value != 0),
-        resource_table::ResourcePrimitive::String(value) => match value.as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        },
-        resource_table::ResourcePrimitive::Reference(_)
-        | resource_table::ResourcePrimitive::Attribute(_)
-        | resource_table::ResourcePrimitive::Float(_)
-        | resource_table::ResourcePrimitive::Dimension(_)
-        | resource_table::ResourcePrimitive::Fraction(_)
-        | resource_table::ResourcePrimitive::Color(_)
-        | resource_table::ResourcePrimitive::Array(_)
-        | resource_table::ResourcePrimitive::Bag(_)
-        | resource_table::ResourcePrimitive::Unknown { .. } => None,
-    }
-}
-
 fn resource_primitive_int(value: &resource_table::ResourcePrimitive) -> Option<i32> {
     match value {
         resource_table::ResourcePrimitive::String(value) => xml_string_int(value),
@@ -3995,35 +4035,6 @@ fn resource_primitive_float(value: &resource_table::ResourcePrimitive) -> Option
         | resource_table::ResourcePrimitive::Bag(_)
         | resource_table::ResourcePrimitive::Unknown { .. } => None,
     }
-}
-
-pub(crate) fn typed_array_default_boolean(invocation: &DexInvocation) -> Option<i32> {
-    if invocation.arguments.len() != 3 {
-        return None;
-    }
-
-    match &invocation.arguments[0] {
-        DexValue::Object(_) | DexValue::Reference(_) => {}
-        DexValue::Uninitialized
-        | DexValue::Null
-        | DexValue::Int(_)
-        | DexValue::Long(_)
-        | DexValue::Float(_)
-        | DexValue::String(_) => return None,
-    }
-
-    let DexValue::Int(index) = invocation.arguments[1] else {
-        return None;
-    };
-    let DexValue::Int(default_value) = invocation.arguments[2] else {
-        return None;
-    };
-
-    if index == 117 {
-        return Some(1);
-    }
-
-    Some(default_value)
 }
 
 pub(crate) fn typed_array_index_and_default_int(invocation: &DexInvocation) -> Option<(i32, i32)> {
@@ -4320,7 +4331,8 @@ fn android_framework_typed_value_resource(
         .map(resource_table::ResourcePrimitive::Color)
         .or_else(|| {
             android_framework::framework_drawable_resource_path(resource_id)
-                .map(|path| resource_table::ResourcePrimitive::String(path.to_owned()))
+                .or_else(|| android_framework::string_resource(resource_id))
+                .map(|text| resource_table::ResourcePrimitive::String(text.to_owned()))
         })
 }
 

@@ -194,6 +194,24 @@ pub(crate) fn view_layout_required_field() -> DexFieldId {
     }
 }
 
+// cite: frameworks-base LayoutInflater.java#inflate
+pub(crate) fn view_attached_layout_root_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "attachedLayoutRoot".to_owned(),
+    }
+}
+
+// cite: frameworks-base View.java#layout
+pub(crate) fn view_placed_by_layout_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "placedByLayout".to_owned(),
+    }
+}
+
 pub(crate) fn view_system_gesture_exclusion_rects_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/view/View;".to_owned(),
@@ -1559,6 +1577,11 @@ pub(crate) fn layout_id_from_reference_str(reference: &str) -> Option<i32> {
     }
 
     digits.parse().ok()
+}
+
+pub(crate) fn layout_instance_from_reference_str(reference: &str) -> Option<u64> {
+    let (_, instance) = reference.split_once("/inst/")?;
+    instance.split('/').next()?.parse().ok()
 }
 
 pub(crate) fn inflated_view_constructor_candidates(

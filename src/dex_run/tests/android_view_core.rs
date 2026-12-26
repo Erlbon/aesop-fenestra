@@ -1744,6 +1744,33 @@ fn builtin_view_is_laid_out_returns_false() {
     );
 }
 
+// cite: frameworks-base View.java#layout
+// cite: frameworks-base ViewGroup.java#layout
+#[test]
+fn child_keeps_the_bounds_its_parent_laid_it_out_with() {
+    let program = DexProgram::new(Vec::new());
+    let parent = program.allocate_object("Landroid/widget/FrameLayout;".to_owned());
+    let child = program.allocate_object("Landroid/widget/FrameLayout;".to_owned());
+    program.fw().append_view_child(&parent, &child);
+    let bounds = [0, 40, 420, 88];
+    let mut arguments = vec![child.clone()];
+    arguments.extend(bounds.map(DexValue::Int));
+    program.invoke_method(
+        &test_method("Landroid/view/View;", "layout", "V", &["I"; 4]),
+        Some(&test_invocation(arguments)),
+    );
+
+    program
+        .fw()
+        .dispatch_runtime_view_frame(&parent, exact_measure_spec(420), exact_measure_spec(760), 0)
+        .expect("frame");
+
+    assert_eq!(
+        ["left", "top", "right", "bottom"].map(|side| program.fw().read_view_bound(&child, side)),
+        bounds
+    );
+}
+
 #[test]
 fn builtin_view_layout_stores_bounds_and_dimensions() {
     let program = DexProgram::new(Vec::new());
@@ -3870,7 +3897,6 @@ fn activity_runtime_click_view_id_dispatches_dialog_scoped_child_listener() {
                 content_layouts: vec![layout_id],
                 items: Vec::new(),
                 buttons: Vec::new(),
-                input_value: None,
             });
         let mut view = runtime.program.runtime.framework.view.borrow_mut();
         view.inflated_view_children
@@ -3925,7 +3951,6 @@ fn activity_runtime_click_view_id_falls_back_to_synthetic_xml_onclick() {
                 content_layouts: vec![layout_id],
                 items: Vec::new(),
                 buttons: Vec::new(),
-                input_value: None,
             });
         runtime
             .program
@@ -5083,7 +5108,6 @@ fn push_test_activity(program: &DexProgram) {
             receiver: DexValue::Reference("Lexample/PlayerActivity;:activity".into()),
             method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
             result: "void".to_owned(),
-            object_start: 0,
             content_layout_start: 0,
             inflated_layout_start: 0,
             initial_inflated_layout_end: 0,
@@ -7137,8 +7161,8 @@ fn container_layouts_snapshot_excludes_detached_background_activity_containers()
 
     {
         let mut view = program.runtime.framework.view.borrow_mut();
-        view.inflated_layout_roots.insert(bg_content_layout);
-        view.inflated_layout_roots.insert(fg_fragment_layout);
+        view.inflated_layout_roots.insert(bg_content_layout, None);
+        view.inflated_layout_roots.insert(fg_fragment_layout, None);
         let content_key = map_identity_key(&view_reference(ANDROID_CONTENT_VIEW_ID));
         view.view_group_children
             .insert(content_key, vec![fg_root.clone()]);
@@ -7906,7 +7930,6 @@ fn builtin_view_find_view_by_id_returns_active_layout_child_for_decor_receiver()
             receiver: DexValue::Reference(std::rc::Rc::from("Lexample/SettingsActivity;:activity")),
             method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
             result: "void".to_owned(),
-            object_start: 0,
             content_layout_start: 0,
             inflated_layout_start: 0,
             initial_inflated_layout_end: 0,
@@ -11336,7 +11359,6 @@ fn central_back_dispatch_dismisses_popup_dialog_pops_fragment_and_finishes_child
                 receiver: root_act,
                 method_signature: String::new(),
                 result: String::new(),
-                object_start: 0,
                 content_layout_start: 0,
                 inflated_layout_start: 0,
                 initial_inflated_layout_end: 0,
@@ -11363,7 +11385,6 @@ fn central_back_dispatch_dismisses_popup_dialog_pops_fragment_and_finishes_child
                 receiver: child_act.clone(),
                 method_signature: String::new(),
                 result: String::new(),
-                object_start: 0,
                 content_layout_start: 0,
                 inflated_layout_start: 0,
                 initial_inflated_layout_end: 0,

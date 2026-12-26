@@ -388,6 +388,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "()Ljava/lang/Object;",
             handler: return_null,
         },
+        // cite: frameworks-base Activity.java#isChild
+        MethodSpec {
+            name: "isChild",
+            proto: "()Z",
+            handler: return_zero,
+        },
         // cite: frameworks-base Activity.java#isFinishing
         MethodSpec {
             name: "isFinishing",

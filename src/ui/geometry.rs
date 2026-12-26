@@ -99,6 +99,10 @@ pub fn offset_dialog_element(
     offset.y = offset
         .y
         .saturating_add(i32::try_from(offset_y).unwrap_or(i32::MAX));
+    if let Some(clip) = &mut offset.clip {
+        clip.x = clip.x.saturating_add(offset_x);
+        clip.y = clip.y.saturating_add(offset_y);
+    }
     offset
 }
 
@@ -360,9 +364,12 @@ fn activity_dialog_content_height(dialog: &ActivityDialogOverlay) -> u32 {
         .text_elements
         .iter()
         .map(|element| {
-            u32::try_from(element.y.max(0))
+            let bottom = u32::try_from(element.y.max(0))
                 .unwrap_or(0)
-                .saturating_add(element.height)
+                .saturating_add(element.height);
+            element.clip.map_or(bottom, |clip| {
+                bottom.min(clip.y.saturating_add(clip.height))
+            })
         })
         .max()
         .unwrap_or(0);
@@ -370,7 +377,7 @@ fn activity_dialog_content_height(dialog: &ActivityDialogOverlay) -> u32 {
         .unwrap_or(u32::MAX)
         .saturating_mul(ACTIVITY_DIALOG_ITEM_HEIGHT);
 
-    text_height.max(item_height).max(80).min(420)
+    text_height.max(item_height).max(80)
 }
 
 fn dialog_button_width(text: &str) -> u32 {

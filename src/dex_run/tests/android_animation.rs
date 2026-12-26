@@ -278,6 +278,105 @@ fn main_loop_drives_a_view_property_animator() {
     );
 }
 
+// cite: frameworks-base ObjectAnimator.java#ofFloat, setAutoCancel, start
+// cite: frameworks-base PropertyValuesHolder.java#setupSetterAndGetter, setAnimatedValue
+#[test]
+fn object_animator_moves_a_property_from_its_current_value_and_replaces_the_previous_one() {
+    const PROGRESS: &str = "Lexample/Progress;";
+    const OBJECT: &str = "Ljava/lang/Object;";
+    const OBJECT_ANIMATOR: &str = "Landroid/animation/ObjectAnimator;";
+    let dex = build_dex(&TestClass {
+        descriptor: PROGRESS,
+        superclass: "Landroid/util/Property;",
+        static_fields: &[("position", OBJECT)],
+        methods: vec![
+            TestMethod {
+                name: "get",
+                return_type: OBJECT,
+                parameters: &[OBJECT],
+                constructor: false,
+                registers: 3,
+                code: vec![
+                    Op::ConstString(0, "0.25"),
+                    Op::InvokeStatic {
+                        owner: "Ljava/lang/Float;",
+                        name: "valueOf",
+                        return_type: "Ljava/lang/Float;",
+                        parameters: &["Ljava/lang/String;"],
+                        registers: &[0],
+                    },
+                    Op::MoveResultObject(0),
+                    Op::ReturnObject(0),
+                ],
+            },
+            TestMethod {
+                name: "set",
+                return_type: "V",
+                parameters: &[OBJECT, OBJECT],
+                constructor: false,
+                registers: 3,
+                code: vec![Op::SputObject(2, "position"), Op::ReturnVoid],
+            },
+        ],
+    });
+    let dex_file = crate::dex::parse_dex_file("classes.dex", dex).expect("property DEX");
+    let program = DexProgram::new(vec![dex_file]);
+    let target = object(96, "Landroid/view/View;");
+    let property = program.fw().allocate_object(PROGRESS.to_owned());
+    let animate = |end: f32| {
+        let values = program
+            .fw()
+            .allocate_filled_array("[F".to_owned(), vec![DexValue::Float(end)]);
+        let DexExecutionResult::Value(animator) = call(
+            &program,
+            OBJECT_ANIMATOR,
+            "ofFloat",
+            OBJECT_ANIMATOR,
+            &[OBJECT, "Landroid/util/Property;", "[F"],
+            vec![target.clone(), property.clone(), values],
+        ) else {
+            panic!("ofFloat returned no animator");
+        };
+        call(
+            &program,
+            OBJECT_ANIMATOR,
+            "setAutoCancel",
+            "V",
+            &["Z"],
+            vec![animator.clone(), DexValue::Int(1)],
+        );
+        call(
+            &program,
+            ANIMATOR,
+            "start",
+            "V",
+            &[],
+            vec![animator.clone()],
+        );
+        animator
+    };
+    let position = || {
+        program
+            .fw()
+            .read_static_field(&DexFieldId {
+                class_descriptor: PROGRESS.to_owned(),
+                type_descriptor: OBJECT.to_owned(),
+                name: "position".to_owned(),
+            })
+            .map(DexExecutionResult::Value)
+    };
+
+    let replaced = animate(0.5);
+    frame(&program, VALUE_ANIMATOR, &replaced, 1000);
+    assert_eq!(position(), Some(boxed_float(0.25)));
+
+    let animator = animate(1.0);
+    assert_eq!(is_running(&program, &replaced), DexExecutionResult::Int(0));
+    frame(&program, VALUE_ANIMATOR, &animator, 1000);
+    frame(&program, VALUE_ANIMATOR, &animator, 1300);
+    assert_eq!(position(), Some(boxed_float(1.0)));
+}
+
 // cite: frameworks-base AnimatorSet.java#start, play, updateAnimatorsDuration
 #[test]
 fn animator_set_runs_its_animators_together_for_its_own_duration() {

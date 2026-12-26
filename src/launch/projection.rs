@@ -592,23 +592,18 @@ pub(super) fn activity_dialog_overlays(
     let mut overlays = Vec::new();
 
     for dialog in dialogs {
-        let (view_texts, view_images, view_visibilities, view_enabled_states, click_listeners) =
-            match &dialog.view_fields {
-                Some(fields) => (
-                    fields.texts.clone(),
-                    fields.images.clone(),
-                    fields.visibilities.clone(),
-                    fields.enabled_states.clone(),
-                    fields.click_listeners.clone(),
-                ),
-                None => (
-                    activity_snapshot.view_texts.clone(),
-                    activity_snapshot.view_images.clone(),
-                    activity_snapshot.view_visibilities.clone(),
-                    activity_snapshot.view_enabled_states.clone(),
-                    activity_snapshot.click_listeners.clone(),
-                ),
-            };
+        let fields = dialog
+            .view_fields
+            .clone()
+            .unwrap_or_else(|| dex_run::DexViewFields {
+                texts: activity_snapshot.view_texts.clone(),
+                images: activity_snapshot.view_images.clone(),
+                visibilities: activity_snapshot.view_visibilities.clone(),
+                enabled_states: activity_snapshot.view_enabled_states.clone(),
+                checked_states: activity_snapshot.view_checked_states.clone(),
+                click_listeners: activity_snapshot.click_listeners.clone(),
+                container_layouts: activity_snapshot.container_layouts.clone(),
+            });
         let dialog_snapshot = dex_run::DexViewSnapshot {
             content_layouts: dialog.content_layouts.clone(),
             inflated_layouts: Vec::new(),
@@ -620,17 +615,18 @@ pub(super) fn activity_dialog_overlays(
             runtime_view_roots: Vec::new(),
             runtime_canvas_frames: Vec::new(),
             view_lookup_ids: Vec::new(),
-            view_texts,
+            view_texts: fields.texts,
             view_text_cursors: activity_snapshot.view_text_cursors.clone(),
-            view_images,
-            view_visibilities,
+            view_images: fields.images,
+            view_visibilities: fields.visibilities,
             transparent_view_ids: activity_snapshot.transparent_view_ids.clone(),
-            view_enabled_states,
-            click_listeners,
+            view_enabled_states: fields.enabled_states,
+            view_checked_states: fields.checked_states,
+            click_listeners: fields.click_listeners,
             declared_on_click_handlers: activity_snapshot.declared_on_click_handlers.clone(),
             adapter_rows: activity_snapshot.adapter_rows.clone(),
             dynamic_children: activity_snapshot.dynamic_children.clone(),
-            container_layouts: activity_snapshot.container_layouts.clone(),
+            container_layouts: fields.container_layouts,
             activity_overlays: Vec::new(),
             dialog_overlays: Vec::new(),
             windows: Vec::new(),
@@ -869,7 +865,7 @@ pub(super) fn activity_text_elements(
                 kind: activity_text_kind(source.kind),
                 view_id: activity_view_id(source.view_id),
                 preference_key: None,
-                accessory: None,
+                accessory: source.accessory,
                 image: source
                     .drawable
                     .as_ref()
@@ -920,7 +916,7 @@ pub(super) fn activity_text_elements(
             kind: activity_text_kind(source.kind),
             view_id: activity_view_id(source.view_id),
             preference_key: None,
-            accessory: None,
+            accessory: source.accessory,
             image: source
                 .drawable
                 .as_ref()

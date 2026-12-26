@@ -129,6 +129,7 @@ pub(crate) fn collect_text_elements_recording_subtree_ends(
             background_border_width: content.background_border_width,
             elevation_px: content.elevation_px,
             alignment: node_text_alignment(node),
+            accessory: node_accessory(node),
             editable: is_edit_text_node(node),
             enabled: node_enabled(node),
             depth,
@@ -200,19 +201,23 @@ fn record_subtree_end(
     }
 }
 
+pub(crate) type AdapterRowLayout = (u32, BTreeMap<u32, u32>);
+
 pub(crate) struct AdapterRowsRender {
     pub(crate) item_tree: ViewNode,
-    pub(crate) item_trees: BTreeMap<u32, ViewNode>,
+    pub(crate) item_trees: BTreeMap<AdapterRowLayout, ViewNode>,
     pub(crate) rows: Vec<AdapterRowRender>,
     pub(crate) image_intrinsic_sizes: BTreeMap<u32, (u32, u32)>,
 }
 
 pub(crate) struct AdapterRowRender {
     pub(crate) click_id: u32,
-    pub(crate) layout_id: Option<u32>,
+    pub(crate) layout: Option<AdapterRowLayout>,
     pub(crate) background_color: Option<u32>,
     pub(crate) texts: BTreeMap<u32, String>,
     pub(crate) images: BTreeMap<u32, u32>,
+    pub(crate) enabled_states: BTreeMap<u32, bool>,
+    pub(crate) checked_states: BTreeMap<u32, bool>,
     pub(crate) visibilities: BTreeMap<u32, i32>,
 }
 
@@ -306,6 +311,78 @@ pub(crate) fn collect_adapter_rows_elements(
     )
 }
 
+// cite: frameworks-base ListView.java#measureHeightOfChildren
+pub(crate) fn apply_adapter_rows_height(
+    node: &mut ViewNode,
+    view_id: u32,
+    list_width: u32,
+    rows: &ViewNode,
+) {
+    if node_id(node) == Some(view_id) {
+        let height = vertical_wrap_content_height(rows, i32::MAX as u32, list_width);
+        set_node_attribute(
+            node,
+            ADAPTER_ROWS_HEIGHT_ATTR,
+            height.to_string(),
+            XmlValue::Integer(height as i32),
+            None,
+        );
+    }
+    for child in &mut node.children {
+        apply_adapter_rows_height(child, view_id, list_width, rows);
+    }
+}
+
+pub(crate) fn adapter_rows_container(
+    adapter: &AdapterRowsRender,
+    resources: Option<&[u8]>,
+    theme: Option<&LayoutTheme>,
+    cache: &LayoutResolutionCache,
+) -> Result<ViewNode> {
+    let config = theme.map(|theme| theme.config).unwrap_or_default();
+    let mut row_nodes = Vec::with_capacity(adapter.rows.len());
+    for row in &adapter.rows {
+        let mut tree = row
+            .layout
+            .as_ref()
+            .and_then(|layout| adapter.item_trees.get(layout))
+            .unwrap_or(&adapter.item_tree)
+            .clone();
+        if let Some(color) = row.background_color {
+            set_node_attribute(
+                &mut tree,
+                "background",
+                format!("#{color:08x}"),
+                XmlValue::Color(color),
+                None,
+            );
+        }
+        apply_adapter_row_overrides(&mut tree, row);
+        apply_runtime_visibility(&mut tree, &row.visibilities);
+        apply_runtime_enabled(&mut tree, &row.enabled_states);
+        apply_runtime_checked(&mut tree, &row.checked_states);
+        apply_row_image_intrinsic_sizes(
+            &mut tree,
+            &adapter.image_intrinsic_sizes,
+            resources,
+            cache.table.as_deref(),
+            config,
+        )?;
+        row_nodes.push(tree);
+    }
+
+    Ok(ViewNode {
+        name: "LinearLayout".to_owned(),
+        attributes: vec![ViewAttribute {
+            name: "orientation".to_owned(),
+            value: "1".to_owned(),
+            typed_value: XmlValue::Integer(1),
+            reference: None,
+        }],
+        children: row_nodes,
+    })
+}
+
 pub(crate) fn collect_adapter_rows_elements_cached(
     adapter: &AdapterRowsRender,
     list_frame: LayoutFrame,
@@ -320,44 +397,7 @@ pub(crate) fn collect_adapter_rows_elements_cached(
         return Ok(());
     }
 
-    let config = theme.map(|theme| theme.config).unwrap_or_default();
-    let mut row_nodes = Vec::with_capacity(adapter.rows.len());
-    for row in &adapter.rows {
-        let mut tree = row
-            .layout_id
-            .and_then(|id| adapter.item_trees.get(&id))
-            .unwrap_or(&adapter.item_tree)
-            .clone();
-        if let Some(color) = row.background_color {
-            set_node_attribute(
-                &mut tree,
-                "background",
-                format!("#{color:08x}"),
-                XmlValue::Color(color),
-                None,
-            );
-        }
-        apply_adapter_row_overrides(&mut tree, row);
-        apply_row_image_intrinsic_sizes(
-            &mut tree,
-            &adapter.image_intrinsic_sizes,
-            resources,
-            cache.table.as_deref(),
-            config,
-        )?;
-        row_nodes.push(tree);
-    }
-
-    let container = ViewNode {
-        name: "LinearLayout".to_owned(),
-        attributes: vec![ViewAttribute {
-            name: "orientation".to_owned(),
-            value: "1".to_owned(),
-            typed_value: XmlValue::Integer(1),
-            reference: None,
-        }],
-        children: row_nodes,
-    };
+    let container = adapter_rows_container(adapter, resources, theme, cache)?;
 
     const ROW_HEIGHT_ESTIMATE: u32 = 160;
     let materialised_height = (adapter.rows.len() as u32).saturating_mul(ROW_HEIGHT_ESTIMATE);
@@ -595,6 +635,7 @@ fn row_click_target(click_id: u32, frame: LayoutFrame) -> LayoutTextElement {
         background_border_width: 0,
         elevation_px: 0,
         alignment: LayoutTextAlignment::Start,
+        accessory: None,
         editable: false,
         enabled: true,
         depth: 0,
@@ -661,9 +702,6 @@ fn apply_adapter_row_overrides(node: &mut ViewNode, row: &AdapterRowRender) {
                 XmlValue::Reference(*drawable_resource_id),
                 Some(*drawable_resource_id),
             );
-        }
-        if let Some(visibility) = row.visibilities.get(&id) {
-            set_node_visibility(node, *visibility);
         }
     }
 
@@ -761,6 +799,24 @@ pub(crate) fn apply_runtime_enabled(node: &mut ViewNode, enabled_states: &BTreeM
 
     for child in &mut node.children {
         apply_runtime_enabled(child, enabled_states);
+    }
+}
+
+// cite: frameworks-base CompoundButton.java#setChecked, isChecked
+// cite: frameworks-base CheckedTextView.java#setChecked, isChecked
+pub(crate) fn apply_runtime_checked(node: &mut ViewNode, checked_states: &BTreeMap<u32, bool>) {
+    if let Some(checked) = node_id(node).and_then(|view_id| checked_states.get(&view_id)) {
+        set_node_attribute(
+            node,
+            "checked",
+            checked.to_string(),
+            XmlValue::Boolean(*checked),
+            None,
+        );
+    }
+
+    for child in &mut node.children {
+        apply_runtime_checked(child, checked_states);
     }
 }
 
@@ -871,6 +927,50 @@ pub(crate) fn apply_style_attributes(
             continue;
         }
         push_style_attribute(node, name, primitive);
+    }
+    // cite: frameworks-base TextView.java#readTextAppearance
+    // cite: frameworks-base attrs.xml#TextAppearance
+    let mut appearance_entries = BTreeMap::new();
+    if let Some(appearance_id) =
+        attribute(node, "textAppearance").and_then(|attribute| match attribute.typed_value {
+            XmlValue::Reference(id) if id != 0 => Some(id),
+            XmlValue::AttributeReference(id) => theme_style_reference(resources, theme, cache, id),
+            _ => None,
+        })
+    {
+        collect_style_bag_entries(
+            resources,
+            theme,
+            cache,
+            appearance_id,
+            &mut BTreeSet::new(),
+            &mut appearance_entries,
+        );
+    }
+    for name in ["textSize", "textColor"] {
+        if entries.contains_key(name) || attribute(node, name).is_some() {
+            continue;
+        }
+        if let Some(primitive) = appearance_entries.get(name) {
+            push_style_attribute(node, name, primitive);
+        }
+    }
+    if attribute(node, "textSize").is_none() {
+        let framework_size = attribute(node, "textAppearance")
+            .and_then(|attribute| match attribute.typed_value {
+                XmlValue::AttributeReference(id) => Some(id),
+                _ => None,
+            })
+            .and_then(crate::android_framework::framework_text_appearance_size_px);
+        if let Some(size) = framework_size {
+            set_node_attribute(
+                node,
+                "textSize",
+                size.to_string(),
+                XmlValue::Integer(size),
+                None,
+            );
+        }
     }
     // cite: frameworks-base public-final.xml#background, textColor, textSize, padding
     for (name, attribute_id) in [
@@ -1014,17 +1114,11 @@ pub(crate) fn apply_theme_attribute_dimensions(
     for attribute in &mut node.attributes {
         let pixels = match attribute.typed_value {
             XmlValue::AttributeReference(attribute_id) => {
-                let Some(primitive) =
-                    resolve_layout_theme_attribute_cached(resources, theme, cache, attribute_id)
-                else {
-                    continue;
-                };
-                resolve_layout_dimension_primitive_cached(
+                resolve_layout_theme_dimension_attribute_cached(
                     resources,
-                    theme,
+                    Some(theme),
                     cache,
                     attribute_id,
-                    primitive,
                 )
             }
             XmlValue::Reference(resource_id) => {

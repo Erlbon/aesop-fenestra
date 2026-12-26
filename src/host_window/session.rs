@@ -546,7 +546,16 @@ pub(in crate::host_window) fn scrolled_render_surface(
 
     if let Some(dialog) = scrolled.dialogs.last_mut() {
         let max_offset = max_dialog_item_scroll_offset(surface_width, surface_height, dialog);
-        dialog.item_scroll_offset = dialog_item_scroll_offset.min(max_offset);
+        let offset = dialog_item_scroll_offset.min(max_offset);
+        if dialog.items.is_empty() {
+            for element in &mut dialog.text_elements {
+                if is_scrollable_render_element(element) {
+                    element.y = element.y.saturating_sub_unsigned(offset as u32);
+                }
+            }
+        } else {
+            dialog.item_scroll_offset = offset;
+        }
     }
 
     scrolled
@@ -608,10 +617,6 @@ pub(in crate::host_window) fn adjust_active_dialog_item_scroll(
             return RenderScrollResult::NotConsumed;
         };
 
-        if dialog.items.is_empty() {
-            return RenderScrollResult::ConsumedUnchanged;
-        }
-
         let dialog_frame = activity_dialog_frame(surface_width, surface_height, dialog);
         if !dialog_frame.contains_host_point(x, y) {
             return RenderScrollResult::ConsumedUnchanged;
@@ -627,7 +632,13 @@ pub(in crate::host_window) fn adjust_active_dialog_item_scroll(
 
         SessionState::with_active_dialog_item_scroll_offset(|offset| {
             let mut current = offset.borrow_mut();
-            let next = next_dialog_item_scroll_offset(*current, delta_y, max_offset);
+            let next = if dialog.items.is_empty() {
+                current
+                    .saturating_add_signed(delta_y as isize)
+                    .min(max_offset)
+            } else {
+                next_dialog_item_scroll_offset(*current, delta_y, max_offset)
+            };
             if next == *current {
                 return RenderScrollResult::ConsumedUnchanged;
             }
@@ -673,11 +684,22 @@ fn max_dialog_item_scroll_offset(
     surface_height: u32,
     dialog: &ActivityDialogOverlay,
 ) -> usize {
+    let content = activity_dialog_content_rect(surface_width, surface_height, dialog);
+    // cite: frameworks-base AbsListView.java#trackMotionScroll
     if dialog.items.is_empty() {
-        return 0;
+        return dialog
+            .text_elements
+            .iter()
+            .filter_map(|element| {
+                let clip = element.clip?;
+                let content_bottom = element.y.saturating_add_unsigned(element.height);
+                let visible_bottom = clip.y.saturating_add(clip.height).min(content.height);
+                usize::try_from(content_bottom.saturating_sub_unsigned(visible_bottom)).ok()
+            })
+            .max()
+            .unwrap_or(0);
     }
 
-    let content = activity_dialog_content_rect(surface_width, surface_height, dialog);
     if content.height == 0 {
         return 0;
     }
@@ -830,13 +852,8 @@ pub(in crate::host_window) fn rendered_click_target_at(
                 if !element.enabled {
                     return None;
                 }
-                let frame = crate::ui::ActivityRect {
-                    x: content.x.saturating_add(element.x),
-                    y: content.y.saturating_add_signed(element.y),
-                    width: element.width,
-                    height: element.height,
-                };
-                if !frame.contains_host_point(x, y) {
+                let placed = crate::ui::offset_dialog_element(element, content.x, content.y);
+                if !content.contains_host_point(x, y) || !placed.contains_host_point(x, y) {
                     return None;
                 }
                 // cite: frameworks-base View.java#onTouchEvent, requestFocus
@@ -3593,6 +3610,57 @@ mod render_scroll_tests {
         SessionState::with_active_render_scroll_y(|scroll_y| {
             assert_eq!(*scroll_y.borrow(), 0);
         });
+        reset_render_scroll_state();
+    }
+
+    // cite: frameworks-base AbsListView.java#trackMotionScroll
+    #[test]
+    fn list_inside_a_dialog_layout_scrolls_and_is_tapped_where_it_is_drawn() {
+        reset_render_scroll_state();
+        let mut dialog = modal_dialog(Vec::new());
+        dialog.text_elements = (0..20)
+            .map(|index| ActivityTextElement {
+                view_id: Some(index),
+                height: 48,
+                ..text_element(
+                    ActivityTextKind::Label,
+                    index * 48,
+                    Some(ActivityRect {
+                        x: 0,
+                        y: 0,
+                        width: 100,
+                        height: 480,
+                    }),
+                )
+            })
+            .collect();
+        let content = activity_dialog_content_rect(420, 760, &dialog);
+        let surface = ActivitySurfaceState {
+            dialogs: vec![dialog],
+            ..scrollable_surface()
+        };
+        SessionState::with_active_render_surface(|active_surface| {
+            *active_surface.borrow_mut() = Some(surface);
+        });
+        let first_row = (f64::from(content.x + 10), f64::from(content.y + 10));
+        assert_eq!(
+            rendered_click_target_at(first_row, 420, 760),
+            Some(RenderedClickTarget::View(0))
+        );
+
+        let result = adjust_active_dialog_item_scroll(96, first_row, 420, 760);
+        assert_eq!(result, RenderScrollResult::ConsumedChanged);
+        assert_eq!(
+            rendered_click_target_at(first_row, 420, 760),
+            Some(RenderedClickTarget::View(2))
+        );
+
+        adjust_active_dialog_item_scroll(5000, first_row, 420, 760);
+        let last_row = (first_row.0, f64::from(content.y + 480 - 10));
+        assert_eq!(
+            rendered_click_target_at(last_row, 420, 760),
+            Some(RenderedClickTarget::View(19))
+        );
         reset_render_scroll_state();
     }
 

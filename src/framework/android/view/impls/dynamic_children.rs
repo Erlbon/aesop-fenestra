@@ -59,9 +59,6 @@ impl dyn FrameworkVm + '_ {
             let Some(view_id) = view_id_from_layout_child_reference_key(&key) else {
                 continue;
             };
-            if self.container_key_adapts_preference_group(&key) {
-                continue;
-            }
             let materialized: Vec<DexDynamicView> = children
                 .iter()
                 .filter_map(|child| self.materialize_dynamic_view(child, 0))
@@ -101,28 +98,13 @@ impl dyn FrameworkVm + '_ {
             {
                 continue;
             }
-            let container_layout_id = key
-                .split_once(":layout/")
-                .and_then(|(_, rest)| rest.split('/').next())
-                .and_then(|id| id.parse::<i32>().ok());
-            if let Some(layout_id) = children.iter().rev().find_map(|child| {
-                let DexValue::Reference(reference) = child else {
-                    return None;
-                };
-                if reference.contains("/id/") || reference.contains("/node/") {
-                    return None;
-                }
-                let id = layout_id_from_view_value(child)?;
-                if id > 0
-                    && Some(id) != container_layout_id
-                    && (inflated_layouts.contains(&id) || view.inflated_layout_roots.contains(&id))
-                    && !content_layouts.contains(&id)
-                {
-                    Some(id)
-                } else {
-                    None
-                }
-            }) {
+            let attached = children.iter().filter(|child| {
+                layout_id_from_view_value(child).is_some_and(|id| {
+                    (inflated_layouts.contains(&id) || view.inflated_layout_roots.contains_key(&id))
+                        && !content_layouts.contains(&id)
+                })
+            });
+            if let Some(layout_id) = layout_added_to_container(self, key, attached) {
                 result.push((container_id, layout_id));
             }
         }
@@ -211,48 +193,6 @@ impl dyn FrameworkVm + '_ {
         })
     }
 
-    // cite: androidx RecyclerView.java#setAdapter, mAdapter
-    pub(crate) fn container_key_adapts_preference_group(&self, container_key: &str) -> bool {
-        container_key
-            .strip_prefix("reference:")
-            .map(|reference| DexValue::Reference(std::rc::Rc::from(reference)))
-            .is_some_and(|container| self.recycler_view_adapts_preference_group(&container))
-    }
-
-    // cite: androidx RecyclerView.java#setAdapter, mAdapter
-    pub(crate) fn recycler_view_adapts_preference_group(&self, view: &DexValue) -> bool {
-        let is_recycler_view = value_class_descriptor(view).is_some_and(|descriptor| {
-            self.descriptor_matches_type(descriptor, "Landroidx/recyclerview/widget/RecyclerView;")
-        });
-        if !is_recycler_view || !self.has_preference_groups() {
-            return false;
-        }
-        self.raw_fields_of_value(view)
-            .unwrap_or_default()
-            .iter()
-            .any(|(_, value)| self.adapter_adapts_preference_group(value))
-    }
-
-    // cite: androidx PreferenceGroupAdapter.java#PreferenceGroupAdapter, mPreferenceGroup
-    // cite: androidx PreferenceFragmentCompat.java#onCreateAdapter
-    pub(crate) fn adapter_adapts_preference_group(&self, adapter: &DexValue) -> bool {
-        if !matches!(adapter, DexValue::Object(_)) {
-            return false;
-        }
-        self.raw_fields_of_value(adapter)
-            .unwrap_or_default()
-            .iter()
-            .any(|(_, value)| {
-                matches!(value, DexValue::Object(_))
-                    && value_class_descriptor(value).is_some_and(|descriptor| {
-                        self.descriptor_matches_type(
-                            descriptor,
-                            "Landroidx/preference/PreferenceGroup;",
-                        )
-                    })
-            })
-    }
-
     // cite: frameworks-base ViewGroup.java#addView
     pub(crate) fn dynamic_view_click_target(&self, click_id: i32) -> Option<DexValue> {
         self.framework()
@@ -280,6 +220,33 @@ impl dyn FrameworkVm + '_ {
         }
         "View".to_owned()
     }
+}
+
+// cite: frameworks-base ViewGroup.java#addView
+// cite: frameworks-base LayoutInflater.java#inflate
+pub(crate) fn layout_added_to_container<'a>(
+    runtime: &dyn FrameworkVm,
+    container_key: &str,
+    children: impl IntoIterator<Item = &'a DexValue>,
+) -> Option<i32> {
+    let container_layout_id = layout_id_from_reference_str(container_key);
+    children
+        .into_iter()
+        .filter_map(|child| {
+            let DexValue::Reference(reference) = child else {
+                return None;
+            };
+            let is_layout_root = !reference.contains("/id/") && !reference.contains("/node/")
+                || runtime
+                    .read_stored_instance_field(child, &view_attached_layout_root_field())
+                    .is_some();
+            if !is_layout_root {
+                return None;
+            }
+            layout_id_from_view_value(child)
+                .filter(|id| *id > 0 && Some(*id) != container_layout_id)
+        })
+        .last()
 }
 
 pub(crate) fn view_id_from_layout_child_reference_key(key: &str) -> Option<u32> {

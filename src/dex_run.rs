@@ -378,9 +378,7 @@ impl DexActivityRuntime {
     }
 
     pub fn click_preference(&self, preference_key: &str) -> Result<i32> {
-        self.program
-            .fw()
-            .perform_preference_click(preference_key, 0)
+        self.program.fw().perform_preference_click(preference_key)
     }
 
     pub fn click_touch(&self, x: u32, y: u32) -> Result<i32> {
@@ -492,8 +490,8 @@ impl DexActivityRuntime {
         self.program.fw().dialog_content_layouts()
     }
 
-    pub fn preference_snapshot(&self) -> Result<Vec<DexPreferenceSnapshot>> {
-        self.program.fw().preference_snapshot()
+    pub fn preference_snapshot(&self) -> Vec<DexPreferenceSnapshot> {
+        self.program.fw().inflated_preference_snapshot()
     }
 
     pub fn dispatch_view_tree_draw_listeners(&self) -> Result<usize> {

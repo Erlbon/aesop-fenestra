@@ -1191,7 +1191,6 @@ fn activity_on_menu_item_selected_routes_home_item_to_navigate_up() {
             receiver,
             method_signature: "onCreate(Landroid/os/Bundle;)V".to_owned(),
             result: "Void".to_owned(),
-            object_start: 0,
             content_layout_start: 0,
             inflated_layout_start: 0,
             initial_inflated_layout_end: 0,
@@ -4285,6 +4284,48 @@ fn new_views_get_back_what_the_saved_ones_with_the_same_id_held() {
     assert_eq!(read(&private, "getText", TEXT), text(""));
     assert_eq!(read(&ticked, "isChecked", "Z"), DexValue::Int(1));
     assert_eq!(read(&slider, "getProgress", "I"), DexValue::Int(42));
+}
+
+// cite: frameworks-base PhoneWindow.java#setContentView
+// cite: frameworks-base LayoutInflater.java#inflate, parseInclude
+#[test]
+fn every_inflated_copy_of_a_layout_has_its_own_views() {
+    let (screen_layout, included_layout) = (42, 43);
+    let program = DexProgram::new(Vec::new());
+    let open_screen = || {
+        let activity = program.allocate_object("Lcom/example/SettingsActivity;".to_owned());
+        program.fw().push_activity(
+            "Lcom/example/SettingsActivity;".to_owned(),
+            activity.clone(),
+            "onCreate(Landroid/os/Bundle;)V".to_owned(),
+        );
+        (activity, program.fw().claim_window_layout(screen_layout))
+    };
+
+    let (_, first) = open_screen();
+    let (second_activity, second) = open_screen();
+    assert_ne!(first, second);
+    assert_eq!(program.fw().claim_window_layout(screen_layout), second);
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .activity_stack
+        .pop();
+    program.fw().release_activity_layouts(&second_activity);
+    assert_eq!(program.fw().layout_reference_for_id(screen_layout), first);
+
+    let include = |tree_root: &str| {
+        program
+            .fw()
+            .claim_included_layout(included_layout, tree_root, None)
+    };
+    let heading = include("reference:heading");
+    let row = include("reference:row");
+    assert_ne!(heading, row);
+    assert_eq!(include("reference:heading"), heading);
+    assert_eq!(include("reference:row"), row);
 }
 
 // cite: frameworks-base Activity.java#recreate

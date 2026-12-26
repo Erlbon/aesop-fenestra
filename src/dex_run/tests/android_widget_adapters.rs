@@ -1394,3 +1394,85 @@ fn number_picker_clamps_set_values_and_wraps_when_its_arrow_is_clicked() {
         .unwrap();
     assert_eq!(value(), Some(DexExecutionResult::Int(1)));
 }
+
+// cite: frameworks-base ListView.java#setupChild
+// cite: frameworks-base AbsListView.java#setItemChecked, updateOnScreenCheckedViews
+// cite: frameworks-base ViewGroup.java#addView
+#[test]
+fn captured_rows_hold_added_views_and_follow_the_checked_item() {
+    let program = DexProgram::new(Vec::new());
+    let reference = |value: &str| DexValue::Reference(std::rc::Rc::from(value));
+    let list = reference("Landroid/widget/ListView;:layout/2131492890/id/2131296736");
+    let rows = [
+        reference("Landroid/widget/CheckedTextView;:layout/2131492887/inst/1"),
+        reference("Landroid/widget/CheckedTextView;:layout/2131492887/inst/2"),
+    ];
+    let settings_row = reference("Landroid/widget/LinearLayout;:layout/2131492982/inst/3");
+    let frame = reference("Landroid/widget/LinearLayout;:layout/2131492982/inst/3/id/16908312");
+    let switch = reference("Landroid/widget/Switch;:layout/2131230928/inst/4");
+    {
+        let mut view = program.runtime.framework.view.borrow_mut();
+        view.view_group_children
+            .insert(map_identity_key(&list), rows.to_vec());
+        view.view_group_children
+            .insert(map_identity_key(&settings_row), vec![frame.clone()]);
+        view.view_group_children
+            .insert(map_identity_key(&frame), vec![switch]);
+    }
+
+    let captured = program.fw().capture_adapter_row(&settings_row, 2131492982);
+    assert_eq!(
+        captured.views.container_layouts,
+        vec![(16908312, 2131230928)]
+    );
+
+    program.write_stored_instance_field(&list, &view_id_field(), DexValue::Int(2131296736));
+    for row in &rows {
+        program.write_stored_instance_field(row, &view_id_field(), DexValue::Int(16908308));
+    }
+    program.fw().store_adapter_rows(DexAdapterRows {
+        adapter_view_id: 2131296736,
+        item_layout_id: 2131492887,
+        rows: rows
+            .iter()
+            .map(|row| program.fw().capture_adapter_row(row, 2131492887))
+            .collect(),
+    });
+    let call = |name: &str, shorty: &str, parameters: &[&str], arguments: Vec<DexValue>| {
+        let method = DexMethodId {
+            class_descriptor: "Landroid/widget/AbsListView;".to_owned(),
+            name: name.to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: shorty.to_owned(),
+                return_type: "V".to_owned(),
+                parameters: parameters.iter().map(|p| (*p).to_owned()).collect(),
+            },
+        };
+        assert_eq!(
+            program.invoke_method(&method, Some(&test_invocation(arguments))),
+            Some(DexExecutionResult::Void)
+        );
+    };
+    let checked = || -> Vec<bool> {
+        program.runtime.framework.view.borrow().adapter_rows[&2131296736]
+            .rows
+            .iter()
+            .map(|row| row.views.checked_states[0].checked)
+            .collect()
+    };
+    call(
+        "setChoiceMode",
+        "VI",
+        &["I"],
+        vec![list.clone(), DexValue::Int(1)],
+    );
+    for (position, expected) in [(0, vec![true, false]), (1, vec![false, true])] {
+        call(
+            "setItemChecked",
+            "VIZ",
+            &["I", "Z"],
+            vec![list.clone(), DexValue::Int(position), DexValue::Int(1)],
+        );
+        assert_eq!(checked(), expected);
+    }
+}

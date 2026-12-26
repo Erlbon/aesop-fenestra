@@ -9,7 +9,6 @@ use super::AdapterItemClick;
 pub(crate) struct AppState {
     pub(crate) activity_stack: Vec<RuntimeActivity>,
     pub(crate) activity_records: Vec<ActivityRecord>,
-    pub(crate) finished_object_ranges: Vec<(u64, u64)>,
     pub(crate) activity_receiver: Option<DexValue>,
     pub(crate) application_instance: Option<DexValue>,
     pub(crate) activity_lifecycle_callbacks: HashMap<String, Vec<DexValue>>,
@@ -128,7 +127,6 @@ impl AppState {
         Self {
             activity_stack: Vec::new(),
             activity_records: Vec::new(),
-            finished_object_ranges: Vec::new(),
             activity_receiver: None,
             application_instance: None,
             activity_lifecycle_callbacks: HashMap::new(),
@@ -321,7 +319,6 @@ pub(crate) struct RuntimeDialogOverlay {
     pub(crate) content_layouts: Vec<i32>,
     pub(crate) items: Vec<RuntimeDialogItem>,
     pub(crate) buttons: Vec<RuntimeDialogButton>,
-    pub(crate) input_value: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -335,10 +332,6 @@ pub(crate) struct RuntimeDialogItem {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RuntimeDialogItemAction {
     None,
-    ListPreferenceValue {
-        preference_key: String,
-        value: String,
-    },
     DialogInterfaceClick {
         dialog: DexValue,
         listener: DexValue,
@@ -360,9 +353,6 @@ pub(crate) struct RuntimeDialogButton {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RuntimeDialogButtonAction {
     Dismiss,
-    CommitEditTextPreference {
-        preference_key: String,
-    },
     DialogInterfaceClick {
         dialog: DexValue,
         listener: DexValue,
@@ -376,7 +366,6 @@ pub(crate) struct RuntimeActivity {
     pub(crate) receiver: DexValue,
     pub(crate) method_signature: String,
     pub(crate) result: String,
-    pub(crate) object_start: u64,
     pub(crate) content_layout_start: usize,
     pub(crate) inflated_layout_start: usize,
     pub(crate) initial_inflated_layout_end: usize,
@@ -488,7 +477,7 @@ holds!(RuntimeMenuOverlay {
 holds!(RuntimeMenuOverlayItem { on_click; item_id, title, enabled, position });
 holds!(RuntimeDialogOverlay {
     dialog_key, items, buttons;
-    title, content_layouts, input_value,
+    title, content_layouts,
 });
 holds!(RuntimeDialogItem { action; text, enabled, selected });
 holds!(RuntimeDialogButton { action; text, enabled });
@@ -496,7 +485,7 @@ holds!(RuntimeActivity {
     receiver, saved_chrome, result_target, result_intent, adapter_item_clicks_snapshot,
     content_view_children_snapshot, fragment_manager, support_fragment_manager,
     attached_fragment_managers;
-    class_descriptor, method_signature, result, object_start, content_layout_start,
+    class_descriptor, method_signature, result, content_layout_start,
     inflated_layout_start, initial_inflated_layout_end, dialog_content_layout_start,
     runtime_view_root_start, layout_managed_view_start, view_lookup_start, result_code,
     adapter_rows_snapshot, fragment_state, needs_recreate,
@@ -574,10 +563,6 @@ impl Holds for RuntimeDialogItemAction {
     fn held(&self, numbers: &mut Vec<u64>) {
         match self {
             Self::None => {}
-            Self::ListPreferenceValue {
-                preference_key,
-                value: _,
-            } => preference_key.held(numbers),
             Self::DialogInterfaceClick {
                 dialog,
                 listener,
@@ -598,7 +583,6 @@ impl Holds for RuntimeDialogButtonAction {
     fn held(&self, numbers: &mut Vec<u64>) {
         match self {
             Self::Dismiss => {}
-            Self::CommitEditTextPreference { preference_key } => preference_key.held(numbers),
             Self::DialogInterfaceClick {
                 dialog,
                 listener,
@@ -616,7 +600,6 @@ impl AppState {
         let Self {
             activity_stack,
             activity_records,
-            finished_object_ranges: _,
             activity_receiver,
             application_instance,
             activity_lifecycle_callbacks,
