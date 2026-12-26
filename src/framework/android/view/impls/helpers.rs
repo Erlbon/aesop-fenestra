@@ -865,6 +865,15 @@ pub(crate) fn text_view_text_field() -> DexFieldId {
     }
 }
 
+// cite: frameworks-base TextView.java#mFreezesText
+pub(crate) fn text_view_freezes_text_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/widget/TextView;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "freezesText".to_owned(),
+    }
+}
+
 pub(crate) fn text_view_cursor_visible_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/TextView;".to_owned(),
@@ -1760,7 +1769,16 @@ pub(crate) fn view_scroll_container_field() -> DexFieldId {
     }
 }
 
-#[cfg(test)]
+// cite: frameworks-base View.java#SAVE_DISABLED
+pub(crate) fn view_save_enabled_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "saveEnabled".to_owned(),
+    }
+}
+
+// cite: frameworks-base View.java#PARENT_SAVE_DISABLED
 pub(crate) fn view_save_from_parent_enabled_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/view/View;".to_owned(),

@@ -418,6 +418,7 @@ pub(crate) struct ActivityRecord {
     pub(crate) activity: DexValue,
     pub(crate) state: FragmentState,
     pub(crate) results: Vec<ActivityResult>,
+    pub(crate) saved_state: Option<DexValue>,
 }
 
 // cite: frameworks-base ResultInfo.java#mRequestCode, mResultCode, mData
@@ -429,13 +430,14 @@ pub(crate) struct ActivityResult {
     pub(crate) data: Option<DexValue>,
 }
 
-// cite: frameworks-base LaunchActivityItem.java#mIntent, mPendingResults
+// cite: frameworks-base LaunchActivityItem.java#mIntent, mPendingResults, mState
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct ActivityLaunch {
     pub(crate) class_descriptor: String,
     pub(crate) intent: Option<DexValue>,
     pub(crate) result_target: Option<(DexValue, i32)>,
     pub(crate) results: Vec<ActivityResult>,
+    pub(crate) saved_state: Option<DexValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -499,9 +501,9 @@ holds!(RuntimeActivity {
     runtime_view_root_start, layout_managed_view_start, view_lookup_start, result_code,
     adapter_rows_snapshot, fragment_state, needs_recreate,
 });
-holds!(ActivityRecord { activity, results; state });
+holds!(ActivityRecord { activity, results, saved_state; state });
 holds!(ActivityResult { launcher, data; request_code, result_code });
-holds!(ActivityLaunch { intent, result_target, results; class_descriptor });
+holds!(ActivityLaunch { intent, result_target, results, saved_state; class_descriptor });
 holds!(SavedActivityChrome {
     action_bar_nav_click, options_menu;
     action_bar_title, action_bar_nav_icon, action_bar_present, action_bar_home_as_up,

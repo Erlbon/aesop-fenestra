@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::saved_state;
 use crate::framework::helpers::{dex_value_is_object_like, map_identity_key};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
@@ -1288,6 +1289,38 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setSystemGestureExclusionRects",
                 proto: "(Ljava/util/List;)V",
                 handler: set_system_gesture_exclusion_rects,
+            },
+            // cite: frameworks-base View.java#saveHierarchyState, dispatchSaveInstanceState, restoreHierarchyState, dispatchRestoreInstanceState
+            MethodSpec {
+                name: "saveHierarchyState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::save_hierarchy_state,
+            },
+            MethodSpec {
+                name: "dispatchSaveInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_save,
+            },
+            MethodSpec {
+                name: "restoreHierarchyState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::restore_hierarchy_state,
+            },
+            MethodSpec {
+                name: "dispatchRestoreInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_restore,
+            },
+            // cite: frameworks-base View.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_view,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_view,
             },
             // cite: frameworks-base View.java#requestLayout, requestApplyInsets, forceLayout, isLayoutRequested, awakenScrollBars
             MethodSpec {

@@ -126,7 +126,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
-            // cite: androidx AppCompatDelegateImpl.java#installViewFactory, onCreate, onPostCreate, onStart, onStop, onPostResume, onDestroy
+            // cite: androidx AppCompatDelegateImpl.java#installViewFactory, onCreate, onPostCreate, onStart, onStop, onPostResume, onSaveInstanceState, onDestroy
             MethodSpec {
                 name: "installViewFactory",
                 proto: "()V",
@@ -155,6 +155,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             MethodSpec {
                 name: "onPostResume",
                 proto: "()V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "(Landroid/os/Bundle;)V",
                 handler: noop_void,
             },
             MethodSpec {

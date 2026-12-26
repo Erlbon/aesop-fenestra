@@ -1,6 +1,7 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::saved_state;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -273,6 +274,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "indexOfChild",
                 proto: "(Landroid/view/View;)I",
                 handler: index_of_child,
+            },
+            // cite: frameworks-base ViewGroup.java#dispatchSaveInstanceState, dispatchRestoreInstanceState, dispatchFreezeSelfOnly, dispatchThawSelfOnly
+            MethodSpec {
+                name: "dispatchSaveInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_save_to_group,
+            },
+            MethodSpec {
+                name: "dispatchRestoreInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_restore_to_group,
+            },
+            MethodSpec {
+                name: "dispatchFreezeSelfOnly",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_save,
+            },
+            MethodSpec {
+                name: "dispatchThawSelfOnly",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_restore,
             },
             // cite: frameworks-base ViewGroup.java#setDescendantFocusability, getDescendantFocusability
             MethodSpec {

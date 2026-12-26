@@ -2,6 +2,7 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::view::impls::helpers::adapter_view_selected_position_field;
+use crate::framework::android::view::saved_state;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -111,6 +112,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setStateDescription",
                 proto: "(Ljava/lang/CharSequence;)V",
                 handler: noop_void,
+            },
+            // cite: frameworks-base CompoundButton.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_compound_button,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_compound_button,
             },
         ],
     },
@@ -281,6 +293,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)V",
                 handler: progress_bar_set_max,
             },
+            // cite: frameworks-base ProgressBar.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_progress_bar,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_progress_bar,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -402,6 +425,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setSelection",
                 proto: "(I)V",
                 handler: spinner_set_selection,
+            },
+            // cite: frameworks-base AbsSpinner.java#onSaveInstanceState, onRestoreInstanceState
+            MethodSpec {
+                name: "onSaveInstanceState",
+                proto: "()Landroid/os/Parcelable;",
+                handler: saved_state::save_spinner,
+            },
+            MethodSpec {
+                name: "onRestoreInstanceState",
+                proto: "(Landroid/os/Parcelable;)V",
+                handler: saved_state::restore_spinner,
             },
         ],
     },

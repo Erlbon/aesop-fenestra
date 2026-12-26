@@ -402,7 +402,7 @@ impl dyn FrameworkVm + '_ {
                 class_descriptor,
                 intent: invocation.arguments.get(1).cloned(),
                 result_target,
-                results: Vec::new(),
+                ..ActivityLaunch::default()
             }));
             return Ok(());
         }

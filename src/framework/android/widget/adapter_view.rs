@@ -3,6 +3,7 @@ use crate::error::Result;
 use crate::framework::android::view::impls::helpers::{
     adapter_view_adapter_field, adapter_view_selected_position_field,
 };
+use crate::framework::android::view::saved_state;
 use crate::framework::DexValue;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
@@ -100,6 +101,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getSelectedItemPosition",
                 proto: "()I",
                 handler: get_selected_item_position,
+            },
+            // cite: frameworks-base AdapterView.java#dispatchSaveInstanceState, dispatchRestoreInstanceState
+            MethodSpec {
+                name: "dispatchSaveInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_save,
+            },
+            MethodSpec {
+                name: "dispatchRestoreInstanceState",
+                proto: "(Landroid/util/SparseArray;)V",
+                handler: saved_state::dispatch_restore,
             },
             // cite: frameworks-base AdapterView.java#getSelectedItem
             MethodSpec {

@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::saved_state;
 use crate::framework::helpers::map_identity_key;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
 
@@ -61,6 +62,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "onGenericMotionEvent",
             proto: "(Landroid/view/MotionEvent;)Z",
             handler: on_generic_motion_event,
+        },
+        // cite: frameworks-base ScrollView.java#onSaveInstanceState, onRestoreInstanceState
+        MethodSpec {
+            name: "onSaveInstanceState",
+            proto: "()Landroid/os/Parcelable;",
+            handler: saved_state::save_scroll_view,
+        },
+        MethodSpec {
+            name: "onRestoreInstanceState",
+            proto: "(Landroid/os/Parcelable;)V",
+            handler: saved_state::restore_scroll_view,
         },
     ],
 }];

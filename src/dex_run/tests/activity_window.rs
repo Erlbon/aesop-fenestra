@@ -3851,56 +3851,70 @@ const FINISH: Op = Op::InvokeVirtual {
     registers: &[1],
 };
 
+fn recording(name: &'static str, code: i8, mut rest: Vec<Op>) -> TestMethod {
+    let mut ops = vec![
+        Op::Sget(0, "order"),
+        Op::MulLit8(0, 0, 10),
+        Op::AddLit8(0, 0, code),
+        Op::Sput(0, "order"),
+        Op::SputObject(1, "opened"),
+    ];
+    ops.append(&mut rest);
+    ops.push(Op::ReturnVoid);
+    TestMethod {
+        name,
+        return_type: "V",
+        parameters: &[],
+        constructor: false,
+        registers: 2,
+        code: ops,
+    }
+}
+
+fn recording_with_bundle(name: &'static str, code: i8, rest: Vec<Op>) -> TestMethod {
+    TestMethod {
+        parameters: &["Landroid/os/Bundle;"],
+        registers: 3,
+        ..recording(name, code, rest)
+    }
+}
+
 fn open_closing_activity(on_create: Vec<Op>, on_pause: Vec<Op>) -> DexProgram {
-    let recording = |name: &'static str, code: i8, mut rest: Vec<Op>| {
-        let mut ops = vec![
-            Op::Sget(0, "order"),
-            Op::MulLit8(0, 0, 10),
-            Op::AddLit8(0, 0, code),
-            Op::Sput(0, "order"),
-            Op::SputObject(1, "opened"),
-        ];
-        ops.append(&mut rest);
-        ops.push(Op::ReturnVoid);
+    open_recording_activity(vec![
+        recording_with_bundle("onCreate", 1, on_create),
+        recording("onStart", 2, Vec::new()),
+        recording("onResume", 3, Vec::new()),
+        recording("onPause", 4, on_pause),
+        recording("onStop", 5, Vec::new()),
+        recording("onDestroy", 6, Vec::new()),
+        recording("onRestart", 7, Vec::new()),
         TestMethod {
-            name,
-            return_type: "V",
-            parameters: &[],
-            constructor: false,
-            registers: 2,
-            code: ops,
-        }
-    };
+            parameters: &["I", "I", "Landroid/content/Intent;"],
+            registers: 5,
+            ..recording("onActivityResult", 8, Vec::new())
+        },
+    ])
+}
+
+fn open_recording_activity(mut methods: Vec<TestMethod>) -> DexProgram {
+    methods.push(TestMethod {
+        name: "<init>",
+        return_type: "V",
+        parameters: &[],
+        constructor: true,
+        registers: 1,
+        code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
+    });
     let class = TestClass {
         descriptor: CLOSING,
         superclass: "Landroid/app/Activity;",
-        static_fields: &[("order", "I"), ("opened", CLOSING)],
-        methods: vec![
-            TestMethod {
-                name: "<init>",
-                return_type: "V",
-                parameters: &[],
-                constructor: true,
-                registers: 1,
-                code: vec![Op::InvokeDirectSuperInit(0), Op::ReturnVoid],
-            },
-            TestMethod {
-                parameters: &["Landroid/os/Bundle;"],
-                registers: 3,
-                ..recording("onCreate", 1, on_create)
-            },
-            recording("onStart", 2, Vec::new()),
-            recording("onResume", 3, Vec::new()),
-            recording("onPause", 4, on_pause),
-            recording("onStop", 5, Vec::new()),
-            recording("onDestroy", 6, Vec::new()),
-            recording("onRestart", 7, Vec::new()),
-            TestMethod {
-                parameters: &["I", "I", "Landroid/content/Intent;"],
-                registers: 5,
-                ..recording("onActivityResult", 8, Vec::new())
-            },
+        static_fields: &[
+            ("order", "I"),
+            ("opened", CLOSING),
+            ("saved", "Landroid/os/Bundle;"),
+            ("restored", "Landroid/os/Bundle;"),
         ],
+        methods,
     };
     let dex = crate::dex::parse_dex_file("closing.dex", build_dex(&class)).expect("closing dex");
     let program = DexProgram::new(vec![dex]);
@@ -3979,7 +3993,16 @@ fn take_callback_order(program: &DexProgram) -> i32 {
 }
 
 fn start_another_activity(program: &DexProgram) {
+    start_another_activity_with_flags(program, 0);
+}
+
+fn start_another_activity_with_flags(program: &DexProgram, flags: i32) {
     let intent = program.allocate_object("Landroid/content/Intent;".to_owned());
+    program.write_stored_instance_field(
+        &intent,
+        &crate::framework::android::content::intent::intent_flags_field(),
+        DexValue::Int(flags),
+    );
     let component = crate::framework::android::content::intent::allocate_component_name(
         program.fw(),
         "test",
@@ -4087,6 +4110,181 @@ fn recreating_an_activity_destroys_it_before_the_new_one_opens() {
     run_main_loop(&program);
     assert_eq!(take_callback_order(&program), 456_123);
     assert_ne!(program.fw().active_activity_receiver(), Some(activity));
+}
+
+fn open_signal_activity() -> DexProgram {
+    let calling_super = |name: &'static str, parameters, registers| {
+        vec![Op::InvokeSuper {
+            owner: "Landroid/app/Activity;",
+            name,
+            return_type: "V",
+            parameters,
+            registers,
+        }]
+    };
+    let mut on_save = calling_super("onSaveInstanceState", &["Landroid/os/Bundle;"], &[1, 2]);
+    on_save.push(Op::SputObject(2, "saved"));
+    let program = open_recording_activity(vec![
+        TestMethod {
+            code: vec![Op::SputObject(2, "restored"), Op::ReturnVoid],
+            ..recording_with_bundle("onCreate", 0, Vec::new())
+        },
+        recording(
+            "onUserInteraction",
+            1,
+            calling_super("onUserInteraction", &[], &[1]),
+        ),
+        recording(
+            "onUserLeaveHint",
+            2,
+            calling_super("onUserLeaveHint", &[], &[1]),
+        ),
+        recording("onPause", 3, Vec::new()),
+        recording("onStop", 4, Vec::new()),
+        recording_with_bundle("onSaveInstanceState", 5, on_save),
+        recording("onResume", 6, Vec::new()),
+        recording("onPostResume", 7, calling_super("onPostResume", &[], &[1])),
+        recording_with_bundle(
+            "onRestoreInstanceState",
+            8,
+            calling_super("onRestoreInstanceState", &["Landroid/os/Bundle;"], &[1, 2]),
+        ),
+        recording("onStart", 9, Vec::new()),
+    ]);
+    assert_eq!(take_callback_order(&program), 967);
+    program
+}
+
+// cite: frameworks-base Activity.java#performUserLeaving, performResume, onPostResume
+// cite: frameworks-base ActivityThread.java#handlePauseActivity, callActivityOnStop, callActivityOnSaveInstanceState
+// cite: frameworks-base ActivityRecord.java#finishIfPossible
+#[test]
+fn an_activity_is_told_that_the_user_leaves_and_saves_its_state_only_when_another_one_covers_it() {
+    let program = open_signal_activity();
+
+    start_another_activity(&program);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 12_396_745);
+
+    finish_top_activity(&program);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 39_674);
+}
+
+// cite: frameworks-base ActivityThread.java#isPreP, callActivityOnStop
+// cite: frameworks-base Intent.java#FLAG_ACTIVITY_NO_USER_ACTION
+#[test]
+fn an_app_from_before_android_p_saves_before_it_stops_and_an_intent_can_deny_a_user_action() {
+    const FLAG_ACTIVITY_NO_USER_ACTION: i32 = 0x0004_0000;
+    let mut program = open_signal_activity();
+    program.target_sdk_version = 27;
+
+    start_another_activity_with_flags(&program, FLAG_ACTIVITY_NO_USER_ACTION);
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 396_754);
+}
+
+// cite: frameworks-base ActivityThread.java#handleRelaunchActivityInner, handleStartActivity
+// cite: frameworks-base Activity.java#onRestoreInstanceState
+#[test]
+fn a_recreated_activity_gets_its_saved_state_back() {
+    let program = open_signal_activity();
+    let read = |name: &str| {
+        program.read_static_field(&DexFieldId {
+            class_descriptor: CLOSING.to_owned(),
+            type_descriptor: "Landroid/os/Bundle;".to_owned(),
+            name: name.to_owned(),
+        })
+    };
+    assert_eq!(read("restored"), Some(DexValue::Null));
+
+    let activity = program.fw().active_activity_receiver().expect("activity");
+    program
+        .fw()
+        .recreate_activity(&test_invocation(vec![activity]));
+    run_main_loop(&program);
+    assert_eq!(take_callback_order(&program), 3_459_867);
+    assert!(matches!(read("saved"), Some(DexValue::Object(_))));
+    assert_eq!(read("restored"), read("saved"));
+}
+
+// cite: frameworks-base Activity.java#onSaveInstanceState, onRestoreInstanceState
+// cite: frameworks-base View.java#dispatchSaveInstanceState, dispatchRestoreInstanceState
+// cite: frameworks-base ViewGroup.java#dispatchSaveInstanceState
+// cite: frameworks-base EditText.java#getFreezesText
+// cite: frameworks-base CompoundButton.java#onSaveInstanceState
+#[test]
+fn new_views_get_back_what_the_saved_ones_with_the_same_id_held() {
+    const TEXT: &str = "Ljava/lang/CharSequence;";
+    const BUNDLE: &str = "Landroid/os/Bundle;";
+    let program = DexProgram::new(Vec::new());
+    let vm = program.fw();
+    let call = |view: &DexValue, name: &str, parameters: &[&str], arguments: &[DexValue]| {
+        vm.call_java_method(view, name, parameters, "V", arguments, 0)
+            .expect("setter")
+    };
+    let read = |view: &DexValue, name: &str, return_type: &str| {
+        vm.call_java_method(view, name, &[], return_type, &[], 0)
+            .expect("getter")
+    };
+    let text = |value: &str| DexValue::String(std::rc::Rc::from(value));
+    let open_views = || {
+        let content = view_reference(ANDROID_CONTENT_VIEW_ID);
+        vm.clear_view_group_children(&content);
+        let group = program.allocate_object("Landroid/widget/FrameLayout;".to_owned());
+        vm.append_view_child(&content, &group);
+        [
+            (1, "EditText"),
+            (2, "TextView"),
+            (3, "EditText"),
+            (4, "CheckBox"),
+            (5, "SeekBar"),
+        ]
+        .map(|(id, class)| {
+            let view = program.allocate_object(format!("Landroid/widget/{class};"));
+            call(&view, "setId", &["I"], &[DexValue::Int(id)]);
+            vm.append_view_child(&group, &view);
+            view
+        })
+    };
+    let activity = program.allocate_object("Landroid/app/Activity;".to_owned());
+    vm.push_activity(
+        "Landroid/app/Activity;".to_owned(),
+        activity.clone(),
+        "onCreate(Landroid/os/Bundle;)V".to_owned(),
+    );
+
+    let [typed, label, private, ticked, slider] = open_views();
+    for view in [&typed, &label, &private] {
+        call(view, "setText", &[TEXT], &[text("hello")]);
+    }
+    call(
+        &typed,
+        "setSelection",
+        &["I", "I"],
+        &[DexValue::Int(1), DexValue::Int(3)],
+    );
+    call(
+        &private,
+        "setSaveFromParentEnabled",
+        &["Z"],
+        &[DexValue::Int(0)],
+    );
+    call(&ticked, "setChecked", &["Z"], &[DexValue::Int(1)]);
+    call(&slider, "setProgress", &["I"], &[DexValue::Int(42)]);
+    let state = vm.new_java_object(BUNDLE, &[], &[], 0).expect("bundle");
+    let state = std::slice::from_ref(&state);
+    call(&activity, "onSaveInstanceState", &[BUNDLE], state);
+
+    let [typed, label, private, ticked, slider] = open_views();
+    call(&activity, "onRestoreInstanceState", &[BUNDLE], state);
+    assert_eq!(read(&typed, "getText", TEXT), text("hello"));
+    assert_eq!(read(&typed, "getSelectionStart", "I"), DexValue::Int(1));
+    assert_eq!(read(&typed, "getSelectionEnd", "I"), DexValue::Int(3));
+    assert_eq!(read(&label, "getText", TEXT), text(""));
+    assert_eq!(read(&private, "getText", TEXT), text(""));
+    assert_eq!(read(&ticked, "isChecked", "Z"), DexValue::Int(1));
+    assert_eq!(read(&slider, "getProgress", "I"), DexValue::Int(42));
 }
 
 // cite: frameworks-base Activity.java#recreate
