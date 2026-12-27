@@ -154,12 +154,20 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
 
-        self.write_stored_instance_field(
-            &invocation.arguments[0],
+        const GONE: i32 = 8;
+        let view = &invocation.arguments[0];
+        let was_gone = self.read_stored_instance_field(view, &view_visibility_field())
+            == Some(DexValue::Int(GONE));
+        let wrote = self.write_stored_instance_field(
+            view,
             &view_visibility_field(),
             DexValue::Int(visibility),
-        )
-        .then_some(())
+        );
+        // cite: frameworks-base View.java#setFlags, setVisibility
+        if wrote && was_gone != (visibility == GONE) {
+            self.request_view_layout(view);
+        }
+        wrote.then_some(())
     }
 
     // cite: frameworks-base View.java#getSystemUiVisibility
@@ -406,26 +414,28 @@ impl dyn FrameworkVm + '_ {
             | DexValue::String(_) => return None,
         }
 
-        let wrote = self.write_stored_instance_field(
-            &invocation.arguments[0],
-            &view_layout_requested_field(),
-            DexValue::Int(1),
-        );
-        if wrote {
-            self.mark_view_render_node_dirty(&invocation.arguments[0]);
-            // cite: frameworks-base View.java#requestLayout
-            self.framework()
-                .view
-                .borrow_mut()
-                .view_measure_caches
-                .remove(&map_identity_key(&invocation.arguments[0]));
-            self.framework()
-                .view
-                .borrow_mut()
-                .request_layout_traversal();
-        }
+        self.request_view_layout(&invocation.arguments[0])
+            .then_some(())
+    }
 
-        wrote.then_some(())
+    // cite: frameworks-base View.java#requestLayout
+    fn request_view_layout(&self, view: &DexValue) -> bool {
+        if !self.write_stored_instance_field(view, &view_layout_requested_field(), DexValue::Int(1))
+        {
+            return false;
+        }
+        self.mark_view_render_node_dirty(view);
+        self.framework()
+            .view
+            .borrow_mut()
+            .view_measure_caches
+            .remove(&map_identity_key(view));
+        self.request_layout_of_list_around(view);
+        self.framework()
+            .view
+            .borrow_mut()
+            .request_layout_traversal();
+        true
     }
 
     pub(crate) fn write_view_requested_frame_rate(&self, invocation: &DexInvocation) -> Option<()> {
@@ -1376,7 +1386,7 @@ impl dyn FrameworkVm + '_ {
         let mut frame_count = 0;
         // cite: frameworks-base ViewRootImpl.java#performLayout
         // cite: androidx RecyclerView.java#onMeasure, onLayout
-        if request.layout_requested && !layout_views.is_empty() {
+        if !layout_views.is_empty() {
             let active_layouts: HashSet<i32> = {
                 let app = self.framework().app.borrow();
                 let start = app
@@ -1420,41 +1430,14 @@ impl dyn FrameworkVm + '_ {
                     .view_parents
                     .get(&managed.view_key)
                     .cloned();
-                let (measure_w, measure_h) = parent
-                    .as_ref()
-                    .map(|parent| {
-                        let pw = self
-                            .read_view_bound(parent, "right")
-                            .saturating_sub(self.read_view_bound(parent, "left"));
-                        let ph = self
-                            .read_view_bound(parent, "bottom")
-                            .saturating_sub(self.read_view_bound(parent, "top"));
-                        if pw > 0 && ph > 0 {
-                            (pw, ph)
-                        } else {
-                            (right, bottom)
-                        }
-                    })
-                    .unwrap_or((right, bottom));
-                let mut geometry =
-                    self.runtime_view_root_window_geometry(&view, measure_w, measure_h);
-                // cite: frameworks-base LinearLayout.java#measureVertical, mTotalLength, useExcessSpace
-                if [geometry.width_spec, geometry.height_spec].contains(&exact_measure_spec(0)) {
-                    match parent.and_then(|parent| self.projected_view_place(&parent, &view)) {
-                        Some(Some([left, top, right, bottom])) => {
-                            geometry.width_spec = exact_measure_spec(right - left);
-                            geometry.height_spec = exact_measure_spec(bottom - top);
-                        }
-                        Some(None) => continue,
-                        None => {}
-                    }
+                if request.layout_requested
+                    && !self.lay_out_list(&view, parent.as_ref(), (right, bottom), depth)?
+                {
+                    continue;
                 }
-                self.dispatch_runtime_view_frame(
-                    &view,
-                    geometry.width_spec,
-                    geometry.height_spec,
-                    depth,
-                )?;
+                if request.draw_requested {
+                    self.draw_list_decorations(&view, depth)?;
+                }
                 let children = self
                     .framework()
                     .view
@@ -1468,7 +1451,12 @@ impl dyn FrameworkVm + '_ {
                     let stale_click_ids: Vec<i32> = view_state
                         .adapter_rows
                         .get(&adapter_view_id)
-                        .map(|existing| existing.rows.iter().map(|r| r.click_id).collect())
+                        .map(|existing| {
+                            let ids = existing.rows.iter().flat_map(|row| {
+                                row.click_targets.values().copied().chain([row.click_id])
+                            });
+                            ids.collect()
+                        })
                         .unwrap_or_default();
                     for click_id in stale_click_ids {
                         view_state.dynamic_view_click_targets.remove(&click_id);
@@ -1480,31 +1468,21 @@ impl dyn FrameworkVm + '_ {
                     if let Some(layout_id) = self.row_view_layout_id(child) {
                         item_layout_id.get_or_insert(layout_id);
                         let mut row = self.capture_adapter_row(child, layout_id);
+                        row.place = Some(self.place_in_list(child));
                         let click_id = self
                             .framework()
                             .view
                             .borrow_mut()
                             .allocate_adapter_item_click_id();
-                        let click_target = if self.view_has_click_binding(child) {
-                            Some(child.clone())
-                        } else {
-                            let child_key = map_identity_key(child);
-                            self.framework()
-                                .view
-                                .borrow()
-                                .inflated_view_children
-                                .iter()
-                                .filter(|((pk, _), _)| pk == &child_key)
-                                .map(|(_, v)| v.clone())
-                                .find(|descendant| self.view_has_click_binding(descendant))
-                        };
-                        if let Some(target) = click_target {
+                        // cite: frameworks-base View.java#setOnClickListener, performClick
+                        if self.view_has_click_binding(child) {
                             self.framework()
                                 .view
                                 .borrow_mut()
                                 .dynamic_view_click_targets
-                                .insert(click_id, target);
+                                .insert(click_id, child.clone());
                         }
+                        row.click_targets = self.register_clicks_inside_row(child);
                         row.click_id = click_id;
                         captured_rows.push(row);
                     }
@@ -1807,7 +1785,9 @@ impl dyn FrameworkVm + '_ {
             );
             let _span = trace::span("runtime", "View.onMeasure");
             let _stat = trace::stat_span("perf", "runtime View.onMeasure");
-            if !(is_spec_exactly && self.has_projected_contents(view)) {
+            if let Some((width, height)) = self.measure_list_row(view, width_spec, height_spec)? {
+                self.write_view_measured_dimensions(view, width, height);
+            } else if !(is_spec_exactly && self.has_projected_contents(view)) {
                 self.execute_optional_view_void_method(
                     view,
                     "onMeasure",

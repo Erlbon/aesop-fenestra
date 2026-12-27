@@ -115,6 +115,7 @@ fn pointer_down() -> HostInputEvent {
         button_state: BUTTON_PRIMARY,
         tool_type: PointerToolType::Finger,
         modifiers: 0,
+        on_projected_target: false,
     }
 }
 

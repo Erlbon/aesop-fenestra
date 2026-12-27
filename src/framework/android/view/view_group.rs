@@ -74,6 +74,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Z)V",
                 handler: request_disallow_intercept_touch_event,
             },
+            // cite: frameworks-base ViewGroup.java#onStartNestedScroll
+            MethodSpec {
+                name: "onStartNestedScroll",
+                proto: "(Landroid/view/View;Landroid/view/View;I)Z",
+                handler: on_start_nested_scroll,
+            },
             // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, onInterceptTouchEvent, dispatchHoverEvent, dispatchGenericMotionEvent
             MethodSpec {
                 name: "dispatchTouchEvent",
@@ -449,7 +455,13 @@ fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn request_disallow_intercept_touch_event(
+pub(super) fn on_start_nested_scroll(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(0)))
+}
+
+pub(super) fn request_disallow_intercept_touch_event(
     call: &mut FrameworkCall<'_>,
 ) -> Result<Option<DexExecutionResult>> {
     let Some(args) = call.args() else {
@@ -461,11 +473,27 @@ fn request_disallow_intercept_touch_event(
     let DexValue::Int(disallow) = args[1] else {
         return Ok(None);
     };
-    call.write_field(
-        &args[0],
-        &view_group_field("Z", "disallowIntercept"),
-        DexValue::Int(i32::from(disallow != 0)),
-    );
+    let field = view_group_field("Z", "disallowIntercept");
+    let current = call.vm().read_stored_instance_field(&args[0], &field);
+    if matches!(current, Some(DexValue::Int(value)) if value != 0) == (disallow != 0) {
+        return Ok(Some(DexExecutionResult::Void));
+    }
+    call.write_field(&args[0], &field, DexValue::Int(i32::from(disallow != 0)));
+    if let Some(parent) = call.vm().view_ancestors(&args[0]).first() {
+        if call
+            .vm()
+            .value_matches_type(parent, "Landroid/view/ViewParent;")
+        {
+            call.vm().call_java_method(
+                parent,
+                "requestDisallowInterceptTouchEvent",
+                &["Z"],
+                "V",
+                &[DexValue::Int(i32::from(disallow != 0))],
+                call.depth(),
+            )?;
+        }
+    }
     Ok(Some(DexExecutionResult::Void))
 }
 

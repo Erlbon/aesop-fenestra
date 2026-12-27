@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use crate::error::{FenestraError, Result};
 use crate::frame_clock::FrameClock;
+use crate::host_window::layout_drag::{scroll_at, DragPointer, LayoutDrag};
 use crate::host_window::session::{
     active_render_surface, active_render_surface_size, apply_runtime_frame_interval,
     drive_session_frame, initial_render_scroll_y, install_render_surface_state,
@@ -33,7 +34,13 @@ struct PointerGesture {
     started_millis: f64,
     motion: InteractivePointerMotionState,
     live_runtime_pointer: bool,
+    layout_drag: LayoutDrag,
 }
+
+const DRAG_POINTER: DragPointer = DragPointer {
+    tool_type: PointerToolType::Finger,
+    modifiers: 0,
+};
 
 struct BrowserLoopState {
     frame_clock: FrameClock,
@@ -159,6 +166,7 @@ pub extern "C" fn aesopfenestra_web_pointer_down(x: f64, y: f64, now_millis: f64
             button_state: BUTTON_PRIMARY,
             tool_type: PointerToolType::Finger,
             modifiers: 0,
+            on_projected_target: false,
         };
         if let Err(error) = session_dispatch_host_input(&BrowserHost, event) {
             report_error("Browser pointer down failed", &error);
@@ -173,6 +181,7 @@ pub extern "C" fn aesopfenestra_web_pointer_down(x: f64, y: f64, now_millis: f64
             started_millis: now_millis,
             motion: InteractivePointerMotionState::new(),
             live_runtime_pointer,
+            layout_drag: LayoutDrag::default(),
         });
     });
 }
@@ -214,7 +223,26 @@ pub extern "C" fn aesopfenestra_web_pointer_move(x: f64, y: f64) {
             report_error("Browser pointer move failed", &error);
         }
         wake_runtime_frames();
+        return;
     }
+    let Some(mut gesture) = POINTER_GESTURE.with(|gesture| gesture.borrow_mut().take()) else {
+        return;
+    };
+    let moved = gesture.layout_drag.moved(
+        &BrowserHost,
+        gesture.start,
+        gesture.last,
+        gesture.motion,
+        gesture.target.as_ref(),
+        DRAG_POINTER,
+    );
+    if let Err(error) = moved {
+        report_error("Browser pointer move failed", &error);
+    }
+    if gesture.layout_drag.is_streaming() {
+        wake_runtime_frames();
+    }
+    POINTER_GESTURE.with(|current| *current.borrow_mut() = Some(gesture));
 }
 
 #[no_mangle]
@@ -243,6 +271,24 @@ pub extern "C" fn aesopfenestra_web_pointer_up(x: f64, y: f64, now_millis: f64) 
         return;
     };
     update_pointer_gesture(&mut gesture, (x, y), width, height);
+    let was_layout_drag = gesture.layout_drag.released(
+        &BrowserHost,
+        gesture.last,
+        gesture.motion,
+        gesture.target.as_ref(),
+        DRAG_POINTER,
+    );
+    match was_layout_drag {
+        Ok(false) => {}
+        Ok(true) => {
+            wake_runtime_frames();
+            return;
+        }
+        Err(error) => {
+            report_error("Browser pointer up failed", &error);
+            return;
+        }
+    }
     let result = match interactive_pointer_release_action(
         gesture.start,
         gesture.last,
@@ -285,7 +331,7 @@ pub extern "C" fn aesopfenestra_web_pointer_cancel() {
         gesture
             .borrow_mut()
             .take()
-            .is_some_and(|g| g.live_runtime_pointer)
+            .is_some_and(|g| g.live_runtime_pointer || g.layout_drag.is_streaming())
     });
     if was_live {
         let _ = session_dispatch_host_input(
@@ -323,7 +369,9 @@ pub extern "C" fn aesopfenestra_web_wheel(delta_y: f64, x: f64, y: f64) {
     if delta_y == 0 {
         return;
     }
-    scroll_active_surface(&BrowserHost, delta_y, (x, y), width, height);
+    if let Err(error) = scroll_at(&BrowserHost, delta_y, (x, y), width, height) {
+        report_error("Browser wheel failed", &error);
+    }
     wake_runtime_frames();
 }
 

@@ -1,4 +1,4 @@
-use crate::framework::reachability::{holds, Pass};
+use crate::framework::reachability::{holds, Holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
@@ -190,6 +190,21 @@ pub(crate) struct ActivePointer {
     pub(crate) tool_type: i32,
 }
 
+// cite: frameworks-base ViewGroup.java#TouchTarget, mFirstTouchTarget
+#[derive(Clone)]
+pub(crate) enum TouchTarget {
+    Child(DexValue),
+    ProjectedContents,
+}
+
+impl Holds for TouchTarget {
+    fn held(&self, numbers: &mut Vec<u64>) {
+        if let TouchTarget::Child(child) = self {
+            child.held(numbers);
+        }
+    }
+}
+
 pub(crate) struct InputState {
     pub(crate) active_pointers: Vec<ActivePointer>,
     pub(crate) gesture_down_time: i64,
@@ -197,6 +212,8 @@ pub(crate) struct InputState {
     pub(crate) captured_window_key: Option<String>,
     pub(crate) captured_window_origin: (i32, i32),
     pub(crate) captured_root_view: Option<DexValue>,
+    pub(crate) touch_targets: ObjectMap<TouchTarget>,
+    pub(crate) down_on_projected_target: bool,
     pub(crate) hover_window_id: Option<u64>,
     pub(crate) hover_window_key: Option<String>,
     pub(crate) active_cursor: HostCursorKind,
@@ -222,6 +239,8 @@ impl InputState {
             captured_window_key: None,
             captured_window_origin: (0, 0),
             captured_root_view: None,
+            touch_targets: ObjectMap::default(),
+            down_on_projected_target: false,
             hover_window_id: None,
             hover_window_key: None,
             active_cursor: HostCursorKind::Default,
@@ -278,6 +297,8 @@ impl InputState {
             captured_window_key,
             captured_window_origin: _,
             captured_root_view,
+            touch_targets,
+            down_on_projected_target: _,
             hover_window_id: _,
             hover_window_key,
             active_cursor: _,
@@ -303,6 +324,7 @@ impl InputState {
         pass.roots(captured_window_key);
         pass.roots(captured_root_view);
         pass.roots(hover_window_key);
+        pass.owned_objects(touch_targets);
         pass.owned_plain_objects(motion_events);
         pass.owned_plain_objects(velocity_trackers);
         pass.owned_objects(gesture_detectors);

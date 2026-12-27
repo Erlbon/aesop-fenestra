@@ -54,6 +54,7 @@ pub enum HostInputEvent {
         button_state: i32,
         tool_type: PointerToolType,
         modifiers: i32,
+        on_projected_target: bool,
     },
     PointerMove {
         pointer_id: i32,

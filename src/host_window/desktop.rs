@@ -19,17 +19,18 @@ use crate::error::{FenestraError, Result};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
 #[cfg(windows)]
 use crate::host_window::composition::{AppPicture, Composition};
+use crate::host_window::layout_drag::{DragPointer, LayoutDrag};
 use crate::host_window::session::{
     apply_runtime_frame_interval, auto_click_targets, autoclose_after,
     automation_interactive_input, automation_script_from_env, click_rendered_target,
     drive_session_frame, idle_wake_seconds, initial_render_scroll_y, install_render_surface_state,
-    interactive_pointer_release_action, long_click_rendered_target, perform_session_auto_clicks,
-    refresh_idle_render_surface, rendered_click_target_at, run_automation_script,
-    save_screenshot_png, session_dispatch_host_input, session_key_input, session_touch_swipe,
-    should_autoclose, with_scrolled_active_render_surface, ActiveClickHandlerGuard,
-    ActiveRenderSurfaceGuard, InteractivePointerMotionState, InteractivePointerReleaseAction,
-    RenderedClickTarget, SessionLoopHost, SessionSurfaceHost, FALLBACK_FRAMES_PER_SECOND,
-    MAX_EVENT_WAKE_SECONDS, NANOS_PER_SECOND_F64,
+    interactive_pointer_release_action, layout_content_origin, long_click_rendered_target,
+    perform_session_auto_clicks, refresh_idle_render_surface, rendered_click_target_at,
+    run_automation_script, save_screenshot_png, session_dispatch_host_input, session_key_input,
+    session_touch_swipe, should_autoclose, with_scrolled_active_render_surface,
+    ActiveClickHandlerGuard, ActiveRenderSurfaceGuard, InteractivePointerMotionState,
+    InteractivePointerReleaseAction, RenderedClickTarget, SessionLoopHost, SessionSurfaceHost,
+    FALLBACK_FRAMES_PER_SECOND, MAX_EVENT_WAKE_SECONDS, NANOS_PER_SECOND_F64,
 };
 use crate::host_window::{ActivityClickHandler, ActivityWindowRequest, DockedPlace};
 use crate::input::{HostCursorKind, HostInputEvent, InputKey, PointerToolType};
@@ -49,6 +50,8 @@ struct PointerGesture {
     pressed_at: Instant,
     motion: InteractivePointerMotionState,
     live_runtime_pointer: bool,
+    layout_drag: LayoutDrag,
+    tool_type: PointerToolType,
 }
 
 fn desktop_meta_state(modifiers: ModifiersState) -> i32 {
@@ -174,6 +177,7 @@ struct DesktopApp {
     nav_bar_state: crate::ui::GuiNavBarState,
     cursor: (f64, f64),
     gesture: Option<PointerGesture>,
+    finger: Option<u64>,
     modifiers: ModifiersState,
     screenshot_flash: Option<ScreenshotFlash>,
     interactive_input: bool,
@@ -219,6 +223,7 @@ impl DesktopApp {
             },
             cursor: (0.0, 0.0),
             gesture: None,
+            finger: None,
             modifiers: ModifiersState::empty(),
             screenshot_flash: None,
             interactive_input,
@@ -851,7 +856,7 @@ impl DesktopApp {
         self.screenshot_flash.is_some()
     }
 
-    fn pointer_pressed(&mut self) {
+    fn pointer_pressed(&mut self, tool_type: PointerToolType) {
         if !self.interactive_input {
             return;
         }
@@ -891,6 +896,7 @@ impl DesktopApp {
                     button_state: BUTTON_PRIMARY,
                     tool_type: PointerToolType::Mouse,
                     modifiers: desktop_meta_state(self.modifiers),
+                    on_projected_target: false,
                 };
                 if let Err(error) = session_dispatch_host_input(&host, event) {
                     self.set_error(error);
@@ -904,7 +910,107 @@ impl DesktopApp {
             pressed_at: Instant::now(),
             motion: InteractivePointerMotionState::new(),
             live_runtime_pointer,
+            layout_drag: LayoutDrag::default(),
+            tool_type,
         });
+    }
+
+    fn gesture_moved(&mut self) {
+        let Some(host) = self.window_host() else {
+            return;
+        };
+        let modifiers = desktop_meta_state(self.modifiers);
+        let Some(gesture) = self.gesture.as_mut() else {
+            return;
+        };
+        gesture.last = self.cursor;
+        let result = if gesture.live_runtime_pointer {
+            let event = HostInputEvent::PointerMove {
+                pointer_id: 0,
+                x: self.cursor.0 as f32,
+                y: self.cursor.1 as f32,
+                button_state: BUTTON_PRIMARY,
+                tool_type: gesture.tool_type,
+                modifiers,
+            };
+            session_dispatch_host_input(&host, event).map(drop)
+        } else {
+            gesture.motion.update(
+                gesture.start,
+                gesture.last,
+                MOUSE_TOUCH_SLOP,
+                gesture.target.as_ref(),
+                self.logical_size.0,
+                self.logical_size.1,
+            );
+            gesture.layout_drag.moved(
+                &host,
+                gesture.start,
+                gesture.last,
+                gesture.motion,
+                gesture.target.as_ref(),
+                DragPointer {
+                    tool_type: gesture.tool_type,
+                    modifiers,
+                },
+            )
+        };
+        if let Err(error) = result {
+            self.set_error(error);
+        }
+    }
+
+    fn cancel_gesture(&mut self) {
+        let Some(gesture) = self.gesture.take() else {
+            return;
+        };
+        if !gesture.live_runtime_pointer && !gesture.layout_drag.is_streaming() {
+            return;
+        }
+        if let Some(host) = self.window_host() {
+            let _ = session_dispatch_host_input(
+                &host,
+                HostInputEvent::PointerCancel {
+                    pointer_id: Some(0),
+                },
+            );
+        }
+    }
+
+    // cite: frameworks-base ViewRootImpl.java#processPointerEvent
+    fn finger_acts_as_pointer(&mut self, touch: &winit::event::Touch) -> bool {
+        if touch.phase == TouchPhase::Started && self.finger.is_none() {
+            let point = self.logical_point(touch.location);
+            let target = rendered_click_target_at(point, self.logical_size.0, self.logical_size.1);
+            let is_drawn_by_app = matches!(target, Some(RenderedClickTarget::Point { .. }));
+            if self.dream || is_drawn_by_app || self.gesture.is_some() {
+                return false;
+            }
+            self.finger = Some(touch.id);
+            self.cursor = point;
+            self.pointer_pressed(PointerToolType::Finger);
+            return true;
+        }
+        let Some(finger) = self.finger else {
+            return false;
+        };
+        if finger != touch.id {
+            return true;
+        }
+        self.cursor = self.logical_point(touch.location);
+        match touch.phase {
+            TouchPhase::Started => {}
+            TouchPhase::Moved => self.gesture_moved(),
+            TouchPhase::Ended => {
+                self.finger = None;
+                self.pointer_released();
+            }
+            TouchPhase::Cancelled => {
+                self.finger = None;
+                self.cancel_gesture();
+            }
+        }
+        true
     }
 
     fn pointer_released(&mut self) {
@@ -962,6 +1068,24 @@ impl DesktopApp {
                 self.set_error(error);
             }
             return;
+        }
+        let was_layout_drag = gesture.layout_drag.released(
+            &host,
+            gesture.last,
+            gesture.motion,
+            gesture.target.as_ref(),
+            DragPointer {
+                tool_type: gesture.tool_type,
+                modifiers: desktop_meta_state(self.modifiers),
+            },
+        );
+        match was_layout_drag {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => {
+                self.set_error(error);
+                return;
+            }
         }
         let (width, height) = self.logical_size;
         match interactive_pointer_release_action(
@@ -1210,36 +1334,8 @@ impl ApplicationHandler for DesktopApp {
                         return;
                     }
                 }
-                let mut stream_live_move = false;
-                if let Some(gesture) = self.gesture.as_mut() {
-                    gesture.last = self.cursor;
-                    if gesture.live_runtime_pointer {
-                        stream_live_move = true;
-                    } else {
-                        gesture.motion.update(
-                            gesture.start,
-                            gesture.last,
-                            MOUSE_TOUCH_SLOP,
-                            gesture.target.as_ref(),
-                            self.logical_size.0,
-                            self.logical_size.1,
-                        );
-                    }
-                }
-                if stream_live_move {
-                    if let Some(host) = self.window_host() {
-                        let event = HostInputEvent::PointerMove {
-                            pointer_id: 0,
-                            x: self.cursor.0 as f32,
-                            y: self.cursor.1 as f32,
-                            button_state: BUTTON_PRIMARY,
-                            tool_type: PointerToolType::Mouse,
-                            modifiers: desktop_meta_state(self.modifiers),
-                        };
-                        if let Err(error) = session_dispatch_host_input(&host, event) {
-                            self.set_error(error);
-                        }
-                    }
+                if self.gesture.is_some() {
+                    self.gesture_moved();
                 } else if self.interactive_input && self.gesture.is_none() {
                     if let Some(host) = self.window_host() {
                         let event = HostInputEvent::PointerHover {
@@ -1286,7 +1382,7 @@ impl ApplicationHandler for DesktopApp {
                 button: MouseButton::Left,
                 ..
             } => match state {
-                ElementState::Pressed => self.pointer_pressed(),
+                ElementState::Pressed => self.pointer_pressed(PointerToolType::Mouse),
                 ElementState::Released => self.pointer_released(),
             },
             WindowEvent::MouseInput {
@@ -1310,11 +1406,12 @@ impl ApplicationHandler for DesktopApp {
                     ),
                 };
                 if let Some(host) = self.window_host() {
+                    let origin = layout_content_origin(self.cursor);
                     let dispatched = session_dispatch_host_input(
                         &host,
                         HostInputEvent::Scroll {
-                            x: self.cursor.0 as f32,
-                            y: self.cursor.1 as f32,
+                            x: (self.cursor.0 - origin.0) as f32,
+                            y: (self.cursor.1 - origin.1) as f32,
                             delta_x: hscroll,
                             delta_y: vscroll,
                             modifiers: desktop_meta_state(self.modifiers),
@@ -1334,18 +1431,8 @@ impl ApplicationHandler for DesktopApp {
             }
             WindowEvent::Focused(focused) if self.interactive_input => {
                 if !focused {
-                    if let Some(gesture) = self.gesture.take() {
-                        if gesture.live_runtime_pointer {
-                            if let Some(host) = self.window_host() {
-                                let _ = session_dispatch_host_input(
-                                    &host,
-                                    HostInputEvent::PointerCancel {
-                                        pointer_id: Some(0),
-                                    },
-                                );
-                            }
-                        }
-                    }
+                    self.finger = None;
+                    self.cancel_gesture();
                 }
                 if let Some(host) = self.window_host() {
                     let _ =
@@ -1362,6 +1449,9 @@ impl ApplicationHandler for DesktopApp {
                 }
             }
             WindowEvent::Touch(touch) if self.interactive_input => {
+                if self.finger_acts_as_pointer(&touch) {
+                    return;
+                }
                 let (x, y) = self.logical_point(touch.location);
                 let pointer_id = (touch.id & 0x7fff_ffff) as i32;
                 let event = match touch.phase {
@@ -1372,6 +1462,7 @@ impl ApplicationHandler for DesktopApp {
                         button_state: 0,
                         tool_type: PointerToolType::Finger,
                         modifiers: desktop_meta_state(self.modifiers),
+                        on_projected_target: false,
                     },
                     TouchPhase::Moved => HostInputEvent::PointerMove {
                         pointer_id,

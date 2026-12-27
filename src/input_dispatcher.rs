@@ -2,7 +2,10 @@ use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, DexValue};
 use crate::error::{FenestraError, Result};
 use crate::framework::android::service::dreams::active_dream;
-use crate::framework::android::view::impls::helpers::{runtime_view_root_value, view_reference};
+use crate::framework::android::view::impls::helpers::{
+    horizontal_scroll_view_scroll_x_field, runtime_view_root_value, view_reference,
+    view_scroll_y_field, view_visibility_field,
+};
 use crate::framework::android::view::key_event::{
     allocate_key_event, KEYCODE_A, KEYCODE_BACK, KEYCODE_C, KEYCODE_DEL, KEYCODE_DPAD_CENTER,
     KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_UP, KEYCODE_ENTER,
@@ -15,7 +18,7 @@ use crate::framework::helpers::{
     dex_value_is_object_like, map_identity_key, value_class_descriptor,
 };
 use crate::framework::state::{
-    ActivePointer, KeyEventData, MotionEventData, MotionPointerSample, WindowKind,
+    ActivePointer, KeyEventData, MotionEventData, MotionPointerSample, TouchTarget, WindowKind,
 };
 use crate::framework::vm::FrameworkVm;
 use crate::input::{
@@ -257,6 +260,7 @@ pub(crate) fn dispatch_host_input(
             button_state,
             tool_type,
             modifiers,
+            on_projected_target,
         } => dispatch_pointer_down(
             vm,
             *pointer_id,
@@ -265,6 +269,7 @@ pub(crate) fn dispatch_host_input(
             *button_state,
             *tool_type,
             *modifiers,
+            *on_projected_target,
             depth,
         ),
         HostInputEvent::PointerMove {
@@ -367,6 +372,7 @@ fn dispatch_pointer_down(
     button_state: i32,
     tool_type: PointerToolType,
     modifiers: i32,
+    on_projected_target: bool,
     depth: usize,
 ) -> Result<InputDispatchOutcome> {
     let now = vm.main_thread_uptime_millis();
@@ -422,8 +428,15 @@ fn dispatch_pointer_down(
             });
         }
 
+        let has_window_root = matches!(&target_info, Some((_, _, _, Some(_))));
+        let layout_root = if has_window_root {
+            None
+        } else {
+            vm.layout_touch_root(screen_x, screen_y)
+        };
         let mut input = vm.framework().input.borrow_mut();
         input.gesture_down_time = now;
+        input.down_on_projected_target = on_projected_target;
         if let Some((wid, wkey, origin, root_view)) = target_info {
             input.captured_window_id = Some(wid);
             input.captured_window_key = Some(wkey);
@@ -434,6 +447,10 @@ fn dispatch_pointer_down(
             input.captured_window_key = None;
             input.captured_window_origin = (0, 0);
             input.captured_root_view = None;
+        }
+        if let Some((root, origin)) = layout_root {
+            input.captured_window_origin = origin;
+            input.captured_root_view = Some(root);
         }
     }
 
@@ -914,7 +931,13 @@ fn dispatch_scroll_event(
         })
     };
 
-    let (origin, root_opt) = target.unwrap_or(((0, 0), None));
+    let (origin, root_opt) = match target {
+        Some((origin, Some(root))) => (origin, Some(root)),
+        _ => match vm.layout_touch_root(screen_x, screen_y) {
+            Some((root, origin)) => (origin, Some(root)),
+            None => (target.map_or((0, 0), |(origin, _)| origin), None),
+        },
+    };
     let Some(root) = resolve_dispatch_root(vm, root_opt) else {
         return Ok(InputDispatchOutcome {
             handled: 0,
@@ -1106,7 +1129,7 @@ fn resolve_cursor_for_view(
         .cloned()
         .unwrap_or_default();
     for child in children.iter().rev() {
-        let (inside, off_x, off_y) = child_contains_event_point(vm, child, event);
+        let (inside, off_x, off_y) = child_contains_event_point(vm, view, child, event);
         if !inside {
             continue;
         }
@@ -1250,6 +1273,24 @@ fn execute_view_motion_listener(
     }
 }
 
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, buildTouchDispatchChildList
+fn children_that_take_events(vm: &dyn FrameworkVm, group: &DexValue) -> Vec<DexValue> {
+    let children = vm.view_group_child_snapshot(group);
+    if !vm.is_layout_managed(group) && !vm.is_nested_in_layout_managed_view(group) {
+        return children;
+    }
+    children
+        .into_iter()
+        .flat_map(|child| {
+            if vm.is_layout_managed(&child) || child_view_bounds(vm, &child).is_some() {
+                vec![child]
+            } else {
+                children_that_take_events(vm, &child)
+            }
+        })
+        .collect()
+}
+
 fn child_view_bounds(vm: &dyn FrameworkVm, child: &DexValue) -> Option<(i32, i32, i32, i32)> {
     let left = vm.read_view_bound(child, "left");
     let top = vm.read_view_bound(child, "top");
@@ -1262,12 +1303,22 @@ fn child_view_bounds(vm: &dyn FrameworkVm, child: &DexValue) -> Option<(i32, i32
     }
 }
 
+// cite: frameworks-base ViewGroup.java#isTransformedTouchPointInView, dispatchTransformedTouchEvent
+// cite: frameworks-base View.java#canReceivePointerEvents
 fn child_contains_event_point(
     vm: &dyn FrameworkVm,
+    group: &DexValue,
     child: &DexValue,
     event: &DexValue,
 ) -> (bool, f32, f32) {
-    let Some(bounds) = child_view_bounds(vm, child) else {
+    const VISIBLE: i32 = 0;
+    let (off_x, off_y) = child_event_offset(vm, group, child);
+    let is_visible = matches!(
+        vm.read_stored_instance_field(child, &view_visibility_field()),
+        None | Some(DexValue::Int(VISIBLE))
+    );
+    let Some((left, top, right, bottom)) = child_view_bounds(vm, child).filter(|_| is_visible)
+    else {
         return (false, 0.0, 0.0);
     };
     let Some(data) = read_motion_event_data(vm, event) else {
@@ -1276,11 +1327,42 @@ fn child_contains_event_point(
     let Some(primary) = data.pointers.first() else {
         return (false, 0.0, 0.0);
     };
-    let x = primary.x + data.x_offset;
-    let y = primary.y + data.y_offset;
-    let inside =
-        x >= bounds.0 as f32 && x < bounds.2 as f32 && y >= bounds.1 as f32 && y < bounds.3 as f32;
-    (inside, bounds.0 as f32, bounds.1 as f32)
+    let x = primary.x + data.x_offset - off_x;
+    let y = primary.y + data.y_offset - off_y;
+    let inside = x >= 0.0 && x < (right - left) as f32 && y >= 0.0 && y < (bottom - top) as f32;
+    (inside, off_x, off_y)
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTransformedTouchEvent
+fn child_event_offset(vm: &dyn FrameworkVm, group: &DexValue, child: &DexValue) -> (f32, f32) {
+    let [left, top, _, _] = vm.place_in_list(child);
+    let scroll = |field: DexFieldId| match vm.read_stored_instance_field(group, &field) {
+        Some(DexValue::Int(value)) => value,
+        _ => 0,
+    };
+    (
+        (left - scroll(horizontal_scroll_view_scroll_x_field())) as f32,
+        (top - scroll(view_scroll_y_field())) as f32,
+    )
+}
+
+fn dispatch_to_child(
+    vm: &dyn FrameworkVm,
+    child: &DexValue,
+    offset: (f32, f32),
+    event: &DexValue,
+    depth: usize,
+) -> Result<i32> {
+    let shift = |x: f32, y: f32| {
+        update_motion_event_data(vm, event, |data| {
+            data.x_offset += x;
+            data.y_offset += y;
+        });
+    };
+    shift(-offset.0, -offset.1);
+    let handled = dispatch_view_touch_event(vm, child, event, depth + 1)?;
+    shift(offset.0, offset.1);
+    Ok(handled)
 }
 
 fn dispatch_dream_event(
@@ -1387,64 +1469,121 @@ pub(crate) fn dispatch_view_touch_event_default(
         return Ok(0);
     };
 
-    let disallow_intercept = matches!(
-        vm.read_stored_instance_field(
-            view,
-            &DexFieldId {
-                class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
-                type_descriptor: "Z".to_owned(),
-                name: "disallowIntercept".to_owned(),
-            }
-        ),
-        Some(DexValue::Int(v)) if v != 0
-    );
+    let Some(action) = read_motion_event_data(vm, event).map(|data| data.action) else {
+        return Ok(0);
+    };
+    let action_masked = action & ACTION_MASK;
+    let reset_touch_state = || {
+        let mut input = vm.framework().input.borrow_mut();
+        input.touch_targets.remove_value(view);
+        drop(input);
+        vm.write_stored_instance_field(view, &disallow_intercept_field(), DexValue::Int(0));
+    };
+    if action_masked == ACTION_DOWN {
+        reset_touch_state();
+    }
 
-    let mut intercepted = false;
-    if !disallow_intercept {
-        if let Some(val) = execute_guest_motion_bool_method(
+    let target = vm
+        .framework()
+        .input
+        .borrow()
+        .touch_targets
+        .get_value(view)
+        .cloned();
+    let disallow_intercept = matches!(
+        vm.read_stored_instance_field(view, &disallow_intercept_field()),
+        Some(DexValue::Int(value)) if value != 0
+    );
+    let intercepted = if action_masked != ACTION_DOWN && target.is_none() {
+        true
+    } else if disallow_intercept {
+        false
+    } else {
+        execute_guest_motion_bool_method(
             vm,
             view,
             class_descriptor,
             "onInterceptTouchEvent",
             event,
             depth,
-        )? {
-            intercepted = val != 0;
+        )?
+        .is_some_and(|value| value != 0)
+    };
+
+    if action_masked == ACTION_DOWN && !intercepted {
+        if let Some(target) = find_touch_target(vm, view, event, depth)? {
+            let mut input = vm.framework().input.borrow_mut();
+            input.touch_targets.insert_value(view, target);
+            return Ok(1);
         }
     }
 
-    if !intercepted {
-        let children = vm
-            .framework()
-            .view
-            .borrow()
-            .view_group_children
-            .get(&map_identity_key(view))
-            .cloned()
-            .unwrap_or_default();
-        for child in children.iter().rev() {
-            let (inside, off_x, off_y) = child_contains_event_point(vm, child, event);
-            if !inside {
-                continue;
+    let Some(target) = target else {
+        return dispatch_touch_to_view_itself(vm, view, event, depth);
+    };
+    let handled = if intercepted || action_masked == ACTION_CANCEL {
+        let set_action = |action| update_motion_event_data(vm, event, |data| data.action = action);
+        set_action(ACTION_CANCEL);
+        let handled = match &target {
+            TouchTarget::Child(child) => dispatch_view_touch_event(vm, child, event, depth + 1)?,
+            TouchTarget::ProjectedContents => 1,
+        };
+        set_action(action);
+        handled
+    } else {
+        match &target {
+            TouchTarget::Child(child) => {
+                let offset = child_event_offset(vm, view, child);
+                dispatch_to_child(vm, child, offset, event, depth)?
             }
-            if off_x != 0.0 || off_y != 0.0 {
-                let _ = update_motion_event_data(vm, event, |d| {
-                    d.x_offset -= off_x;
-                    d.y_offset -= off_y;
-                });
-            }
-            let child_handled = dispatch_view_touch_event(vm, child, event, depth + 1)?;
-            if off_x != 0.0 || off_y != 0.0 {
-                let _ = update_motion_event_data(vm, event, |d| {
-                    d.x_offset += off_x;
-                    d.y_offset += off_y;
-                });
-            }
-            if child_handled != 0 {
-                return Ok(1);
-            }
+            TouchTarget::ProjectedContents => i32::from(action_masked != ACTION_UP),
+        }
+    };
+    if matches!(action_masked, ACTION_UP | ACTION_CANCEL) {
+        reset_touch_state();
+    } else if intercepted {
+        let mut input = vm.framework().input.borrow_mut();
+        input.touch_targets.remove_value(view);
+    }
+    Ok(handled)
+}
+
+fn disallow_intercept_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
+        type_descriptor: "Z".to_owned(),
+        name: "disallowIntercept".to_owned(),
+    }
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, addTouchTarget
+fn find_touch_target(
+    vm: &dyn FrameworkVm,
+    group: &DexValue,
+    event: &DexValue,
+    depth: usize,
+) -> Result<Option<TouchTarget>> {
+    for child in children_that_take_events(vm, group).iter().rev() {
+        let (inside, off_x, off_y) = child_contains_event_point(vm, group, child, event);
+        if inside && dispatch_to_child(vm, child, (off_x, off_y), event, depth)? != 0 {
+            return Ok(Some(TouchTarget::Child(child.clone())));
         }
     }
+    let lands_on_projected_target = vm.framework().input.borrow().down_on_projected_target
+        && (vm.is_layout_managed(group) || vm.is_nested_in_layout_managed_view(group));
+    Ok(lands_on_projected_target.then_some(TouchTarget::ProjectedContents))
+}
+
+// cite: frameworks-base View.java#dispatchTouchEvent
+fn dispatch_touch_to_view_itself(
+    vm: &dyn FrameworkVm,
+    view: &DexValue,
+    event: &DexValue,
+    depth: usize,
+) -> Result<i32> {
+    let Some(class_descriptor) = value_class_descriptor(view) else {
+        return Ok(0);
+    };
 
     if execute_view_motion_listener(
         vm,
@@ -1535,7 +1674,14 @@ pub(crate) fn builtin_view_on_touch_event(
             Ok(1)
         }
         ACTION_UP => {
+            let was_pressed = matches!(
+                vm.read_stored_instance_field(view, &view_field("pressed", "Z")),
+                Some(DexValue::Int(value)) if value != 0
+            );
             vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
+            if !was_pressed {
+                return Ok(1);
+            }
             let held_ms = data.event_time.saturating_sub(data.down_time);
             if has_long_click_listener && held_ms >= 500 {
                 if perform_view_long_click(vm, view, depth)? != 0 {
@@ -1558,9 +1704,35 @@ pub(crate) fn builtin_view_on_touch_event(
             vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
             Ok(1)
         }
-        ACTION_MOVE => Ok(1),
+        ACTION_MOVE => {
+            if !view_contains_event_point(vm, view, &data) {
+                vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
+            }
+            Ok(1)
+        }
         _ => Ok(0),
     }
+}
+
+// cite: frameworks-base View.java#pointInView
+// cite: frameworks-base ViewConfiguration.java#TOUCH_SLOP
+fn view_contains_event_point(
+    vm: &dyn FrameworkVm,
+    view: &DexValue,
+    data: &MotionEventData,
+) -> bool {
+    const TOUCH_SLOP: f32 = 8.0;
+    let Some((left, top, right, bottom)) = child_view_bounds(vm, view) else {
+        return true;
+    };
+    data.pointers.first().is_none_or(|pointer| {
+        let x = pointer.x + data.x_offset;
+        let y = pointer.y + data.y_offset;
+        x >= -TOUCH_SLOP
+            && y >= -TOUCH_SLOP
+            && x < (right - left) as f32 + TOUCH_SLOP
+            && y < (bottom - top) as f32 + TOUCH_SLOP
+    })
 }
 
 // cite: frameworks-base AbsSeekBar.java#onTouchEvent, trackTouchEvent
@@ -1804,7 +1976,7 @@ pub(crate) fn dispatch_view_hover_event_default(
         .cloned()
         .unwrap_or_default();
     for child in children.iter().rev() {
-        let (inside, off_x, off_y) = child_contains_event_point(vm, child, event);
+        let (inside, off_x, off_y) = child_contains_event_point(vm, view, child, event);
         if !inside {
             continue;
         }
@@ -1885,16 +2057,8 @@ pub(crate) fn dispatch_view_generic_motion_event_default(
         return Ok(0);
     };
 
-    let children = vm
-        .framework()
-        .view
-        .borrow()
-        .view_group_children
-        .get(&map_identity_key(view))
-        .cloned()
-        .unwrap_or_default();
-    for child in children.iter().rev() {
-        let (inside, off_x, off_y) = child_contains_event_point(vm, child, event);
+    for child in children_that_take_events(vm, view).iter().rev() {
+        let (inside, off_x, off_y) = child_contains_event_point(vm, view, child, event);
         if !inside {
             continue;
         }

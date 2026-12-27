@@ -6,6 +6,7 @@ use crate::input::{HostInputEvent, InputDispatchOutcome, InputKey};
 #[cfg(windows)]
 pub(crate) mod composition;
 mod headless;
+mod layout_drag;
 mod session;
 
 pub use crate::ui::*;

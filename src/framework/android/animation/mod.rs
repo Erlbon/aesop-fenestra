@@ -37,6 +37,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base Animator.java#setTarget
+            MethodSpec {
+                name: "setTarget",
+                proto: "(Ljava/lang/Object;)V",
+                handler: noop_void,
+            },
             // cite: frameworks-base Animator.java#start, cancel, end, addListener, setInterpolator
             MethodSpec {
                 name: "<init>",
@@ -120,6 +126,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "play",
                 proto: "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;",
                 handler: engine::set_play,
+            },
+            MethodSpec {
+                name: "setTarget",
+                proto: "(Ljava/lang/Object;)V",
+                handler: engine::set_target,
             },
             MethodSpec {
                 name: "setDuration",

@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::impls::helpers::rect_int_field;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_FINAL, ACC_PUBLIC,
 };
@@ -50,6 +51,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "setEmpty",
             proto: "()V",
             handler: set_empty,
+        },
+        // cite: frameworks-base Rect.java#offset
+        MethodSpec {
+            name: "offset",
+            proto: "(II)V",
+            handler: offset,
         },
         // cite: frameworks-base Rect.java#width
         MethodSpec {
@@ -132,6 +139,22 @@ fn set_from_rect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .rect_set_from_rect(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(&[ref rect, DexValue::Int(dx), DexValue::Int(dy)]) = call.args() else {
+        return Ok(None);
+    };
+    for (edge, distance) in [("left", dx), ("top", dy), ("right", dx), ("bottom", dy)] {
+        let field = rect_int_field(edge);
+        let position = match call.read_field(rect, &field) {
+            Some(DexValue::Int(position)) => position,
+            _ => 0,
+        };
+        let moved = DexValue::Int(position.wrapping_add(distance));
+        call.write_field(rect, &field, moved);
+    }
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn set_empty(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

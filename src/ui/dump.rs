@@ -886,9 +886,13 @@ fn text_element_dump_node(
 
     let mut node = UiDumpNode::new(
         class_name,
-        element.x,
+        element.x.max(0).unsigned_abs(),
         top,
-        element.x.saturating_add(element.width),
+        element
+            .x
+            .saturating_add_unsigned(element.width)
+            .max(0)
+            .unsigned_abs(),
         element
             .y
             .saturating_add_unsigned(element.height)
