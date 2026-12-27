@@ -19,12 +19,7 @@ pub(crate) const NATIVES: (&str, &[MethodSpec]) = (
 );
 
 fn script(call: &mut FrameworkCall<'_>) -> HandlerResult {
-    Ok(string_arg(call, 0).map(|locale| {
-        let script = locale.split(['-', '_']).skip(1).find(|part| {
-            part.len() == 4 && part.bytes().all(|letter| letter.is_ascii_alphabetic())
-        });
-        text(script.unwrap_or_default().to_owned())
-    }))
+    Ok(string_arg(call, 0).map(|locale| text(crate::icu::script_of(locale).to_owned())))
 }
 
 fn default_locale(call: &mut FrameworkCall<'_>) -> HandlerResult {

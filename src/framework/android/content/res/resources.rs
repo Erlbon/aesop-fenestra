@@ -7,6 +7,10 @@ use crate::framework::java::io::streams::byte_array_input_stream;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
+use crate::resource_table::ResourceName;
+
+// cite: frameworks-base AssetManager2.cpp#BuildDynamicRefTable
+const FRAMEWORK_PACKAGE_ID: u32 = 0x01;
 
 // cite: frameworks-base Resources.java#Resources, Theme, NotFoundException
 // cite: frameworks-base XmlResourceParser.java#XmlResourceParser
@@ -156,6 +160,17 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getResourceName",
                 proto: "(I)Ljava/lang/String;",
                 handler: get_resource_name,
+            },
+            // cite: frameworks-base Resources.java#getResourceTypeName, getResourceEntryName
+            MethodSpec {
+                name: "getResourceTypeName",
+                proto: "(I)Ljava/lang/String;",
+                handler: get_resource_type_name,
+            },
+            MethodSpec {
+                name: "getResourceEntryName",
+                proto: "(I)Ljava/lang/String;",
+                handler: get_resource_entry_name,
             },
             // cite: frameworks-base Resources.java#getResourcePackageName
             MethodSpec {
@@ -578,19 +593,39 @@ fn get_display_metrics(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
     ))))
 }
 
-fn get_resource_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(args) = call.args() else {
+// cite: frameworks-base ResourcesImpl.java#getResourceName, getResourceTypeName, getResourceEntryName
+fn named_resource(
+    call: &mut FrameworkCall<'_>,
+    describe: fn(ResourceName) -> String,
+) -> Result<Option<DexExecutionResult>> {
+    let Some(DexValue::Int(resource_id)) = call.arg(1) else {
         return Ok(None);
     };
-    if args.len() != 2 {
+    let resource_id = *resource_id as u32;
+    if resource_id >> 24 == FRAMEWORK_PACKAGE_ID {
         return Ok(None);
     }
-    let DexValue::Int(resource_id) = args[1] else {
-        return Ok(None);
-    };
-    Ok(Some(DexExecutionResult::Value(DexValue::String(Rc::from(
-        format!("resource:{resource_id}"),
-    )))))
+    let name = call.vm().resource_name(resource_id)?.map(describe);
+    Ok(Some(match name {
+        Some(name) => DexExecutionResult::Value(DexValue::String(Rc::from(name))),
+        None => DexExecutionResult::Throw(call.vm().resource_not_found_exception(format!(
+            "Unable to find resource ID #0x{resource_id:x}"
+        ))),
+    }))
+}
+
+fn get_resource_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    named_resource(call, |name| {
+        format!("{}:{}/{}", name.package, name.type_name, name.entry)
+    })
+}
+
+fn get_resource_type_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    named_resource(call, |name| name.type_name)
+}
+
+fn get_resource_entry_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    named_resource(call, |name| name.entry)
 }
 
 fn get_value(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -641,7 +676,7 @@ fn get_resource_package_name(call: &mut FrameworkCall<'_>) -> Result<Option<DexE
     let Some(DexValue::Int(res_id)) = call.arg(1) else {
         return Ok(None);
     };
-    let pkg = if ((*res_id as u32) >> 24) == 0x01 {
+    let pkg = if (*res_id as u32) >> 24 == FRAMEWORK_PACKAGE_ID {
         "android".to_owned()
     } else {
         call.vm().bootstrap_process_name()

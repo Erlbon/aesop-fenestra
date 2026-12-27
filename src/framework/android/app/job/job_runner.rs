@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use crate::dex::{DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::{FenestraError, Result};
+use crate::external_storage::ExternalStorageAccess;
 use crate::framework::android::app::service::{ensure_service_instance, ServiceCreateResult};
 use crate::framework::android::net::capabilities::{
     bits_of, host_network_bits, satisfies, NET_CAPABILITY_INTERNET, NET_CAPABILITY_NOT_METERED,
@@ -12,6 +13,7 @@ use crate::framework::android::net::host_state::{default_network, network_object
 use crate::framework::android::net::network_request::NETWORK_REQUEST;
 use crate::framework::state::NetworkBits;
 use crate::framework::vm::FrameworkVm;
+use crate::guest_filesystem::PrivateStorageKind;
 
 use super::job_info::{
     read_job_info, read_job_info_flag, read_job_info_int, read_job_info_long, BACKOFF_POLICY,
@@ -97,6 +99,72 @@ fn network_constraint(
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct HostPower {
+    pub(crate) plugged_in: bool,
+    pub(crate) battery_percent: Option<u8>,
+}
+
+#[cfg(windows)]
+fn host_power() -> Option<HostPower> {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    const AC_ONLINE: u8 = 1;
+    const AC_UNKNOWN: u8 = 255;
+
+    let mut status = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 || status.ACLineStatus == AC_UNKNOWN {
+        return None;
+    }
+    Some(HostPower {
+        plugged_in: status.ACLineStatus == AC_ONLINE,
+        battery_percent: (status.BatteryLifePercent <= 100).then_some(status.BatteryLifePercent),
+    })
+}
+
+#[cfg(not(windows))]
+fn host_power() -> Option<HostPower> {
+    None
+}
+
+// cite: frameworks-base BatteryService.java#shouldSendBatteryLowLocked, mLowBatteryWarningLevel
+// cite: frameworks-base config.xml#config_lowBatteryWarningLevel
+pub(crate) fn battery_is_low(power: HostPower) -> bool {
+    const LOW_BATTERY_WARNING_LEVEL: u8 = 20;
+    !power.plugged_in
+        && power
+            .battery_percent
+            .is_some_and(|percent| percent <= LOW_BATTERY_WARNING_LEVEL)
+}
+
+// cite: frameworks-base DeviceStorageMonitorService.java#checkLow
+// cite: frameworks-base StorageManager.java#getStorageLowBytes, DEFAULT_STORAGE_THRESHOLD_PERCENT_LOW, DEFAULT_THRESHOLD_MAX_BYTES
+pub(crate) fn storage_is_low(total_bytes: u64, usable_bytes: u64) -> bool {
+    const LOW_PERCENT: u64 = 5;
+    const MOST_LOW_BYTES: u64 = 500 << 20;
+    usable_bytes < (total_bytes / 100 * LOW_PERCENT).min(MOST_LOW_BYTES)
+}
+
+// cite: frameworks-base DeviceStorageMonitorService.java#LOW_CHECK_INTERVAL
+fn host_storage_is_low(vm: &dyn FrameworkVm, now: Instant) -> Option<bool> {
+    const CHECK_INTERVAL: Duration = Duration::from_secs(60);
+    if let Some((checked_at, is_low)) = vm.framework().jobs.borrow().storage_checked {
+        if now.saturating_duration_since(checked_at) < CHECK_INTERVAL {
+            return Some(is_low);
+        }
+    }
+    let data = vm
+        .guest_filesystem()?
+        .private_guest_path(PrivateStorageKind::CredentialProtected, "");
+    let stats = vm
+        .resolved_guest_path(&data, ExternalStorageAccess::Read)?
+        .volume_stats()
+        .ok()?;
+    let bytes = |blocks: u64| blocks * stats.block_size;
+    let is_low = storage_is_low(bytes(stats.total_blocks), bytes(stats.available_blocks));
+    vm.framework().jobs.borrow_mut().storage_checked = Some((now, is_low));
+    Some(is_low)
+}
+
 // cite: frameworks-base JobStatus.java#isReady, isConstraintsSatisfied, hasDeadlineConstraint, hasTimingDelayConstraint
 fn evaluate(
     vm: &dyn FrameworkVm,
@@ -131,17 +199,29 @@ fn evaluate(
         .map(|network| (network.interface_index, host_network_bits(&network)));
     let (network_ok, network) = network_constraint(vm, info, offered);
     let mut unmodelled = Vec::new();
-    for (field, name) in [
-        (REQUIRES_CHARGING, "charging"),
-        (REQUIRES_DEVICE_IDLE, "device idle"),
-        (REQUIRES_BATTERY_NOT_LOW, "battery not low"),
-        (REQUIRES_STORAGE_NOT_LOW, "storage not low"),
-    ] {
-        if read_job_info_flag(vm, info, field) {
+    let mut constraints_satisfied = network_ok;
+    let constraints: [(&str, &str, &dyn Fn() -> Option<bool>); 4] = [
+        (REQUIRES_CHARGING, "charging", &|| {
+            host_power().map(|power| power.plugged_in)
+        }),
+        (REQUIRES_DEVICE_IDLE, "device idle", &|| None),
+        (REQUIRES_BATTERY_NOT_LOW, "battery not low", &|| {
+            host_power().map(|power| !battery_is_low(power))
+        }),
+        (REQUIRES_STORAGE_NOT_LOW, "storage not low", &|| {
+            host_storage_is_low(vm, now).map(|is_low| !is_low)
+        }),
+    ];
+    for (field, name, host_state) in constraints {
+        if !read_job_info_flag(vm, info, field) {
+            continue;
+        }
+        let state = host_state();
+        if state.is_none() {
             unmodelled.push(name);
         }
+        constraints_satisfied &= state == Some(true);
     }
-    let constraints_satisfied = network_ok && unmodelled.is_empty();
     let ready = !backing_off && (deadline_expired || (now >= earliest && constraints_satisfied));
     Readiness {
         ready,

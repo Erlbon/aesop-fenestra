@@ -48,11 +48,19 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
         instance_fields: &[],
-        methods: &[MethodSpec {
-            name: "newWakeLock",
-            proto: "(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock;",
-            handler: new_wake_lock,
-        }],
+        methods: &[
+            MethodSpec {
+                name: "newWakeLock",
+                proto: "(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+                handler: new_wake_lock,
+            },
+            // cite: frameworks-base PowerManager.java#isIgnoringBatteryOptimizations
+            MethodSpec {
+                name: "isIgnoringBatteryOptimizations",
+                proto: "(Ljava/lang/String;)Z",
+                handler: |_| Ok(Some(DexExecutionResult::Int(0))),
+            },
+        ],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/os/PowerManager$WakeLock;",

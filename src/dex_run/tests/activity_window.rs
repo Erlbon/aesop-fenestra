@@ -709,6 +709,7 @@ fn builtin_dialog_constructor_stores_context_and_theme() {
         program.fw().dialog_overlays(),
         vec![DexDialogOverlay {
             title: Some("Support Us".to_owned()),
+            message: None,
             content_layouts: vec![2131492910],
             items: Vec::new(),
             buttons: vec![DexDialogButton {

@@ -40,6 +40,7 @@ pub(crate) struct AppState {
     pub(crate) inflated_preferences: Vec<InflatedPreference>,
     pub(crate) host_actions: Vec<DexHostAction>,
     pub(crate) services: HashMap<String, RuntimeService>,
+    pub(crate) stopped_services: Vec<DexValue>,
     pub(crate) dream: Option<RuntimeDream>,
     pub(crate) dream_ended: bool,
     pub(crate) service_bindings: Vec<(String, String)>,
@@ -159,6 +160,7 @@ impl AppState {
             inflated_preferences: Vec::new(),
             host_actions: Vec::new(),
             services: HashMap::new(),
+            stopped_services: Vec::new(),
             dream: None,
             dream_ended: false,
             service_bindings: Vec::new(),
@@ -285,7 +287,7 @@ pub(crate) struct RuntimeMenuItem {
     pub(crate) show_as_action: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct InflatedPreference {
     pub(crate) key: Option<String>,
     pub(crate) title: String,
@@ -294,6 +296,7 @@ pub(crate) struct InflatedPreference {
     pub(crate) class_descriptor: String,
     pub(crate) kind: DexPreferenceKind,
     pub(crate) depth: usize,
+    pub(crate) object: Option<DexValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -319,6 +322,7 @@ pub(crate) struct RuntimeMenuOverlayItem {
 pub(crate) struct RuntimeDialogOverlay {
     pub(crate) dialog_key: String,
     pub(crate) title: Option<String>,
+    pub(crate) message: Option<String>,
     pub(crate) content_layouts: Vec<i32>,
     pub(crate) items: Vec<RuntimeDialogItem>,
     pub(crate) buttons: Vec<RuntimeDialogButton>,
@@ -334,7 +338,6 @@ pub(crate) struct RuntimeDialogItem {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RuntimeDialogItemAction {
-    None,
     DialogInterfaceClick {
         dialog: DexValue,
         listener: DexValue,
@@ -483,7 +486,7 @@ holds!(RuntimeMenuOverlayItem {
 });
 holds!(RuntimeDialogOverlay {
     dialog_key, items, buttons;
-    title, content_layouts,
+    title, message, content_layouts,
 });
 holds!(RuntimeDialogItem { action; text, enabled, selected });
 holds!(RuntimeDialogButton { action; text, enabled });
@@ -500,9 +503,12 @@ holds!(ActivityRecord { activity, results, saved_state; state });
 holds!(ActivityResult { launcher, data; request_code, result_code });
 holds!(ActivityLaunch { intent, result_target, results, saved_state; class_descriptor });
 holds!(SavedActivityChrome {
-    action_bar_nav_click, options_menu;
+    action_bar_nav_click, options_menu, inflated_preferences;
     action_bar_title, action_bar_nav_icon, action_bar_present, action_bar_home_as_up,
-    inflated_preferences,
+});
+holds!(InflatedPreference {
+    object;
+    key, title, summary, icon_resource_id, class_descriptor, kind, depth,
 });
 
 impl Holds for ActivityTask {
@@ -568,7 +574,6 @@ impl Holds for PendingFragmentAction {
 impl Holds for RuntimeDialogItemAction {
     fn held(&self, numbers: &mut Vec<u64>) {
         match self {
-            Self::None => {}
             Self::DialogInterfaceClick {
                 dialog,
                 listener,
@@ -634,9 +639,10 @@ impl AppState {
             menus,
             active_menu_overlays,
             active_dialog_overlays,
-            inflated_preferences: _,
+            inflated_preferences,
             host_actions: _,
             services,
+            stopped_services,
             dream,
             dream_ended: _,
             service_bindings,
@@ -665,9 +671,11 @@ impl AppState {
         pass.roots(options_menu);
         pass.owned(menu_items);
         pass.owned(menus);
+        pass.roots(inflated_preferences);
         pass.roots(active_menu_overlays);
         pass.roots(active_dialog_overlays);
         pass.roots(services);
+        pass.roots(stopped_services);
         pass.roots(dream);
         pass.roots(service_bindings);
         pass.roots(remote_service_bindings);

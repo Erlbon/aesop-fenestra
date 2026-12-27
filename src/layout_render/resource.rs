@@ -31,6 +31,7 @@ pub fn summarize_activity_layouts(
             text_elements: Vec::new(),
             view_visibilities: Vec::new(),
             scrollable_view_ids: BTreeSet::new(),
+            placed_views: Vec::new(),
         });
     }
 
@@ -40,6 +41,17 @@ pub fn summarize_activity_layouts(
     let mut text_elements = Vec::new();
     let mut visibility_by_id = BTreeMap::new();
     let mut scrollable_view_ids = BTreeSet::new();
+    let ids_to_place: BTreeSet<u32> = snapshot
+        .view_ids_to_place
+        .iter()
+        .filter_map(|view_id| u32::try_from(*view_id).ok())
+        .collect();
+    let mut placed_frames = BTreeMap::new();
+    let surface_view_ids: BTreeSet<u32> = snapshot
+        .surface_view_ids
+        .iter()
+        .filter_map(|view_id| u32::try_from(*view_id).ok())
+        .collect();
     let runtime_visibility_by_id = runtime_visibility_by_id(snapshot);
     // cite: frameworks-base View.java#isVisibleToUser
     let transparent_by_id: BTreeMap<u32, i32> = snapshot
@@ -126,6 +138,8 @@ pub fn summarize_activity_layouts(
                 0,
             )?;
         }
+        mark_surface_views(&mut tree, &surface_view_ids);
+        size_number_pickers(&mut tree, &dynamic_children_by_id);
         apply_runtime_visibility(&mut tree, &runtime_visibility_by_id);
         apply_runtime_enabled(&mut tree, &runtime_enabled_by_id);
         apply_runtime_checked(&mut tree, &runtime_checked_by_id);
@@ -133,6 +147,7 @@ pub fn summarize_activity_layouts(
         apply_style_attributes(&mut tree, resources, &theme, &mut cache);
         apply_theme_attribute_dimensions(&mut tree, resources, &theme, &mut cache);
         populate_tree_color_state_lists(apk, resources, &theme, &mut cache, &tree);
+        share_table_column_widths(&mut tree, window_width);
         let window_frame = LayoutFrame {
             x: 0,
             y: 0,
@@ -152,12 +167,24 @@ pub fn summarize_activity_layouts(
                 apply_adapter_rows_height(&mut tree, view_id, frame.width, &rows);
             }
         }
+        // cite: frameworks-base ViewRootImpl.java#getRootMeasureSpec
+        let window_frame = if snapshot.window_wraps_content {
+            LayoutFrame {
+                height: at_most_height(&tree, window_height, window_width).min(window_height),
+                ..window_frame
+            }
+        } else {
+            window_frame
+        };
 
         lines.push(format_layout_summary(&resource, &events));
         lines.extend(render_view_tree_lines(
             &tree,
             MAX_RENDERED_TREE_LINES_PER_LAYOUT,
         ));
+        if !ids_to_place.is_empty() {
+            collect_adapter_view_frames(&tree, window_frame, &ids_to_place, &mut placed_frames);
+        }
         let mut layout_text_elements = Vec::new();
         let mut subtree_ends = BTreeMap::new();
         collect_view_visibilities(&tree, &mut visibility_by_id);
@@ -208,12 +235,6 @@ pub fn summarize_activity_layouts(
         }
         if !dynamic_children_by_id.is_empty() {
             let _span = trace::stat_span("perf", "layout expand dynamic addView children");
-            let window_frame = LayoutFrame {
-                x: 0,
-                y: 0,
-                width: window_width,
-                height: window_height,
-            };
             let mut dynamic_frames = BTreeMap::new();
             let mut dynamic_clips = BTreeMap::new();
             collect_adapter_view_frames_with_clip(
@@ -290,6 +311,15 @@ pub fn summarize_activity_layouts(
             })
             .collect(),
         scrollable_view_ids,
+        placed_views: placed_frames
+            .into_iter()
+            .map(|(view_id, frame)| {
+                let right = frame.x.saturating_add(frame.width);
+                let bottom = frame.y.saturating_add(frame.height);
+                let bounds = [frame.x, frame.y, right, bottom].map(|edge| edge as i32);
+                (view_id as i32, bounds)
+            })
+            .collect(),
     })
 }
 
@@ -724,6 +754,18 @@ pub fn activity_window_background_color_from_table(
     let theme = layout_theme_from_snapshot(snapshot);
     let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
     activity_window_background_color_inner(resources, &theme, &mut cache)
+}
+
+pub(crate) fn theme_window_colors(
+    apk: &CachedApk,
+    theme: &LayoutTheme,
+) -> Result<(Option<u32>, Option<u32>)> {
+    let table = apk.required_resources()?;
+    let resources = table.bytes();
+    let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(&table));
+    let background = activity_window_background_color_inner(resources, theme, &mut cache);
+    let text = resolve_theme_default_text_color(apk, resources, theme, &mut cache)?;
+    Ok((background, text))
 }
 
 fn activity_window_background_color_inner(

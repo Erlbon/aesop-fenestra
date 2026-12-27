@@ -27,6 +27,7 @@ pub struct LayoutRenderSummary {
     pub text_elements: Vec<LayoutTextElement>,
     pub view_visibilities: Vec<LayoutViewVisibility>,
     pub scrollable_view_ids: BTreeSet<u32>,
+    pub placed_views: Vec<(i32, [i32; 4])>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +87,7 @@ pub struct LayoutViewVisibility {
 pub enum LayoutTextKind {
     Label,
     Button,
+    Surface,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +141,9 @@ pub(crate) mod tests {
             view_text_cursors: Vec::new(),
             view_visibilities: Vec::new(),
             transparent_view_ids: Vec::new(),
+            view_ids_to_place: Vec::new(),
+            surface_view_ids: Vec::new(),
+            window_wraps_content: false,
             view_enabled_states: Vec::new(),
             view_checked_states: Vec::new(),
             click_listeners: Vec::new(),
@@ -263,7 +268,7 @@ pub(crate) mod tests {
                     x: 0,
                     y: 0,
                     width: 200,
-                    height: 100,
+                    height: 28,
                 }),
                 clip: None,
                 background_corner_radius: 0,
@@ -2230,290 +2235,64 @@ pub(crate) mod tests {
         );
     }
 
+    // cite: frameworks-base TableLayout.java#findLargestCells, measureVertical
+    // cite: frameworks-base TableRow.java#getColumnsWidths, measureChildBeforeLayout
     #[test]
-    fn positions_text_in_table_layout_rows_and_columns() {
-        let tree = ViewNode {
-            name: "TableLayout".to_owned(),
+    fn table_cells_share_their_columns_width_and_a_wrapping_table_is_as_big_as_its_rows() {
+        let cell = |width: i32| ViewNode {
+            name: "TextView".to_owned(),
+            attributes: vec![
+                view_attribute("text", XmlValue::String("Best".to_owned())),
+                view_attribute("layout_width", XmlValue::Integer(width)),
+                view_attribute("layout_margin", XmlValue::Integer(1)),
+            ],
+            children: Vec::new(),
+        };
+        let spacer = ViewNode {
+            name: "Space".to_owned(),
+            attributes: vec![view_attribute(
+                "layout_height",
+                XmlValue::Integer(MATCH_PARENT),
+            )],
+            children: Vec::new(),
+        };
+        let row = |cells: Vec<ViewNode>| ViewNode {
+            name: "TableRow".to_owned(),
             attributes: Vec::new(),
+            children: cells,
+        };
+        let mut table = ViewNode {
+            name: "TableLayout".to_owned(),
+            attributes: vec![
+                view_attribute("layout_width", XmlValue::Integer(WRAP_CONTENT)),
+                view_attribute("layout_height", XmlValue::Integer(WRAP_CONTENT)),
+            ],
             children: vec![
-                ViewNode {
-                    name: "TableRow".to_owned(),
-                    attributes: Vec::new(),
-                    children: vec![
-                        ViewNode {
-                            name: "Button".to_owned(),
-                            attributes: vec![
-                                view_attribute("id", XmlValue::Reference(0x7f090207)),
-                                view_attribute("text", XmlValue::String("7".to_owned())),
-                                view_attribute(
-                                    "onClick",
-                                    XmlValue::String("keyDigitPadMappingToDisplay".to_owned()),
-                                ),
-                            ],
-                            children: Vec::new(),
-                        },
-                        ViewNode {
-                            name: "Button".to_owned(),
-                            attributes: vec![
-                                view_attribute("id", XmlValue::Reference(0x7f090208)),
-                                view_attribute("text", XmlValue::String("8".to_owned())),
-                            ],
-                            children: Vec::new(),
-                        },
-                    ],
-                },
-                ViewNode {
-                    name: "TableRow".to_owned(),
-                    attributes: Vec::new(),
-                    children: vec![ViewNode {
-                        name: "Button".to_owned(),
-                        attributes: vec![
-                            view_attribute("id", XmlValue::Reference(0x7f090204)),
-                            view_attribute("text", XmlValue::String("4".to_owned())),
-                        ],
-                        children: Vec::new(),
-                    }],
-                },
+                row(vec![cell(40), cell(50), spacer]),
+                row(vec![cell(70), cell(20)]),
             ],
         };
-        let mut elements = Vec::new();
 
-        collect_text_elements(
-            &tree,
-            0,
-            LayoutFrame {
-                x: 0,
-                y: 0,
-                width: 200,
-                height: 0,
-            },
-            None,
-            None,
-            &mut elements,
-        )
-        .expect("text elements should collect");
-
-        assert_eq!(
-            elements,
-            vec![
-                LayoutTextElement {
-                    text: "7".to_owned(),
-                    kind: LayoutTextKind::Button,
-                    view_id: Some(0x7f090207),
-                    on_click: Some("keyDigitPadMappingToDisplay".to_owned()),
-                    drawable_resource_id: None,
-                    drawable_padding: 0,
-                    drawable_tint: None,
-                    drawable_center_inside: false,
-                    drawable: None,
-                    text_size: None,
-                    text_padding_left: 0,
-                    text_padding_right: 0,
-                    text_color: None,
-                    background_color: None,
-                    alignment: LayoutTextAlignment::Start,
-                    accessory: None,
-                    editable: false,
-                    enabled: true,
-                    depth: 2,
-                    frame: Some(LayoutFrame {
-                        x: 0,
-                        y: 0,
-                        width: 100,
-                        height: DEFAULT_VIEW_HEIGHT,
-                    }),
-                    clip: None,
-                    background_corner_radius: 0,
-                    background_border_color: None,
-                    background_border_width: 0,
-                    elevation_px: 0,
-                },
-                LayoutTextElement {
-                    text: "8".to_owned(),
-                    kind: LayoutTextKind::Button,
-                    view_id: Some(0x7f090208),
-                    on_click: None,
-                    drawable_resource_id: None,
-                    drawable_padding: 0,
-                    drawable_tint: None,
-                    drawable_center_inside: false,
-                    drawable: None,
-                    text_size: None,
-                    text_padding_left: 0,
-                    text_padding_right: 0,
-                    text_color: None,
-                    background_color: None,
-                    alignment: LayoutTextAlignment::Start,
-                    accessory: None,
-                    editable: false,
-                    enabled: true,
-                    depth: 2,
-                    frame: Some(LayoutFrame {
-                        x: 100,
-                        y: 0,
-                        width: 100,
-                        height: DEFAULT_VIEW_HEIGHT,
-                    }),
-                    clip: None,
-                    background_corner_radius: 0,
-                    background_border_color: None,
-                    background_border_width: 0,
-                    elevation_px: 0,
-                },
-                LayoutTextElement {
-                    text: "4".to_owned(),
-                    kind: LayoutTextKind::Button,
-                    view_id: Some(0x7f090204),
-                    on_click: None,
-                    drawable_resource_id: None,
-                    drawable_padding: 0,
-                    drawable_tint: None,
-                    drawable_center_inside: false,
-                    drawable: None,
-                    text_size: None,
-                    text_padding_left: 0,
-                    text_padding_right: 0,
-                    text_color: None,
-                    background_color: None,
-                    alignment: LayoutTextAlignment::Start,
-                    accessory: None,
-                    editable: false,
-                    enabled: true,
-                    depth: 2,
-                    frame: Some(LayoutFrame {
-                        x: 0,
-                        y: DEFAULT_VIEW_HEIGHT,
-                        width: 200,
-                        height: DEFAULT_VIEW_HEIGHT,
-                    }),
-                    clip: None,
-                    background_corner_radius: 0,
-                    background_border_color: None,
-                    background_border_width: 0,
-                    elevation_px: 0,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn keeps_match_parent_table_rows_to_stable_renderer_height() {
-        let tree = ViewNode {
-            name: "TableLayout".to_owned(),
-            attributes: Vec::new(),
-            children: vec![
-                ViewNode {
-                    name: "TableRow".to_owned(),
-                    attributes: vec![view_attribute(
-                        "layout_height",
-                        XmlValue::Integer(MATCH_PARENT),
-                    )],
-                    children: vec![ViewNode {
-                        name: "Button".to_owned(),
-                        attributes: vec![view_attribute("text", XmlValue::String("7".to_owned()))],
-                        children: Vec::new(),
-                    }],
-                },
-                ViewNode {
-                    name: "TableRow".to_owned(),
-                    attributes: vec![view_attribute(
-                        "layout_height",
-                        XmlValue::Integer(MATCH_PARENT),
-                    )],
-                    children: vec![ViewNode {
-                        name: "Button".to_owned(),
-                        attributes: vec![view_attribute("text", XmlValue::String("4".to_owned()))],
-                        children: Vec::new(),
-                    }],
-                },
-            ],
+        share_table_column_widths(&mut table, 400);
+        let width = measured_width(&table, 400);
+        let height = measured_height(&table, 600, width);
+        let frame = LayoutFrame {
+            x: 0,
+            y: 0,
+            width,
+            height,
         };
-        let mut elements = Vec::new();
+        let rows = measure_child_frames(&table, frame);
+        let cells: Vec<_> = rows
+            .iter()
+            .flat_map(|(row, frame)| measure_child_frames(row, *frame))
+            .map(|(_, frame)| (frame.x, frame.width))
+            .collect();
 
-        collect_text_elements(
-            &tree,
-            0,
-            LayoutFrame {
-                x: 0,
-                y: 0,
-                width: 200,
-                height: 300,
-            },
-            None,
-            None,
-            &mut elements,
-        )
-        .expect("text elements should collect");
-
-        assert_eq!(
-            elements,
-            vec![
-                LayoutTextElement {
-                    text: "7".to_owned(),
-                    kind: LayoutTextKind::Button,
-                    view_id: None,
-                    on_click: None,
-                    drawable_resource_id: None,
-                    drawable_padding: 0,
-                    drawable_tint: None,
-                    drawable_center_inside: false,
-                    drawable: None,
-                    text_size: None,
-                    text_padding_left: 0,
-                    text_padding_right: 0,
-                    text_color: None,
-                    background_color: None,
-                    alignment: LayoutTextAlignment::Start,
-                    accessory: None,
-                    editable: false,
-                    enabled: true,
-                    depth: 2,
-                    frame: Some(LayoutFrame {
-                        x: 0,
-                        y: 0,
-                        width: 200,
-                        height: DEFAULT_VIEW_HEIGHT,
-                    }),
-                    clip: None,
-                    background_corner_radius: 0,
-                    background_border_color: None,
-                    background_border_width: 0,
-                    elevation_px: 0,
-                },
-                LayoutTextElement {
-                    text: "4".to_owned(),
-                    kind: LayoutTextKind::Button,
-                    view_id: None,
-                    on_click: None,
-                    drawable_resource_id: None,
-                    drawable_padding: 0,
-                    drawable_tint: None,
-                    drawable_center_inside: false,
-                    drawable: None,
-                    text_size: None,
-                    text_padding_left: 0,
-                    text_padding_right: 0,
-                    text_color: None,
-                    background_color: None,
-                    alignment: LayoutTextAlignment::Start,
-                    accessory: None,
-                    editable: false,
-                    enabled: true,
-                    depth: 2,
-                    frame: Some(LayoutFrame {
-                        x: 0,
-                        y: DEFAULT_VIEW_HEIGHT,
-                        width: 200,
-                        height: DEFAULT_VIEW_HEIGHT,
-                    }),
-                    clip: None,
-                    background_corner_radius: 0,
-                    background_border_color: None,
-                    background_border_width: 0,
-                    elevation_px: 0,
-                },
-            ]
-        );
+        assert_eq!(cells, [(1, 70), (73, 50), (124, 0), (1, 70), (73, 50)]);
+        assert_eq!(width, 70 + 50 + 4);
+        assert_eq!(rows[1].1.y, rows[0].1.height);
+        assert_eq!(height, 2 * rows[0].1.height);
     }
 
     #[test]
@@ -2592,7 +2371,7 @@ pub(crate) mod tests {
                         x: 0,
                         y: 0,
                         width: 200,
-                        height: 150,
+                        height: 28,
                     }),
                     clip: None,
                     background_corner_radius: 0,
@@ -2624,7 +2403,7 @@ pub(crate) mod tests {
                         x: 0,
                         y: 150,
                         width: 200,
-                        height: 150,
+                        height: 28,
                     }),
                     clip: None,
                     background_corner_radius: 0,
@@ -3441,6 +3220,67 @@ pub(crate) mod tests {
 
     // cite: frameworks-base AlertDialogLayout.java#tryOnMeasure
     // cite: frameworks-base FrameLayout.java#onMeasure
+    // cite: frameworks-base LinearLayout.java#measureVertical
+    // cite: frameworks-base ViewGroup.java#getChildMeasureSpec
+    #[test]
+    fn a_linear_layout_shares_what_is_left_over_or_missing_by_weight() {
+        let row = |height: i32, weight: f32| ViewNode {
+            name: "View".to_owned(),
+            attributes: vec![
+                view_attribute("layout_height", XmlValue::Integer(height)),
+                view_attribute("layout_weight", XmlValue::Float(weight.to_bits())),
+            ],
+            children: Vec::new(),
+        };
+        let rows = |height: i32, children: Vec<ViewNode>| {
+            let column = ViewNode {
+                name: "LinearLayout".to_owned(),
+                attributes: vec![
+                    view_attribute("orientation", XmlValue::Integer(1)),
+                    view_attribute("layout_height", XmlValue::Integer(height)),
+                ],
+                children,
+            };
+            let frame = LayoutFrame {
+                x: 0,
+                y: 0,
+                width: 300,
+                height: 400,
+            };
+            measure_child_frames(&column, frame)
+                .into_iter()
+                .map(|(_, frame)| (frame.y, frame.height))
+                .collect::<Vec<_>>()
+        };
+
+        let missing_space = vec![row(60, 1.0), row(MATCH_PARENT, 1.0)];
+        assert_eq!(rows(MATCH_PARENT, missing_space), [(0, 30), (30, 370)]);
+
+        let left_over_space = vec![row(60, 0.0), row(0, 1.0), row(0, 3.0)];
+        assert_eq!(
+            rows(MATCH_PARENT, left_over_space),
+            [(0, 60), (60, 85), (145, 255)]
+        );
+
+        let first_takes_the_rest = vec![row(60, 0.0), row(MATCH_PARENT, 0.0), row(20, 0.0)];
+        assert_eq!(
+            rows(MATCH_PARENT, first_takes_the_rest),
+            [(0, 60), (60, 340), (400, 0)]
+        );
+
+        let label = |height: i32| ViewNode {
+            name: "TextView".to_owned(),
+            attributes: vec![
+                view_attribute("text", XmlValue::String("Play".to_owned())),
+                view_attribute("lines", XmlValue::Integer(2)),
+                view_attribute("layout_height", XmlValue::Integer(height)),
+            ],
+            children: Vec::new(),
+        };
+        let labels = vec![label(MATCH_PARENT), label(WRAP_CONTENT)];
+        assert_eq!(rows(WRAP_CONTENT, labels), [(0, 56), (56, 56)]);
+    }
+
     // cite: frameworks-base ListView.java#onMeasure, measureHeightOfChildren
     #[test]
     fn dialog_list_is_as_tall_as_its_rows_and_leaves_room_for_the_buttons() {

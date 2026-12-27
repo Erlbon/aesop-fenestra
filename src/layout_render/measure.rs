@@ -12,14 +12,6 @@ pub(crate) fn measure_child_frames(
         return measure_constraint_layout_children(parent, frame);
     }
 
-    if is_table_layout(parent) {
-        return measure_table_layout_children(parent, frame);
-    }
-
-    if is_table_row(parent) {
-        return measure_table_row_children(parent, frame);
-    }
-
     match linear_layout_orientation(parent) {
         Some(LinearOrientation::Vertical) => measure_vertical_linear_children(parent, frame),
         Some(LinearOrientation::Horizontal) => measure_horizontal_linear_children(parent, frame),
@@ -335,161 +327,54 @@ pub(crate) fn constraint_measured_height(
     }
 }
 
-pub(crate) fn measure_table_layout_children(
-    parent: &ViewNode,
-    frame: LayoutFrame,
-) -> Vec<(&ViewNode, LayoutFrame)> {
-    let padding = padding_edges(parent);
-    let content = inset_frame(frame, padding);
-    let visible_children: Vec<&ViewNode> = visible_children(parent).collect();
-    let weighted_row_height = weighted_table_row_height(&visible_children, content.height);
-    let mut cursor_y = content.y;
-    let mut children = Vec::new();
-
-    for child in visible_children {
-        let margins = margin_edges(child);
-        let available_width = content.width.saturating_sub(margins.horizontal());
-        let available_height = content
-            .y
-            .saturating_add(content.height)
-            .saturating_sub(cursor_y)
-            .saturating_sub(margins.vertical());
-        let height = table_layout_child_height(
-            child,
-            available_height,
-            available_width,
-            weighted_row_height,
-        );
-        let child_frame = LayoutFrame {
-            x: content.x.saturating_add(margins.left),
-            y: cursor_y.saturating_add(margins.top),
-            width: available_width,
-            height,
-        };
-
-        children.push((child, child_frame));
-        cursor_y = child_frame
-            .y
-            .saturating_add(child_frame.height)
-            .saturating_add(margins.bottom);
-    }
-
-    children
-}
-
-pub(crate) fn weighted_table_row_height(
-    children: &[&ViewNode],
-    content_height: u32,
-) -> Option<u32> {
-    if content_height == 0 {
-        return None;
-    }
-
-    let weighted_rows = children
-        .iter()
-        .filter(|child| is_table_row(child) && layout_weight(child) > 0.0)
-        .count() as u32;
-
-    if weighted_rows == 0 {
-        return None;
-    }
-
-    let fixed_height = children
-        .iter()
-        .filter(|child| !is_table_row(child) || layout_weight(child) <= 0.0)
-        .map(|child| {
-            let margins = margin_edges(child);
-            table_layout_child_height(child, content_height, 0, None)
-                .saturating_add(margins.vertical())
-        })
-        .sum::<u32>();
-    let remaining_height = content_height.saturating_sub(fixed_height);
-
-    if remaining_height == 0 {
-        return None;
-    }
-
-    Some((remaining_height / weighted_rows).max(DEFAULT_VIEW_HEIGHT))
-}
-
-pub(crate) fn table_layout_child_height(
-    child: &ViewNode,
-    available_height: u32,
-    available_width: u32,
-    weighted_row_height: Option<u32>,
-) -> u32 {
-    if is_table_row(child) {
-        if layout_weight(child) > 0.0 {
-            if let Some(height) = weighted_row_height {
-                return height.min(available_height);
+// cite: frameworks-base TableLayout.java#findLargestCells
+// cite: frameworks-base TableRow.java#getColumnsWidths, measureChildBeforeLayout
+pub(crate) fn share_table_column_widths(node: &mut ViewNode, available_width: u32) {
+    if is_table_layout(node) {
+        for name in ["stretchColumns", "shrinkColumns", "collapseColumns"] {
+            report_unplaced_table_attribute(node, name);
+        }
+        let mut column_widths = Vec::new();
+        for row in visible_children(node).filter(|child| is_table_row(child)) {
+            for (column, cell) in row.children.iter().enumerate() {
+                for name in ["layout_column", "layout_span", "layout_gravity"] {
+                    report_unplaced_table_attribute(cell, name);
+                }
+                if column == column_widths.len() {
+                    column_widths.push(0);
+                }
+                if is_node_visible(cell) {
+                    let width = match signed_dimension_attribute(cell, "layout_width") {
+                        Some(width) if width >= 0 => width as u32,
+                        _ => wrap_content_width(cell, available_width),
+                    };
+                    let width = width.saturating_add(margin_edges(cell).horizontal());
+                    column_widths[column] = width.max(column_widths[column]);
+                }
             }
         }
-
-        return match signed_dimension_attribute(child, "layout_height") {
-            Some(value) if value > 0 => (value as u32).min(available_height),
-            _ => default_table_row_height(available_height),
-        };
+        for row in node.children.iter_mut().filter(|child| is_table_row(child)) {
+            set_integer_attribute(row, "layout_width", MATCH_PARENT);
+            set_integer_attribute(row, "layout_height", WRAP_CONTENT);
+            for (cell, column_width) in row.children.iter_mut().zip(&column_widths) {
+                let width = column_width.saturating_sub(margin_edges(cell).horizontal());
+                set_integer_attribute(cell, "layout_width", width as i32);
+            }
+        }
     }
 
-    nonzero_table_row_height(measured_height(child, available_height, available_width))
+    for child in &mut node.children {
+        share_table_column_widths(child, available_width);
+    }
 }
 
-pub(crate) fn measure_table_row_children(
-    parent: &ViewNode,
-    frame: LayoutFrame,
-) -> Vec<(&ViewNode, LayoutFrame)> {
-    let padding = padding_edges(parent);
-    let content = inset_frame(frame, padding);
-    let children: Vec<&ViewNode> = visible_children(parent).collect();
-
-    if children.is_empty() {
-        return Vec::new();
+fn report_unplaced_table_attribute(node: &ViewNode, name: &str) {
+    if attribute(node, name).is_some() {
+        crate::missing::record(
+            &format!("android.widget.TableLayout {name}"),
+            "the table is laid out without it",
+        );
     }
-
-    let column_count = children.len() as u32;
-    let base_column_width = content.width / column_count;
-    let mut cursor_x = content.x;
-    let mut measured_children = Vec::with_capacity(children.len());
-
-    for (index, child) in children.iter().enumerate() {
-        let margins = margin_edges(child);
-        let is_last = index + 1 == children.len();
-        let column_width = if is_last {
-            content
-                .x
-                .saturating_add(content.width)
-                .saturating_sub(cursor_x)
-        } else {
-            base_column_width
-        };
-        let child_frame = LayoutFrame {
-            x: cursor_x.saturating_add(margins.left),
-            y: content.y.saturating_add(margins.top),
-            width: column_width.saturating_sub(margins.horizontal()),
-            height: content.height.saturating_sub(margins.vertical()),
-        };
-
-        measured_children.push((*child, child_frame));
-        cursor_x = cursor_x.saturating_add(column_width);
-    }
-
-    measured_children
-}
-
-pub(crate) fn nonzero_table_row_height(height: u32) -> u32 {
-    if height == 0 {
-        return DEFAULT_VIEW_HEIGHT;
-    }
-
-    height
-}
-
-pub(crate) fn default_table_row_height(available_height: u32) -> u32 {
-    if available_height == 0 {
-        return DEFAULT_VIEW_HEIGHT;
-    }
-
-    DEFAULT_VIEW_HEIGHT.min(available_height)
 }
 
 pub(crate) fn measure_vertical_linear_children(
@@ -501,54 +386,52 @@ pub(crate) fn measure_vertical_linear_children(
     let parent_gravity = int_attribute(parent, "gravity").unwrap_or(0);
     let children: Vec<&ViewNode> = visible_children(parent).collect();
 
-    let mut measured: Vec<(u32, u32, Edges, f32)> = Vec::with_capacity(children.len());
-    let mut total_used = 0u32;
-    let mut total_weight = 0.0f32;
-    for child in &children {
+    let width_of = |child: &ViewNode| {
         let margins = margin_edges(child);
-        let width = measured_width(child, content.width.saturating_sub(margins.horizontal()));
-        let weight = layout_weight(child);
-        let (natural, share) =
-            if signed_dimension_attribute(child, "layout_height") == Some(MATCH_PARENT) {
-                (0, if weight > 0.0 { weight } else { 1.0 })
-            } else {
-                (measured_height(child, content.height, width), weight)
-            };
-        total_used = total_used
-            .saturating_add(natural)
-            .saturating_add(margins.vertical());
-        total_weight += share;
-        measured.push((width, natural, margins, share));
-    }
-    // cite: frameworks-base AlertDialogLayout.java#tryOnMeasure
-    if parent.name.ends_with("AlertDialogLayout") {
-        let middle_panel = children
-            .iter()
-            .position(|child| child.name.ends_with("FrameLayout"));
-        if let Some(index) = middle_panel {
-            let excess = total_used.saturating_sub(content.height);
-            measured[index].1 = measured[index].1.saturating_sub(excess);
+        measured_width(child, content.width.saturating_sub(margins.horizontal()))
+    };
+    let wraps_height = signed_dimension_attribute(parent, "layout_height") == Some(WRAP_CONTENT)
+        && layout_weight(parent) == 0.0;
+    let natural_height = |child: &ViewNode, available: u32| {
+        if wraps_height {
+            at_most_height(child, available, width_of(child))
+        } else {
+            measured_height(child, available, width_of(child))
         }
-    }
-    let remaining = content.height.saturating_sub(total_used);
+    };
+    let heights = if parent.name.ends_with("AlertDialogLayout") {
+        alert_dialog_panel_heights(&children, content.height, natural_height)
+    } else {
+        linear_child_lengths(
+            parent,
+            &children,
+            content.height,
+            "layout_height",
+            Edges::vertical,
+            natural_height,
+        )
+    };
+    let total_length = heights
+        .iter()
+        .zip(&children)
+        .fold(0u32, |total, (height, child)| {
+            total
+                .saturating_add(*height)
+                .saturating_add(margin_edges(child).vertical())
+        });
+    let remaining = content.height.saturating_sub(total_length);
 
     // cite: frameworks-base LinearLayout.java#layoutVertical
     let mut cursor_y = content.y;
-    if total_weight == 0.0 {
-        match parent_gravity & 0x0000_0070 {
-            0x0000_0050 => cursor_y = content.y.saturating_add(remaining),
-            0x0000_0010 => cursor_y = content.y.saturating_add(remaining / 2),
-            _ => {}
-        }
+    match parent_gravity & 0x0000_0070 {
+        0x0000_0050 => cursor_y = content.y.saturating_add(remaining),
+        0x0000_0010 => cursor_y = content.y.saturating_add(remaining / 2),
+        _ => {}
     }
     let mut result = Vec::with_capacity(children.len());
-    for (child, (width, natural, margins, share)) in children.into_iter().zip(measured) {
-        let extra = if total_weight > 0.0 && remaining > 0 {
-            (remaining as f32 * (share / total_weight)).round() as u32
-        } else {
-            0
-        };
-        let height = natural.saturating_add(extra);
+    for (child, height) in children.into_iter().zip(heights) {
+        let margins = margin_edges(child);
+        let width = width_of(child);
         let mut x = content.x.saturating_add(margins.left);
         if should_center_horizontally(child, parent_gravity) {
             x = centered_position(content.x, content.width, width, margins.left, margins.right);
@@ -570,6 +453,78 @@ pub(crate) fn measure_vertical_linear_children(
     result
 }
 
+// cite: frameworks-base LinearLayout.java#measureVertical, measureHorizontal
+// cite: frameworks-base ViewGroup.java#getChildMeasureSpec
+fn linear_child_lengths(
+    parent: &ViewNode,
+    children: &[&ViewNode],
+    available: u32,
+    size_attribute: &str,
+    margins_along: impl Fn(Edges) -> u32,
+    natural_length: impl Fn(&ViewNode, u32) -> u32,
+) -> Vec<u32> {
+    let mut lengths = Vec::with_capacity(children.len());
+    let mut total_length = 0u32;
+    let mut total_weight = 0.0f32;
+    for child in children {
+        let weight = layout_weight(child);
+        let margins = margins_along(margin_edges(child));
+        total_weight += weight;
+        let uses_excess_space =
+            weight > 0.0 && signed_dimension_attribute(child, size_attribute) == Some(0);
+        let length = if uses_excess_space {
+            0
+        } else {
+            let used = if total_weight == 0.0 { total_length } else { 0 };
+            natural_length(
+                child,
+                available.saturating_sub(used).saturating_sub(margins),
+            )
+        };
+        total_length = total_length.saturating_add(length).saturating_add(margins);
+        lengths.push(length);
+    }
+
+    let mut remaining_excess = i64::from(available) - i64::from(total_length);
+    let mut remaining_weight = float_attribute(parent, "weightSum")
+        .filter(|sum| *sum > 0.0)
+        .unwrap_or(total_weight);
+    for (child, length) in children.iter().zip(&mut lengths) {
+        let weight = layout_weight(child);
+        if weight > 0.0 {
+            let share = (weight * remaining_excess as f32 / remaining_weight) as i64;
+            remaining_excess -= share;
+            remaining_weight -= weight;
+            *length = (i64::from(*length) + share).clamp(0, u32::MAX.into()) as u32;
+        }
+    }
+    lengths
+}
+
+// cite: frameworks-base AlertDialogLayout.java#tryOnMeasure
+fn alert_dialog_panel_heights(
+    children: &[&ViewNode],
+    available: u32,
+    natural_height: impl Fn(&ViewNode, u32) -> u32,
+) -> Vec<u32> {
+    let mut heights: Vec<u32> = children
+        .iter()
+        .map(|child| natural_height(child, available))
+        .collect();
+    let middle_panel = children
+        .iter()
+        .position(|child| child.name.ends_with("FrameLayout"));
+    if let Some(index) = middle_panel {
+        let total_height = heights
+            .iter()
+            .zip(children)
+            .map(|(height, child)| height + margin_edges(child).vertical())
+            .sum::<u32>();
+        heights[index] = heights[index].saturating_sub(total_height.saturating_sub(available));
+    }
+    heights
+}
+
 pub(crate) fn measure_horizontal_linear_children(
     parent: &ViewNode,
     frame: LayoutFrame,
@@ -579,38 +534,34 @@ pub(crate) fn measure_horizontal_linear_children(
     let parent_gravity = int_attribute(parent, "gravity").unwrap_or(0);
     let children: Vec<&ViewNode> = visible_children(parent).collect();
 
-    let mut measured: Vec<(u32, Edges, f32)> = Vec::with_capacity(children.len());
-    let mut total_used = 0u32;
-    let mut total_weight = 0.0f32;
-    for child in &children {
-        let margins = margin_edges(child);
-        let natural = measured_width(child, content.width.saturating_sub(margins.horizontal()));
-        let weight = layout_weight(child);
-        total_used = total_used
-            .saturating_add(natural)
-            .saturating_add(margins.horizontal());
-        total_weight += weight;
-        measured.push((natural, margins, weight));
-    }
-    let remaining = content.width.saturating_sub(total_used);
+    let widths = linear_child_lengths(
+        parent,
+        &children,
+        content.width,
+        "layout_width",
+        Edges::horizontal,
+        measured_width,
+    );
+    let total_length = widths
+        .iter()
+        .zip(&children)
+        .fold(0u32, |total, (width, child)| {
+            total
+                .saturating_add(*width)
+                .saturating_add(margin_edges(child).horizontal())
+        });
+    let remaining = content.width.saturating_sub(total_length);
 
     // cite: frameworks-base LinearLayout.java#layoutHorizontal
     let mut cursor_x = content.x;
-    if total_weight == 0.0 {
-        match parent_gravity & 0x0000_0007 {
-            0x0000_0005 => cursor_x = content.x.saturating_add(remaining),
-            0x0000_0001 => cursor_x = content.x.saturating_add(remaining / 2),
-            _ => {}
-        }
+    match parent_gravity & 0x0000_0007 {
+        0x0000_0005 => cursor_x = content.x.saturating_add(remaining),
+        0x0000_0001 => cursor_x = content.x.saturating_add(remaining / 2),
+        _ => {}
     }
     let mut result = Vec::with_capacity(children.len());
-    for (child, (natural, margins, weight)) in children.into_iter().zip(measured) {
-        let extra = if total_weight > 0.0 && remaining > 0 {
-            (remaining as f32 * (weight / total_weight)).round() as u32
-        } else {
-            0
-        };
-        let width = natural.saturating_add(extra);
+    for (child, width) in children.into_iter().zip(widths) {
+        let margins = margin_edges(child);
         let available_height = content.height.saturating_sub(margins.vertical());
         let height = measured_height(child, available_height, width);
         let x = cursor_x.saturating_add(margins.left);
@@ -1033,6 +984,10 @@ pub(crate) fn is_table_layout(node: &ViewNode) -> bool {
     node.name.ends_with("TableLayout")
 }
 
+fn is_space(node: &ViewNode) -> bool {
+    node.name.rsplit('.').next() == Some("Space")
+}
+
 pub(crate) fn is_table_row(node: &ViewNode) -> bool {
     node.name.ends_with("TableRow")
 }
@@ -1063,9 +1018,16 @@ pub(crate) fn floating_action_button_size(node: &ViewNode) -> u32 {
 // cite: androidx AlertDialogLayout.java#AlertDialogLayout
 // cite: androidx ButtonBarLayout.java#ButtonBarLayout
 // cite: androidx LinearLayoutCompat.java#LinearLayoutCompat
+// cite: frameworks-base TableLayout.java#initTableLayout, measureVertical
 fn linear_layout_orientation(node: &ViewNode) -> Option<LinearOrientation> {
-    if node.name.ends_with("AppBarLayout") || node.name.ends_with("AlertDialogLayout") {
+    if node.name.ends_with("AppBarLayout")
+        || node.name.ends_with("AlertDialogLayout")
+        || is_table_layout(node)
+    {
         return Some(LinearOrientation::Vertical);
+    }
+    if is_table_row(node) {
+        return Some(LinearOrientation::Horizontal);
     }
     if !node.name.ends_with("LinearLayout")
         && !node.name.ends_with("LinearLayoutCompat")
@@ -1146,6 +1108,7 @@ fn inset_frame(frame: LayoutFrame, edges: Edges) -> LayoutFrame {
 }
 
 pub(crate) const ADAPTER_ROWS_HEIGHT_ATTR: &str = "aesopfenestraAdapterRowsHeight";
+pub(crate) const SURFACE_VIEW_ATTR: &str = "aesopfenestraSurfaceView";
 pub(crate) const INTRINSIC_IMAGE_WIDTH_ATTR: &str = "aesopfenestraIntrinsicImageWidth";
 pub(crate) const INTRINSIC_IMAGE_HEIGHT_ATTR: &str = "aesopfenestraIntrinsicImageHeight";
 
@@ -1178,6 +1141,12 @@ pub(crate) fn measured_height(node: &ViewNode, available_height: u32, measured_w
 }
 
 pub(crate) fn wrap_content_width(node: &ViewNode, available_width: u32) -> u32 {
+    // cite: frameworks-base Space.java#onMeasure, getDefaultSize2
+    if is_space(node) {
+        let min_width = dimension_attribute(node, "minWidth").unwrap_or(0);
+        return min_width.min(available_width);
+    }
+
     if is_floating_action_button_node(node) {
         return floating_action_button_size(node).min(available_width);
     }
@@ -1226,11 +1195,17 @@ pub(crate) fn wrap_content_width(node: &ViewNode, available_width: u32) -> u32 {
             let mut max_all = 0u32;
             for child in visible_children(node) {
                 let margins = margin_edges(child);
-                let width =
-                    measured_width(child, content_width.saturating_sub(margins.horizontal()))
-                        .saturating_add(margins.horizontal());
+                let fills_width =
+                    signed_dimension_attribute(child, "layout_width") == Some(MATCH_PARENT);
+                let child_width = if fills_width {
+                    wrap_content_width
+                } else {
+                    measured_width
+                };
+                let width = child_width(child, content_width.saturating_sub(margins.horizontal()))
+                    .saturating_add(margins.horizontal());
                 max_all = max_all.max(width);
-                if signed_dimension_attribute(child, "layout_width") != Some(MATCH_PARENT) {
+                if !fills_width {
                     max_non_match = Some(max_non_match.unwrap_or(0u32).max(width));
                 }
             }
@@ -1253,24 +1228,40 @@ pub(crate) fn wrap_content_height(
     measured_width: u32,
 ) -> u32 {
     content_height(node, available_height, measured_width)
+        .unwrap_or(DEFAULT_VIEW_HEIGHT)
         .max(dimension_attribute(node, "minHeight").unwrap_or(0))
         .min(available_height)
 }
 
-fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -> u32 {
+// cite: frameworks-base ViewGroup.java#getChildMeasureSpec
+// cite: frameworks-base View.java#getDefaultSize
+pub(crate) fn at_most_height(node: &ViewNode, available_height: u32, measured_width: u32) -> u32 {
+    if signed_dimension_attribute(node, "layout_height") == Some(MATCH_PARENT)
+        && content_height(node, available_height, measured_width).is_some()
+    {
+        return wrap_content_height(node, available_height, measured_width);
+    }
+    measured_height(node, available_height, measured_width)
+}
+
+fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -> Option<u32> {
+    // cite: frameworks-base Space.java#onMeasure, getDefaultSize2
+    if is_space(node) {
+        let min_height = dimension_attribute(node, "minHeight").unwrap_or(0);
+        return Some(min_height.min(available_height));
+    }
+
     if is_floating_action_button_node(node) {
-        return floating_action_button_size(node).min(available_height);
+        return Some(floating_action_button_size(node));
     }
 
     if node_text(node).is_some() || node_accessory(node).is_some() {
-        return text_height(node, measured_width).min(available_height);
+        return Some(text_height(node, measured_width));
     }
 
     // cite: frameworks-base ListView.java#onMeasure, measureHeightOfChildren
     if let Some(rows_height) = dimension_attribute(node, ADAPTER_ROWS_HEIGHT_ATTR) {
-        return rows_height
-            .saturating_add(padding_edges(node).vertical())
-            .min(available_height);
+        return Some(rows_height.saturating_add(padding_edges(node).vertical()));
     }
 
     // cite: frameworks-base ImageView.java#onMeasure, getSuggestedMinimumWidth
@@ -1291,29 +1282,45 @@ fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -
             } else {
                 DEFAULT_IMAGE_HEIGHT.max(padding.vertical())
             };
-        return height.min(available_height);
+        return Some(height);
     }
 
     if node.name.ends_with("ProgressBar") {
-        return DEFAULT_PROGRESS_HEIGHT.min(available_height);
+        return Some(DEFAULT_PROGRESS_HEIGHT);
     }
 
     match linear_layout_orientation(node) {
         Some(LinearOrientation::Vertical) => {
-            return vertical_wrap_content_height(node, available_height, measured_width);
+            return Some(vertical_wrap_content_height(
+                node,
+                available_height,
+                measured_width,
+            ));
         }
         Some(LinearOrientation::Horizontal) => {
-            return horizontal_wrap_content_height(node, available_height, measured_width);
+            return Some(horizontal_wrap_content_height(
+                node,
+                available_height,
+                measured_width,
+            ));
         }
         None => {}
     }
 
     if is_constraint_layout(node) {
-        return constraint_wrap_content_height(node, available_height, measured_width);
+        return Some(constraint_wrap_content_height(
+            node,
+            available_height,
+            measured_width,
+        ));
     }
 
     if node.name.ends_with("RelativeLayout") {
-        return relative_wrap_content_height(node, available_height, measured_width);
+        return Some(relative_wrap_content_height(
+            node,
+            available_height,
+            measured_width,
+        ));
     }
 
     // cite: androidx Toolbar.java#onMeasure
@@ -1336,19 +1343,14 @@ fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -
             .max()
             .unwrap_or(0);
         let min_height = dimension_attribute(node, "minHeight").unwrap_or(56);
-        return child_max
-            .saturating_add(padding.vertical())
-            .max(min_height)
-            .min(available_height);
+        return Some(child_max.saturating_add(padding.vertical()).max(min_height));
     }
 
     if node.name.ends_with("FrameLayout") {
-        if let Some(height) = frame_wrap_content_height(node, available_height, measured_width) {
-            return height;
-        }
+        return frame_wrap_content_height(node, available_height, measured_width);
     }
 
-    DEFAULT_VIEW_HEIGHT.min(available_height)
+    None
 }
 
 // cite: frameworks-base FrameLayout.java#onMeasure
@@ -1478,6 +1480,8 @@ pub(crate) fn horizontal_wrap_content_height(
     let padding = padding_edges(node);
     let mut content_max = 0;
     let mut image_max = 0;
+    let all_fill_parent = visible_children(node)
+        .all(|child| signed_dimension_attribute(child, "layout_height") == Some(MATCH_PARENT));
 
     let frame = LayoutFrame {
         x: 0,
@@ -1486,13 +1490,19 @@ pub(crate) fn horizontal_wrap_content_height(
         height: available_height,
     };
     for (child, child_frame) in measure_horizontal_linear_children(node, frame) {
-        if signed_dimension_attribute(child, "layout_height") == Some(MATCH_PARENT) {
+        let margins = margin_edges(child).vertical();
+        let height = if all_fill_parent {
+            at_most_height(
+                child,
+                available_height.saturating_sub(margins),
+                child_frame.width,
+            )
+        } else if signed_dimension_attribute(child, "layout_height") == Some(MATCH_PARENT) {
             continue;
-        }
-
-        let child_height = child_frame
-            .height
-            .saturating_add(margin_edges(child).vertical());
+        } else {
+            child_frame.height
+        };
+        let child_height = height.saturating_add(margins);
 
         if child.name.ends_with("ImageView") && node_intrinsic_image_size(child).is_none() {
             image_max = image_max.max(child_height);
@@ -1524,7 +1534,7 @@ pub(crate) fn vertical_wrap_content_height(
     for child in visible_children(node) {
         let margins = margin_edges(child);
         let child_width = measured_width_for_wrap_child(child, content_width, margins);
-        let child_height = measured_height(child, available_height, child_width);
+        let child_height = at_most_height(child, available_height, child_width);
 
         height = height
             .saturating_add(margins.top)
@@ -1558,6 +1568,15 @@ pub(crate) fn text_height(node: &ViewNode, measured_width: u32) -> u32 {
             .max(1) as u32
         })
         .unwrap_or(1);
+    // cite: frameworks-base TextView.java#setLines, setMinLines, setMaxLines, getDesiredHeight
+    let lines_attribute = |name| {
+        int_attribute(node, "lines")
+            .or_else(|| int_attribute(node, name))
+            .and_then(|lines| u32::try_from(lines).ok())
+    };
+    let line_count = line_count
+        .min(lines_attribute("maxLines").unwrap_or(u32::MAX))
+        .max(lines_attribute("minLines").unwrap_or(0));
 
     let mark_height = if node_accessory(node).is_some() {
         CHOICE_MARK_SIZE

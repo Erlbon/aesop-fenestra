@@ -194,6 +194,12 @@ pub enum ResourcePrimitive {
     Unknown { data_type: u8, data: u32 },
 }
 
+pub(crate) struct ResourceName {
+    pub(crate) package: String,
+    pub(crate) type_name: String,
+    pub(crate) entry: String,
+}
+
 #[derive(Clone, Copy)]
 struct IndexedTypeChunk {
     offset: usize,
@@ -462,6 +468,37 @@ impl ResourceTable {
         Ok(found)
     }
 
+    // cite: frameworks-base ResourceTypes.h#ResTable_type, ResTable_entry
+    pub(crate) fn resource_name(&self, resource_id: u32) -> Result<Option<ResourceName>> {
+        let type_id = ((resource_id >> 16) & 0xff) as u8;
+        for package in &self.packages {
+            if package.package_id != resource_id >> 24 {
+                continue;
+            }
+            for chunk in package
+                .type_chunks_by_id
+                .get(&type_id)
+                .into_iter()
+                .flatten()
+            {
+                let entry_index = resource_id & 0xffff;
+                if entry_index >= read_u32(&self.data, chunk.offset + 12)? {
+                    continue;
+                }
+                if let Some(key_index) =
+                    entry_key_index(&self.data, chunk.offset, chunk.header, entry_index)?
+                {
+                    return Ok(Some(ResourceName {
+                        package: package.package_name.clone(),
+                        type_name: package.type_strings.required(u32::from(type_id) - 1)?,
+                        entry: package.key_strings.required(key_index)?,
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub fn resource_id_name_index(&self) -> Result<BTreeMap<u32, String>> {
         let data = self.data.as_ref();
         let mut names = BTreeMap::new();
@@ -602,6 +639,29 @@ pub fn summarize_resource_table(data: &[u8]) -> Result<ResourceTableSummary> {
 }
 
 // cite: frameworks-base ResourceTypes.h#ResTable_type, ResTable_entry
+fn entry_key_index(
+    data: &[u8],
+    type_offset: usize,
+    header: ChunkHeader,
+    entry_index: u32,
+) -> Result<Option<u32>> {
+    let entries_start = read_u32(data, type_offset + 16)? as usize;
+    let entry_offset_offset = type_offset + header.header_size as usize + entry_index as usize * 4;
+    require_range(data, entry_offset_offset, 4, "resource entry offset")?;
+    let entry_offset = read_u32(data, entry_offset_offset)?;
+    if entry_offset == NO_ENTRY {
+        return Ok(None);
+    }
+
+    let entry_base = type_offset
+        .checked_add(entries_start)
+        .and_then(|value| value.checked_add(entry_offset as usize))
+        .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
+    require_range(data, entry_base, 8, "resource entry")?;
+    read_u32(data, entry_base + 4).map(Some)
+}
+
+// cite: frameworks-base ResourceTypes.h#ResTable_type, ResTable_entry
 fn collect_id_names_in_type(
     data: &[u8],
     type_offset: usize,
@@ -629,25 +689,10 @@ fn collect_id_names_in_type(
         return Ok(());
     }
 
-    let entry_count = read_u32(data, type_offset + 12)?;
-    let entries_start = read_u32(data, type_offset + 16)? as usize;
-
-    for entry_index in 0..entry_count {
-        let entry_offset_offset =
-            type_offset + header.header_size as usize + entry_index as usize * 4;
-        require_range(data, entry_offset_offset, 4, "resource entry offset")?;
-        let entry_offset = read_u32(data, entry_offset_offset)?;
-
-        if entry_offset == NO_ENTRY {
+    for entry_index in 0..read_u32(data, type_offset + 12)? {
+        let Some(key_index) = entry_key_index(data, type_offset, header, entry_index)? else {
             continue;
-        }
-
-        let entry_base = type_offset
-            .checked_add(entries_start)
-            .and_then(|value| value.checked_add(entry_offset as usize))
-            .ok_or_else(|| FenestraError::new("resource entry offset overflow"))?;
-        require_range(data, entry_base, 8, "resource entry")?;
-        let key_index = read_u32(data, entry_base + 4)?;
+        };
         let key_name = key_strings.required(key_index)?;
         let resource_id = (package_id << 24) | (u32::from(type_id) << 16) | entry_index;
 

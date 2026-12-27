@@ -66,8 +66,14 @@ impl dyn FrameworkVm + '_ {
             if materialized.is_empty() {
                 continue;
             }
+            let container =
+                DexValue::Reference(std::rc::Rc::from(key.trim_start_matches("reference:")));
+            let container_tag_name = value_class_descriptor(&container)
+                .map(|class| self.widget_tag_name_for_class_descriptor(class))
+                .unwrap_or_default();
             result.push(DexDynamicViewGroup {
                 container_view_id: view_id,
+                container_tag_name,
                 children: materialized,
             });
         }

@@ -62,6 +62,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
             MethodSpec {
                 name: "<init>",
+                proto: "(FFFF[J[FLandroid/graphics/Shader$TileMode;)V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "<init>",
                 proto: "(FFFFIILandroid/graphics/Shader$TileMode;)V",
                 handler: noop_void,
             },

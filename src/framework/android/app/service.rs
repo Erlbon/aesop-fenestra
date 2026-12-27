@@ -928,6 +928,12 @@ pub(crate) fn destroy_service_if_present(
     let Some(service) = removed else {
         return Ok(None);
     };
+    // cite: frameworks-base ActivityThread.java#handleStopService
+    vm.framework()
+        .app
+        .borrow_mut()
+        .stopped_services
+        .push(service.instance.clone());
     let on_destroy = DexMethodId {
         class_descriptor: service_descriptor.to_owned(),
         name: "onDestroy".to_owned(),

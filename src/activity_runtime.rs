@@ -123,6 +123,10 @@ enum ActivityRuntimeCommand {
         batch: LayoutRegistrationBatch,
         response: mpsc::Sender<Result<()>>,
     },
+    PlaceViews {
+        places: Vec<(i32, [i32; 4])>,
+        response: mpsc::Sender<Result<bool>>,
+    },
     ViewTexts {
         view_ids: Vec<i32>,
         response: mpsc::Sender<Result<Vec<Option<String>>>>,
@@ -364,6 +368,15 @@ impl ActivityRuntimeWorker {
         }
         let (response, receiver) = mpsc::channel();
         self.send(ActivityRuntimeCommand::RegisterLayoutState { batch, response })?;
+        receive_activity_runtime_response(receiver)
+    }
+
+    pub(crate) fn place_views(&self, places: Vec<(i32, [i32; 4])>) -> Result<bool> {
+        if places.is_empty() {
+            return Ok(false);
+        }
+        let (response, receiver) = mpsc::channel();
+        self.send(ActivityRuntimeCommand::PlaceViews { places, response })?;
         receive_activity_runtime_response(receiver)
     }
 
@@ -643,6 +656,9 @@ fn run_activity_runtime_worker(
                     Ok(())
                 })();
                 send_activity_runtime_response(response, result);
+            }
+            ActivityRuntimeCommand::PlaceViews { places, response } => {
+                send_activity_runtime_response(response, Ok(runtime.place_views(&places)));
             }
             ActivityRuntimeCommand::ViewTexts { view_ids, response } => {
                 let result = view_ids

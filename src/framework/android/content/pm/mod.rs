@@ -12,6 +12,7 @@ use crate::framework::android::content::intent::{
     allocate_component_name, component_name_class_field, component_name_package_field,
     intent_component_field, intent_flags_field, intent_package_field,
 };
+use crate::framework::android::content::res::impls::bitmap_drawable_resource_id_field;
 use crate::framework::android::view::impls::helpers::intent_action_field;
 use crate::framework::java::lang::throwable::THROWABLE_INIT_METHODS;
 use crate::install::InstalledPackageArtifact;
@@ -43,6 +44,7 @@ fn feature_info_name_field() -> DexFieldId {
     }
 }
 
+use info::build_installed_application_info;
 pub(crate) use info::{build_application_info, build_provider_info};
 
 // cite: frameworks-base PackageManager.java#PackageManager, NameNotFoundException, PackageInfoFlags, GET_META_DATA
@@ -204,6 +206,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getInstalledPackages",
                 proto: "(I)Ljava/util/List;",
                 handler: get_installed_packages,
+            },
+            // cite: frameworks-base PackageManager.java#isDefaultApplicationIcon
+            MethodSpec {
+                name: "isDefaultApplicationIcon",
+                proto: "(Landroid/graphics/drawable/Drawable;)Z",
+                handler: is_default_application_icon,
             },
             // cite: frameworks-base PackageManager.java#getPackagesForUid
             MethodSpec {
@@ -392,6 +400,7 @@ fn component_info(
     info::write_package_item_fields(
         call.vm(),
         &info,
+        call.vm().package_name().unwrap_or_default(),
         &component.name,
         &component.meta_data,
         include_meta_data,
@@ -491,12 +500,30 @@ fn get_application_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
     };
-    if call.vm().package_name() != Some(pkg_name.as_str()) {
+    if call.vm().package_name() == Some(pkg_name.as_str()) {
+        let info = build_application_info(call.vm(), include_meta_data);
+        return Ok(Some(DexExecutionResult::Value(info)));
+    }
+    let installed = installed_packages_now(call)
+        .into_iter()
+        .find(|artifact| artifact.package_name == pkg_name);
+    let Some(installed) = installed else {
         let ex = call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;");
         return Ok(Some(DexExecutionResult::Throw(ex)));
-    }
-    let info = build_application_info(call.vm(), include_meta_data);
+    };
+    let info = build_installed_application_info(call.vm(), &installed, include_meta_data)?;
     Ok(Some(DexExecutionResult::Value(info)))
+}
+
+// cite: frameworks-base PackageManager.java#isDefaultApplicationIcon
+fn is_default_application_icon(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    const SYM_DEF_APP_ICON: i32 = 0x0108_0093;
+    let source = call
+        .arg(1)
+        .and_then(|icon| call.read_field(icon, &bitmap_drawable_resource_id_field()));
+    Ok(Some(DexExecutionResult::Int(i32::from(
+        source == Some(DexValue::Int(SYM_DEF_APP_ICON)),
+    ))))
 }
 
 // cite: frameworks-base PackageManager.java#resolveActivity
@@ -533,10 +560,11 @@ fn get_package_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionR
     }
 
     let info = call.alloc_object("Landroid/content/pm/PackageInfo;");
-    let app_info = if is_own_package {
-        build_application_info(call.vm(), true)
-    } else {
-        DexValue::Null
+    let app_info = match &installed {
+        Some(installed) if !is_own_package => {
+            build_installed_application_info(call.vm(), installed, flags & 128 != 0)?
+        }
+        _ => build_application_info(call.vm(), true),
     };
     call.write_field(
         &info,

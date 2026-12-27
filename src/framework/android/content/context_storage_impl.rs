@@ -417,7 +417,7 @@ fn context_receiver(invocation: &DexInvocation) -> Option<&DexValue> {
     dex_value_is_object_like(context).then_some(context)
 }
 
-fn context_wrapper_base_field() -> DexFieldId {
+pub(crate) fn context_wrapper_base_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/content/ContextWrapper;".to_owned(),
         type_descriptor: "Landroid/content/Context;".to_owned(),

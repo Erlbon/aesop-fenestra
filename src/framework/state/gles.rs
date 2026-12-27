@@ -78,6 +78,22 @@ pub(crate) struct SurfaceHolderState {
     pub(crate) view: DexValue,
     pub(crate) follows_attachment: bool,
     pub(crate) callbacks: Vec<(DexValue, Option<(u32, u32)>)>,
+    pub(crate) locked_canvas: Option<DexValue>,
+    pub(crate) posted_canvas: Option<DexValue>,
+    pub(crate) has_new_picture: bool,
+}
+
+impl SurfaceHolderState {
+    pub(crate) fn new(view: DexValue) -> Self {
+        Self {
+            view,
+            follows_attachment: false,
+            callbacks: Vec::new(),
+            locked_canvas: None,
+            posted_canvas: None,
+            has_new_picture: false,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -102,6 +118,7 @@ pub(crate) fn surface_events(
 
 pub(crate) struct GlesState {
     pub(crate) surface_holders: BTreeMap<String, SurfaceHolderState>,
+    pub(crate) projected_view_places: BTreeMap<i32, Option<[i32; 4]>>,
     pub(crate) video_layers: BTreeMap<String, VideoLayer>,
     pub(crate) gl_surface_views: HashMap<String, GlSurfaceViewState>,
     pub(crate) active_surface_key: Option<String>,
@@ -112,6 +129,7 @@ impl GlesState {
     pub(crate) fn new() -> Self {
         Self {
             surface_holders: BTreeMap::new(),
+            projected_view_places: BTreeMap::new(),
             video_layers: BTreeMap::new(),
             gl_surface_views: HashMap::new(),
             active_surface_key: None,
@@ -167,8 +185,14 @@ impl Holds for SurfaceHolderState {
             view,
             follows_attachment: _,
             callbacks,
+            locked_canvas,
+            posted_canvas,
+            has_new_picture: _,
         } = self;
         view.held(numbers);
+        for canvas in locked_canvas.iter().chain(posted_canvas) {
+            canvas.held(numbers);
+        }
         for (callback, _) in callbacks {
             callback.held(numbers);
         }
@@ -179,6 +203,7 @@ impl GlesState {
     pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
         let Self {
             surface_holders,
+            projected_view_places: _,
             video_layers,
             gl_surface_views,
             active_surface_key,

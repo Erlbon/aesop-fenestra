@@ -50,6 +50,9 @@ pub struct DexViewSnapshot {
     pub view_images: Vec<DexViewImage>,
     pub view_visibilities: Vec<DexViewVisibility>,
     pub transparent_view_ids: Vec<i32>,
+    pub view_ids_to_place: Vec<i32>,
+    pub surface_view_ids: Vec<i32>,
+    pub window_wraps_content: bool,
     pub view_enabled_states: Vec<DexViewEnabled>,
     pub view_checked_states: Vec<DexViewChecked>,
     pub click_listeners: Vec<DexViewClickListener>,
@@ -79,6 +82,14 @@ pub struct DexMenuItem {
     pub check_mark: Option<DexMenuCheckMark>,
 }
 
+impl DexMenuItem {
+    // cite: frameworks-base MenuItem.java#SHOW_AS_ACTION_IF_ROOM, SHOW_AS_ACTION_ALWAYS
+    pub fn shows_in_action_bar(&self) -> bool {
+        const SHOW_AS_ACTION_IF_ROOM_OR_ALWAYS: i32 = 0x3;
+        self.show_as_action & SHOW_AS_ACTION_IF_ROOM_OR_ALWAYS != 0 && self.icon_resource.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DexMenuCheckMark {
     pub is_exclusive: bool,
@@ -96,6 +107,7 @@ pub struct DexAdapterRows {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DexDynamicViewGroup {
     pub container_view_id: u32,
+    pub container_tag_name: String,
     pub children: Vec<DexDynamicView>,
 }
 
@@ -267,6 +279,7 @@ pub struct DexViewFields {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DexDialogOverlay {
     pub title: Option<String>,
+    pub message: Option<String>,
     pub content_layouts: Vec<i32>,
     pub items: Vec<DexDialogItem>,
     pub buttons: Vec<DexDialogButton>,

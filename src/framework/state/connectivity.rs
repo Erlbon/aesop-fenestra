@@ -2,7 +2,7 @@ use crate::framework::reachability::{holds, Pass};
 use std::collections::HashMap;
 
 use crate::dex_interpreter::DexValue;
-use crate::host_network::HostNetworkSource;
+use crate::host_network::{HostNetwork, HostNetworkSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NetworkBits {
@@ -29,6 +29,7 @@ pub(crate) struct ConnectivityState {
     pub(crate) registrations: Vec<CallbackRegistration>,
     pub(crate) networks: HashMap<u32, DexValue>,
     pub(crate) last_generation: Option<u64>,
+    pub(crate) last_reading: Option<(u64, Option<HostNetwork>)>,
 }
 
 impl ConnectivityState {
@@ -38,6 +39,7 @@ impl ConnectivityState {
             registrations: Vec::new(),
             networks: HashMap::new(),
             last_generation: None,
+            last_reading: None,
         }
     }
 }
@@ -51,6 +53,7 @@ impl ConnectivityState {
             registrations,
             networks,
             last_generation: _,
+            last_reading: _,
         } = self;
         pass.roots(registrations);
         for network in networks.values() {

@@ -517,8 +517,8 @@ fn log_stack_trace_text_names_the_causes_and_hides_unknown_hosts() {
 
 #[test]
 fn display_manager_has_only_the_default_display() {
-    // cite: frameworks-base DisplayManager.java#getDisplay
-    // cite: frameworks-base Display.java#getMode, getSupportedModes
+    // cite: frameworks-base DisplayManager.java#getDisplay, getDisplays
+    // cite: frameworks-base Display.java#getMode, getSupportedModes, getHdrCapabilities, getState, STATE_ON
     let program = DexProgram::new(Vec::new());
     let context = program.allocate_object("Landroid/app/Application;".to_owned());
     let get_service = test_method(
@@ -548,10 +548,32 @@ fn display_manager_has_only_the_default_display() {
         vec![manager.clone(), DexValue::Int(0)],
     )
     .expect("default display");
+    let displays = returned(on(
+        &program,
+        &manager,
+        "getDisplays()[Landroid/view/Display;",
+        &[],
+    ));
+    assert_eq!(
+        program.fw().array_to_vec(&displays),
+        Some(vec![display.clone()])
+    );
     assert_eq!(
         invoke_value(&program, &get_display, vec![manager, DexValue::Int(1)]),
         Some(DexValue::Null)
     );
+    assert_eq!(
+        on(&program, &display, "getState()I", &[]),
+        Some(DexExecutionResult::Int(2))
+    );
+    let hdr = returned(on(
+        &program,
+        &display,
+        "getHdrCapabilities()Landroid/view/Display$HdrCapabilities;",
+        &[],
+    ));
+    let hdr_types = returned(on(&program, &hdr, "getSupportedHdrTypes()[I", &[]));
+    assert_eq!(program.fw().array_to_vec(&hdr_types), Some(Vec::new()));
 
     let mode = invoke_value(
         &program,

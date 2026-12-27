@@ -157,6 +157,7 @@ impl dyn FrameworkVm + '_ {
         app.active_dialog_overlays.push(RuntimeDialogOverlay {
             dialog_key,
             title: None,
+            message: None,
             content_layouts: Vec::new(),
             items,
             buttons: Vec::new(),

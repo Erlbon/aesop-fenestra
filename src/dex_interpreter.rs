@@ -2079,6 +2079,18 @@ impl DexFrame {
     }
 
     #[inline]
+    pub(crate) fn read_string(&self, register: u16) -> Option<DexStr> {
+        let index = usize::from(register);
+        match *self.tags_slice().get(index)? {
+            RegTag::String => lookup_interned_str_rc(self.words_slice()[index]),
+            RegTag::BoxedString if !self.boxed_ptr.is_null() => {
+                self.boxed_slice().get(index)?.clone()
+            }
+            _ => None,
+        }
+    }
+
+    #[inline]
     pub(crate) fn read_boxed_str(&self, register: u16) -> Option<&str> {
         let index = usize::from(register);
         let tag = *self.tags_slice().get(index)?;

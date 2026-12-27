@@ -86,6 +86,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)I",
                 handler: get_line_bottom,
             },
+            // cite: frameworks-base Layout.java#getSelectionPath
+            MethodSpec {
+                name: "getSelectionPath",
+                proto: "(IILandroid/graphics/Path;)V",
+                handler: get_selection_path,
+            },
             MethodSpec {
                 name: "getLineLeft",
                 proto: "(I)F",
@@ -293,6 +299,18 @@ fn get_line_bottom(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         .vm()
         .text_layout_get_line_bottom(invocation)
         .map(DexExecutionResult::Int))
+}
+
+fn get_selection_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([layout, DexValue::Int(start), DexValue::Int(end), path]) = call.args() else {
+        return Ok(None);
+    };
+    let (start, end) = (*start.min(end), *start.max(end));
+    let Some(rectangles) = call.vm().text_layout_selection(layout, start, end) else {
+        return Ok(None);
+    };
+    call.vm().path_set_rectangles(path, rectangles);
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn get_line_left(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -886,7 +886,11 @@ pub(in crate::host_window) fn rendered_click_target_at(
         }
 
         if surface.overlays.iter().any(|overlay| {
-            overlay.anchor_view_id == Some(crate::host_window::ACTION_BAR_OVERFLOW_TOGGLE_ID)
+            [
+                Some(crate::ui::ACTION_BAR_OVERFLOW_TOGGLE_ID),
+                Some(crate::ui::OPTIONS_PANEL_ID),
+            ]
+            .contains(&overlay.anchor_view_id)
         }) {
             return Some(RenderedClickTarget::View(
                 crate::host_window::ACTION_BAR_OVERFLOW_TOGGLE_ID,

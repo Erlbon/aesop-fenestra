@@ -86,6 +86,7 @@ pub struct ActivityActionBar {
 pub const ANDROID_R_ID_HOME: i32 = 0x0102_002c;
 
 pub const ACTION_BAR_OVERFLOW_TOGGLE_ID: i32 = 0x6fff_fffe;
+pub const OPTIONS_PANEL_ID: i32 = 0x6fff_fffd;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityActionItem {
@@ -654,6 +655,7 @@ pub enum ActivityTextKind {
     Button,
     ListItem,
     RuntimeViewRoot,
+    Surface,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -97,6 +97,23 @@ impl dyn FrameworkVm + '_ {
             view_images: view_field_snapshot.images,
             view_visibilities: view_field_snapshot.visibilities,
             transparent_view_ids: view_field_snapshot.transparent_view_ids,
+            view_ids_to_place: self
+                .framework()
+                .gles
+                .borrow()
+                .projected_view_places
+                .keys()
+                .copied()
+                .collect(),
+            window_wraps_content: false,
+            surface_view_ids: self
+                .framework()
+                .gles
+                .borrow()
+                .surface_holders
+                .values()
+                .filter_map(|holder| self.view_id_from_value(&holder.view))
+                .collect(),
             view_enabled_states: view_field_snapshot.enabled_states,
             view_checked_states: view_field_snapshot.checked_states,
             click_listeners: click_listener_snapshot(
@@ -1518,6 +1535,32 @@ impl dyn FrameworkVm + '_ {
         Ok(())
     }
 
+    // cite: frameworks-base PhoneWindow.java#onKeyUpPanel, preparePanel, openPanel
+    // cite: frameworks-base ActionMenuPresenter.java#showOverflowMenu
+    pub(crate) fn toggle_options_panel(&self, depth: usize) -> Result<bool> {
+        let (menu, was_open) = {
+            let mut app = self.framework().app.borrow_mut();
+            let was_open = std::mem::take(&mut app.action_bar_overflow_open);
+            (app.options_menu.clone(), was_open)
+        };
+        self.framework().view.borrow_mut().request_draw_traversal();
+        if was_open {
+            return Ok(true);
+        }
+        let (Some(menu), Some(activity)) = (menu, self.active_activity_receiver()) else {
+            return Ok(false);
+        };
+        let class_descriptor = value_class_descriptor(&activity).unwrap_or_default();
+        let is_open =
+            self.invoke_prepare_options_menu(class_descriptor, &activity, &menu, depth)?
+                && self
+                    .options_menu_snapshot(&menu)
+                    .iter()
+                    .any(|item| !item.shows_in_action_bar());
+        self.framework().app.borrow_mut().action_bar_overflow_open = is_open;
+        Ok(is_open)
+    }
+
     fn invoke_prepare_options_menu(
         &self,
         class_descriptor: &str,
@@ -2172,7 +2215,6 @@ impl dyn FrameworkVm + '_ {
         };
 
         match action {
-            RuntimeDialogItemAction::None => return Ok(0),
             RuntimeDialogItemAction::DialogInterfaceClick {
                 dialog,
                 listener,
@@ -2937,6 +2979,7 @@ fn runtime_dialog_overlay_from_graph(
     RuntimeDialogOverlay {
         dialog_key,
         title,
+        message: None,
         content_layouts,
         items: Vec::new(),
         buttons,
@@ -2994,21 +3037,14 @@ fn alert_controller_dialog_overlay(
     let title = find_text(".mTitle:Ljava/lang/CharSequence;");
     let message = find_text(".mMessage:Ljava/lang/CharSequence;");
     let mut items = Vec::new();
-    if let Some(message) = message {
-        items.push(RuntimeDialogItem {
-            text: message,
-            selected: false,
-            enabled: false,
-            action: RuntimeDialogItemAction::None,
-        });
-    }
     let field_value = |suffix: &str| {
         controller_fields.iter().find_map(|(field, value)| {
             (field.ends_with(suffix) && dex_value_is_object_like(value)).then(|| value.clone())
         })
     };
-    // cite: frameworks-base AlertController.java#createListView
-    if let (Some(adapter), Some(listener)) = (
+    // cite: frameworks-base AlertController.java#createListView, setupContent
+    if let (None, Some(adapter), Some(listener)) = (
+        &message,
         field_value(".mAdapter:Landroid/widget/ListAdapter;"),
         field_value(".mOnClickListener:Landroid/content/DialogInterface$OnClickListener;"),
     ) {
@@ -3066,13 +3102,14 @@ fn alert_controller_dialog_overlay(
         }
     }
 
-    if title.is_none() && items.is_empty() && buttons.is_empty() {
+    if title.is_none() && message.is_none() && items.is_empty() && buttons.is_empty() {
         return None;
     }
 
     Some(RuntimeDialogOverlay {
         dialog_key: dialog_key.to_owned(),
         title,
+        message,
         content_layouts: dialog_content_layouts(runtime, dialog_key, &BTreeSet::new()),
         items,
         buttons,
@@ -3452,10 +3489,15 @@ fn runtime_canvas_frame_snapshot(runtime: &dyn FrameworkVm) -> Vec<DexRuntimeCan
                 ops: vec![op],
             });
         }
-        for (key, layer) in &gles.video_layers {
-            let (Some(shown), Some(holder)) = (&layer.shown, gles.surface_holders.get(key)) else {
+        let graphics = runtime.framework().graphics.borrow();
+        for (key, holder) in &gles.surface_holders {
+            let video = gles
+                .video_layers
+                .get(key)
+                .and_then(|layer| layer.shown.as_ref());
+            if video.is_none() && holder.posted_canvas.is_none() {
                 continue;
-            };
+            }
             if !runtime.view_value_is_shown(&holder.view) {
                 continue;
             }
@@ -3474,13 +3516,19 @@ fn runtime_canvas_frame_snapshot(runtime: &dyn FrameworkVm) -> Vec<DexRuntimeCan
                 y,
                 width,
                 height,
-                ops: vec![DexRuntimeCanvasOp::Video {
-                    left: 0.0,
-                    top: 0.0,
-                    right: width as f32,
-                    bottom: height as f32,
-                    video: shown.clone(),
-                }],
+                ops: match (video, &holder.posted_canvas) {
+                    (Some(video), _) => vec![DexRuntimeCanvasOp::Video {
+                        left: 0.0,
+                        top: 0.0,
+                        right: width as f32,
+                        bottom: height as f32,
+                        video: video.clone(),
+                    }],
+                    (None, Some(canvas)) => {
+                        runtime_canvas_ops_snapshot(runtime, &graphics, &map_identity_key(canvas))
+                    }
+                    (None, None) => Vec::new(),
+                },
             });
         }
     }
@@ -4790,6 +4838,7 @@ fn dialog_overlays_snapshot(
         .iter()
         .map(|overlay| DexDialogOverlay {
             title: overlay.title.clone(),
+            message: overlay.message.clone(),
             content_layouts: overlay.content_layouts.clone(),
             items: overlay
                 .items

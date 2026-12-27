@@ -3895,6 +3895,7 @@ fn activity_runtime_click_view_id_dispatches_dialog_scoped_child_listener() {
             .push(RuntimeDialogOverlay {
                 dialog_key: "support".to_owned(),
                 title: Some("Support Us".to_owned()),
+                message: None,
                 content_layouts: vec![layout_id],
                 items: Vec::new(),
                 buttons: Vec::new(),
@@ -3949,6 +3950,7 @@ fn activity_runtime_click_view_id_falls_back_to_synthetic_xml_onclick() {
             .push(RuntimeDialogOverlay {
                 dialog_key: "dialog".to_owned(),
                 title: None,
+                message: None,
                 content_layouts: vec![layout_id],
                 items: Vec::new(),
                 buttons: Vec::new(),
@@ -5097,7 +5099,81 @@ fn a_surface_view_in_a_layout_file_gets_its_place_from_the_frame_layouts_around_
     assert!(program.fw().attached_inflated_layout_ids().is_empty());
 }
 
-fn push_test_activity(program: &DexProgram) {
+// cite: frameworks-base SurfaceView.java#internalLockCanvas, unlockCanvasAndPost
+// cite: frameworks-base Surface.java#lockCanvas, unlockSwCanvasAndPost
+#[test]
+fn an_app_draws_a_surface_view_through_its_holder_once_the_layout_has_placed_it() {
+    const HOLDER: &str = "Landroid/view/SurfaceHolder;";
+    const PLACE: [i32; 4] = [0, 40, 420, 760];
+    let program = DexProgram::new(Vec::new());
+    let root = DexValue::Reference("Landroid/widget/LinearLayout;:layout/42".into());
+    let surface = layout_child_reference(42, 2131296322, "Landroid/view/SurfaceView;");
+    program.write_stored_instance_field(&surface, &view_id_field(), DexValue::Int(2131296322));
+    push_test_activity(&program);
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .content_layouts
+        .push(42);
+    let content = view_reference(ANDROID_CONTENT_VIEW_ID);
+    program.fw().append_view_child(&root, &surface);
+    program.fw().append_view_child(&content, &root);
+    program
+        .fw()
+        .append_view_child(&decor_view_reference(), &content);
+    let get_holder = "getHolder()Landroid/view/SurfaceHolder;";
+    let holder = returned(on(&program, &surface, get_holder, &[]));
+    assert!(value_class_descriptor(&holder) == Some(HOLDER));
+    let lock = || {
+        returned(on(
+            &program,
+            &holder,
+            "lockCanvas()Landroid/graphics/Canvas;",
+            &[],
+        ))
+    };
+
+    program
+        .fw()
+        .lay_out_surface_views(420, 760, 0)
+        .expect("layout");
+    assert_eq!(lock(), DexValue::Null);
+    assert_eq!(program.fw().view_snapshot().view_ids_to_place, [2131296322]);
+
+    assert!(program.fw().place_views(&[(2131296322, PLACE)]));
+    assert!(!program.fw().place_views(&[(2131296322, PLACE)]));
+    program
+        .fw()
+        .lay_out_surface_views(420, 760, 0)
+        .expect("layout");
+    let canvas = lock();
+    assert_eq!(
+        on(&program, &canvas, "getHeight()I", &[]),
+        Some(DexExecutionResult::Int(720))
+    );
+    assert_eq!(lock(), DexValue::Null);
+    let red = DexValue::Int(0xffff_0000_u32 as i32);
+    on(&program, &canvas, "drawColor(I)V", &[red]);
+    assert!(program
+        .fw()
+        .view_snapshot()
+        .runtime_canvas_frames
+        .is_empty());
+
+    let post = "unlockCanvasAndPost(Landroid/graphics/Canvas;)V";
+    on(&program, &holder, post, &[canvas.clone()]);
+    let frames = program.fw().view_snapshot().runtime_canvas_frames;
+    assert_eq!(frames.len(), 1);
+    assert_eq!((frames[0].x, frames[0].y), (0, 40));
+    assert_eq!((frames[0].width, frames[0].height), (420, 720));
+    assert_eq!(frames[0].ops.len(), 1);
+    assert_eq!(program.fw().take_new_surface_pictures(), 1);
+    assert_eq!(program.fw().take_new_surface_pictures(), 0);
+}
+
+pub(super) fn push_test_activity(program: &DexProgram) {
     program
         .runtime
         .framework

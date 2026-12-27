@@ -30,7 +30,7 @@ use crate::framework::android::os::handler::{handler_callback_field, looper_thre
 use crate::framework::android::os::impls::{message_handler_field, message_object_field};
 use crate::input::InputKey;
 use crate::manifest;
-use crate::resource_table::{self, ResourceFile, ResourceTable, ResourceValue};
+use crate::resource_table::{self, ResourceFile, ResourceName, ResourceTable, ResourceValue};
 use crate::trace;
 
 mod bootstrap_fields;
@@ -472,6 +472,10 @@ impl DexActivityRuntime {
             .write_view_visibility_value(view_id, visibility)
     }
 
+    pub fn place_views(&self, places: &[(i32, [i32; 4])]) -> bool {
+        self.program.fw().place_views(places)
+    }
+
     pub fn view_text(&self, view_id: i32) -> Result<Option<String>> {
         self.program.fw().view_text(view_id)
     }
@@ -563,6 +567,10 @@ impl DexActivityRuntime {
     pub fn finish_driven_frame(&self) {
         self.program.runtime.finish_driven_frame();
         self.program.collect_garbage_if_due();
+        if self.main_thread_idle() {
+            let mut app = self.program.runtime.framework.app.borrow_mut();
+            app.stopped_services.clear();
+        }
     }
 
     pub fn wants_frames(&self) -> bool {
@@ -1856,6 +1864,16 @@ impl DexProgram {
             .flatten()
             .and_then(|id| i32::try_from(id).ok())
             .unwrap_or(0)
+    }
+
+    // cite: frameworks-base ResourcesImpl.java#getResourceName, getResourceTypeName, getResourceEntryName
+    pub(in crate::dex_run) fn resource_name(
+        &self,
+        resource_id: u32,
+    ) -> Result<Option<ResourceName>> {
+        self.resources
+            .as_ref()
+            .map_or(Ok(None), |resources| resources.resource_name(resource_id))
     }
 
     fn resolve_resource_value(&self, resource_id: u32) -> Result<Option<ResourceValue>> {
@@ -3686,6 +3704,7 @@ impl DexProgram {
 
             dispatched += self.pump_surface_holders(depth + 1)?;
             dispatched += crate::framework::android::view::video_layer::show_due_video_frames(self);
+            dispatched += self.fw().take_new_surface_pictures();
 
             if !pumped_gl_surfaces && self.runtime.has_active_gl_surface_work() {
                 pumped_gl_surfaces = true;
@@ -4204,7 +4223,7 @@ impl DexProgram {
     // cite: frameworks-base SurfaceHolder.java#surfaceCreated, surfaceChanged, surfaceRedrawNeeded, surfaceDestroyed
     fn pump_surface_holders(&self, depth: usize) -> Result<usize> {
         const RGB_565: i32 = 4;
-        let holders: Vec<(String, DexValue, bool)> = self
+        let holders: Vec<String> = self
             .runtime
             .framework
             .gles
@@ -4212,18 +4231,11 @@ impl DexProgram {
             .surface_holders
             .iter()
             .filter(|(_, holder)| !holder.callbacks.is_empty())
-            .map(|(key, holder)| (key.clone(), holder.view.clone(), holder.follows_attachment))
+            .map(|(key, _)| key.clone())
             .collect();
         let mut dispatched = 0;
-        for (key, view, follows_attachment) in holders {
-            let fw = self.fw();
-            let width = fw.read_view_bound(&view, "right") - fw.read_view_bound(&view, "left");
-            let height = fw.read_view_bound(&view, "bottom") - fw.read_view_bound(&view, "top");
-            let ready = (width > 0
-                && height > 0
-                && fw.view_value_is_attached_to_window(&view)
-                && (follows_attachment || fw.view_value_is_shown(&view)))
-            .then_some((width as u32, height as u32));
+        for key in holders {
+            let ready = self.fw().surface_size(&key);
             let mut pending = Vec::new();
             if let Some(holder) = self
                 .runtime
@@ -4238,6 +4250,9 @@ impl DexProgram {
                         pending.push((callback.clone(), event));
                     }
                     *told = ready;
+                }
+                if ready.is_none() {
+                    holder.posted_canvas = None;
                 }
             }
             let holder = DexValue::Reference(format!("Landroid/view/SurfaceHolder;:{key}").into());

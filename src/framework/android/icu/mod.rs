@@ -66,6 +66,7 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             "<init>" "(Ljava/lang/String;)V" => ulocale_init,
             "addLikelySubtags" "(Landroid/icu/util/ULocale;)Landroid/icu/util/ULocale;" => ulocale_add_likely_subtags,
             "getCountry" "()Ljava/lang/String;" => ulocale_country,
+            "getScript" "()Ljava/lang/String;" => |call| Ok(id_of(call, 0).map(|id| text(icu::script_of(&id).to_owned()))),
             "getName" "()Ljava/lang/String;" => |call| Ok(id_of(call, 0).map(text)),
             "toLocale" "()Ljava/util/Locale;" => ulocale_to_locale,
             "toLegacyType" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" => ulocale_legacy_type,

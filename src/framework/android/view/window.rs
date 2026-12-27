@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::util::display_metrics::BOOTSTRAP_DISPLAY_DENSITY;
 use crate::framework::state::WindowLayoutParams;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
@@ -456,6 +457,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: &[
+            // cite: frameworks-base WindowMetrics.java#getDensity
+            MethodSpec {
+                name: "getDensity",
+                proto: "()F",
+                handler: window_metrics_get_density,
+            },
             // cite: frameworks-base WindowMetrics.java#getBounds, getWindowInsets
             MethodSpec {
                 name: "getBounds",
@@ -537,15 +544,79 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()[Landroid/view/Display$Mode;",
                 handler: display_get_supported_modes,
             },
-            // cite: frameworks-base Display.java#isHdr
+            // cite: frameworks-base Display.java#isHdr, isWideColorGamut, getPreferredWideGamutColorSpace, getHdrCapabilities
             MethodSpec {
                 name: "isHdr",
                 proto: "()Z",
                 handler: return_zero,
             },
+            MethodSpec {
+                name: "isWideColorGamut",
+                proto: "()Z",
+                handler: return_zero,
+            },
+            MethodSpec {
+                name: "getPreferredWideGamutColorSpace",
+                proto: "()Landroid/graphics/ColorSpace;",
+                handler: return_null,
+            },
+            MethodSpec {
+                name: "getHdrCapabilities",
+                proto: "()Landroid/view/Display$HdrCapabilities;",
+                handler: display_get_hdr_capabilities,
+            },
+            // cite: frameworks-base Display.java#getName, getFlags, getState
+            MethodSpec {
+                name: "getName",
+                proto: "()Ljava/lang/String;",
+                handler: display_get_name,
+            },
+            MethodSpec {
+                name: "getFlags",
+                proto: "()I",
+                handler: display_get_flags,
+            },
+            MethodSpec {
+                name: "getState",
+                proto: "()I",
+                handler: display_get_state,
+            },
         ],
     },
-    // cite: frameworks-base Display.java#Mode, getModeId, getPhysicalWidth, getPhysicalHeight, getRefreshRate
+    // cite: frameworks-base Display.java#HdrCapabilities, getSupportedHdrTypes, getDesiredMaxLuminance, getDesiredMaxAverageLuminance, getDesiredMinLuminance
+    FrameworkClassSpec {
+        descriptor: "Landroid/view/Display$HdrCapabilities;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Landroid/os/Parcelable;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "getSupportedHdrTypes",
+                proto: "()[I",
+                handler: no_hdr_types,
+            },
+            MethodSpec {
+                name: "getDesiredMaxLuminance",
+                proto: "()F",
+                handler: invalid_luminance,
+            },
+            MethodSpec {
+                name: "getDesiredMaxAverageLuminance",
+                proto: "()F",
+                handler: invalid_luminance,
+            },
+            MethodSpec {
+                name: "getDesiredMinLuminance",
+                proto: "()F",
+                handler: invalid_luminance,
+            },
+        ],
+    },
+    // cite: frameworks-base Display.java#Mode, getModeId, getPhysicalWidth, getPhysicalHeight, getRefreshRate, getSupportedHdrTypes
     FrameworkClassSpec {
         descriptor: "Landroid/view/Display$Mode;",
         superclass: Some("Ljava/lang/Object;"),
@@ -570,6 +641,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getPhysicalHeight",
                 proto: "()I",
                 handler: display_get_height,
+            },
+            MethodSpec {
+                name: "getSupportedHdrTypes",
+                proto: "()[I",
+                handler: no_hdr_types,
             },
             MethodSpec {
                 name: "getRefreshRate",
@@ -600,6 +676,44 @@ fn display_get_supported_modes(call: &mut FrameworkCall<'_>) -> Result<Option<De
 // cite: frameworks-base DisplayAdapter.java#NEXT_DISPLAY_MODE_ID
 fn display_mode_id(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(1)))
+}
+
+fn display_get_hdr_capabilities(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        "Landroid/view/Display$HdrCapabilities;.bootstrap".into(),
+    ))))
+}
+
+fn no_hdr_types(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.vm().allocate_filled_array("[I".to_owned(), Vec::new()),
+    )))
+}
+
+// cite: frameworks-base Display.java#INVALID_LUMINANCE
+fn invalid_luminance(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::Float(-1.0))))
+}
+
+// cite: frameworks-base LocalDisplayAdapter.java#getDisplayDeviceInfoLocked
+// cite: frameworks-base strings.xml#display_manager_built_in_display_name
+fn display_get_name(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(DexValue::String(
+        "Built-in Screen".into(),
+    ))))
+}
+
+// cite: frameworks-base Display.java#FLAG_TRUSTED
+// cite: frameworks-base LocalDisplayAdapter.java#getDisplayDeviceInfoLocked
+fn display_get_flags(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(1 << 7)))
+}
+
+// cite: frameworks-base Display.java#STATE_ON
+fn display_get_state(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(2)))
 }
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1670,6 +1784,13 @@ fn controller_get_system_bars_behavior(
     Ok(Some(DexExecutionResult::Int(
         call.vm().framework().window.borrow().system_bars_behavior,
     )))
+}
+
+fn window_metrics_get_density(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let receiver = call
+        .arg(0)
+        .filter(|metrics| call.value_is_object_like(metrics));
+    Ok(receiver.map(|_| DexExecutionResult::Value(DexValue::Float(BOOTSTRAP_DISPLAY_DENSITY))))
 }
 
 fn window_metrics_get_bounds(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

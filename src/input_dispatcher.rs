@@ -6,9 +6,9 @@ use crate::framework::android::view::impls::helpers::{runtime_view_root_value, v
 use crate::framework::android::view::key_event::{
     allocate_key_event, KEYCODE_A, KEYCODE_BACK, KEYCODE_C, KEYCODE_DEL, KEYCODE_DPAD_CENTER,
     KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_UP, KEYCODE_ENTER,
-    KEYCODE_FORWARD_DEL, KEYCODE_MOVE_END, KEYCODE_MOVE_HOME, KEYCODE_NUMPAD_ENTER, KEYCODE_TAB,
-    KEYCODE_V, KEYCODE_X, KEY_ACTION_DOWN, KEY_ACTION_UP, META_ALT_MASK, META_CTRL_MASK,
-    META_META_MASK, META_SHIFT_MASK, SOURCE_KEYBOARD,
+    KEYCODE_FORWARD_DEL, KEYCODE_MENU, KEYCODE_MOVE_END, KEYCODE_MOVE_HOME, KEYCODE_NUMPAD_ENTER,
+    KEYCODE_TAB, KEYCODE_V, KEYCODE_X, KEY_ACTION_DOWN, KEY_ACTION_UP, META_ALT_MASK,
+    META_CTRL_MASK, META_META_MASK, META_SHIFT_MASK, SOURCE_KEYBOARD,
 };
 use crate::framework::constants::ANDROID_CONTENT_VIEW_ID;
 use crate::framework::helpers::{
@@ -2172,6 +2172,12 @@ fn dispatch_host_key_event(
         }
     }
 
+    // cite: frameworks-base PhoneWindow.java#onKeyUp, onKeyUpPanel
+    if action == KEY_ACTION_UP && key_code == KEYCODE_MENU && top_dialog.is_none() {
+        let handled = i32::from(vm.toggle_options_panel(depth)?);
+        return Ok(InputDispatchOutcome { handled, cursor });
+    }
+
     if action == KEY_ACTION_DOWN {
         if key_code == KEYCODE_BACK {
             return dispatch_back_action(vm, depth);
@@ -2921,6 +2927,26 @@ pub(crate) fn focus_search(
     }
 }
 
+fn allocate_back_key_event(vm: &dyn FrameworkVm, action: i32, flags: i32) -> DexValue {
+    let now = vm.main_thread_uptime_millis();
+    allocate_key_event(
+        vm,
+        KeyEventData {
+            action,
+            key_code: KEYCODE_BACK,
+            repeat_count: 0,
+            meta_state: 0,
+            device_id: -1,
+            scan_code: 0,
+            flags,
+            source: SOURCE_KEYBOARD,
+            down_time: now,
+            event_time: now,
+            characters: None,
+        },
+    )
+}
+
 // cite: frameworks-base WindowOnBackInvokedDispatcher.java#getTopCallback, onBackInvoked
 // cite: frameworks-base Activity.java#onBackPressed
 // cite: frameworks-base Dialog.java#onBackPressed
@@ -2964,7 +2990,7 @@ pub(crate) fn dispatch_back_action(
     let top_callback = window_callback.or_else(|| {
         if matches!(
             top_window_kind,
-            Some(WindowKind::Popup | WindowKind::Dialog)
+            Some(WindowKind::Popup | WindowKind::Dialog | WindowKind::ApplicationSubPanel)
         ) {
             return None;
         }
@@ -3025,12 +3051,34 @@ pub(crate) fn dispatch_back_action(
                 w.kind,
                 w.dialog_obj.clone(),
                 w.popup_obj.clone(),
+                w.root_view.clone(),
                 w.cancelable,
             )
         });
 
-    if let Some((window_key, kind, dialog_obj, popup_obj, cancelable)) = top_window {
+    if let Some((window_key, kind, dialog_obj, popup_obj, root_view, cancelable)) = top_window {
         match kind {
+            // cite: frameworks-base ViewRootImpl.java#processKeyEvent
+            WindowKind::ApplicationSubPanel => {
+                let mut handled = 0;
+                if let Some(root) = root_view {
+                    let class_descriptor = value_class_descriptor(&root).unwrap_or_default();
+                    for action in [KEY_ACTION_DOWN, KEY_ACTION_UP] {
+                        let event = allocate_back_key_event(vm, action, 0);
+                        handled |= execute_guest_key_bool_method(
+                            vm,
+                            &root,
+                            class_descriptor,
+                            "dispatchKeyEvent",
+                            &event,
+                            depth,
+                        )?
+                        .unwrap_or(0);
+                    }
+                }
+                vm.framework().view.borrow_mut().request_draw_traversal();
+                return Ok(InputDispatchOutcome { handled, cursor });
+            }
             WindowKind::Popup => {
                 if let Some(popup) = popup_obj {
                     let _ = vm.dismiss_popup_window_with_callback(&popup, depth)?;
@@ -3107,23 +3155,7 @@ pub(crate) fn dispatch_back_action(
 
     if let Some(activity) = vm.active_activity_receiver() {
         if let Some(desc) = value_class_descriptor(&activity) {
-            let now = vm.main_thread_uptime_millis();
-            let down_ev = allocate_key_event(
-                vm,
-                KeyEventData {
-                    action: KEY_ACTION_DOWN,
-                    key_code: KEYCODE_BACK,
-                    repeat_count: 0,
-                    meta_state: 0,
-                    device_id: -1,
-                    scan_code: 0,
-                    flags: 0,
-                    source: SOURCE_KEYBOARD,
-                    down_time: now,
-                    event_time: now,
-                    characters: None,
-                },
-            );
+            let down_ev = allocate_back_key_event(vm, KEY_ACTION_DOWN, 0);
             let down_handled = execute_guest_key_code_bool_method(
                 vm,
                 &activity,
@@ -3147,22 +3179,7 @@ pub(crate) fn dispatch_back_action(
             } else {
                 0
             };
-            let up_ev = allocate_key_event(
-                vm,
-                KeyEventData {
-                    action: KEY_ACTION_UP,
-                    key_code: KEYCODE_BACK,
-                    repeat_count: 0,
-                    meta_state: 0,
-                    device_id: -1,
-                    scan_code: 0,
-                    flags: up_flags,
-                    source: SOURCE_KEYBOARD,
-                    down_time: now,
-                    event_time: now,
-                    characters: None,
-                },
-            );
+            let up_ev = allocate_back_key_event(vm, KEY_ACTION_UP, up_flags);
             if execute_guest_key_code_bool_method(
                 vm,
                 &activity,

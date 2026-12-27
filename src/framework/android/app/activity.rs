@@ -468,7 +468,9 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
 }];
 
 // cite: frameworks-base Activity.java#onCreate
-fn activity_on_create(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+pub(crate) fn activity_on_create(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
     if let Some(receiver) = call.arg(0).cloned() {
         call.vm().dispatch_activity_fragments_state(
             &receiver,

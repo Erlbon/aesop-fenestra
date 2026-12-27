@@ -1,4 +1,6 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
+use super::helpers::*;
 
 fn read_int(program: &DexProgram, view: &DexValue, field: DexFieldId) -> Option<i32> {
     match program.read_stored_instance_field(view, &field) {
@@ -152,6 +154,103 @@ fn register_test_window(program: &DexProgram, key: &str, kind: WindowKind, windo
         });
 }
 
+// cite: frameworks-base ViewRootImpl.java#processKeyEvent
+#[test]
+fn back_reaches_the_window_an_app_put_on_top_as_a_key_press() {
+    let field = |name: &'static str, getter: &'static str| {
+        [
+            Op::InvokeVirtual {
+                owner: "Landroid/view/KeyEvent;",
+                name: getter,
+                return_type: "I",
+                parameters: &[],
+                registers: &[4],
+            },
+            Op::MoveResult(0),
+            Op::Sput(0, name),
+        ]
+    };
+    let mut code = vec![
+        Op::Sget(0, "calls"),
+        Op::AddLit8(0, 0, 1),
+        Op::Sput(0, "calls"),
+    ];
+    code.extend(field("last_action", "getAction"));
+    code.extend(field("key_code", "getKeyCode"));
+    code.extend([Op::Const4(0, 1), Op::Return(0)]);
+    let menu = TestClass {
+        descriptor: "Ltest/Menu;",
+        superclass: "Landroid/view/View;",
+        static_fields: &[("calls", "I"), ("key_code", "I"), ("last_action", "I")],
+        methods: vec![TestMethod {
+            name: "dispatchKeyEvent",
+            return_type: "Z",
+            parameters: &["Landroid/view/KeyEvent;"],
+            constructor: false,
+            registers: 5,
+            code,
+        }],
+    };
+    let menu = crate::dex::parse_dex_file("menu.dex", build_dex(&menu)).unwrap();
+    let program = DexProgram::new(vec![menu]);
+    register_test_window(
+        &program,
+        "act",
+        WindowKind::Activity,
+        crate::window_manager::TYPE_BASE_APPLICATION,
+    );
+    register_test_window(
+        &program,
+        "menu",
+        WindowKind::ApplicationSubPanel,
+        crate::window_manager::TYPE_APPLICATION_SUB_PANEL,
+    );
+    let root = program.allocate_object("Ltest/Menu;".to_owned());
+    for window in &mut program.fw().framework().window.borrow_mut().windows {
+        if window.key == "menu" {
+            window.root_view = Some(root.clone());
+        }
+    }
+
+    let outcome = crate::input_dispatcher::dispatch_back_action(program.fw(), 0).unwrap();
+
+    assert_eq!(outcome.handled, 1);
+    let read = |name: &str| {
+        program
+            .read_static_field(&DexFieldId {
+                class_descriptor: "Ltest/Menu;".to_owned(),
+                type_descriptor: "I".to_owned(),
+                name: name.to_owned(),
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        ["calls", "last_action", "key_code"].map(read),
+        [2, 1, 4].map(DexValue::Int)
+    );
+}
+
+// cite: frameworks-base View.java#getKeyDispatcherState
+#[test]
+fn views_in_one_window_share_its_key_dispatcher_state() {
+    let program = DexProgram::new(Vec::new());
+    let get = "getKeyDispatcherState()Landroid/view/KeyEvent$DispatcherState;";
+    let content = view_reference(ANDROID_CONTENT_VIEW_ID);
+    let [first, second] = [501, 502].map(view_reference);
+
+    assert_eq!(returned(on(&program, &first, get, &[])), DexValue::Null);
+    program
+        .fw()
+        .append_view_child(&decor_view_reference(), &content);
+    for view in [&first, &second] {
+        program.fw().append_view_child(&content, view);
+    }
+
+    let state = returned(on(&program, &first, get, &[]));
+    assert!(dex_value_is_object_like(&state));
+    assert_eq!(returned(on(&program, &second, get, &[])), state);
+}
+
 // cite: androidx MenuBuilder.java#performItemAction, close
 // cite: frameworks-base PopupWindow.java#dismiss
 #[test]
@@ -226,6 +325,7 @@ fn tapped_dialog_field_takes_focus_as_the_dialogs_own_view_aosp_view_root_impl()
         .push(crate::framework::state::RuntimeDialogOverlay {
             dialog_key: "dialog".to_owned(),
             title: None,
+            message: None,
             content_layouts: vec![layout_id],
             items: Vec::new(),
             buttons: Vec::new(),

@@ -168,6 +168,10 @@ impl ActivityRuntimeWorker {
         Ok(())
     }
 
+    pub(crate) fn place_views(&self, places: Vec<(i32, [i32; 4])>) -> Result<bool> {
+        Ok(self.runtime.place_views(&places))
+    }
+
     pub(crate) fn view_texts(&self, view_ids: Vec<i32>) -> Result<Vec<Option<String>>> {
         view_ids
             .into_iter()

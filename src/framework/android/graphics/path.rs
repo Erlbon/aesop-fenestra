@@ -1,5 +1,6 @@
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
+use crate::framework::prelude::canvas_float_argument;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ENUM, ACC_FINAL,
     ACC_PUBLIC,
@@ -112,6 +113,23 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "addRect",
                 proto: "(Landroid/graphics/RectF;Landroid/graphics/Path$Direction;)V",
                 handler: add_rect,
+            },
+            // cite: frameworks-base Path.java#addPath
+            MethodSpec {
+                name: "addPath",
+                proto: "(Landroid/graphics/Path;FF)V",
+                handler: add_path,
+            },
+            MethodSpec {
+                name: "addPath",
+                proto: "(Landroid/graphics/Path;)V",
+                handler: add_path,
+            },
+            // cite: frameworks-base Path.java#offset
+            MethodSpec {
+                name: "offset",
+                proto: "(FF)V",
+                handler: offset,
             },
             // cite: frameworks-base Path.java#op
             MethodSpec {
@@ -323,6 +341,27 @@ fn add_rect(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
         .vm()
         .path_add_rect(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn add_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let added = match call.args() {
+        Some([path, source]) => call.vm().path_add_path(path, source, 0.0, 0.0),
+        Some([path, source, dx, dy]) => canvas_float_argument(dx)
+            .zip(canvas_float_argument(dy))
+            .and_then(|(dx, dy)| call.vm().path_add_path(path, source, dx, dy)),
+        _ => None,
+    };
+    Ok(added.map(|()| DexExecutionResult::Void))
+}
+
+fn offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([path, dx, dy]) = call.args() else {
+        return Ok(None);
+    };
+    let moved = canvas_float_argument(dx)
+        .zip(canvas_float_argument(dy))
+        .and_then(|(dx, dy)| call.vm().path_offset(path, dx, dy));
+    Ok(moved.map(|()| DexExecutionResult::Void))
 }
 
 fn op(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

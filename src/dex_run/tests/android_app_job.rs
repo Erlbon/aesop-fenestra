@@ -7,7 +7,9 @@ use super::super::*;
 use super::android_net_connectivity::{host, wifi_with_internet, FakeSource, HostHandle};
 use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
-use crate::framework::android::app::job::job_runner::pump_jobs;
+use crate::framework::android::app::job::job_runner::{
+    battery_is_low, pump_jobs, storage_is_low, HostPower,
+};
 use crate::framework::vm::FrameworkVm;
 use crate::host_network::{ConnectivityLevel, CostHint, HostNetwork, LinkKind};
 
@@ -747,8 +749,8 @@ fn cancelling_a_running_job_stops_it_with_the_cancelled_by_app_reason() {
 }
 
 #[test]
-fn unmodelled_charging_constraint_blocks_the_job_and_is_recorded_as_missing() {
-    // cite: frameworks-base ChargingTracker.java#isCharging, JobInfo.java#isRequireCharging
+fn unmodelled_idle_constraint_blocks_the_job_and_is_recorded_as_missing() {
+    // cite: frameworks-base BrightnessIdleJob.java#setRequiresDeviceIdle
     let (program, _) = program_with_host(None);
     schedule(
         &program,
@@ -756,14 +758,36 @@ fn unmodelled_charging_constraint_blocks_the_job_and_is_recorded_as_missing() {
             &program,
             16,
             "test.RunningJob",
-            &[("setRequiresCharging", "Z", 1)],
+            &[("setRequiresDeviceIdle", "Z", 1)],
         ),
     );
     assert_eq!(pump(&program), 0);
     assert_eq!(order_of(&program, RUNNING_JOB), 0);
     assert!(crate::missing::recorded_entries()
         .iter()
-        .any(|entry| entry.primitive == "JobScheduler constraint charging"));
+        .any(|entry| entry.primitive == "JobScheduler constraint device idle"));
+}
+
+// cite: frameworks-base config.xml#config_lowBatteryWarningLevel
+// cite: frameworks-base StorageManager.java#getStorageLowBytes
+#[test]
+fn battery_is_low_at_twenty_percent_unplugged_and_storage_at_five_percent_or_half_a_gigabyte() {
+    let battery = |plugged_in, battery_percent| {
+        battery_is_low(HostPower {
+            plugged_in,
+            battery_percent,
+        })
+    };
+    assert!(battery(false, Some(20)));
+    assert!(!battery(false, Some(21)));
+    assert!(!battery(true, Some(5)));
+    assert!(!battery(false, None));
+
+    const MEBIBYTE: u64 = 1 << 20;
+    assert!(storage_is_low(2_000 * MEBIBYTE, 99 * MEBIBYTE));
+    assert!(!storage_is_low(2_000 * MEBIBYTE, 101 * MEBIBYTE));
+    assert!(storage_is_low(500_000 * MEBIBYTE, 499 * MEBIBYTE));
+    assert!(!storage_is_low(500_000 * MEBIBYTE, 501 * MEBIBYTE));
 }
 
 #[test]
@@ -1099,6 +1123,56 @@ fn get_installed_packages_lists_every_installed_package() {
     assert_eq!(
         info_field(&program, &second, "versionCode", "I"),
         DexValue::Int(8)
+    );
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+// cite: frameworks-base ApplicationPackageManager.java#getApplicationInfo
+// cite: frameworks-base ApplicationInfo.java#sourceDir, dataDir
+#[test]
+fn get_application_info_describes_another_installed_package_and_throws_for_an_absent_one() {
+    let directory =
+        std::env::temp_dir().join(format!("aesopfenestra-pm-info-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut program = DexProgram::new(Vec::new());
+    program.installed_packages = vec![installed_package(
+        "com.example.other",
+        "7",
+        b"certificate-one",
+        &directory,
+    )];
+    let manager = program.allocate_object(PACKAGE_MANAGER.to_owned());
+    let info_of = |name: &str| {
+        on(
+            &program,
+            &manager,
+            "getApplicationInfo(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;",
+            &[DexValue::String(Rc::from(name)), DexValue::Int(0)],
+        )
+    };
+
+    let info = returned(info_of("com.example.other"));
+    let field = |class_descriptor: &str, name: &str| {
+        program
+            .read_stored_instance_field(
+                &info,
+                &DexFieldId {
+                    class_descriptor: class_descriptor.to_owned(),
+                    type_descriptor: STRING.to_owned(),
+                    name: name.to_owned(),
+                },
+            )
+            .and_then(|value| program.fw().string_text(&value))
+    };
+    assert_eq!(
+        field("Landroid/content/pm/PackageItemInfo;", "packageName").as_deref(),
+        Some("com.example.other")
+    );
+    assert!(field("Landroid/content/pm/ApplicationInfo;", "dataDir")
+        .is_some_and(|path| path.ends_with("/com.example.other")));
+    assert_eq!(
+        thrown_class(info_of("com.example.absent")),
+        "Landroid/content/pm/PackageManager$NameNotFoundException;"
     );
     std::fs::remove_dir_all(&directory).ok();
 }

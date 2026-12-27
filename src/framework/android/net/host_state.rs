@@ -43,9 +43,17 @@ pub(crate) fn default_network(vm: &dyn FrameworkVm) -> Result<Option<HostNetwork
     let Some(source) = state.source.as_ref() else {
         return Ok(None);
     };
-    source
+    let generation = source.change_generation();
+    if let Some((read_at, network)) = &state.last_reading {
+        if *read_at == generation {
+            return Ok(network.clone());
+        }
+    }
+    let network = source
         .default_network()
-        .map_err(|reason| host_state_error(&reason))
+        .map_err(|reason| host_state_error(&reason))?;
+    state.last_reading = Some((generation, network.clone()));
+    Ok(network)
 }
 
 fn network_id_field() -> DexFieldId {

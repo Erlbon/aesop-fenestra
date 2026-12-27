@@ -75,6 +75,7 @@ mod skia_renderer;
 mod theme;
 mod trace;
 mod ui;
+mod utf16_text;
 mod vm_abi;
 mod window_manager;
 

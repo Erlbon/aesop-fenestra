@@ -6,6 +6,7 @@ pub const ACTIVITY_OVERLAY_ITEM_HEIGHT: u32 = 48;
 const ACTIVITY_DIALOG_HORIZONTAL_MARGIN: u32 = 28;
 const ACTIVITY_DIALOG_VERTICAL_MARGIN: u32 = 64;
 const ACTIVITY_DIALOG_MAX_WIDTH: u32 = 360;
+const ACTIVITY_DIALOG_CONTENT_INSET: u32 = 20;
 const ACTIVITY_DIALOG_MIN_HEIGHT: u32 = 180;
 pub const ACTIVITY_DIALOG_ITEM_HEIGHT: u32 = 48;
 const ACTIVITY_DIALOG_BUTTON_HEIGHT: u32 = 40;
@@ -160,6 +161,16 @@ pub fn activity_overlay_frame(
         };
     }
 
+    // cite: frameworks-base PhoneWindow.java#getOptionsPanelGravity, openPanel
+    if overlay.anchor_view_id == Some(OPTIONS_PANEL_ID) {
+        return ActivityRect {
+            x: surface_width.saturating_sub(width) / 2,
+            y: surface_height.saturating_sub(height),
+            width,
+            height,
+        };
+    }
+
     if overlay.anchor_view_id == Some(ANDROID_R_ID_HOME) {
         let x = ACTIVITY_OVERLAY_MARGIN.min(surface_width.saturating_sub(width));
         let y = ACTION_BAR_HEIGHT.min(surface_height.saturating_sub(height));
@@ -211,14 +222,22 @@ pub fn activity_overlay_frame(
     }
 }
 
+fn activity_dialog_width(surface_width: u32) -> u32 {
+    surface_width
+        .saturating_sub(ACTIVITY_DIALOG_HORIZONTAL_MARGIN * 2)
+        .min(ACTIVITY_DIALOG_MAX_WIDTH)
+}
+
+pub fn activity_dialog_content_width(surface_width: u32) -> u32 {
+    activity_dialog_width(surface_width).saturating_sub(ACTIVITY_DIALOG_CONTENT_INSET * 2)
+}
+
 pub fn activity_dialog_frame(
     surface_width: u32,
     surface_height: u32,
     dialog: &ActivityDialogOverlay,
 ) -> ActivityRect {
-    let width = surface_width
-        .saturating_sub(ACTIVITY_DIALOG_HORIZONTAL_MARGIN * 2)
-        .min(ACTIVITY_DIALOG_MAX_WIDTH);
+    let width = activity_dialog_width(surface_width);
     let content_height = activity_dialog_content_height(dialog);
     let title_height = if dialog.title.is_some() { 56 } else { 24 };
     let button_height = if dialog.buttons.is_empty() { 24 } else { 64 };
@@ -348,13 +367,13 @@ pub fn activity_dialog_content_rect(
         .saturating_sub(12);
 
     ActivityRect {
-        x: frame.x.saturating_add(20),
+        x: frame.x.saturating_add(ACTIVITY_DIALOG_CONTENT_INSET),
         y: frame
             .y
             .saturating_add(frame.height)
             .saturating_sub(button_height)
             .saturating_sub(content_height),
-        width: frame.width.saturating_sub(40),
+        width: activity_dialog_content_width(surface_width),
         height: content_height,
     }
 }

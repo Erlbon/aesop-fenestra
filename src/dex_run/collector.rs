@@ -42,6 +42,7 @@ impl DexProgram {
     pub(super) fn collect_garbage(&self) {
         let started = Instant::now();
         crate::dex_interpreter::scan_interned_text();
+        crate::utf16_text::forget_all();
 
         let mut links = Links::default();
         self.visit_tables(&mut Pass::Mark(&mut links));

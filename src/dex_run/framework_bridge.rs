@@ -1385,6 +1385,12 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
     fn resource_identifier(&self, name: &str, def_type: &str, def_package: &str) -> i32 {
         DexProgram::resource_identifier(self, name, def_type, def_package)
     }
+    fn resource_name(
+        &self,
+        resource_id: u32,
+    ) -> Result<Option<crate::resource_table::ResourceName>> {
+        DexProgram::resource_name(self, resource_id)
+    }
 
     fn resolve_resource_value(
         &self,

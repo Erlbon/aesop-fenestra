@@ -1084,9 +1084,9 @@ fn typed_array_get_resource_id_reads_current_xml_attribute_by_styleable_name() {
 }
 
 #[test]
-// cite: frameworks-base TypedArray.java#getInt
-// cite: frameworks-base public-final.xml#gravity
-fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
+// cite: frameworks-base TypedArray.java#getInt, getText
+// cite: frameworks-base public-final.xml#gravity, title
+fn typed_array_reads_current_xml_attributes_by_framework_styleable_name() {
     let program = DexProgram::new(Vec::new());
     let get_int = DexMethodId {
         class_descriptor: "Landroid/content/res/TypedArray;".to_owned(),
@@ -1099,7 +1099,10 @@ fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
     };
     let parser = xml_resource_parser_reference(2131492893);
     let parser_key = map_identity_key(&parser);
-    let styleable = program.allocate_filled_array("[I".to_owned(), vec![DexValue::Int(16842927)]);
+    let styleable = program.allocate_filled_array(
+        "[I".to_owned(),
+        vec![DexValue::Int(16842927), DexValue::Int(0x0101_01e1)],
+    );
     let styleable_key = map_identity_key(&styleable);
     let typed_array = DexValue::Reference(std::rc::Rc::from(format!(
         "Landroid/content/res/TypedArray;:{parser_key}:{styleable_key}:int:0:int:0"
@@ -1133,6 +1136,13 @@ fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
                             ),
                             value: binary_xml::XmlValue::Hex(48),
                         },
+                        binary_xml::XmlAttribute {
+                            name: "title".to_owned(),
+                            namespace: Some(
+                                "http://schemas.android.com/apk/res/android".to_owned(),
+                            ),
+                            value: binary_xml::XmlValue::String("Device".to_owned()),
+                        },
                     ],
                 })],
                 position: XmlParserPosition::Event(0),
@@ -1152,11 +1162,20 @@ fn typed_array_get_int_reads_current_xml_integer_by_framework_styleable_name() {
         Some(DexExecutionResult::Int(48))
     );
     assert_eq!(
+        returned(on(
+            &program,
+            &typed_array,
+            "getText(I)Ljava/lang/CharSequence;",
+            &[DexValue::Int(1)],
+        )),
+        string_value("Device")
+    );
+    assert_eq!(
         program.invoke_method(
             &get_int,
             Some(&test_invocation(vec![
                 typed_array,
-                DexValue::Int(1),
+                DexValue::Int(2),
                 DexValue::Int(7)
             ]))
         ),
@@ -3255,6 +3274,64 @@ fn builtin_resources_get_string_and_text_resolve_loaded_resource_table() {
     );
 }
 
+// cite: frameworks-base ResourcesImpl.java#getResourceName, getResourceTypeName, getResourceEntryName
+#[test]
+fn a_resource_is_named_after_its_package_type_and_entry() {
+    let table = minimal_test_resource_table("string", "popup_title", "Create timer");
+    let program =
+        DexProgram::with_resource_context(Vec::new(), None, None, None, None, Some(table));
+    let resources = DexValue::Reference("Landroid/content/res/Resources;.bootstrap".into());
+    let name = |method: &str, resource_id: i32| {
+        on(
+            &program,
+            &resources,
+            &format!("{method}(I)Ljava/lang/String;"),
+            &[DexValue::Int(resource_id)],
+        )
+    };
+
+    for (method, expected) in [
+        ("getResourceName", ":string/popup_title"),
+        ("getResourceTypeName", "string"),
+        ("getResourceEntryName", "popup_title"),
+    ] {
+        assert_eq!(
+            returned(name(method, 0x7f01_0000)),
+            DexValue::String(expected.into())
+        );
+    }
+    assert_resource_not_found(
+        &program,
+        name("getResourceEntryName", 0x7f01_0001),
+        "0x7f010001",
+    );
+    assert_eq!(name("getResourceName", 0x0102_0000), None);
+}
+
+// cite: frameworks-base ContextImpl.java#getDisplay, isAssociatedWithDisplay
+#[test]
+fn only_a_context_on_screen_has_a_display() {
+    let program = DexProgram::new(Vec::new());
+    let display = |class: &str| {
+        let context = program.allocate_object(class.to_owned());
+        on(
+            &program,
+            &context,
+            "getDisplay()Landroid/view/Display;",
+            &[],
+        )
+    };
+
+    assert_eq!(
+        returned(display("Landroid/app/Activity;")),
+        DexValue::Reference("Landroid/view/Display;.bootstrap".into())
+    );
+    assert_eq!(
+        thrown_class(display("Landroid/app/Application;")),
+        "Ljava/lang/UnsupportedOperationException;"
+    );
+}
+
 // cite: frameworks-base Resources.java#getString
 // cite: libcore String.java#format
 // cite: libcore Formatter.java#printString
@@ -3661,11 +3738,10 @@ fn builtin_resources_missing_values_throw_and_framework_colors_resolve() {
         program.invoke_method(&get_color, Some(&framework_accent2_100_invocation)),
         Some(DexExecutionResult::Int(0xffdc_e2f9u32 as i32))
     );
-    assert_eq!(
+    assert_resource_not_found(
+        &program,
         program.invoke_method(&get_resource_name, Some(&invocation)),
-        Some(DexExecutionResult::Value(DexValue::String(
-            std::rc::Rc::from("resource:2131165300")
-        )))
+        "0x7f070074",
     );
     assert_eq!(
         program.invoke_method(&get_configuration, None),
@@ -4101,6 +4177,37 @@ fn builtin_context_obtain_styled_attributes_reads_theme_values() {
         ),
         Some(DexExecutionResult::Int(0xff12_3456u32 as i32))
     );
+}
+
+// cite: frameworks-base LocaleList.java#matchesLanguageAndScript
+#[test]
+fn locale_list_matches_by_language_and_likely_script() {
+    let program = DexProgram::new(Vec::new());
+    let locale = |tag: &str| {
+        call_static(
+            &program,
+            "Ljava/util/Locale;",
+            "forLanguageTag",
+            &["Ljava/lang/String;"],
+            "Ljava/util/Locale;",
+            &[DexValue::String(tag.into())],
+        )
+    };
+    let matches = |supported: &str, desired: &str| {
+        call_static(
+            &program,
+            "Landroid/os/LocaleList;",
+            "matchesLanguageAndScript",
+            &["Ljava/util/Locale;", "Ljava/util/Locale;"],
+            "Z",
+            &[locale(supported), locale(desired)],
+        ) == DexValue::Int(1)
+    };
+    assert!(matches("en-US", "en-GB"));
+    assert!(matches("zh-TW", "zh-Hant"));
+    assert!(!matches("zh-CN", "zh-TW"));
+    assert!(!matches("nb-NO", "sv-SE"));
+    assert!(!matches("en-XA", "en-US"));
 }
 
 #[test]
