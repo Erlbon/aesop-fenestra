@@ -1585,6 +1585,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         methods: &[],
     },
     FrameworkClassSpec {
+        descriptor: crate::input_dispatcher::CHECK_FOR_LONG_PRESS,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/lang/Runnable;"],
+        modifiers: ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base View.java#CheckForLongPress
+            MethodSpec {
+                name: "run",
+                proto: "()V",
+                handler: run_long_press_check,
+            },
+        ],
+    },
+    FrameworkClassSpec {
         descriptor: "Landroid/view/View$OnLongClickListener;",
         superclass: None,
         interfaces: &[],
@@ -4539,6 +4557,14 @@ fn pointer_icon_get_system_icon(
         DexValue::Int(icon_type),
     );
     Ok(Some(DexExecutionResult::Value(icon)))
+}
+
+fn run_long_press_check(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([check]) = call.args() else {
+        return Ok(None);
+    };
+    crate::input_dispatcher::run_long_press_check(call.vm(), check, call.depth())?;
+    Ok(Some(DexExecutionResult::Void))
 }
 
 fn perform_long_click(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

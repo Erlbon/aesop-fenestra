@@ -1305,7 +1305,7 @@ fn dialog_scroll_contains_point(
 }
 
 // cite: frameworks-base WindowManagerGlobal.java#addView
-pub(in crate::host_window) fn drag_can_reach_layout(point: (f64, f64)) -> bool {
+pub(in crate::host_window) fn touch_can_reach_layout(point: (f64, f64)) -> bool {
     SessionState::with_active_render_surface(|surface| {
         surface.borrow().as_ref().is_some_and(|surface| {
             let is_on_action_bar = surface.action_bar.is_some()
@@ -2261,7 +2261,7 @@ impl AutomationHost for SessionAutomationHost<'_> {
         session_touch_swipe(self.0, start, end, duration_ms, steps)
     }
     fn scroll(&self, delta_y: i32, point: (f64, f64), width: u32, height: u32) -> Result<bool> {
-        crate::host_window::layout_drag::scroll_at(self.0, delta_y, point, width, height)
+        crate::host_window::layout_touch::scroll_at(self.0, delta_y, point, width, height)
     }
     fn key_input(&self, characters: &str, key: InputKey) -> Result<()> {
         session_key_input(self.0, characters, key)
@@ -2828,7 +2828,7 @@ mod scheduled_surface_tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::host_window::layout_drag::{DragPointer, LayoutDrag};
+    use crate::host_window::layout_touch::{LayoutTouch, TouchPointer};
     use crate::host_window::{ActivityHostBridge, FrameDriveOutcome};
     use crate::input::{HostInputEvent, InputDispatchOutcome, PointerToolType};
 
@@ -2841,6 +2841,7 @@ mod scheduled_surface_tests {
         read_surface_calls: Cell<usize>,
         drive_frame_calls: Cell<usize>,
         clicked_views: RefCell<Vec<i32>>,
+        long_clicked_views: RefCell<Vec<i32>>,
         inputs: RefCell<Vec<HostInputEvent>>,
         up_is_handled: bool,
     }
@@ -2854,6 +2855,11 @@ mod scheduled_surface_tests {
     impl ActivityHostBridge for TestCallbacks {
         fn click_view_id(&self, view_id: i32) -> Result<i32> {
             self.clicked_views.borrow_mut().push(view_id);
+            Ok(1)
+        }
+
+        fn long_click_view_id(&self, view_id: i32) -> Result<i32> {
+            self.long_clicked_views.borrow_mut().push(view_id);
             Ok(1)
         }
 
@@ -3046,46 +3052,19 @@ mod scheduled_surface_tests {
     // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, onInterceptTouchEvent
     // cite: frameworks-base View.java#onTouchEvent
     #[test]
-    fn a_drag_on_a_button_reaches_the_app_and_clicks_only_if_no_group_took_it() {
+    fn a_press_on_a_button_reaches_the_app_and_clicks_only_if_no_group_took_it() {
         for (up_is_handled, expected_clicks) in [(true, vec![]), (false, vec![7])] {
-            reset_scheduled_surface_test_state();
-            SessionState::with_active_render_surface(|surface| {
-                *surface.borrow_mut() = Some(test_surface("app"));
-            });
-            let host = TestHost {
-                redraws: Cell::new(0),
-            };
-            let callbacks = Rc::new(TestCallbacks {
+            let (host, callbacks, _guard) = button_under_the_pointer(TestCallbacks {
                 up_is_handled,
                 ..TestCallbacks::default()
             });
-            let bridge = Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>;
-            let _guard = ActiveClickHandlerGuard::install(Some(ActivityClickHandler::new(bridge)));
             let button = RenderedClickTarget::View(7);
-            let pointer = DragPointer {
-                tool_type: PointerToolType::Finger,
-                modifiers: 0,
-            };
-            let mut drag = LayoutDrag::default();
-            let mut motion = InteractivePointerMotionState::new();
-            let mut move_to = |y| {
-                motion.moved_beyond_slop = y > 108.0;
-                drag.moved(
-                    &host,
-                    (50.0, 100.0),
-                    (50.0, y),
-                    motion,
-                    Some(&button),
-                    pointer,
-                )
-                .expect("move");
-            };
-            move_to(104.0);
-            assert!(callbacks.inputs.borrow().is_empty());
-            move_to(120.0);
-            move_to(130.0);
-            assert!(drag
-                .released(&host, (50.0, 130.0), motion, Some(&button), pointer)
+            let motion = InteractivePointerMotionState::new();
+            let touch =
+                LayoutTouch::pressed(&host, (50.0, 100.0), Some(&button), FINGER).expect("press");
+            touch.moved(&host, (50.0, 120.0), FINGER).expect("move");
+            assert!(touch
+                .released(&host, (50.0, 130.0), motion, Some(&button), FINGER)
                 .expect("release"));
 
             let sent: Vec<_> = callbacks
@@ -3108,13 +3087,59 @@ mod scheduled_surface_tests {
                 [
                     ("down", 100.0, true),
                     ("move", 120.0, false),
-                    ("move", 130.0, false),
                     ("up", 130.0, false),
                 ]
             );
             assert_eq!(*callbacks.clicked_views.borrow(), expected_clicks);
         }
         reset_scheduled_surface_test_state();
+    }
+
+    // cite: frameworks-base View.java#onTouchEvent, CheckForLongPress, mHasPerformedLongPress
+    // cite: frameworks-base ViewConfiguration.java#DEFAULT_LONG_PRESS_TIMEOUT
+    #[test]
+    fn a_hold_long_clicks_while_the_button_is_down_and_then_does_not_click() {
+        for (moved_beyond_slop, long_clicks, clicks) in
+            [(false, vec![7], vec![]), (true, vec![], vec![7])]
+        {
+            let (host, callbacks, _guard) = button_under_the_pointer(TestCallbacks::default());
+            let button = RenderedClickTarget::View(7);
+            let mut motion = InteractivePointerMotionState::new();
+            motion.moved_beyond_slop = moved_beyond_slop;
+            let mut touch =
+                LayoutTouch::pressed(&host, (50.0, 100.0), Some(&button), FINGER).expect("press");
+            touch.held(&host, 399, motion, Some(&button), "test");
+            assert!(callbacks.long_clicked_views.borrow().is_empty());
+            touch.held(&host, 400, motion, Some(&button), "test");
+            touch.held(&host, 500, motion, Some(&button), "test");
+            assert_eq!(*callbacks.long_clicked_views.borrow(), long_clicks);
+            touch
+                .released(&host, (50.0, 100.0), motion, Some(&button), FINGER)
+                .expect("release");
+            assert_eq!(*callbacks.clicked_views.borrow(), clicks);
+        }
+        reset_scheduled_surface_test_state();
+    }
+
+    const FINGER: TouchPointer = TouchPointer {
+        tool_type: PointerToolType::Finger,
+        modifiers: 0,
+    };
+
+    fn button_under_the_pointer(
+        callbacks: TestCallbacks,
+    ) -> (TestHost, Rc<TestCallbacks>, ActiveClickHandlerGuard) {
+        reset_scheduled_surface_test_state();
+        SessionState::with_active_render_surface(|surface| {
+            *surface.borrow_mut() = Some(test_surface("app"));
+        });
+        let callbacks = Rc::new(callbacks);
+        let bridge = Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>;
+        let guard = ActiveClickHandlerGuard::install(Some(ActivityClickHandler::new(bridge)));
+        let host = TestHost {
+            redraws: Cell::new(0),
+        };
+        (host, callbacks, guard)
     }
 
     fn reset_scheduled_surface_test_state() {

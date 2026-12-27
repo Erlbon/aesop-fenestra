@@ -163,7 +163,11 @@ impl dyn FrameworkVm + '_ {
     }
 
     // cite: frameworks-base View.java#setOnClickListener, performClick
-    pub(crate) fn register_clicks_inside_row(&self, row: &DexValue) -> BTreeMap<i32, i32> {
+    pub(crate) fn register_clicks_inside_row(
+        &self,
+        row: &DexValue,
+        previous_click_ids: &HashMap<String, i32>,
+    ) -> BTreeMap<i32, i32> {
         let row_key = map_identity_key(row);
         let inner_views: Vec<(i32, DexValue)> = self
             .framework()
@@ -178,12 +182,25 @@ impl dyn FrameworkVm + '_ {
             .into_iter()
             .filter(|(_, view)| view != row && self.view_has_click_binding(view))
             .map(|(view_id, view)| {
+                let click_id = self.row_click_id(&view, previous_click_ids);
                 let mut state = self.framework().view.borrow_mut();
-                let click_id = state.allocate_adapter_item_click_id();
                 state.dynamic_view_click_targets.insert(click_id, view);
                 (view_id, click_id)
             })
             .collect()
+    }
+
+    // cite: frameworks-base View.java#performClick
+    pub(crate) fn row_click_id(
+        &self,
+        view: &DexValue,
+        previous_click_ids: &HashMap<String, i32>,
+    ) -> i32 {
+        let previous = previous_click_ids.get(&map_identity_key(view)).copied();
+        previous.unwrap_or_else(|| {
+            let mut state = self.framework().view.borrow_mut();
+            state.allocate_adapter_item_click_id()
+        })
     }
 
     // cite: frameworks-base View.java#measure, onMeasure

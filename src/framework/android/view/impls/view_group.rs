@@ -853,6 +853,19 @@ impl dyn FrameworkVm + '_ {
             .unwrap_or_default()
     }
 
+    // cite: frameworks-base ViewGroup.java#buildOrderedChildList, hasChildWithZ
+    pub(crate) fn view_group_children_in_drawing_order(&self, group: &DexValue) -> Vec<DexValue> {
+        let elevation = |view: &DexValue| match self
+            .read_stored_instance_field(view, &view_float_field("elevation"))
+        {
+            Some(DexValue::Float(elevation)) => elevation,
+            _ => 0.0,
+        };
+        let mut children = self.view_group_child_snapshot(group);
+        children.sort_by(|a, b| elevation(a).total_cmp(&elevation(b)));
+        children
+    }
+
     pub(crate) fn read_view_dimension(
         &self,
         invocation: &DexInvocation,

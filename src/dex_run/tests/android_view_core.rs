@@ -1462,7 +1462,7 @@ fn builtin_view_configuration_returns_bootstrap_values() {
     );
     assert_eq!(
         program.invoke_method(&long_press_timeout, None),
-        Some(DexExecutionResult::Int(500))
+        Some(DexExecutionResult::Int(400))
     );
     assert_eq!(
         program.invoke_method(&show_menu_shortcuts, None),
@@ -8268,15 +8268,43 @@ fn touched_group() -> (DexProgram, DexValue, DexValue) {
         Op::Const4(0, 1),
         Op::Return(0),
     ];
+    let count = |name| {
+        vec![
+            Op::Sget(0, name),
+            Op::AddLit8(0, 0, 1),
+            Op::Sput(0, name),
+            Op::Const4(0, 1),
+        ]
+    };
+    let listener_method = |name, return_type, parameters, counter, last| TestMethod {
+        name,
+        return_type,
+        parameters,
+        constructor: false,
+        registers: 3,
+        code: count(counter).into_iter().chain([last]).collect(),
+    };
+    let view: &[&str] = &["Landroid/view/View;"];
+    let event: &[&str] = &["Landroid/view/MotionEvent;"];
     let program = DexProgram::new(vec![crate::dex::parse_dex_file(
         "touched.dex",
         build_dex(&TestClass {
             descriptor: TOUCHED_GROUP,
             superclass: "Landroid/view/ViewGroup;",
-            static_fields: &[("intercepts", "I"), ("touches", "I")],
+            static_fields: &[
+                ("intercepts", "I"),
+                ("touches", "I"),
+                ("holds", "I"),
+                ("clicks", "I"),
+                ("shows", "I"),
+            ],
             methods: vec![
                 method("onInterceptTouchEvent", &intercept),
                 method("onTouchEvent", &count_touch),
+                listener_method("onLongClick", "Z", view, "holds", Op::Return(0)),
+                listener_method("onClick", "V", view, "clicks", Op::ReturnVoid),
+                listener_method("onLongPress", "V", event, "holds", Op::ReturnVoid),
+                listener_method("onShowPress", "V", event, "shows", Op::ReturnVoid),
             ],
         }),
     )
@@ -8363,10 +8391,21 @@ fn let_group_intercept(program: &DexProgram, intercepts: i32) {
 }
 
 fn touches_seen_by_group(program: &DexProgram) -> i32 {
-    match program.read_static_field(&touched_group_field("touches")) {
-        Some(DexValue::Int(touches)) => touches,
+    calls_seen_by_group(program, "touches")
+}
+
+fn calls_seen_by_group(program: &DexProgram, counter: &str) -> i32 {
+    match program.read_static_field(&touched_group_field(counter)) {
+        Some(DexValue::Int(calls)) => calls,
         _ => 0,
     }
+}
+
+fn let_time_pass(program: &DexProgram, millis: i64) {
+    program.advance_main_thread_uptime(program.main_thread_uptime_millis() + millis);
+    program
+        .dispatch_pending_main_loop(420, 760, 0)
+        .expect("main loop");
 }
 
 fn is_pressed(program: &DexProgram, view: &DexValue) -> bool {
@@ -8379,7 +8418,6 @@ fn a_group_that_intercepts_a_drag_takes_it_from_its_child() {
     use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
     let (program, _, button) = touched_group();
     assert!(!finger(&program, ACTION_DOWN, 50.0, false));
-    assert!(!finger(&program, ACTION_UP, 50.0, false));
 
     assert!(finger(&program, ACTION_DOWN, 150.0, false));
     assert!(is_pressed(&program, &button));
@@ -8390,6 +8428,103 @@ fn a_group_that_intercepts_a_drag_takes_it_from_its_child() {
     assert!(finger(&program, ACTION_MOVE, 180.0, false));
     assert!(finger(&program, ACTION_UP, 180.0, false));
     assert_eq!(touches_seen_by_group(&program), 2);
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, buildTouchDispatchChildList, buildOrderedChildList
+#[test]
+fn a_raised_view_takes_the_press_from_the_later_view_it_covers() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_UP};
+    let (program, group, button) = touched_group();
+    let later = program.allocate_object("Landroid/widget/Button;".to_owned());
+    program.fw().append_view_child(&group, &later);
+    let bounds = [0, 0, 400, 100].map(DexValue::Int);
+    on(&program, &later, "layout(IIII)V", &bounds);
+    on(&program, &later, "setClickable(Z)V", &[DexValue::Int(1)]);
+
+    for (elevation, is_raised) in [(0.0, false), (1.0, true)] {
+        let raise = [DexValue::Float(elevation)];
+        on(&program, &button, "setElevation(F)V", &raise);
+        assert!(finger(&program, ACTION_DOWN, 150.0, false));
+        assert_eq!(is_pressed(&program, &button), is_raised);
+        assert_eq!(is_pressed(&program, &later), !is_raised);
+        finger(&program, ACTION_UP, 150.0, false);
+        let_time_pass(&program, 100);
+    }
+}
+
+// cite: frameworks-base View.java#onTouchEvent, checkForLongClick, removeLongPressCallback, mHasPerformedLongPress
+// cite: frameworks-base ViewConfiguration.java#DEFAULT_LONG_PRESS_TIMEOUT
+#[test]
+fn a_held_view_is_long_clicked_before_the_finger_lifts_and_is_not_clicked_then() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
+    let (program, group, button) = touched_group();
+    let long_click = "setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V";
+    let click = "setOnClickListener(Landroid/view/View$OnClickListener;)V";
+    on(&program, &button, long_click, &[group.clone()]);
+    on(&program, &button, click, &[group]);
+    let calls = |counter| calls_seen_by_group(&program, counter);
+
+    finger(&program, ACTION_DOWN, 150.0, false);
+    let_time_pass(&program, 380);
+    assert_eq!(calls("holds"), 0);
+    let_time_pass(&program, 20);
+    assert_eq!(calls("holds"), 1);
+    finger(&program, ACTION_UP, 150.0, false);
+    assert_eq!((calls("holds"), calls("clicks")), (1, 0));
+
+    finger(&program, ACTION_DOWN, 150.0, false);
+    finger(&program, ACTION_UP, 150.0, false);
+    let_time_pass(&program, 500);
+    assert_eq!((calls("holds"), calls("clicks")), (1, 1));
+
+    finger(&program, ACTION_DOWN, 150.0, false);
+    finger(&program, ACTION_MOVE, 260.0, false);
+    let_time_pass(&program, 500);
+    finger(&program, ACTION_UP, 260.0, false);
+    assert_eq!((calls("holds"), calls("clicks")), (1, 1));
+
+    on(&program, &button, "setEnabled(Z)V", &[DexValue::Int(0)]);
+    assert!(finger(&program, ACTION_DOWN, 150.0, false));
+    let_time_pass(&program, 500);
+    finger(&program, ACTION_UP, 150.0, false);
+    assert_eq!((calls("holds"), calls("clicks")), (1, 1));
+}
+
+// cite: frameworks-base GestureDetector.java#onTouchEvent, handleMessage, dispatchLongPress
+#[test]
+fn a_gesture_detector_reports_a_hold_while_the_finger_is_still_down() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
+    let (program, group, _) = touched_group();
+    let detector = program.allocate_object("Landroid/view/GestureDetector;".to_owned());
+    let init = "<init>(Landroid/view/GestureDetector$OnGestureListener;)V";
+    on(&program, &detector, init, &[group]);
+    let touch = |action, y| {
+        let now = program.main_thread_uptime_millis();
+        let event = program
+            .fw()
+            .allocate_motion_event_with_times(action, 50.0, y, now, now)
+            .expect("event");
+        on(
+            &program,
+            &detector,
+            "onTouchEvent(Landroid/view/MotionEvent;)Z",
+            &[event],
+        );
+    };
+    let calls = |counter| calls_seen_by_group(&program, counter);
+
+    touch(ACTION_DOWN, 100.0);
+    let_time_pass(&program, 100);
+    assert_eq!((calls("shows"), calls("holds")), (1, 0));
+    let_time_pass(&program, 300);
+    assert_eq!((calls("shows"), calls("holds")), (1, 1));
+    touch(ACTION_UP, 100.0);
+
+    touch(ACTION_DOWN, 100.0);
+    touch(ACTION_MOVE, 120.0);
+    let_time_pass(&program, 500);
+    touch(ACTION_UP, 120.0);
+    assert_eq!((calls("shows"), calls("holds")), (1, 1));
 }
 
 // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, requestDisallowInterceptTouchEvent, resetTouchState

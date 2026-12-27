@@ -19,18 +19,18 @@ use crate::error::{FenestraError, Result};
 use crate::frame_clock::{frame_interval_nanos_for_fps, FrameClock};
 #[cfg(windows)]
 use crate::host_window::composition::{AppPicture, Composition};
-use crate::host_window::layout_drag::{DragPointer, LayoutDrag};
+use crate::host_window::layout_touch::{LayoutTouch, TouchPointer};
 use crate::host_window::session::{
     apply_runtime_frame_interval, auto_click_targets, autoclose_after,
     automation_interactive_input, automation_script_from_env, click_rendered_target,
     drive_session_frame, idle_wake_seconds, initial_render_scroll_y, install_render_surface_state,
-    interactive_pointer_release_action, layout_content_origin, long_click_rendered_target,
-    perform_session_auto_clicks, refresh_idle_render_surface, rendered_click_target_at,
-    run_automation_script, save_screenshot_png, session_dispatch_host_input, session_key_input,
-    session_touch_swipe, should_autoclose, with_scrolled_active_render_surface,
-    ActiveClickHandlerGuard, ActiveRenderSurfaceGuard, InteractivePointerMotionState,
-    InteractivePointerReleaseAction, RenderedClickTarget, SessionLoopHost, SessionSurfaceHost,
-    FALLBACK_FRAMES_PER_SECOND, MAX_EVENT_WAKE_SECONDS, NANOS_PER_SECOND_F64,
+    interactive_pointer_release_action, layout_content_origin, perform_session_auto_clicks,
+    refresh_idle_render_surface, rendered_click_target_at, run_automation_script,
+    save_screenshot_png, session_dispatch_host_input, session_key_input, session_touch_swipe,
+    should_autoclose, with_scrolled_active_render_surface, ActiveClickHandlerGuard,
+    ActiveRenderSurfaceGuard, InteractivePointerMotionState, InteractivePointerReleaseAction,
+    RenderedClickTarget, SessionLoopHost, SessionSurfaceHost, FALLBACK_FRAMES_PER_SECOND,
+    MAX_EVENT_WAKE_SECONDS, NANOS_PER_SECOND_F64,
 };
 use crate::host_window::{ActivityClickHandler, ActivityWindowRequest, DockedPlace};
 use crate::input::{HostCursorKind, HostInputEvent, InputKey, PointerToolType};
@@ -39,8 +39,6 @@ use crate::skia_renderer;
 
 // cite: frameworks-base ViewConfiguration.java#TOUCH_SLOP
 const MOUSE_TOUCH_SLOP: f64 = 8.0;
-// cite: frameworks-base ViewConfiguration.java#DEFAULT_LONG_PRESS_TIMEOUT
-const LONG_PRESS_TIMEOUT_MS: u128 = 400;
 const NANOS_PER_SECOND_MILLIHERTZ: u64 = 1_000_000_000_000;
 
 struct PointerGesture {
@@ -50,7 +48,7 @@ struct PointerGesture {
     pressed_at: Instant,
     motion: InteractivePointerMotionState,
     live_runtime_pointer: bool,
-    layout_drag: LayoutDrag,
+    layout_touch: LayoutTouch,
     tool_type: PointerToolType,
 }
 
@@ -903,6 +901,19 @@ impl DesktopApp {
                 }
             }
         }
+        let mut layout_touch = LayoutTouch::default();
+        if !live_runtime_pointer {
+            if let Some(host) = self.window_host() {
+                let pointer = TouchPointer {
+                    tool_type,
+                    modifiers: desktop_meta_state(self.modifiers),
+                };
+                match LayoutTouch::pressed(&host, self.cursor, target.as_ref(), pointer) {
+                    Ok(touch) => layout_touch = touch,
+                    Err(error) => self.set_error(error),
+                }
+            }
+        }
         self.gesture = Some(PointerGesture {
             start: self.cursor,
             last: self.cursor,
@@ -910,7 +921,7 @@ impl DesktopApp {
             pressed_at: Instant::now(),
             motion: InteractivePointerMotionState::new(),
             live_runtime_pointer,
-            layout_drag: LayoutDrag::default(),
+            layout_touch,
             tool_type,
         });
     }
@@ -943,13 +954,10 @@ impl DesktopApp {
                 self.logical_size.0,
                 self.logical_size.1,
             );
-            gesture.layout_drag.moved(
+            gesture.layout_touch.moved(
                 &host,
-                gesture.start,
                 gesture.last,
-                gesture.motion,
-                gesture.target.as_ref(),
-                DragPointer {
+                TouchPointer {
                     tool_type: gesture.tool_type,
                     modifiers,
                 },
@@ -960,11 +968,35 @@ impl DesktopApp {
         }
     }
 
+    fn time_until_hold(&self) -> Option<Duration> {
+        let gesture = self.gesture.as_ref()?;
+        let held_millis = gesture.pressed_at.elapsed().as_millis() as i64;
+        let target = gesture.target.as_ref();
+        let layout_touch = &gesture.layout_touch;
+        let millis = layout_touch.millis_until_hold(held_millis, gesture.motion, target)?;
+        Some(Duration::from_millis(millis as u64))
+    }
+
+    fn check_hold(&mut self) {
+        let Some(host) = self.window_host() else {
+            return;
+        };
+        if let Some(gesture) = self.gesture.as_mut() {
+            gesture.layout_touch.held(
+                &host,
+                gesture.pressed_at.elapsed().as_millis() as i64,
+                gesture.motion,
+                gesture.target.as_ref(),
+                "Host renderer long click",
+            );
+        }
+    }
+
     fn cancel_gesture(&mut self) {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
-        if !gesture.live_runtime_pointer && !gesture.layout_drag.is_streaming() {
+        if !gesture.live_runtime_pointer && !gesture.layout_touch.is_streaming() {
             return;
         }
         if let Some(host) = self.window_host() {
@@ -1069,17 +1101,17 @@ impl DesktopApp {
             }
             return;
         }
-        let was_layout_drag = gesture.layout_drag.released(
+        let was_layout_touch = gesture.layout_touch.released(
             &host,
             gesture.last,
             gesture.motion,
             gesture.target.as_ref(),
-            DragPointer {
+            TouchPointer {
                 tool_type: gesture.tool_type,
                 modifiers: desktop_meta_state(self.modifiers),
             },
         );
-        match was_layout_drag {
+        match was_layout_touch {
             Ok(true) => return,
             Ok(false) => {}
             Err(error) => {
@@ -1121,17 +1153,6 @@ impl DesktopApp {
                 );
             }
             InteractivePointerReleaseAction::Click(target) => {
-                // cite: frameworks-base ViewConfiguration.java#DEFAULT_LONG_PRESS_TIMEOUT
-                // cite: frameworks-base AbsListView.java#performLongPress
-                let long_pressed = !gesture.motion.moved_beyond_slop
-                    && gesture.pressed_at.elapsed().as_millis() >= LONG_PRESS_TIMEOUT_MS;
-                if long_pressed {
-                    if let RenderedClickTarget::View(view_id) = target {
-                        if long_click_rendered_target(&host, view_id, "Host renderer long click") {
-                            return;
-                        }
-                    }
-                }
                 click_rendered_target(&host, target, "Host renderer click");
             }
             InteractivePointerReleaseAction::Ignore => {}
@@ -1613,7 +1634,10 @@ impl SessionSurfaceHost for DesktopSession {
 
 impl SessionLoopHost for DesktopSession {
     fn pump_events(&self, wake_seconds: f64) -> Result<()> {
-        let timeout = Duration::from_secs_f64(wake_seconds.max(0.0));
+        let mut timeout = Duration::from_secs_f64(wake_seconds.max(0.0));
+        if let Some(until_hold) = self.app.borrow().time_until_hold() {
+            timeout = timeout.min(until_hold);
+        }
         let status = self
             .event_loop
             .borrow_mut()
@@ -1624,6 +1648,7 @@ impl SessionLoopHost for DesktopSession {
         if self.undock_requested.replace(false) {
             self.app.borrow_mut().leave_dock();
         }
+        self.app.borrow_mut().check_hold();
         self.check_error()
     }
 

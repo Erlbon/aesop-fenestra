@@ -3,8 +3,8 @@ use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexInvokeKind, D
 use crate::error::{FenestraError, Result};
 use crate::framework::android::service::dreams::active_dream;
 use crate::framework::android::view::impls::helpers::{
-    horizontal_scroll_view_scroll_x_field, runtime_view_root_value, view_reference,
-    view_scroll_y_field, view_visibility_field,
+    horizontal_scroll_view_scroll_x_field, runtime_view_root_value, view_enabled_field,
+    view_reference, view_scroll_y_field, view_visibility_field,
 };
 use crate::framework::android::view::key_event::{
     allocate_key_event, KEYCODE_A, KEYCODE_BACK, KEYCODE_C, KEYCODE_DEL, KEYCODE_DPAD_CENTER,
@@ -69,6 +69,12 @@ pub(crate) const TOOL_TYPE_ERASER: i32 = 4;
 // cite: frameworks-base InputDevice.java#SOURCE_TOUCHSCREEN, SOURCE_MOUSE
 pub(crate) const SOURCE_TOUCHSCREEN: i32 = 0x0000_1002;
 pub(crate) const SOURCE_MOUSE: i32 = 0x0000_2002;
+
+// cite: frameworks-base ViewConfiguration.java#DEFAULT_LONG_PRESS_TIMEOUT
+pub(crate) const LONG_PRESS_TIMEOUT_MILLIS: i64 = 400;
+
+// cite: frameworks-base View.java#CheckForLongPress
+pub(crate) const CHECK_FOR_LONG_PRESS: &str = "Landroid/view/View$CheckForLongPress;";
 
 fn motion_field(name: &str, ty: &str) -> DexFieldId {
     DexFieldId {
@@ -382,6 +388,7 @@ fn dispatch_pointer_down(
     };
 
     let mut outside_handled = 0;
+    let mut is_in_layout = false;
     if is_primary {
         let display_size = vm.display_size();
         let (hit, outside_actions, target_info) = {
@@ -448,6 +455,7 @@ fn dispatch_pointer_down(
             input.captured_window_origin = (0, 0);
             input.captured_root_view = None;
         }
+        is_in_layout = layout_root.is_some();
         if let Some((root, origin)) = layout_root {
             input.captured_window_origin = origin;
             input.captured_root_view = Some(root);
@@ -490,6 +498,7 @@ fn dispatch_pointer_down(
     };
 
     let Some(root_view) = resolve_dispatch_root(vm, captured_root) else {
+        vm.framework().input.borrow_mut().clear_pointer_capture();
         return Ok(InputDispatchOutcome {
             handled: outside_handled,
             cursor: vm.framework().input.borrow().active_cursor,
@@ -523,6 +532,10 @@ fn dispatch_pointer_down(
         format!("dispatch pointer down action={action} x={screen_x:.1} y={screen_y:.1}"),
     );
     let handled = dispatch_window_touch_event(vm, &root_view, &motion, depth)?;
+    // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, mFirstTouchTarget
+    if is_in_layout && handled == 0 {
+        vm.framework().input.borrow_mut().clear_pointer_capture();
+    }
     Ok(InputDispatchOutcome {
         handled: i32::from(handled != 0 || outside_handled != 0),
         cursor: vm.framework().input.borrow().active_cursor,
@@ -1275,7 +1288,7 @@ fn execute_view_motion_listener(
 
 // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, buildTouchDispatchChildList
 fn children_that_take_events(vm: &dyn FrameworkVm, group: &DexValue) -> Vec<DexValue> {
-    let children = vm.view_group_child_snapshot(group);
+    let children = vm.view_group_children_in_drawing_order(group);
     if !vm.is_layout_managed(group) && !vm.is_nested_in_layout_managed_view(group) {
         return children;
     }
@@ -1548,6 +1561,21 @@ pub(crate) fn dispatch_view_touch_event_default(
     Ok(handled)
 }
 
+// cite: frameworks-base ViewGroup.java#mFirstTouchTarget
+pub(crate) fn a_view_holds_the_touch(vm: &dyn FrameworkVm) -> bool {
+    let input = vm.framework().input.borrow();
+    let Some(mut view) = input.captured_root_view.as_ref() else {
+        return false;
+    };
+    loop {
+        match input.touch_targets.get_value(view) {
+            Some(TouchTarget::Child(child)) => view = child,
+            Some(TouchTarget::ProjectedContents) => return false,
+            None => return true,
+        }
+    }
+}
+
 fn disallow_intercept_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
@@ -1667,28 +1695,28 @@ pub(crate) fn builtin_view_on_touch_event(
     if !is_clickable && !is_long_clickable {
         return Ok(0);
     }
+    if matches!(
+        vm.read_stored_instance_field(view, &view_enabled_field()),
+        Some(DexValue::Int(0))
+    ) {
+        return Ok(1);
+    }
 
     match action_masked {
         ACTION_DOWN => {
             vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(1));
+            vm.write_stored_instance_field(view, &performed_long_press_field(), DexValue::Int(0));
+            if is_long_clickable {
+                check_for_long_click(vm, view);
+            }
             Ok(1)
         }
         ACTION_UP => {
-            let was_pressed = matches!(
-                vm.read_stored_instance_field(view, &view_field("pressed", "Z")),
-                Some(DexValue::Int(value)) if value != 0
-            );
+            let was_pressed = view_flag(vm, view, &view_field("pressed", "Z"));
+            let was_long_pressed = view_flag(vm, view, &performed_long_press_field());
             vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
-            if !was_pressed {
-                return Ok(1);
-            }
-            let held_ms = data.event_time.saturating_sub(data.down_time);
-            if has_long_click_listener && held_ms >= 500 {
-                if perform_view_long_click(vm, view, depth)? != 0 {
-                    return Ok(1);
-                }
-            }
-            if is_clickable {
+            remove_long_press_check(vm, view);
+            if is_clickable && was_pressed && !was_long_pressed {
                 let invocation = DexInvocation {
                     kind: DexInvokeKind::Virtual,
                     range: false,
@@ -1702,16 +1730,71 @@ pub(crate) fn builtin_view_on_touch_event(
         }
         ACTION_CANCEL => {
             vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
+            remove_long_press_check(vm, view);
             Ok(1)
         }
         ACTION_MOVE => {
             if !view_contains_event_point(vm, view, &data) {
                 vm.write_stored_instance_field(view, &view_field("pressed", "Z"), DexValue::Int(0));
+                remove_long_press_check(vm, view);
             }
             Ok(1)
         }
         _ => Ok(0),
     }
+}
+
+fn view_flag(vm: &dyn FrameworkVm, view: &DexValue, field: &DexFieldId) -> bool {
+    matches!(vm.read_stored_instance_field(view, field), Some(DexValue::Int(value)) if value != 0)
+}
+
+// cite: frameworks-base View.java#mHasPerformedLongPress
+fn performed_long_press_field() -> DexFieldId {
+    view_field("hasPerformedLongPress", "Z")
+}
+
+fn long_press_view_field() -> DexFieldId {
+    DexFieldId {
+        class_descriptor: CHECK_FOR_LONG_PRESS.to_owned(),
+        type_descriptor: "Landroid/view/View;".to_owned(),
+        name: "this$0".to_owned(),
+    }
+}
+
+fn long_press_handler_key(view: &DexValue) -> String {
+    format!("long press:{}", map_identity_key(view))
+}
+
+// cite: frameworks-base View.java#checkForLongClick, postDelayed
+fn check_for_long_click(vm: &dyn FrameworkVm, view: &DexValue) {
+    let check = vm.allocate_object(CHECK_FOR_LONG_PRESS.to_owned());
+    vm.write_stored_instance_field(&check, &long_press_view_field(), view.clone());
+    let key = long_press_handler_key(view);
+    vm.vm_post_handler_runnable(key, check, LONG_PRESS_TIMEOUT_MILLIS, false);
+}
+
+// cite: frameworks-base View.java#removeLongPressCallback
+fn remove_long_press_check(vm: &dyn FrameworkVm, view: &DexValue) {
+    vm.remove_handler_runnables(&long_press_handler_key(view), None);
+}
+
+// cite: frameworks-base View.java#CheckForLongPress, performLongClick
+pub(crate) fn run_long_press_check(
+    vm: &dyn FrameworkVm,
+    check: &DexValue,
+    depth: usize,
+) -> Result<()> {
+    let Some(view) = vm.read_stored_instance_field(check, &long_press_view_field()) else {
+        return Ok(());
+    };
+    let is_attached = vm.view_value_is_attached_to_window(&view);
+    if is_attached
+        && view_flag(vm, &view, &view_field("pressed", "Z"))
+        && perform_view_long_click(vm, &view, depth)? != 0
+    {
+        vm.write_stored_instance_field(&view, &performed_long_press_field(), DexValue::Int(1));
+    }
+    Ok(())
 }
 
 // cite: frameworks-base View.java#pointInView
