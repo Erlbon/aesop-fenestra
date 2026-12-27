@@ -558,15 +558,14 @@ pub(crate) fn collect_dynamic_children_elements_cached(
     }
 
     let is_number_picker = container.container_tag_name == NUMBER_PICKER_TAG;
-    let rows: Vec<(ViewNode, Option<i32>)> = if is_number_picker {
+    let children = if is_number_picker {
         number_picker_rows(&visible_rows, resources, theme, cache)
     } else {
         visible_rows
             .iter()
-            .map(|row| (dynamic_view_to_view_node(row), row.click_id))
+            .map(|row| dynamic_view_to_view_node(row))
             .collect()
     };
-    let (children, click_ids): (Vec<ViewNode>, Vec<Option<i32>>) = rows.into_iter().unzip();
     let wrapper = ViewNode {
         name: "LinearLayout".to_owned(),
         attributes: vec![ViewAttribute {
@@ -586,18 +585,7 @@ pub(crate) fn collect_dynamic_children_elements_cached(
         height: window_height.max(4096),
     };
 
-    // cite: frameworks-base View.java#setOnClickListener, performClick
-    for (click_id, (row_node, row_frame)) in click_ids
-        .into_iter()
-        .zip(measure_child_frames(&wrapper, content_frame))
-    {
-        if let Some(click_id) = click_id {
-            let mut target = empty_click_target(click_id as u32, row_frame);
-            if target.clip.is_none() {
-                target.clip = scroll_clip;
-            }
-            elements.push(target);
-        }
+    for (row_node, row_frame) in measure_child_frames(&wrapper, content_frame) {
         let start = elements.len();
         collect_text_elements_cached(row_node, 0, row_frame, resources, theme, cache, elements)?;
         if let Some(clip) = scroll_clip {
@@ -648,7 +636,7 @@ fn number_picker_rows(
     resources: Option<&[u8]>,
     theme: Option<&LayoutTheme>,
     cache: &mut LayoutResolutionCache,
-) -> Vec<(ViewNode, Option<i32>)> {
+) -> Vec<ViewNode> {
     const ANDROID_ATTR_TEXT_COLOR_SECONDARY: u32 = 0x0101_0038;
     const BODY_TEXT_SIZE: i32 = 14;
     const GRAVITY_CENTER: i32 = 0x11;
@@ -698,12 +686,12 @@ fn number_picker_rows(
             };
             let mut divider = dynamic_view_to_view_node(&view);
             set_integer_attribute(&mut divider, "layout_width", MATCH_PARENT);
-            (divider, None)
+            divider
         };
         if is_input {
-            rows.extend([divider(), (node, view.click_id), divider()]);
+            rows.extend([divider(), node, divider()]);
         } else {
-            rows.push((node, view.click_id));
+            rows.push(node);
         }
     }
     rows
@@ -779,6 +767,25 @@ fn dynamic_view_to_view_node(view: &crate::dex_run::DexDynamicView) -> ViewNode 
             .collect(),
     };
     set_node_visibility(&mut node, view.visibility);
+    // cite: frameworks-base View.java#setOnClickListener, setOnLongClickListener
+    if let Some(click_id) = view.click_id {
+        let id = XmlValue::Reference(click_id as u32);
+        set_node_attribute(
+            &mut node,
+            "id",
+            click_id.to_string(),
+            id,
+            Some(click_id as u32),
+        );
+        let mark = XmlValue::Boolean(true);
+        set_node_attribute(
+            &mut node,
+            CLICK_LISTENER_ATTR,
+            "true".to_owned(),
+            mark,
+            None,
+        );
+    }
 
     node
 }

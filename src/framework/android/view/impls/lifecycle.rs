@@ -1439,26 +1439,7 @@ impl dyn FrameworkVm + '_ {
                     self.draw_list_decorations(&view, depth)?;
                 }
                 let children = self.view_group_children_in_drawing_order(&view);
-                let mut previous_click_ids = HashMap::new();
-                {
-                    let mut view_state = self.framework().view.borrow_mut();
-                    let stale_click_ids: Vec<i32> = view_state
-                        .adapter_rows
-                        .get(&adapter_view_id)
-                        .map(|existing| {
-                            let ids = existing.rows.iter().flat_map(|row| {
-                                row.click_targets.values().copied().chain([row.click_id])
-                            });
-                            ids.collect()
-                        })
-                        .unwrap_or_default();
-                    for click_id in stale_click_ids {
-                        if let Some(view) = view_state.dynamic_view_click_targets.remove(&click_id)
-                        {
-                            previous_click_ids.insert(map_identity_key(&view), click_id);
-                        }
-                    }
-                }
+                let previous_click_ids = self.take_row_click_ids(adapter_view_id);
                 let mut item_layout_id = None;
                 let mut captured_rows = Vec::new();
                 for child in &children {
@@ -1468,7 +1449,7 @@ impl dyn FrameworkVm + '_ {
                         row.place = Some(self.place_in_list(child));
                         let click_id = self.row_click_id(child, &previous_click_ids);
                         // cite: frameworks-base View.java#setOnClickListener, performClick
-                        if self.view_has_click_binding(child) {
+                        if self.view_takes_presses(child) {
                             self.framework()
                                 .view
                                 .borrow_mut()

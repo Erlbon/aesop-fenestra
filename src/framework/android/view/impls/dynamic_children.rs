@@ -167,8 +167,12 @@ impl dyn FrameworkVm + '_ {
                 _ => None,
             };
         let click_id = match view {
-            DexValue::Object(object) if self.view_has_click_binding(view) => {
-                Some(dynamic_view_click_id(object.id))
+            DexValue::Object(object) if self.view_takes_presses(view) => {
+                let click_id = dynamic_view_click_id(object.id);
+                let mut state = self.framework().view.borrow_mut();
+                let targets = &mut state.dynamic_view_click_targets;
+                targets.insert(click_id, view.clone());
+                Some(click_id)
             }
             _ => None,
         };
