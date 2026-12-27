@@ -40,7 +40,7 @@ pub(crate) trait AutomationHost {
         duration_ms: u64,
         steps: Option<u32>,
     ) -> Result<()>;
-    fn scroll(&self, delta_y: i32, point: (f64, f64), width: u32, height: u32) -> bool;
+    fn scroll(&self, delta_y: i32, point: (f64, f64), width: u32, height: u32) -> Result<bool>;
     fn key_input(&self, characters: &str, key: InputKey) -> Result<()>;
     fn dispatch_host_input(
         &self,
@@ -344,7 +344,7 @@ fn execute_automation_step(
                 ));
             };
             let point = point.unwrap_or((width / 2, height / 2));
-            let changed = host.scroll(*delta_y, (point.0 as f64, point.1 as f64), width, height);
+            let changed = host.scroll(*delta_y, (point.0 as f64, point.1 as f64), width, height)?;
             if crate::trace::enabled("click") {
                 println!("Host automation scroll");
                 println!("  delta y: {delta_y}");
@@ -430,6 +430,7 @@ fn execute_automation_step(
                     button_state: 0,
                     tool_type: crate::input::PointerToolType::Finger,
                     modifiers: 0,
+                    on_projected_target: false,
                 },
                 crate::automation::PointerKind::Move => crate::input::HostInputEvent::PointerMove {
                     pointer_id: *pointer as i32,

@@ -1197,7 +1197,7 @@ fn text_element_pointer_bounds(
     RenderedPointerBounds {
         left: f64::from(element.x),
         top: top as f64,
-        right: f64::from(element.x.saturating_add(element.width)),
+        right: f64::from(element.x.saturating_add_unsigned(element.width)),
         bottom: bottom as f64,
     }
 }
@@ -1302,6 +1302,52 @@ fn dialog_scroll_contains_point(
     };
     activity_dialog_content_rect(surface_width, surface_height, dialog)
         .contains_host_point(x, hit_y)
+}
+
+// cite: frameworks-base WindowManagerGlobal.java#addView
+pub(in crate::host_window) fn drag_can_reach_layout(point: (f64, f64)) -> bool {
+    SessionState::with_active_render_surface(|surface| {
+        surface.borrow().as_ref().is_some_and(|surface| {
+            let is_on_action_bar = surface.action_bar.is_some()
+                && point.1 < f64::from(crate::host_window::ACTION_BAR_HEIGHT);
+            surface.dialogs.is_empty()
+                && surface.overlays.is_empty()
+                && surface.runtime_canvas_frames.is_empty()
+                && !is_on_action_bar
+        })
+    })
+}
+
+// cite: frameworks-base PhoneWindow.java#generateLayout
+// cite: frameworks-base View.java#getLocationOnScreen
+pub(in crate::host_window) fn layout_content_origin(point: (f64, f64)) -> (f64, f64) {
+    let Some((width, height)) = session_click_surface_size() else {
+        return (0.0, 0.0);
+    };
+    SessionState::with_active_render_surface(|surface| {
+        let surface = surface.borrow();
+        let Some(surface) = surface
+            .as_ref()
+            .filter(|s| s.runtime_canvas_frames.is_empty())
+        else {
+            return (0.0, 0.0);
+        };
+        let has_decor_bar = surface.action_bar.as_ref().is_some_and(|bar| bar.is_decor);
+        let bar_height = if has_decor_bar {
+            f64::from(crate::host_window::ACTION_BAR_HEIGHT)
+        } else {
+            0.0
+        };
+        let (panel_x, panel_y) = surface
+            .floating_panel
+            .map_or((0.0, 0.0), |panel| (f64::from(panel.x), f64::from(panel.y)));
+        let scrolled = if render_scroll_contains_point(surface, point, width, height) {
+            SessionState::with_active_render_scroll_y(|scroll_y| f64::from(*scroll_y.borrow()))
+        } else {
+            0.0
+        };
+        (panel_x, panel_y + bar_height - scrolled)
+    })
 }
 
 fn render_scroll_contains_point(
@@ -1605,10 +1651,22 @@ pub(in crate::host_window) fn session_touch_swipe(
     let handler = SessionState::with_active_click_handler(|handler| handler.borrow().clone())
         .ok_or_else(|| FenestraError::new("swipe has no active Activity click handler"))?;
 
-    let handled = handler.touch_swipe(start, end, duration_ms, steps)?;
+    let origin = layout_content_origin((f64::from(start.0), f64::from(start.1)));
+    let in_layout = |point: (u32, u32)| {
+        (
+            (f64::from(point.0) - origin.0).max(0.0) as u32,
+            (f64::from(point.1) - origin.1).max(0.0) as u32,
+        )
+    };
+    let handled = handler.touch_swipe(in_layout(start), in_layout(end), duration_ms, steps)?;
     let mut refresh = NativeRefreshResult::default();
     if handled != 0 {
         refresh = refresh_after_click(host, &handler, PostInputRefresh::DeferToScheduledFrame)?;
+    } else if let Some((width, height)) = session_click_surface_size() {
+        // cite: frameworks-base ScrollView.java#onInterceptTouchEvent, onTouchEvent
+        let delta_y = i64::from(start.1) - i64::from(end.1);
+        let start = (f64::from(start.0), f64::from(start.1));
+        scroll_active_surface(host, delta_y as i32, start, width, height);
     }
     if crate::trace::enabled("click") {
         println!("Host automation swipe");
@@ -2202,8 +2260,8 @@ impl AutomationHost for SessionAutomationHost<'_> {
     ) -> Result<()> {
         session_touch_swipe(self.0, start, end, duration_ms, steps)
     }
-    fn scroll(&self, delta_y: i32, point: (f64, f64), width: u32, height: u32) -> bool {
-        scroll_active_surface(self.0, delta_y, point, width, height)
+    fn scroll(&self, delta_y: i32, point: (f64, f64), width: u32, height: u32) -> Result<bool> {
+        crate::host_window::layout_drag::scroll_at(self.0, delta_y, point, width, height)
     }
     fn key_input(&self, characters: &str, key: InputKey) -> Result<()> {
         session_key_input(self.0, characters, key)
@@ -2770,15 +2828,21 @@ mod scheduled_surface_tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::host_window::layout_drag::{DragPointer, LayoutDrag};
     use crate::host_window::{ActivityHostBridge, FrameDriveOutcome};
+    use crate::input::{HostInputEvent, InputDispatchOutcome, PointerToolType};
 
     struct TestHost {
         redraws: Cell<usize>,
     }
 
+    #[derive(Default)]
     struct TestCallbacks {
         read_surface_calls: Cell<usize>,
         drive_frame_calls: Cell<usize>,
+        clicked_views: RefCell<Vec<i32>>,
+        inputs: RefCell<Vec<HostInputEvent>>,
+        up_is_handled: bool,
     }
 
     impl SessionSurfaceHost for TestHost {
@@ -2788,8 +2852,21 @@ mod scheduled_surface_tests {
     }
 
     impl ActivityHostBridge for TestCallbacks {
-        fn click_view_id(&self, _view_id: i32) -> Result<i32> {
+        fn click_view_id(&self, view_id: i32) -> Result<i32> {
+            self.clicked_views.borrow_mut().push(view_id);
             Ok(1)
+        }
+
+        fn dispatch_host_input(&self, event: HostInputEvent) -> Result<InputDispatchOutcome> {
+            let handled = match event {
+                HostInputEvent::PointerUp { .. } => self.up_is_handled,
+                _ => true,
+            };
+            self.inputs.borrow_mut().push(event);
+            Ok(InputDispatchOutcome {
+                handled: i32::from(handled),
+                ..InputDispatchOutcome::default()
+            })
         }
 
         fn click_preference(&self, _key: &str) -> Result<i32> {
@@ -2861,6 +2938,7 @@ mod scheduled_surface_tests {
         let callbacks = Rc::new(TestCallbacks {
             read_surface_calls: Cell::new(0),
             drive_frame_calls: Cell::new(0),
+            ..TestCallbacks::default()
         });
         let handler =
             ActivityClickHandler::new(Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>);
@@ -2890,6 +2968,7 @@ mod scheduled_surface_tests {
         let callbacks = Rc::new(TestCallbacks {
             read_surface_calls: Cell::new(0),
             drive_frame_calls: Cell::new(0),
+            ..TestCallbacks::default()
         });
         let handler =
             ActivityClickHandler::new(Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>);
@@ -2942,6 +3021,7 @@ mod scheduled_surface_tests {
         let callbacks = Rc::new(TestCallbacks {
             read_surface_calls: Cell::new(0),
             drive_frame_calls: Cell::new(0),
+            ..TestCallbacks::default()
         });
         let handler =
             ActivityClickHandler::new(Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>);
@@ -2960,6 +3040,80 @@ mod scheduled_surface_tests {
                 Some("driven")
             );
         });
+        reset_scheduled_surface_test_state();
+    }
+
+    // cite: frameworks-base ViewGroup.java#dispatchTouchEvent, onInterceptTouchEvent
+    // cite: frameworks-base View.java#onTouchEvent
+    #[test]
+    fn a_drag_on_a_button_reaches_the_app_and_clicks_only_if_no_group_took_it() {
+        for (up_is_handled, expected_clicks) in [(true, vec![]), (false, vec![7])] {
+            reset_scheduled_surface_test_state();
+            SessionState::with_active_render_surface(|surface| {
+                *surface.borrow_mut() = Some(test_surface("app"));
+            });
+            let host = TestHost {
+                redraws: Cell::new(0),
+            };
+            let callbacks = Rc::new(TestCallbacks {
+                up_is_handled,
+                ..TestCallbacks::default()
+            });
+            let bridge = Rc::clone(&callbacks) as Rc<dyn ActivityHostBridge>;
+            let _guard = ActiveClickHandlerGuard::install(Some(ActivityClickHandler::new(bridge)));
+            let button = RenderedClickTarget::View(7);
+            let pointer = DragPointer {
+                tool_type: PointerToolType::Finger,
+                modifiers: 0,
+            };
+            let mut drag = LayoutDrag::default();
+            let mut motion = InteractivePointerMotionState::new();
+            let mut move_to = |y| {
+                motion.moved_beyond_slop = y > 108.0;
+                drag.moved(
+                    &host,
+                    (50.0, 100.0),
+                    (50.0, y),
+                    motion,
+                    Some(&button),
+                    pointer,
+                )
+                .expect("move");
+            };
+            move_to(104.0);
+            assert!(callbacks.inputs.borrow().is_empty());
+            move_to(120.0);
+            move_to(130.0);
+            assert!(drag
+                .released(&host, (50.0, 130.0), motion, Some(&button), pointer)
+                .expect("release"));
+
+            let sent: Vec<_> = callbacks
+                .inputs
+                .borrow()
+                .iter()
+                .map(|event| match event {
+                    HostInputEvent::PointerDown {
+                        y,
+                        on_projected_target,
+                        ..
+                    } => ("down", *y, *on_projected_target),
+                    HostInputEvent::PointerMove { y, .. } => ("move", *y, false),
+                    HostInputEvent::PointerUp { y, .. } => ("up", *y, false),
+                    other => panic!("unexpected input: {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                sent,
+                [
+                    ("down", 100.0, true),
+                    ("move", 120.0, false),
+                    ("move", 130.0, false),
+                    ("up", 130.0, false),
+                ]
+            );
+            assert_eq!(*callbacks.clicked_views.borrow(), expected_clicks);
+        }
         reset_scheduled_surface_test_state();
     }
 

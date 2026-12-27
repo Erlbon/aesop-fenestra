@@ -1016,13 +1016,24 @@ pub(super) fn set_target(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     let Some([animator, new_target]) = call.args() else {
         return Ok(None);
     };
-    let (animator, new_target) = (animator.clone(), new_target.clone());
-    with_state(call, &animator, |state| {
-        if let AnimatorKind::Object { target, .. } = &mut state.kind {
-            *target = new_target;
-        }
-    });
+    retarget(call, animator, new_target);
     Ok(Some(DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ObjectAnimator.java#setTarget
+// cite: frameworks-base AnimatorSet.java#setTarget
+fn retarget(call: &FrameworkCall<'_>, animator: &DexValue, new_target: &DexValue) {
+    let children = with_state(call, animator, |state| match &mut state.kind {
+        AnimatorKind::Object { target, .. } => {
+            *target = new_target.clone();
+            Vec::new()
+        }
+        AnimatorKind::Set { children } => children.clone(),
+        _ => Vec::new(),
+    });
+    for child in children {
+        retarget(call, &child, new_target);
+    }
 }
 
 // cite: frameworks-base ValueAnimator.java#ofArgb

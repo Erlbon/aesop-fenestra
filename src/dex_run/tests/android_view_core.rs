@@ -6583,12 +6583,13 @@ fn builtin_view_set_visibility_returns_void() {
         ),
         Some(DexValue::Int(4))
     );
+    // cite: frameworks-base View.java#setFlags, requestLayout
     assert_eq!(
         program.invoke_method(
             &is_layout_requested,
             Some(&test_invocation(vec![view.clone()]))
         ),
-        Some(DexExecutionResult::Int(0))
+        Some(DexExecutionResult::Int(1))
     );
     assert_eq!(
         program.invoke_method(&request_layout, Some(&test_invocation(vec![view.clone()]))),
@@ -8248,6 +8249,186 @@ fn view_system_ui_visibility_defaults_to_zero_and_round_trips() {
     );
 }
 
+const TOUCHED_GROUP: &str = "Ltest/TouchedGroup;";
+
+fn touched_group() -> (DexProgram, DexValue, DexValue) {
+    let method = |name, code: &[Op]| TestMethod {
+        name,
+        return_type: "Z",
+        parameters: &["Landroid/view/MotionEvent;"],
+        constructor: false,
+        registers: 3,
+        code: code.to_vec(),
+    };
+    let intercept = [Op::Sget(0, "intercepts"), Op::Return(0)];
+    let count_touch = [
+        Op::Sget(0, "touches"),
+        Op::AddLit8(0, 0, 1),
+        Op::Sput(0, "touches"),
+        Op::Const4(0, 1),
+        Op::Return(0),
+    ];
+    let program = DexProgram::new(vec![crate::dex::parse_dex_file(
+        "touched.dex",
+        build_dex(&TestClass {
+            descriptor: TOUCHED_GROUP,
+            superclass: "Landroid/view/ViewGroup;",
+            static_fields: &[("intercepts", "I"), ("touches", "I")],
+            methods: vec![
+                method("onInterceptTouchEvent", &intercept),
+                method("onTouchEvent", &count_touch),
+            ],
+        }),
+    )
+    .unwrap()]);
+    let group = program.allocate_object(TOUCHED_GROUP.to_owned());
+    let button = program.allocate_object("Landroid/widget/Button;".to_owned());
+    let content = view_reference(ANDROID_CONTENT_VIEW_ID);
+    push_test_activity(&program);
+    program.fw().append_view_child(&group, &button);
+    program.fw().append_view_child(&content, &group);
+    program
+        .fw()
+        .append_view_child(&decor_view_reference(), &content);
+    let lay_out = |view: &DexValue, bounds: [i32; 4]| {
+        on(&program, view, "layout(IIII)V", &bounds.map(DexValue::Int));
+    };
+    lay_out(&group, [0, 100, 400, 500]);
+    lay_out(&button, [0, 0, 400, 100]);
+    on(&program, &button, "setClickable(Z)V", &[DexValue::Int(1)]);
+    program
+        .runtime
+        .framework
+        .view
+        .borrow_mut()
+        .layout_managed_views
+        .push(DexRuntimeViewRoot {
+            view_key: map_identity_key(&group),
+            class_descriptor: TOUCHED_GROUP.to_owned(),
+        });
+    (program, group, button)
+}
+
+fn finger(program: &DexProgram, action: i32, y: f32, on_projected_target: bool) -> bool {
+    use crate::input::{HostInputEvent, PointerToolType};
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE};
+    let (pointer_id, x, button_state, modifiers) = (0, 50.0, 0, 0);
+    let tool_type = PointerToolType::Finger;
+    let event = match action {
+        ACTION_DOWN => HostInputEvent::PointerDown {
+            pointer_id,
+            x,
+            y,
+            button_state,
+            tool_type,
+            modifiers,
+            on_projected_target,
+        },
+        ACTION_MOVE => HostInputEvent::PointerMove {
+            pointer_id,
+            x,
+            y,
+            button_state,
+            tool_type,
+            modifiers,
+        },
+        _ => HostInputEvent::PointerUp {
+            pointer_id,
+            x,
+            y,
+            button_state,
+            tool_type,
+            modifiers,
+        },
+    };
+    crate::input_dispatcher::dispatch_host_input(program, &event, 0)
+        .expect("touch")
+        .handled
+        != 0
+}
+
+fn touched_group_field(name: &str) -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: TOUCHED_GROUP.to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn let_group_intercept(program: &DexProgram, intercepts: i32) {
+    let field = touched_group_field("intercepts");
+    program
+        .fw()
+        .write_static_field(&field, DexValue::Int(intercepts));
+}
+
+fn touches_seen_by_group(program: &DexProgram) -> i32 {
+    match program.read_static_field(&touched_group_field("touches")) {
+        Some(DexValue::Int(touches)) => touches,
+        _ => 0,
+    }
+}
+
+fn is_pressed(program: &DexProgram, view: &DexValue) -> bool {
+    on(program, view, "isPressed()Z", &[]) == Some(DexExecutionResult::Int(1))
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, onInterceptTouchEvent, mFirstTouchTarget
+#[test]
+fn a_group_that_intercepts_a_drag_takes_it_from_its_child() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
+    let (program, _, button) = touched_group();
+    assert!(!finger(&program, ACTION_DOWN, 50.0, false));
+    assert!(!finger(&program, ACTION_UP, 50.0, false));
+
+    assert!(finger(&program, ACTION_DOWN, 150.0, false));
+    assert!(is_pressed(&program, &button));
+    let_group_intercept(&program, 1);
+    assert!(finger(&program, ACTION_MOVE, 170.0, false));
+    assert!(!is_pressed(&program, &button));
+    assert_eq!(touches_seen_by_group(&program), 0);
+    assert!(finger(&program, ACTION_MOVE, 180.0, false));
+    assert!(finger(&program, ACTION_UP, 180.0, false));
+    assert_eq!(touches_seen_by_group(&program), 2);
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, requestDisallowInterceptTouchEvent, resetTouchState
+#[test]
+fn a_child_keeps_the_touch_its_group_may_not_intercept() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
+    let (program, group, button) = touched_group();
+    assert!(finger(&program, ACTION_DOWN, 150.0, false));
+    let_group_intercept(&program, 1);
+    let disallow = "requestDisallowInterceptTouchEvent(Z)V";
+    on(&program, &group, disallow, &[DexValue::Int(1)]);
+    assert!(finger(&program, ACTION_MOVE, 170.0, false));
+    assert!(is_pressed(&program, &button));
+    assert!(finger(&program, ACTION_UP, 170.0, false));
+    assert_eq!(touches_seen_by_group(&program), 0);
+
+    let_group_intercept(&program, 0);
+    assert!(finger(&program, ACTION_DOWN, 150.0, false));
+    let_group_intercept(&program, 1);
+    assert!(finger(&program, ACTION_MOVE, 170.0, false));
+    assert!(!is_pressed(&program, &button));
+}
+
+// cite: frameworks-base ViewGroup.java#dispatchTouchEvent, mFirstTouchTarget
+// cite: frameworks-base View.java#onTouchEvent
+#[test]
+fn a_touch_on_something_the_host_draws_is_left_to_the_host_until_the_group_takes_it() {
+    use crate::input_dispatcher::{ACTION_DOWN, ACTION_MOVE, ACTION_UP};
+    let (program, _, _) = touched_group();
+    assert!(finger(&program, ACTION_DOWN, 300.0, true));
+    assert!(!finger(&program, ACTION_UP, 300.0, false));
+
+    assert!(finger(&program, ACTION_DOWN, 300.0, true));
+    let_group_intercept(&program, 1);
+    assert!(finger(&program, ACTION_MOVE, 320.0, false));
+    assert!(finger(&program, ACTION_UP, 320.0, false));
+    assert_eq!(touches_seen_by_group(&program), 1);
+}
+
 // cite: frameworks-base ViewGroup.java#requestDisallowInterceptTouchEvent
 #[test]
 fn request_disallow_intercept_touch_event_stores_flag() {
@@ -9765,6 +9946,7 @@ fn input_dispatcher_streams_live_seekbar_drag_hover_scroll_and_popup_dismiss() {
             button_state: crate::input_dispatcher::BUTTON_PRIMARY,
             tool_type: crate::input::PointerToolType::Mouse,
             modifiers: 0,
+            on_projected_target: false,
         },
         0,
     )
@@ -9880,6 +10062,7 @@ fn input_dispatcher_streams_live_seekbar_drag_hover_scroll_and_popup_dismiss() {
             button_state: crate::input_dispatcher::BUTTON_PRIMARY,
             tool_type: crate::input::PointerToolType::Mouse,
             modifiers: 0,
+            on_projected_target: false,
         },
         0,
     )

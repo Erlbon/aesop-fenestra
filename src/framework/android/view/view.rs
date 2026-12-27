@@ -1,8 +1,11 @@
 use std::rc::Rc;
 
+use skia_safe::Matrix;
+
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::graphics::matrix::store_matrix;
 use crate::framework::android::view::saved_state;
 use crate::framework::helpers::{dex_value_is_object_like, map_identity_key};
 use crate::framework::{
@@ -1128,6 +1131,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getRotation",
                 proto: "()F",
                 handler: get_rotation,
+            },
+            // cite: frameworks-base View.java#getMatrix
+            MethodSpec {
+                name: "getMatrix",
+                proto: "()Landroid/graphics/Matrix;",
+                handler: get_matrix,
             },
             // cite: frameworks-base View.java#setTranslationX, getTranslationX, setTranslationY, getTranslationY, setScaleX, getScaleX, setScaleY, getScaleY
             MethodSpec {
@@ -3565,6 +3574,34 @@ view_float_property!(
 );
 view_float_property!(set_scale_x, get_scale_x, "scaleX", "scaleX", 1.0);
 view_float_property!(set_scale_y, get_scale_y, "scaleY", "scaleY", 1.0);
+
+// cite: frameworks-base View.java#getMatrix, getPivotX, getPivotY
+fn get_matrix(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(view) = call.arg(0).cloned() else {
+        return Ok(None);
+    };
+    let property = |name: &str, default: f32| match call.read_field(&view, &view_field("F", name)) {
+        Some(DexValue::Float(value)) => value,
+        _ => default,
+    };
+    let half_size = |start: &str, end: &str| {
+        (call.vm().read_view_bound(&view, end) - call.vm().read_view_bound(&view, start)) as f32
+            / 2.0
+    };
+    let pivot = (half_size("left", "right"), half_size("top", "bottom"));
+    let mut matrix =
+        Matrix::translate((property("translationX", 0.0), property("translationY", 0.0)));
+    matrix.pre_rotate(property("rotation", 0.0), Some(pivot.into()));
+    matrix.pre_scale(
+        (property("scaleX", 1.0), property("scaleY", 1.0)),
+        Some(pivot.into()),
+    );
+    let result = call
+        .vm()
+        .allocate_object("Landroid/graphics/Matrix;".to_owned());
+    store_matrix(call, &result, &matrix);
+    Ok(Some(DexExecutionResult::Value(result)))
+}
 
 // cite: frameworks-base View.java#getFitsSystemWindows
 fn get_fits_system_windows(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

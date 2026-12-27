@@ -511,7 +511,7 @@ fn offset_elements_into_panel(
 ) {
     let offset_y = i32::try_from(panel.y).unwrap_or(i32::MAX);
     for element in elements {
-        element.x = element.x.saturating_add(panel.x);
+        element.x = element.x.saturating_add_unsigned(panel.x);
         element.y = element.y.saturating_add(offset_y);
         for clip in [&mut element.clip, &mut element.parent_clip]
             .into_iter()
@@ -789,7 +789,7 @@ pub(super) fn expand_scrollable_text_elements(
 
         element.height = content_height;
         element.clip = Some(host_window::ActivityRect {
-            x: element.x,
+            x: element.x.max(0).unsigned_abs(),
             y: top,
             width: element.width,
             height: viewport_height,
@@ -937,7 +937,7 @@ pub(super) fn activity_text_elements(
             // cite: frameworks-base ViewGroup.java#FLAG_CLIP_CHILDREN, drawChild
             let visible = source
                 .parent_clip
-                .map_or(frame, |clip| frame.intersect(clip));
+                .map_or(frame, |clip| source.clip.unwrap_or(frame).intersect(clip));
             if visible.width == 0 || visible.height == 0 {
                 continue;
             }
@@ -964,7 +964,7 @@ pub(super) fn activity_text_elements(
                 editable: source.editable,
                 enabled: source.enabled,
                 cursor: None,
-                x: frame.x.max(0).unsigned_abs(),
+                x: frame.x,
                 y: frame.y,
                 width: frame.width,
                 height: frame.height,
@@ -1016,7 +1016,7 @@ pub(super) fn activity_text_elements(
             editable: source.editable,
             enabled: source.enabled,
             cursor: None,
-            x,
+            x: x as i32,
             y: i32::try_from(top_y).unwrap_or(i32::MAX),
             width,
             height: label_height,
@@ -1141,7 +1141,8 @@ fn foreground_text_color(
         .filter_map(|element| {
             let color = element.text_color?;
             let top = u32::try_from(element.y.max(0)).unwrap_or(0);
-            let distance_from_left = element.x.min(window_width.saturating_sub(element.x));
+            let left = element.x.max(0).unsigned_abs();
+            let distance_from_left = left.min(window_width.saturating_sub(left));
             Some((top, distance_from_left, color))
         })
         .min_by_key(|(top, distance_from_left, _color)| (*top, *distance_from_left))

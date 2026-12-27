@@ -1,8 +1,10 @@
 use std::rc::Rc;
 
-use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::view::view_group::{
+    on_start_nested_scroll, request_disallow_intercept_touch_event,
+};
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, StaticFieldSpec,
     StaticFieldValue, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
@@ -36,6 +38,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "requestDisallowInterceptTouchEvent",
                 proto: "(Z)V",
                 handler: request_disallow_intercept_touch_event,
+            },
+            // cite: frameworks-base ViewParent.java#onStartNestedScroll
+            MethodSpec {
+                name: "onStartNestedScroll",
+                proto: "(Landroid/view/View;Landroid/view/View;I)Z",
+                handler: on_start_nested_scroll,
             },
             // cite: frameworks-base ViewParent.java#onDescendantInvalidated
             MethodSpec {
@@ -565,30 +573,6 @@ fn get_parent(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
         .and_then(|inv| call.vm().read_view_parent(inv))
         .unwrap_or(DexValue::Null);
     Ok(Some(DexExecutionResult::Value(value)))
-}
-
-fn request_disallow_intercept_touch_event(
-    call: &mut FrameworkCall<'_>,
-) -> Result<Option<DexExecutionResult>> {
-    let Some(args) = call.args() else {
-        return Ok(None);
-    };
-    if args.len() != 2 || !call.value_is_object_like(&args[0]) {
-        return Ok(None);
-    }
-    let DexValue::Int(disallow) = args[1] else {
-        return Ok(None);
-    };
-    call.write_field(
-        &args[0],
-        &DexFieldId {
-            class_descriptor: "Landroid/view/ViewGroup;".to_owned(),
-            type_descriptor: "Z".to_owned(),
-            name: "disallowIntercept".to_owned(),
-        },
-        DexValue::Int(i32::from(disallow != 0)),
-    );
-    Ok(Some(DexExecutionResult::Void))
 }
 
 fn on_descendant_invalidated(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

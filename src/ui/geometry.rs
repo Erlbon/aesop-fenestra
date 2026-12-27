@@ -96,7 +96,7 @@ pub fn offset_dialog_element(
     offset_y: u32,
 ) -> ActivityTextElement {
     let mut offset = element.clone();
-    offset.x = offset.x.saturating_add(offset_x);
+    offset.x = offset.x.saturating_add_unsigned(offset_x);
     offset.y = offset
         .y
         .saturating_add(i32::try_from(offset_y).unwrap_or(i32::MAX));
@@ -199,7 +199,12 @@ pub fn activity_overlay_frame(
 
     if let Some(anchor) = anchor {
         let anchor_top = u32::try_from(anchor.y.max(0)).unwrap_or(0);
-        x = anchor.x.saturating_add(anchor.width).saturating_sub(width);
+        x = anchor
+            .x
+            .saturating_add_unsigned(anchor.width)
+            .max(0)
+            .unsigned_abs()
+            .saturating_sub(width);
         y = anchor_top
             .saturating_add(anchor.height)
             .saturating_add(ACTIVITY_OVERLAY_MARGIN / 2);

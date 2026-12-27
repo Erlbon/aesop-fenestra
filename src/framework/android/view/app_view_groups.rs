@@ -96,26 +96,28 @@ impl dyn FrameworkVm + '_ {
             && self.is_nested_in_layout_managed_view(view)
     }
 
-    fn is_nested_in_layout_managed_view(&self, view: &DexValue) -> bool {
+    pub(crate) fn is_nested_in_layout_managed_view(&self, view: &DexValue) -> bool {
+        !self.is_layout_managed(view)
+            && self
+                .view_ancestors(view)
+                .iter()
+                .any(|ancestor| self.is_layout_managed(ancestor))
+    }
+
+    pub(crate) fn is_layout_managed(&self, view: &DexValue) -> bool {
+        let key = map_identity_key(view);
         let state = self.framework().view.borrow();
-        let is_managed = |key: &str| {
-            let mut managed = state.layout_managed_views.iter();
-            managed.any(|managed| managed.view_key == key)
-        };
-        let mut key = map_identity_key(view);
-        if is_managed(&key) {
-            return false;
-        }
-        for _ in 0..MAX_INVOCATION_DEPTH {
-            let Some(parent) = state.view_parents.get(&key) else {
-                return false;
-            };
-            key = map_identity_key(parent);
-            if is_managed(&key) {
-                return true;
-            }
-        }
-        false
+        let mut managed = state.layout_managed_views.iter();
+        managed.any(|managed| managed.view_key == key)
+    }
+
+    // cite: frameworks-base View.java#getParent
+    pub(crate) fn view_ancestors(&self, view: &DexValue) -> Vec<DexValue> {
+        let state = self.framework().view.borrow();
+        let parent_of = |view: &DexValue| state.view_parents.get(&map_identity_key(view)).cloned();
+        std::iter::successors(parent_of(view), parent_of)
+            .take(MAX_INVOCATION_DEPTH)
+            .collect()
     }
 
     // cite: frameworks-base View.java#updateDisplayListIfDirty, computeScroll
@@ -178,9 +180,6 @@ impl dyn FrameworkVm + '_ {
                 }
                 let bounds = ["left", "top", "right", "bottom"]
                     .map(|side| self.read_view_bound(child, side));
-                if bounds[0] < 0 {
-                    return Err(missing("the app placed a child left of its group", child));
-                }
                 Ok((view_id, bounds))
             })
             .collect()

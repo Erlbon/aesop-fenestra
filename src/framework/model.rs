@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::resource_table::ResourceTable;
@@ -130,6 +131,8 @@ pub struct DexDynamicView {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DexAdapterRow {
     pub click_id: i32,
+    pub place: Option<[i32; 4]>,
+    pub click_targets: BTreeMap<i32, i32>,
     pub layout_id: Option<i32>,
     pub background_color: Option<u32>,
     pub views: DexViewFields,

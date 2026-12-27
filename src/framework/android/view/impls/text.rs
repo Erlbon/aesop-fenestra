@@ -121,6 +121,11 @@ impl dyn FrameworkVm + '_ {
             ))
         })?;
 
+        // cite: frameworks-base TextView.java#setText, checkForRelayout
+        if old_text != new_text {
+            self.request_layout_of_list_around(&receiver);
+        }
+
         for watcher in &watchers {
             self.dispatch_text_watcher_on_text_changed(watcher, &new_text, change, depth)?;
         }

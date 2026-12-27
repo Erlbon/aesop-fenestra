@@ -576,7 +576,15 @@ impl dyn FrameworkVm + '_ {
         steps: Option<u32>,
         depth: usize,
     ) -> Result<i32> {
-        let (root, root_view_key, x, y) = self.resolve_runtime_touch_target(start_x, start_y)?;
+        let target = match self.layout_touch_root(start_x, start_y) {
+            Some((root, (left, top))) => {
+                let key = map_identity_key(&root);
+                (root, key, start_x - left as f32, start_y - top as f32)
+            }
+            None if self.framework().view.borrow().runtime_view_roots.is_empty() => return Ok(0),
+            None => self.resolve_runtime_touch_target(start_x, start_y)?,
+        };
+        let (root, root_view_key, x, y) = target;
         let delta_x = end_x - start_x;
         let delta_y = end_y - start_y;
         let steps = steps
@@ -685,11 +693,11 @@ impl dyn FrameworkVm + '_ {
     }
 
     fn runtime_view_root_attached(&self, root_view_key: &str) -> bool {
-        self.framework()
-            .view
-            .borrow()
+        let state = self.framework().view.borrow();
+        state
             .runtime_view_roots
             .iter()
+            .chain(&state.layout_managed_views)
             .any(|candidate| candidate.view_key == root_view_key)
     }
 

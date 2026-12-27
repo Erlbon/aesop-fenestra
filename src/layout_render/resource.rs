@@ -1,6 +1,7 @@
 use super::*;
 use crate::android_framework;
 use crate::dex_run::DexDynamicViewGroup;
+use crate::framework::android::content::res::impls::{measure_spec_is_exactly, measure_spec_size};
 use crate::trace;
 
 const MAX_THEME_ATTRIBUTE_REFERENCE_COUNT: usize = 20;
@@ -176,13 +177,10 @@ pub fn summarize_activity_layouts(
             let mut list_frames = BTreeMap::new();
             collect_adapter_view_frames(&tree, window_frame, &adapter_ids, &mut list_frames);
             for (view_id, frame) in list_frames {
-                let rows = adapter_rows_container(
-                    &adapter_render[&view_id],
-                    Some(resources),
-                    Some(&theme),
-                    &cache,
-                )?;
-                apply_adapter_rows_height(&mut tree, view_id, frame.width, &rows);
+                let adapter = &adapter_render[&view_id];
+                let rows = adapter_rows_container(adapter, Some(resources), Some(&theme), &cache)?;
+                let height = adapter_rows_height(adapter, &rows, frame.width);
+                apply_adapter_rows_height(&mut tree, view_id, height);
             }
         }
         // cite: frameworks-base ViewRootImpl.java#getRootMeasureSpec
@@ -380,7 +378,6 @@ fn load_adapter_rows_render(
     theme: &LayoutTheme,
     snapshot: &DexViewSnapshot,
 ) -> Result<BTreeMap<u32, AdapterRowsRender>> {
-    let resources = table.bytes();
     let mut adapter_render = BTreeMap::new();
 
     for adapter in &snapshot.adapter_rows {
@@ -390,124 +387,163 @@ fn load_adapter_rows_render(
         let Some(item_layout_id) = positive_resource_id(adapter.item_layout_id) else {
             continue;
         };
-        let item_resource =
-            resolve_layout_resource_from_table(table, item_layout_id, theme.config)?;
-        let mut item_tree = load_layout_tree(
-            apk,
-            resources,
-            &item_resource,
-            theme,
-            0,
-            &mut BTreeSet::new(),
-        )?;
-        {
-            let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
-            apply_style_attributes(&mut item_tree, resources, theme, &mut cache);
-            apply_theme_attribute_dimensions(&mut item_tree, resources, theme, &mut cache);
-        }
-
-        let mut item_trees = BTreeMap::new();
-        item_trees.insert((item_layout_id, BTreeMap::new()), item_tree.clone());
-        {
-            let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
-            for row in &adapter.rows {
-                let Some(layout) = adapter_row_layout(row) else {
-                    continue;
-                };
-                if item_trees.contains_key(&layout) {
-                    continue;
-                }
-                let (row_layout_id, container_layouts) = &layout;
-                let row_layout_id = *row_layout_id;
-                if let Ok(row_resource) =
-                    resolve_layout_resource_from_table(table, row_layout_id, theme.config)
-                {
-                    if let Ok(mut row_tree) = load_layout_tree(
-                        apk,
-                        resources,
-                        &row_resource,
-                        theme,
-                        0,
-                        &mut BTreeSet::new(),
-                    ) {
-                        splice_container_layouts(
-                            &mut row_tree,
-                            apk,
-                            table,
-                            resources,
-                            theme,
-                            container_layouts,
-                            0,
-                        )?;
-                        apply_style_attributes(&mut row_tree, resources, theme, &mut cache);
-                        apply_theme_attribute_dimensions(
-                            &mut row_tree,
-                            resources,
-                            theme,
-                            &mut cache,
-                        );
-                        item_trees.insert(layout, row_tree);
-                    }
-                }
-            }
-        }
-
-        let rows: Vec<AdapterRowRender> = adapter
-            .rows
-            .iter()
-            .map(|row| AdapterRowRender {
-                click_id: row.click_id as u32,
-                layout: adapter_row_layout(row),
-                background_color: row.background_color,
-                texts: row
-                    .views
-                    .texts
-                    .iter()
-                    .filter_map(|text| {
-                        u32::try_from(text.view_id)
-                            .ok()
-                            .map(|view_id| (view_id, text.text.clone()))
-                    })
-                    .collect(),
-                images: row
-                    .views
-                    .images
-                    .iter()
-                    .filter_map(|image| {
-                        u32::try_from(image.view_id)
-                            .ok()
-                            .map(|view_id| (view_id, image.drawable_resource_id))
-                    })
-                    .collect(),
-                enabled_states: runtime_enabled_by_id(&row.views.enabled_states),
-                checked_states: runtime_checked_by_id(&row.views.checked_states),
-                visibilities: row
-                    .views
-                    .visibilities
-                    .iter()
-                    .filter_map(|visibility| {
-                        u32::try_from(visibility.view_id)
-                            .ok()
-                            .map(|view_id| (view_id, visibility.visibility))
-                    })
-                    .collect(),
-            })
-            .collect();
-
-        let image_intrinsic_sizes =
-            adapter_row_image_intrinsic_sizes(apk, resources, theme, &rows)?;
-        adapter_render.insert(
-            adapter_view_id,
-            AdapterRowsRender {
-                item_tree,
-                item_trees,
-                rows,
-                image_intrinsic_sizes,
-            },
-        );
+        let rows = load_rows_render(apk, table, theme, item_layout_id, &adapter.rows)?;
+        adapter_render.insert(adapter_view_id, rows);
     }
 
     Ok(adapter_render)
+}
+
+// cite: frameworks-base View.java#onMeasure, resolveSizeAndState
+pub(crate) fn measure_adapter_row(
+    apk: &CachedApk,
+    theme: &LayoutTheme,
+    row: &crate::dex_run::DexAdapterRow,
+    width_spec: i32,
+    height_spec: i32,
+) -> Result<Option<(u32, u32)>> {
+    let Some(layout_id) = row.layout_id.and_then(positive_resource_id) else {
+        return Ok(None);
+    };
+    let table = apk.required_resources()?;
+    let adapter = load_rows_render(apk, &table, theme, layout_id, std::slice::from_ref(row))?;
+    let cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(&table));
+    let container = adapter_rows_container(&adapter, Some(table.bytes()), Some(theme), &cache)?;
+    let row = &container.children[0];
+    let measured = |spec: i32, wrap_content: &dyn Fn(u32) -> u32| {
+        let size = measure_spec_size(spec).unsigned_abs();
+        match spec {
+            spec if measure_spec_is_exactly(spec) => size,
+            0 => wrap_content(i32::MAX.unsigned_abs()),
+            _ => wrap_content(size),
+        }
+    };
+    let width = measured(width_spec, &|available| wrap_content_width(row, available));
+    let height = measured(height_spec, &|available| {
+        wrap_content_height(row, available, width)
+    });
+    Ok(Some((width, height)))
+}
+
+fn load_rows_render(
+    apk: &CachedApk,
+    table: &std::sync::Arc<resource_table::ResourceTable>,
+    theme: &LayoutTheme,
+    item_layout_id: u32,
+    adapter_rows: &[crate::dex_run::DexAdapterRow],
+) -> Result<AdapterRowsRender> {
+    let resources = table.bytes();
+    let item_resource = resolve_layout_resource_from_table(table, item_layout_id, theme.config)?;
+    let mut item_tree = load_layout_tree(
+        apk,
+        resources,
+        &item_resource,
+        theme,
+        0,
+        &mut BTreeSet::new(),
+    )?;
+    {
+        let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
+        apply_style_attributes(&mut item_tree, resources, theme, &mut cache);
+        apply_theme_attribute_dimensions(&mut item_tree, resources, theme, &mut cache);
+    }
+
+    let mut item_trees = BTreeMap::new();
+    item_trees.insert((item_layout_id, BTreeMap::new()), item_tree.clone());
+    {
+        let mut cache = LayoutResolutionCache::with_table(std::sync::Arc::clone(table));
+        for row in adapter_rows {
+            let Some(layout) = adapter_row_layout(row) else {
+                continue;
+            };
+            if item_trees.contains_key(&layout) {
+                continue;
+            }
+            let (row_layout_id, container_layouts) = &layout;
+            let row_layout_id = *row_layout_id;
+            if let Ok(row_resource) =
+                resolve_layout_resource_from_table(table, row_layout_id, theme.config)
+            {
+                if let Ok(mut row_tree) = load_layout_tree(
+                    apk,
+                    resources,
+                    &row_resource,
+                    theme,
+                    0,
+                    &mut BTreeSet::new(),
+                ) {
+                    splice_container_layouts(
+                        &mut row_tree,
+                        apk,
+                        table,
+                        resources,
+                        theme,
+                        container_layouts,
+                        0,
+                    )?;
+                    apply_style_attributes(&mut row_tree, resources, theme, &mut cache);
+                    apply_theme_attribute_dimensions(&mut row_tree, resources, theme, &mut cache);
+                    item_trees.insert(layout, row_tree);
+                }
+            }
+        }
+    }
+
+    let rows: Vec<AdapterRowRender> = adapter_rows
+        .iter()
+        .map(|row| AdapterRowRender {
+            click_id: row.click_id as u32,
+            place: row.place,
+            click_targets: row
+                .click_targets
+                .iter()
+                .map(|(view_id, click_id)| (*view_id as u32, *click_id as u32))
+                .collect(),
+            layout: adapter_row_layout(row),
+            background_color: row.background_color,
+            texts: row
+                .views
+                .texts
+                .iter()
+                .filter_map(|text| {
+                    u32::try_from(text.view_id)
+                        .ok()
+                        .map(|view_id| (view_id, text.text.clone()))
+                })
+                .collect(),
+            images: row
+                .views
+                .images
+                .iter()
+                .filter_map(|image| {
+                    u32::try_from(image.view_id)
+                        .ok()
+                        .map(|view_id| (view_id, image.drawable_resource_id))
+                })
+                .collect(),
+            enabled_states: runtime_enabled_by_id(&row.views.enabled_states),
+            checked_states: runtime_checked_by_id(&row.views.checked_states),
+            visibilities: row
+                .views
+                .visibilities
+                .iter()
+                .filter_map(|visibility| {
+                    u32::try_from(visibility.view_id)
+                        .ok()
+                        .map(|view_id| (view_id, visibility.visibility))
+                })
+                .collect(),
+        })
+        .collect();
+
+    let image_intrinsic_sizes = adapter_row_image_intrinsic_sizes(apk, resources, theme, &rows)?;
+
+    Ok(AdapterRowsRender {
+        item_tree,
+        item_trees,
+        rows,
+        image_intrinsic_sizes,
+    })
 }
 
 fn adapter_row_layout(row: &crate::dex_run::DexAdapterRow) -> Option<AdapterRowLayout> {

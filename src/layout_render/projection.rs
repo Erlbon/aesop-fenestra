@@ -241,6 +241,8 @@ pub(crate) struct AdapterRowsRender {
 
 pub(crate) struct AdapterRowRender {
     pub(crate) click_id: u32,
+    pub(crate) place: Option<[i32; 4]>,
+    pub(crate) click_targets: BTreeMap<u32, u32>,
     pub(crate) layout: Option<AdapterRowLayout>,
     pub(crate) background_color: Option<u32>,
     pub(crate) texts: BTreeMap<u32, String>,
@@ -360,14 +362,22 @@ pub(crate) fn collect_adapter_rows_elements(
 }
 
 // cite: frameworks-base ListView.java#measureHeightOfChildren
-pub(crate) fn apply_adapter_rows_height(
-    node: &mut ViewNode,
-    view_id: u32,
+pub(crate) fn adapter_rows_height(
+    adapter: &AdapterRowsRender,
+    container: &ViewNode,
     list_width: u32,
-    rows: &ViewNode,
-) {
+) -> u32 {
+    let places = adapter.rows.iter().filter_map(|row| row.place);
+    // cite: androidx RecyclerView.java#onMeasure, onLayout
+    match places.map(|[_, _, _, bottom]| bottom).max() {
+        Some(bottom) => bottom.max(0).unsigned_abs(),
+        None => vertical_wrap_content_height(container, i32::MAX as u32, list_width),
+    }
+}
+
+// cite: frameworks-base ListView.java#measureHeightOfChildren
+pub(crate) fn apply_adapter_rows_height(node: &mut ViewNode, view_id: u32, height: u32) {
     if node_id(node) == Some(view_id) {
-        let height = vertical_wrap_content_height(rows, i32::MAX as u32, list_width);
         set_node_attribute(
             node,
             ADAPTER_ROWS_HEIGHT_ATTR,
@@ -377,7 +387,7 @@ pub(crate) fn apply_adapter_rows_height(
         );
     }
     for child in &mut node.children {
-        apply_adapter_rows_height(child, view_id, list_width, rows);
+        apply_adapter_rows_height(child, view_id, height);
     }
 }
 
@@ -406,6 +416,8 @@ pub(crate) fn adapter_rows_container(
             );
         }
         apply_adapter_row_overrides(&mut tree, row);
+        let clickable_ids = row.click_targets.keys().copied().collect();
+        mark_views(&mut tree, &clickable_ids, CLICK_LISTENER_ATTR);
         apply_runtime_visibility(&mut tree, &row.visibilities);
         apply_runtime_enabled(&mut tree, &row.enabled_states);
         apply_runtime_checked(&mut tree, &row.checked_states);
@@ -457,7 +469,17 @@ pub(crate) fn collect_adapter_rows_elements_cached(
         height: length_between(list_frame.y, window_bottom).max(materialised_height),
     };
 
-    let row_frames = measure_child_frames(&container, container_frame);
+    let mut row_frames = measure_child_frames(&container, container_frame);
+    for (row, (_, frame)) in adapter.rows.iter().zip(&mut row_frames) {
+        if let Some([left, top, right, bottom]) = row.place {
+            *frame = LayoutFrame {
+                x: list_frame.x.saturating_add(left),
+                y: list_frame.y.saturating_add(top),
+                width: length_between(left, right),
+                height: length_between(top, bottom),
+            };
+        }
+    }
     // cite: frameworks-base ListView.java#fillUp, adjustViewsUpOrDown
     let shift = if stack_from_bottom {
         let rows_bottom = row_frames
@@ -480,11 +502,7 @@ pub(crate) fn collect_adapter_rows_elements_cached(
         if row_frame.y < list_frame.y && stack_from_bottom {
             continue;
         }
-        let mut click_target = empty_click_target(row.click_id, row_frame);
-        click_target.clip = Some(viewport);
-        elements.push(click_target);
-
-        let mut row_elements = Vec::new();
+        let mut row_elements = vec![empty_click_target(row.click_id, row_frame)];
         collect_text_elements_cached(
             row_node,
             0,
@@ -494,9 +512,18 @@ pub(crate) fn collect_adapter_rows_elements_cached(
             cache,
             &mut row_elements,
         )?;
-        for element in &mut row_elements {
-            element.view_id = None;
-            element.clip = Some(viewport);
+        for element in &mut row_elements[1..] {
+            // cite: frameworks-base View.java#setOnClickListener, performClick
+            element.view_id = element
+                .view_id
+                .and_then(|id| row.click_targets.get(&id).copied());
+        }
+        if row.place.is_some() {
+            clip_to_parent(&mut row_elements, viewport);
+        } else {
+            for element in &mut row_elements {
+                element.clip = Some(viewport);
+            }
         }
         elements.extend(row_elements);
     }

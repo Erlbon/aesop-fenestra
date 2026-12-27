@@ -3291,6 +3291,8 @@ pub(crate) mod tests {
         let rows = vec![
             AdapterRowRender {
                 click_id: 0x6F00_0000,
+                place: None,
+                click_targets: BTreeMap::from([(0x11, 0x6F00_0002)]),
                 layout: None,
                 background_color: None,
                 enabled_states: BTreeMap::new(),
@@ -3301,6 +3303,8 @@ pub(crate) mod tests {
             },
             AdapterRowRender {
                 click_id: 0x6F00_0001,
+                place: None,
+                click_targets: BTreeMap::from([(0x11, 0x6F00_0002)]),
                 layout: None,
                 background_color: None,
                 enabled_states: BTreeMap::new(),
@@ -3360,7 +3364,60 @@ pub(crate) mod tests {
         assert!(elements
             .iter()
             .filter(|element| !element.text.is_empty())
-            .all(|element| element.view_id.is_none()));
+            .map(|element| element.view_id)
+            .eq([None, Some(0x6F00_0002), None, Some(0x6F00_0002)]));
+    }
+
+    // cite: androidx RecyclerView.java#onLayout
+    // cite: frameworks-base ViewGroup.java#drawChild, setClipChildren
+    #[test]
+    fn adapter_rows_with_a_place_render_there_inside_the_list() {
+        let row = |click_id, place| AdapterRowRender {
+            click_id,
+            place: Some(place),
+            click_targets: BTreeMap::new(),
+            layout: None,
+            background_color: None,
+            enabled_states: BTreeMap::new(),
+            checked_states: BTreeMap::new(),
+            texts: BTreeMap::new(),
+            images: BTreeMap::new(),
+            visibilities: BTreeMap::new(),
+        };
+        let adapter = AdapterRowsRender {
+            item_tree: ViewNode {
+                name: "LinearLayout".to_owned(),
+                attributes: Vec::new(),
+                children: Vec::new(),
+            },
+            item_trees: BTreeMap::new(),
+            rows: vec![
+                row(1, [-40, -20, 260, 30]),
+                row(2, [0, 30, 300, 80]),
+                row(3, [0, 120, 300, 170]),
+            ],
+            image_intrinsic_sizes: BTreeMap::new(),
+        };
+        let list = LayoutFrame {
+            x: 0,
+            y: 100,
+            width: 300,
+            height: 100,
+        };
+        let mut elements = Vec::new();
+        collect_adapter_rows_elements(&adapter, list, 800, None, None, &mut elements)
+            .expect("adapter rows should render");
+
+        let visible: Vec<_> = elements
+            .iter()
+            .filter_map(|element| {
+                let frame = element.frame?;
+                let clip = element.parent_clip?;
+                let visible = frame.intersect(clip);
+                (visible.height > 0).then_some((element.view_id?, frame.x, frame.y, visible.y))
+            })
+            .collect();
+        assert_eq!(visible, [(1, -40, 80, 100), (2, 0, 130, 130)]);
     }
 
     // cite: frameworks-base LinearLayout.java#measureHorizontal
@@ -3513,11 +3570,6 @@ pub(crate) mod tests {
                 panel("View", 50, Vec::new()),
             ],
         );
-        let rows = |count: usize| ViewNode {
-            name: "LinearLayout".to_owned(),
-            attributes: vec![view_attribute("orientation", XmlValue::Integer(1))],
-            children: (0..count).map(|_| panel("View", 48, Vec::new())).collect(),
-        };
         let window = LayoutFrame {
             x: 0,
             y: 0,
@@ -3531,10 +3583,10 @@ pub(crate) mod tests {
                 .collect()
         };
 
-        apply_adapter_rows_height(&mut dialog, 0x20, 300, &rows(4));
+        apply_adapter_rows_height(&mut dialog, 0x20, 4 * 48);
         assert_eq!(panels(&dialog), vec![(0, 192), (192, 50)]);
 
-        apply_adapter_rows_height(&mut dialog, 0x20, 300, &rows(20));
+        apply_adapter_rows_height(&mut dialog, 0x20, 20 * 48);
         assert_eq!(panels(&dialog), vec![(0, 350), (350, 50)]);
     }
 
