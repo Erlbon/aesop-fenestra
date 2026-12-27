@@ -889,8 +889,19 @@ fn text_element_dump_node(
         element.x,
         top,
         element.x.saturating_add(element.width),
-        top.saturating_add(element.height),
+        element
+            .y
+            .saturating_add_unsigned(element.height)
+            .max(0)
+            .unsigned_abs(),
     );
+    // cite: frameworks-base View.java#getBoundsOnScreen
+    if let Some(clip) = element.parent_clip {
+        node.left = node.left.max(clip.x);
+        node.top = node.top.max(clip.y);
+        node.right = node.right.min(clip.x.saturating_add(clip.width));
+        node.bottom = node.bottom.min(clip.y.saturating_add(clip.height));
+    }
     node.text = element.text.clone();
     node.resource_id = dump_resource_id_name(names, element.view_id);
     node.enabled = element.enabled;

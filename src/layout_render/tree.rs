@@ -503,10 +503,23 @@ fn shape_drawable_style_from_events(
     events: &[XmlEvent],
 ) -> Result<Option<ShapeDrawableStyle>> {
     let mut root_is_shape = false;
+    let mut root_is_selector = false;
+    let mut item_is_selected = false;
     let mut style = ShapeDrawableStyle::default();
     let mut cache = LayoutResolutionCache::default();
     for event in events {
         match event {
+            // cite: frameworks-base StateListDrawable.java#inflateChildElements, indexOfStateSet
+            XmlEvent::Start(element) if element.name == "selector" => {
+                root_is_selector = true;
+            }
+            XmlEvent::Start(element) if element.name == "item" && root_is_selector => {
+                if item_is_selected {
+                    break;
+                }
+                item_is_selected = selector_item_matches_default_state(element);
+            }
+            XmlEvent::Start(_) if root_is_selector && !item_is_selected => {}
             XmlEvent::Start(element) if element.name == "shape" => {
                 root_is_shape = true;
             }
@@ -553,7 +566,7 @@ fn shape_drawable_style_from_events(
         }
     }
 
-    Ok(Some(style))
+    Ok(root_is_shape.then_some(style))
 }
 
 #[cfg(test)]

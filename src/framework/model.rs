@@ -51,6 +51,7 @@ pub struct DexViewSnapshot {
     pub view_visibilities: Vec<DexViewVisibility>,
     pub transparent_view_ids: Vec<i32>,
     pub view_ids_to_place: Vec<i32>,
+    pub app_placed_children: Vec<(i32, Vec<(i32, [i32; 4])>)>,
     pub surface_view_ids: Vec<i32>,
     pub window_wraps_content: bool,
     pub view_enabled_states: Vec<DexViewEnabled>,

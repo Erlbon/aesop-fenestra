@@ -973,6 +973,14 @@ impl dyn FrameworkVm + '_ {
                     if let Some(parent) = parent {
                         if map_identity_key(&parent) != map_identity_key(&view) {
                             self.append_view_child(&parent, &view);
+                            if let Some(initialization_depth) = initialization_depth {
+                                self.let_app_generate_layout_params(
+                                    &parent,
+                                    &view,
+                                    attrs,
+                                    initialization_depth,
+                                )?;
+                            }
                             self.generate_inflated_layout_params(&parent, &view, &element)?;
                         }
                     }
@@ -1049,38 +1057,8 @@ impl dyn FrameworkVm + '_ {
             |group| format!("{}$LayoutParams;", group.trim_end_matches(';')),
         );
         let params = self.allocate_object(class);
-        for (attribute_name, field_name) in [("layout_width", "width"), ("layout_height", "height")]
-        {
-            let Some(size) = self.xml_element_layout_size(element, attribute_name)? else {
-                return Ok(());
-            };
-            let _ = self.write_stored_instance_field(
-                &params,
-                &view_group_layout_params_int_field(field_name),
-                DexValue::Int(size),
-            );
-        }
-        // cite: frameworks-base ViewGroup.java#MarginLayoutParams
-        let all_sides = self.xml_element_layout_size(element, "layout_margin")?;
-        for (attribute_name, field_name) in [
-            ("layout_marginLeft", "leftMargin"),
-            ("layout_marginTop", "topMargin"),
-            ("layout_marginRight", "rightMargin"),
-            ("layout_marginBottom", "bottomMargin"),
-            ("layout_marginStart", "leftMargin"),
-            ("layout_marginEnd", "rightMargin"),
-        ] {
-            let margin = match all_sides {
-                Some(margin) => Some(margin),
-                None => self.xml_element_layout_size(element, attribute_name)?,
-            };
-            if let Some(margin) = margin {
-                let _ = self.write_stored_instance_field(
-                    &params,
-                    &view_group_margin_layout_params_int_field(field_name),
-                    DexValue::Int(margin),
-                );
-            }
+        if !self.write_xml_margin_layout_params(&params, element)? {
+            return Ok(());
         }
         // cite: frameworks-base FrameLayout.java#LayoutParams, gravity
         if self.value_matches_type(&params, "Landroid/widget/FrameLayout$LayoutParams;") {
@@ -1103,6 +1081,68 @@ impl dyn FrameworkVm + '_ {
         }
         let _ = self.write_stored_instance_field(view, &view_layout_params_field(), params);
         Ok(())
+    }
+
+    // cite: frameworks-base ViewGroup.java#MarginLayoutParams, setBaseAttributes
+    fn write_xml_margin_layout_params(
+        &self,
+        params: &DexValue,
+        element: &crate::binary_xml::XmlStartElement,
+    ) -> Result<bool> {
+        for (attribute_name, field_name) in [("layout_width", "width"), ("layout_height", "height")]
+        {
+            let Some(size) = self.xml_element_layout_size(element, attribute_name)? else {
+                return Ok(false);
+            };
+            let _ = self.write_stored_instance_field(
+                params,
+                &view_group_layout_params_int_field(field_name),
+                DexValue::Int(size),
+            );
+        }
+        let all_sides = self.xml_element_layout_size(element, "layout_margin")?;
+        for (attribute_name, field_name) in [
+            ("layout_marginLeft", "leftMargin"),
+            ("layout_marginTop", "topMargin"),
+            ("layout_marginRight", "rightMargin"),
+            ("layout_marginBottom", "bottomMargin"),
+            ("layout_marginStart", "leftMargin"),
+            ("layout_marginEnd", "rightMargin"),
+        ] {
+            let margin = match all_sides {
+                Some(margin) => Some(margin),
+                None => self.xml_element_layout_size(element, attribute_name)?,
+            };
+            if let Some(margin) = margin {
+                let _ = self.write_stored_instance_field(
+                    params,
+                    &view_group_margin_layout_params_int_field(field_name),
+                    DexValue::Int(margin),
+                );
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn init_margin_layout_params_from_attributes(
+        &self,
+        params: &DexValue,
+        attrs: &DexValue,
+    ) -> Result<bool> {
+        let element = {
+            let resources = self.framework().resources.borrow();
+            let Some(parser) = resources.xml_parsers.get(&map_identity_key(attrs)) else {
+                return Ok(false);
+            };
+            let XmlParserPosition::Event(index) = parser.position else {
+                return Ok(false);
+            };
+            let Some(XmlEvent::Start(element)) = parser.events.get(index) else {
+                return Ok(false);
+            };
+            element.clone()
+        };
+        self.write_xml_margin_layout_params(params, &element)
     }
 
     fn xml_element_layout_size(
@@ -1239,6 +1279,9 @@ impl dyn FrameworkVm + '_ {
                 .gl_surface_views
                 .contains_key(&map_identity_key(view));
         if !is_gl_surface {
+            if self.is_laid_out_by_app(class_descriptor) {
+                self.register_layout_managed_view(view, class_descriptor);
+            }
             let is_recycler_view = self.descriptor_matches_type(
                 class_descriptor,
                 "Landroid/support/v7/widget/RecyclerView;",
@@ -1266,19 +1309,7 @@ impl dyn FrameworkVm + '_ {
                     .resolve_exact_method_in_class_hierarchy(class_descriptor, &on_layout)?
                     .is_some()
                 {
-                    let view_key = map_identity_key(view);
-                    let mut view_state = self.framework().view.borrow_mut();
-                    if !view_state
-                        .layout_managed_views
-                        .iter()
-                        .any(|root| root.view_key == view_key)
-                    {
-                        view_state.layout_managed_views.push(DexRuntimeViewRoot {
-                            view_key,
-                            class_descriptor: class_descriptor.to_owned(),
-                        });
-                        view_state.request_layout_traversal();
-                    }
+                    self.register_layout_managed_view(view, class_descriptor);
                 }
                 return Ok(());
             }
@@ -1318,6 +1349,22 @@ impl dyn FrameworkVm + '_ {
             view_state.request_layout_traversal();
         }
         Ok(())
+    }
+
+    fn register_layout_managed_view(&self, view: &DexValue, class_descriptor: &str) {
+        let view_key = map_identity_key(view);
+        let mut view_state = self.framework().view.borrow_mut();
+        if !view_state
+            .layout_managed_views
+            .iter()
+            .any(|root| root.view_key == view_key)
+        {
+            view_state.layout_managed_views.push(DexRuntimeViewRoot {
+                view_key,
+                class_descriptor: class_descriptor.to_owned(),
+            });
+            view_state.request_layout_traversal();
+        }
     }
 
     pub(crate) fn view_find_view_by_id(&self, invocation: &DexInvocation) -> Option<DexValue> {

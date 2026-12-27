@@ -1,4 +1,5 @@
 use super::super::*;
+use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use super::helpers::*;
 
 #[test]
@@ -5097,6 +5098,125 @@ fn a_surface_view_in_a_layout_file_gets_its_place_from_the_frame_layouts_around_
     assert_eq!(program.fw().attached_inflated_layout_ids(), vec![44]);
     program.write_stored_instance_field(&root, &view_visibility_field(), DexValue::Int(8));
     assert!(program.fw().attached_inflated_layout_ids().is_empty());
+}
+
+// cite: frameworks-base ViewGroup.java#onLayout
+// cite: frameworks-base View.java#measure, layout, computeScroll
+#[test]
+fn a_view_group_written_by_the_app_places_its_own_children() {
+    const GROUP: &str = "Ltest/SlidingGroup;";
+    const VIEW: &str = "Landroid/view/View;";
+    const GROUP_ID: i32 = 2131296322;
+    const CHILD_ID: i32 = 2131296323;
+    let get_child = [
+        Op::Const4(0, 0),
+        Op::InvokeVirtual {
+            owner: GROUP,
+            name: "getChildAt",
+            return_type: VIEW,
+            parameters: &["I"],
+            registers: &[6, 0],
+        },
+        Op::MoveResultObject(1),
+    ];
+    let measure = [
+        Op::InvokeVirtual {
+            owner: VIEW,
+            name: "measure",
+            return_type: "V",
+            parameters: &["I", "I"],
+            registers: &[1, 7, 8],
+        },
+        Op::InvokeVirtual {
+            owner: GROUP,
+            name: "setMeasuredDimension",
+            return_type: "V",
+            parameters: &["I", "I"],
+            registers: &[6, 7, 8],
+        },
+        Op::ReturnVoid,
+    ];
+    let layout = [
+        Op::Const4(2, -6),
+        Op::MulLit8(2, 2, 10),
+        Op::Const4(3, 4),
+        Op::MulLit8(3, 3, 10),
+        Op::InvokeVirtual {
+            owner: VIEW,
+            name: "layout",
+            return_type: "V",
+            parameters: &["I", "I", "I", "I"],
+            registers: &[1, 0, 2, 10, 3],
+        },
+        Op::ReturnVoid,
+    ];
+    let scroll = [
+        Op::Const4(2, 5),
+        Op::InvokeVirtual {
+            owner: VIEW,
+            name: "offsetTopAndBottom",
+            return_type: "V",
+            parameters: &["I"],
+            registers: &[1, 2],
+        },
+        Op::ReturnVoid,
+    ];
+    let method = |name, parameters: &'static [&'static str], code: &[Op]| TestMethod {
+        name,
+        return_type: "V",
+        parameters,
+        constructor: false,
+        registers: 7 + parameters.len() as u16,
+        code: get_child.iter().chain(code).cloned().collect(),
+    };
+    let program = DexProgram::new(vec![crate::dex::parse_dex_file(
+        "group.dex",
+        build_dex(&TestClass {
+            descriptor: GROUP,
+            superclass: "Landroid/view/ViewGroup;",
+            static_fields: &[],
+            methods: vec![
+                method("computeScroll", &[], &scroll),
+                method("onLayout", &["Z", "I", "I", "I", "I"], &layout),
+                method("onMeasure", &["I", "I"], &measure),
+            ],
+        }),
+    )
+    .unwrap()]);
+    let root = DexValue::Reference("Landroid/widget/LinearLayout;:layout/42".into());
+    let group = program.allocate_object(GROUP.to_owned());
+    let child = layout_child_reference(42, CHILD_ID, VIEW);
+    program.write_stored_instance_field(&group, &view_id_field(), DexValue::Int(GROUP_ID));
+    program.write_stored_instance_field(&child, &view_id_field(), DexValue::Int(CHILD_ID));
+    push_test_activity(&program);
+    program.fw().append_view_child(&root, &group);
+    program.fw().append_view_child(&group, &child);
+    {
+        let mut view = program.runtime.framework.view.borrow_mut();
+        view.layout_managed_views.push(DexRuntimeViewRoot {
+            view_key: map_identity_key(&group),
+            class_descriptor: GROUP.to_owned(),
+        });
+        view.request_layout_traversal();
+    }
+
+    program
+        .fw()
+        .dispatch_runtime_view_frames(420, 760, 0)
+        .unwrap();
+    let snapshot = program.fw().view_snapshot();
+    assert_eq!(snapshot.view_ids_to_place, [GROUP_ID]);
+    assert!(snapshot.app_placed_children.is_empty());
+
+    assert!(program.fw().place_views(&[(GROUP_ID, [0, 200, 420, 760])]));
+    program
+        .fw()
+        .dispatch_runtime_view_frames(420, 760, 0)
+        .unwrap();
+    assert_eq!(
+        program.fw().view_snapshot().app_placed_children,
+        [(GROUP_ID, vec![(CHILD_ID, [0, -55, 420, 45])])]
+    );
 }
 
 // cite: frameworks-base SurfaceView.java#internalLockCanvas, unlockCanvasAndPost

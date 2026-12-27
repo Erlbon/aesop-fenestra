@@ -648,11 +648,15 @@ fn with_rendered_activity_surface<R>(
                     );
                 }
                 // cite: frameworks-base SurfaceView.java#dispatchDraw, clearSurfaceViewPort
-                let first_above_surface = elements
-                    .iter()
-                    .rposition(|element| element.kind == ActivityTextKind::Surface)
-                    .unwrap_or(elements.len());
-                for element in &elements[..first_above_surface] {
+                let first_above_canvas = if runtime_canvas_frames.is_empty() {
+                    0
+                } else {
+                    elements
+                        .iter()
+                        .rposition(|element| element.kind == ActivityTextKind::Surface)
+                        .unwrap_or(elements.len())
+                };
+                for element in &elements[..first_above_canvas] {
                     if !is_background_only_element(element) {
                         continue;
                     }
@@ -685,8 +689,9 @@ fn with_rendered_activity_surface<R>(
                         );
                     }
                 }
+                // cite: frameworks-base ViewGroup.java#dispatchDraw, drawChild
                 for (index, element) in elements.iter().enumerate() {
-                    if index < first_above_surface && is_background_only_element(element) {
+                    if index < first_above_canvas && is_background_only_element(element) {
                         continue;
                     }
                     draw_text_element(
@@ -1315,8 +1320,8 @@ fn draw_text_element(
     runtime_canvas_frames: &[ActivityRuntimeCanvasFrame],
     theme_colors: SurfaceThemeColors,
 ) -> Result<()> {
-    if let Some(clip) = element.clip {
-        canvas.save();
+    canvas.save();
+    for clip in [element.clip, element.parent_clip].into_iter().flatten() {
         canvas.clip_rect(activity_rect_to_skia_rect(clip), None, Some(false));
     }
 
@@ -1336,9 +1341,7 @@ fn draw_text_element(
         ActivityTextKind::Surface => Ok(()),
     };
 
-    if element.clip.is_some() {
-        canvas.restore();
-    }
+    canvas.restore();
 
     result
 }
@@ -4286,6 +4289,7 @@ mod tests {
             y: 0,
             width: 100,
             height: 40,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -4322,6 +4326,7 @@ mod tests {
                 y: 0,
                 width: 40,
                 height: 40,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4348,6 +4353,7 @@ mod tests {
                 y: 0,
                 width: 200,
                 height: 200,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4384,6 +4390,7 @@ mod tests {
             y: 20,
             width: 80,
             height: 44,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -4416,6 +4423,7 @@ mod tests {
             y: 0,
             width: 200,
             height: 58,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -4463,6 +4471,7 @@ mod tests {
             y: 132,
             width: 372,
             height: 48,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -4514,6 +4523,7 @@ mod tests {
             y: 708,
             width: 44,
             height: 44,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -4562,6 +4572,7 @@ mod tests {
                 y: 0,
                 width: 220,
                 height: 220,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4588,6 +4599,7 @@ mod tests {
                 y: 160,
                 width: 120,
                 height: 42,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4645,6 +4657,7 @@ mod tests {
                 y: 40,
                 width: 80,
                 height: 44,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4832,6 +4845,60 @@ mod tests {
             .contains("screenshot flash background pixel count mismatch"));
     }
 
+    // cite: frameworks-base ViewGroup.java#dispatchDraw, drawChild
+    #[test]
+    fn a_later_view_covers_the_views_before_it() {
+        let label = |text: &str, background_color| ActivityTextElement {
+            text: text.to_owned(),
+            kind: ActivityTextKind::Label,
+            view_id: None,
+            preference_key: None,
+            accessory: None,
+            image: None,
+            text_size: None,
+            text_padding_left: 0,
+            text_padding_right: 0,
+            text_color: Some(0xff00_0000),
+            background_color,
+            alignment: ActivityTextAlignment::Start,
+            editable: false,
+            enabled: true,
+            cursor: None,
+            x: 0,
+            y: 0,
+            width: 180,
+            height: 120,
+            parent_clip: None,
+            clip: None,
+            background_corner_radius: 0,
+            background_border_color: None,
+            background_border_width: 0,
+            elevation_px: 0,
+        };
+        let key = label("7", None);
+        let panel = label("", Some(0xffee_f0ff));
+        let render = |elements: &[ActivityTextElement]| {
+            render_activity_surface(
+                180,
+                120,
+                "bootstrap",
+                elements,
+                &[],
+                &[],
+                &[],
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .png
+        };
+
+        let panel_alone = render(std::slice::from_ref(&panel));
+        assert!(render(&[key.clone(), panel.clone()]) == panel_alone);
+        assert!(render(&[panel, key]) != panel_alone);
+    }
+
     #[test]
     fn renders_runtime_view_root_surface() {
         let image = render_activity_surface(
@@ -4858,6 +4925,7 @@ mod tests {
                 y: 0,
                 width: 180,
                 height: 120,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -4907,6 +4975,7 @@ mod tests {
                 y: 0,
                 width: 180,
                 height: 120,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -5090,6 +5159,7 @@ mod tests {
                 y: 0,
                 width: 40,
                 height: 20,
+                parent_clip: None,
                 clip: None,
             }
         }
@@ -5269,6 +5339,7 @@ mod tests {
                 y: 8,
                 width: 44,
                 height: 44,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -5326,6 +5397,7 @@ mod tests {
                 y: 40,
                 width: 80,
                 height: 44,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -5357,6 +5429,7 @@ mod tests {
                     y: 40,
                     width: 160,
                     height: 32,
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -5410,6 +5483,7 @@ mod tests {
                 y: 32,
                 width: 236,
                 height: 58,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -5575,6 +5649,7 @@ mod tests {
             y: 10,
             width: 48,
             height: 48,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,

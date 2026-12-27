@@ -92,7 +92,19 @@ impl dyn FrameworkVm + '_ {
         parent: &DexValue,
         child: &DexValue,
     ) -> Option<bool> {
-        let view_id = self.view_id_from_value(child)?;
+        let Some([left, top, right, bottom]) = self.projected_view_place(parent, child)? else {
+            return Some(false);
+        };
+        self.write_view_bounds(child, left, top, right, bottom);
+        Some(true)
+    }
+
+    pub(crate) fn projected_view_place(
+        &self,
+        parent: &DexValue,
+        view: &DexValue,
+    ) -> Option<Option<[i32; 4]>> {
+        let view_id = self.view_id_from_value(view)?;
         let place = *self
             .framework()
             .gles
@@ -100,18 +112,15 @@ impl dyn FrameworkVm + '_ {
             .projected_view_places
             .entry(view_id)
             .or_default();
-        let Some([left, top, right, bottom]) = place else {
-            return Some(false);
-        };
         let (parent_x, parent_y) = self.view_location_on_screen(parent)?;
-        self.write_view_bounds(
-            child,
-            left - parent_x,
-            top - parent_y,
-            right - parent_x,
-            bottom - parent_y,
-        );
-        Some(true)
+        Some(place.map(|[left, top, right, bottom]| {
+            [
+                left - parent_x,
+                top - parent_y,
+                right - parent_x,
+                bottom - parent_y,
+            ]
+        }))
     }
 
     fn path_from_content_layout(&self, view: &DexValue) -> Option<Vec<DexValue>> {

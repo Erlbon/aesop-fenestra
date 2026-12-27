@@ -469,6 +469,7 @@ pub struct ActivityTextElement {
     pub width: u32,
     pub height: u32,
     pub clip: Option<ActivityRect>,
+    pub parent_clip: Option<ActivityRect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -688,11 +689,10 @@ impl ActivityTextElement {
             return false;
         }
 
-        if let Some(clip) = self.clip {
-            return clip.contains_host_point(x, y);
-        }
-
-        true
+        [self.clip, self.parent_clip]
+            .into_iter()
+            .flatten()
+            .all(|clip| clip.contains_host_point(x, y))
     }
 }
 

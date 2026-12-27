@@ -14,10 +14,10 @@
   scripts/capture_oracle.sh.
 - Known divergence at capture time (scripts/diff_ui_dump.py), all real
   aesopfenestra defects to fix, each of which should change a golden deliberately:
-    - home/result/closed: `resultDisplay` classed View not TextView; missing
-      `history_sliding_layout_button` and clickable `constraintLayout3`; extra
-      hidden `history_recylcle_view`; keypad bounds drift ~0.05-0.07 and the
-      `input` field projects far too narrow (see basic-math NOTES).
+    - home/result/closed: `resultDisplay` classed View not TextView and the
+      `input` field projects far too narrow (see basic-math NOTES). `result`
+      and `closed` predate the history panel's own layout and still have the
+      keypad 41px higher and no `history_sliding_layout_button`.
     - menu: overflow items mark the text node clickable=true where real
       Android marks the item's `title` TextView clickable=false (the row is the
       target). Defensible for semantic taps; noted, not yet reconciled.

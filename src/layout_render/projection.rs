@@ -108,11 +108,18 @@ pub(crate) fn collect_text_elements_recording_subtree_ends(
         return Ok(());
     }
 
+    // cite: frameworks-base View.java#setOnClickListener, performClick
+    let mut needs_click_target = attribute(node, CLICK_LISTENER_ATTR).is_some();
     if let Some(content) = node_render_content_cached(node, resources, theme, cache)? {
+        let kind = text_element_kind(node);
+        needs_click_target &= kind == LayoutTextKind::Label
+            && content.background_color.is_some()
+            && content.text.is_empty()
+            && content.drawable_resource_id.is_none();
         elements.push(LayoutTextElement {
             text: content.text,
-            kind: text_element_kind(node),
-            view_id: node_id(node),
+            kind,
+            view_id: node_id(node).filter(|_| !needs_click_target),
             on_click: node_on_click(node),
             drawable_resource_id: content.drawable_resource_id,
             drawable_padding: content.drawable_padding,
@@ -135,6 +142,13 @@ pub(crate) fn collect_text_elements_recording_subtree_ends(
             depth,
             frame: Some(frame),
             clip: None,
+            parent_clip: None,
+        });
+    }
+    if let Some(view_id) = node_id(node).filter(|_| needs_click_target) {
+        elements.push(LayoutTextElement {
+            enabled: node_enabled(node),
+            ..empty_click_target(view_id, frame)
         });
     }
 
@@ -174,6 +188,7 @@ pub(crate) fn collect_text_elements_recording_subtree_ends(
         return Ok(());
     }
 
+    let first_child_element = elements.len();
     for (child, child_frame) in measure_child_frames(node, frame) {
         collect_text_elements_recording_subtree_ends(
             child,
@@ -186,9 +201,23 @@ pub(crate) fn collect_text_elements_recording_subtree_ends(
             subtree_ends,
         )?;
     }
+    if is_placed_by_app(node) {
+        clip_to_parent(&mut elements[first_child_element..], frame);
+    }
     record_subtree_end(node, elements, subtree_ends);
 
     Ok(())
+}
+
+// cite: frameworks-base ViewGroup.java#FLAG_CLIP_CHILDREN, drawChild
+pub(crate) fn clip_to_parent(elements: &mut [LayoutTextElement], parent: LayoutFrame) {
+    for element in elements {
+        element.parent_clip = Some(
+            element
+                .parent_clip
+                .map_or(parent, |clip| clip.intersect(parent)),
+        );
+    }
 }
 
 fn record_subtree_end(
@@ -227,9 +256,24 @@ pub(crate) fn collect_adapter_view_frames(
     adapter_ids: &BTreeSet<u32>,
     frames: &mut BTreeMap<u32, LayoutFrame>,
 ) {
-    let mut clips = BTreeMap::new();
-    collect_adapter_view_frames_with_clip(node, frame, None, adapter_ids, frames, &mut clips);
+    let mut clips = ViewFrameClips::default();
+    collect_adapter_view_frames_with_clip(
+        node,
+        frame,
+        ViewFrameClip::default(),
+        adapter_ids,
+        frames,
+        &mut clips,
+    );
 }
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ViewFrameClip {
+    pub(crate) scroll: Option<LayoutFrame>,
+    pub(crate) parent: Option<LayoutFrame>,
+}
+
+pub(crate) type ViewFrameClips = BTreeMap<u32, ViewFrameClip>;
 
 // cite: frameworks-base AbsListView.java#mStackFromBottom
 pub(crate) fn stacks_from_bottom(node: &ViewNode, view_id: u32) -> bool {
@@ -244,10 +288,10 @@ pub(crate) fn stacks_from_bottom(node: &ViewNode, view_id: u32) -> bool {
 pub(crate) fn collect_adapter_view_frames_with_clip(
     node: &ViewNode,
     frame: LayoutFrame,
-    scroll_clip: Option<LayoutFrame>,
+    clip: ViewFrameClip,
     adapter_ids: &BTreeSet<u32>,
     frames: &mut BTreeMap<u32, LayoutFrame>,
-    clips: &mut BTreeMap<u32, LayoutFrame>,
+    clips: &mut ViewFrameClips,
 ) {
     if !is_node_visible(node) {
         return;
@@ -256,13 +300,11 @@ pub(crate) fn collect_adapter_view_frames_with_clip(
     if let Some(id) = node_id(node) {
         if adapter_ids.contains(&id) {
             frames.insert(id, frame);
-            if let Some(clip) = scroll_clip {
-                clips.insert(id, clip);
-            }
+            clips.insert(id, clip);
         }
     }
 
-    let (measure_frame, child_clip) =
+    let (measure_frame, scroll) =
         if node.name.ends_with("ScrollView") && !node.name.ends_with("HorizontalScrollView") {
             (
                 LayoutFrame {
@@ -271,11 +313,17 @@ pub(crate) fn collect_adapter_view_frames_with_clip(
                     width: frame.width,
                     height: frame.height.max(4096),
                 },
-                Some(scroll_clip.unwrap_or(frame)),
+                Some(clip.scroll.unwrap_or(frame)),
             )
         } else {
-            (frame, scroll_clip)
+            (frame, clip.scroll)
         };
+    let parent = if is_placed_by_app(node) {
+        Some(clip.parent.map_or(frame, |outer| outer.intersect(frame)))
+    } else {
+        clip.parent
+    };
+    let child_clip = ViewFrameClip { scroll, parent };
 
     for (child, child_frame) in measure_child_frames(node, measure_frame) {
         collect_adapter_view_frames_with_clip(
@@ -401,31 +449,12 @@ pub(crate) fn collect_adapter_rows_elements_cached(
 
     const ROW_HEIGHT_ESTIMATE: u32 = 160;
     let materialised_height = (adapter.rows.len() as u32).saturating_mul(ROW_HEIGHT_ESTIMATE);
+    let window_bottom = i32::try_from(window_height).unwrap_or(i32::MAX);
     let container_frame = LayoutFrame {
         x: list_frame.x,
         y: list_frame.y,
         width: list_frame.width,
-        height: window_height
-            .saturating_sub(list_frame.y)
-            .max(materialised_height),
-    };
-
-    const LIST_VIEWPORT_BOTTOM_GAP: u32 = 10;
-    let viewport_bottom = elements
-        .iter()
-        .filter_map(|element| element.frame)
-        .filter(|frame| frame.y > list_frame.y)
-        .map(|frame| frame.y)
-        .min()
-        .unwrap_or(window_height)
-        .min(window_height);
-    let viewport = LayoutFrame {
-        x: list_frame.x,
-        y: list_frame.y,
-        width: list_frame.width,
-        height: viewport_bottom
-            .saturating_sub(list_frame.y)
-            .saturating_sub(LIST_VIEWPORT_BOTTOM_GAP),
+        height: length_between(list_frame.y, window_bottom).max(materialised_height),
     };
 
     let row_frames = measure_child_frames(&container, container_frame);
@@ -433,26 +462,25 @@ pub(crate) fn collect_adapter_rows_elements_cached(
     let shift = if stack_from_bottom {
         let rows_bottom = row_frames
             .iter()
-            .map(|(_, frame)| frame.y + frame.height)
+            .map(|(_, frame)| frame.bottom())
             .max()
             .unwrap_or(list_frame.y);
-        i64::from(list_frame.y + list_frame.height) - i64::from(rows_bottom)
+        list_frame.bottom().saturating_sub(rows_bottom)
     } else {
         0
     };
-    let viewport = if stack_from_bottom {
-        list_frame
-    } else {
-        viewport
+    // cite: frameworks-base AbsListView.java#dispatchDraw, CLIP_TO_PADDING_MASK
+    let viewport = LayoutFrame {
+        height: length_between(list_frame.y, list_frame.bottom().min(window_bottom)),
+        ..list_frame
     };
 
     for (row, (row_node, mut row_frame)) in adapter.rows.iter().zip(row_frames) {
-        let shifted = i64::from(row_frame.y) + shift;
-        if shifted < i64::from(list_frame.y) && stack_from_bottom {
+        row_frame.y = row_frame.y.saturating_add(shift);
+        if row_frame.y < list_frame.y && stack_from_bottom {
             continue;
         }
-        row_frame.y = shifted.max(0) as u32;
-        let mut click_target = row_click_target(row.click_id, row_frame);
+        let mut click_target = empty_click_target(row.click_id, row_frame);
         click_target.clip = Some(viewport);
         elements.push(click_target);
 
@@ -537,7 +565,7 @@ pub(crate) fn collect_dynamic_children_elements_cached(
         .zip(measure_child_frames(&wrapper, content_frame))
     {
         if let Some(click_id) = click_id {
-            let mut target = row_click_target(click_id as u32, row_frame);
+            let mut target = empty_click_target(click_id as u32, row_frame);
             if target.clip.is_none() {
                 target.clip = scroll_clip;
             }
@@ -728,7 +756,7 @@ fn dynamic_view_to_view_node(view: &crate::dex_run::DexDynamicView) -> ViewNode 
     node
 }
 
-fn row_click_target(click_id: u32, frame: LayoutFrame) -> LayoutTextElement {
+fn empty_click_target(click_id: u32, frame: LayoutFrame) -> LayoutTextElement {
     LayoutTextElement {
         text: String::new(),
         kind: LayoutTextKind::Label,
@@ -754,6 +782,7 @@ fn row_click_target(click_id: u32, frame: LayoutFrame) -> LayoutTextElement {
         enabled: true,
         depth: 0,
         frame: Some(frame),
+        parent_clip: None,
         clip: None,
     }
 }
@@ -872,19 +901,34 @@ pub(crate) fn apply_runtime_visibility(node: &mut ViewNode, visibilities: &BTree
     }
 }
 
-pub(crate) fn mark_surface_views(node: &mut ViewNode, view_ids: &BTreeSet<u32>) {
-    if node_id(node).is_some_and(|view_id| view_ids.contains(&view_id)) {
-        set_node_attribute(
-            node,
-            SURFACE_VIEW_ATTR,
-            "true".to_owned(),
-            XmlValue::Boolean(true),
-            None,
-        );
+pub(crate) fn place_app_children(
+    node: &mut ViewNode,
+    places_by_parent: &BTreeMap<u32, BTreeMap<u32, [i32; 4]>>,
+) {
+    if let Some(places) = node_id(node).and_then(|view_id| places_by_parent.get(&view_id)) {
+        set_integer_attribute(node, PLACED_BY_APP_ATTR, 1);
+        for child in &mut node.children {
+            let Some(bounds) = node_id(child).and_then(|view_id| places.get(&view_id)) else {
+                continue;
+            };
+            for (name, edge) in APP_BOUNDS_ATTRS.into_iter().zip(*bounds) {
+                set_integer_attribute(child, name, edge);
+            }
+        }
     }
 
     for child in &mut node.children {
-        mark_surface_views(child, view_ids);
+        place_app_children(child, places_by_parent);
+    }
+}
+
+pub(crate) fn mark_views(node: &mut ViewNode, view_ids: &BTreeSet<u32>, mark: &str) {
+    if node_id(node).is_some_and(|view_id| view_ids.contains(&view_id)) {
+        set_node_attribute(node, mark, "true".to_owned(), XmlValue::Boolean(true), None);
+    }
+
+    for child in &mut node.children {
+        mark_views(child, view_ids, mark);
     }
 }
 

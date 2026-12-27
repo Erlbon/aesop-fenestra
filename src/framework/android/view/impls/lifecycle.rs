@@ -759,6 +759,10 @@ impl dyn FrameworkVm + '_ {
         drop(runtime);
         self.discard_view_render_node_subtree(&child);
         self.mark_view_render_node_dirty(&invocation.arguments[0]);
+        self.framework()
+            .view
+            .borrow_mut()
+            .request_layout_traversal();
 
         self.notify_view_hierarchy_change(&invocation.arguments[0], &child, "onChildViewRemoved")?;
 
@@ -1360,6 +1364,15 @@ impl dyn FrameworkVm + '_ {
                 request,
             )
         };
+        let (app_view_groups, layout_views): (Vec<_>, Vec<_>) = layout_views
+            .into_iter()
+            .partition(|managed| self.is_laid_out_by_app(&managed.class_descriptor));
+        for group in app_view_groups.iter().filter_map(runtime_view_root_value) {
+            if request.layout_requested {
+                self.lay_out_app_view_group(&group, depth)?;
+            }
+            self.compute_app_view_group_scroll(&group, depth)?;
+        }
         let mut frame_count = 0;
         // cite: frameworks-base ViewRootImpl.java#performLayout
         // cite: androidx RecyclerView.java#onMeasure, onLayout
@@ -1400,20 +1413,22 @@ impl dyn FrameworkVm + '_ {
                 let Some(adapter_view_id) = self.view_id_from_value(&view) else {
                     continue;
                 };
-                let (measure_w, measure_h) = self
+                let parent = self
                     .framework()
                     .view
                     .borrow()
                     .view_parents
                     .get(&managed.view_key)
-                    .cloned()
+                    .cloned();
+                let (measure_w, measure_h) = parent
+                    .as_ref()
                     .map(|parent| {
                         let pw = self
-                            .read_view_bound(&parent, "right")
-                            .saturating_sub(self.read_view_bound(&parent, "left"));
+                            .read_view_bound(parent, "right")
+                            .saturating_sub(self.read_view_bound(parent, "left"));
                         let ph = self
-                            .read_view_bound(&parent, "bottom")
-                            .saturating_sub(self.read_view_bound(&parent, "top"));
+                            .read_view_bound(parent, "bottom")
+                            .saturating_sub(self.read_view_bound(parent, "top"));
                         if pw > 0 && ph > 0 {
                             (pw, ph)
                         } else {
@@ -1421,7 +1436,19 @@ impl dyn FrameworkVm + '_ {
                         }
                     })
                     .unwrap_or((right, bottom));
-                let geometry = self.runtime_view_root_window_geometry(&view, measure_w, measure_h);
+                let mut geometry =
+                    self.runtime_view_root_window_geometry(&view, measure_w, measure_h);
+                // cite: frameworks-base LinearLayout.java#measureVertical, mTotalLength, useExcessSpace
+                if [geometry.width_spec, geometry.height_spec].contains(&exact_measure_spec(0)) {
+                    match parent.and_then(|parent| self.projected_view_place(&parent, &view)) {
+                        Some(Some([left, top, right, bottom])) => {
+                            geometry.width_spec = exact_measure_spec(right - left);
+                            geometry.height_spec = exact_measure_spec(bottom - top);
+                        }
+                        Some(None) => continue,
+                        None => {}
+                    }
+                }
                 self.dispatch_runtime_view_frame(
                     &view,
                     geometry.width_spec,
@@ -1696,20 +1723,22 @@ impl dyn FrameworkVm + '_ {
             }
             let _span = trace::span("runtime", "View.onLayout");
             let _stat = trace::stat_span("perf", "runtime View.onLayout");
-            self.execute_optional_view_void_method(
-                view,
-                "onLayout",
-                ["Z", "I", "I", "I", "I"].map(str::to_owned).to_vec(),
-                vec![
-                    view.clone(),
-                    DexValue::Int(i32::from(bounds_changed)),
-                    DexValue::Int(left),
-                    DexValue::Int(top),
-                    DexValue::Int(right),
-                    DexValue::Int(bottom),
-                ],
-                depth,
-            )?;
+            if !self.has_projected_contents(view) {
+                self.execute_optional_view_void_method(
+                    view,
+                    "onLayout",
+                    ["Z", "I", "I", "I", "I"].map(str::to_owned).to_vec(),
+                    vec![
+                        view.clone(),
+                        DexValue::Int(i32::from(bounds_changed)),
+                        DexValue::Int(left),
+                        DexValue::Int(top),
+                        DexValue::Int(right),
+                        DexValue::Int(bottom),
+                    ],
+                    depth,
+                )?;
+            }
             self.write_stored_instance_field(view, &view_layout_required_field(), DexValue::Int(0));
         }
         self.write_stored_instance_field(view, &view_layout_requested_field(), DexValue::Int(0));
@@ -1778,17 +1807,19 @@ impl dyn FrameworkVm + '_ {
             );
             let _span = trace::span("runtime", "View.onMeasure");
             let _stat = trace::stat_span("perf", "runtime View.onMeasure");
-            self.execute_optional_view_void_method(
-                view,
-                "onMeasure",
-                vec!["I".to_owned(), "I".to_owned()],
-                vec![
-                    view.clone(),
-                    DexValue::Int(width_spec),
-                    DexValue::Int(height_spec),
-                ],
-                depth,
-            )?;
+            if !(is_spec_exactly && self.has_projected_contents(view)) {
+                self.execute_optional_view_void_method(
+                    view,
+                    "onMeasure",
+                    vec!["I".to_owned(), "I".to_owned()],
+                    vec![
+                        view.clone(),
+                        DexValue::Int(width_spec),
+                        DexValue::Int(height_spec),
+                    ],
+                    depth,
+                )?;
+            }
         }
         self.write_stored_instance_field(
             view,

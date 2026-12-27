@@ -9,6 +9,7 @@ const ACC_CONSTRUCTOR: u32 = 0x10000;
 const ENUM: &str = "Ljava/lang/Enum;";
 const NO_INDEX: u32 = u32::MAX;
 
+#[derive(Clone)]
 pub(super) enum Op {
     Sget(u8, &'static str),
     Sput(u8, &'static str),
