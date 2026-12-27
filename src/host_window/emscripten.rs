@@ -2,7 +2,7 @@ use std::cell::RefCell;
 
 use crate::error::{FenestraError, Result};
 use crate::frame_clock::FrameClock;
-use crate::host_window::layout_drag::{scroll_at, DragPointer, LayoutDrag};
+use crate::host_window::layout_touch::{scroll_at, LayoutTouch, TouchPointer};
 use crate::host_window::session::{
     active_render_surface, active_render_surface_size, apply_runtime_frame_interval,
     drive_session_frame, initial_render_scroll_y, install_render_surface_state,
@@ -34,10 +34,10 @@ struct PointerGesture {
     started_millis: f64,
     motion: InteractivePointerMotionState,
     live_runtime_pointer: bool,
-    layout_drag: LayoutDrag,
+    layout_touch: LayoutTouch,
 }
 
-const DRAG_POINTER: DragPointer = DragPointer {
+const TOUCH_POINTER: TouchPointer = TouchPointer {
     tool_type: PointerToolType::Finger,
     modifiers: 0,
 };
@@ -109,7 +109,23 @@ pub(super) fn open_activity_window(
     ))
 }
 
+fn check_hold(now_millis: f64) {
+    let Some(mut gesture) = POINTER_GESTURE.with(|gesture| gesture.borrow_mut().take()) else {
+        return;
+    };
+    let held_millis = (now_millis - gesture.started_millis) as i64;
+    gesture.layout_touch.held(
+        &BrowserHost,
+        held_millis,
+        gesture.motion,
+        gesture.target.as_ref(),
+        "Browser renderer long click",
+    );
+    POINTER_GESTURE.with(|current| *current.borrow_mut() = Some(gesture));
+}
+
 extern "C" fn browser_animation_frame() {
+    check_hold(unsafe { emscripten_get_now() });
     let refresh_pending = refresh_idle_render_surface();
     let now_nanos = unsafe { emscripten_get_now() * 1_000_000.0 } as i64;
     let pace = LOOP_STATE.with(|state| {
@@ -173,6 +189,14 @@ pub extern "C" fn aesopfenestra_web_pointer_down(x: f64, y: f64, now_millis: f64
         }
         wake_runtime_frames();
     }
+    let mut layout_touch = LayoutTouch::default();
+    if !live_runtime_pointer {
+        match LayoutTouch::pressed(&BrowserHost, (x, y), target.as_ref(), TOUCH_POINTER) {
+            Ok(touch) => layout_touch = touch,
+            Err(error) => report_error("Browser pointer down failed", &error),
+        }
+        wake_runtime_frames();
+    }
     POINTER_GESTURE.with(|gesture| {
         *gesture.borrow_mut() = Some(PointerGesture {
             start: (x, y),
@@ -181,7 +205,7 @@ pub extern "C" fn aesopfenestra_web_pointer_down(x: f64, y: f64, now_millis: f64
             started_millis: now_millis,
             motion: InteractivePointerMotionState::new(),
             live_runtime_pointer,
-            layout_drag: LayoutDrag::default(),
+            layout_touch,
         });
     });
 }
@@ -225,21 +249,16 @@ pub extern "C" fn aesopfenestra_web_pointer_move(x: f64, y: f64) {
         wake_runtime_frames();
         return;
     }
-    let Some(mut gesture) = POINTER_GESTURE.with(|gesture| gesture.borrow_mut().take()) else {
+    let Some(gesture) = POINTER_GESTURE.with(|gesture| gesture.borrow_mut().take()) else {
         return;
     };
-    let moved = gesture.layout_drag.moved(
-        &BrowserHost,
-        gesture.start,
-        gesture.last,
-        gesture.motion,
-        gesture.target.as_ref(),
-        DRAG_POINTER,
-    );
+    let moved = gesture
+        .layout_touch
+        .moved(&BrowserHost, gesture.last, TOUCH_POINTER);
     if let Err(error) = moved {
         report_error("Browser pointer move failed", &error);
     }
-    if gesture.layout_drag.is_streaming() {
+    if gesture.layout_touch.is_streaming() {
         wake_runtime_frames();
     }
     POINTER_GESTURE.with(|current| *current.borrow_mut() = Some(gesture));
@@ -271,14 +290,14 @@ pub extern "C" fn aesopfenestra_web_pointer_up(x: f64, y: f64, now_millis: f64) 
         return;
     };
     update_pointer_gesture(&mut gesture, (x, y), width, height);
-    let was_layout_drag = gesture.layout_drag.released(
+    let was_layout_touch = gesture.layout_touch.released(
         &BrowserHost,
         gesture.last,
         gesture.motion,
         gesture.target.as_ref(),
-        DRAG_POINTER,
+        TOUCH_POINTER,
     );
-    match was_layout_drag {
+    match was_layout_touch {
         Ok(false) => {}
         Ok(true) => {
             wake_runtime_frames();
@@ -331,7 +350,7 @@ pub extern "C" fn aesopfenestra_web_pointer_cancel() {
         gesture
             .borrow_mut()
             .take()
-            .is_some_and(|g| g.live_runtime_pointer || g.layout_drag.is_streaming())
+            .is_some_and(|g| g.live_runtime_pointer || g.layout_touch.is_streaming())
     });
     if was_live {
         let _ = session_dispatch_host_input(

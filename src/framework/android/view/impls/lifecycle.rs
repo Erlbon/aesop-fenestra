@@ -1438,14 +1438,8 @@ impl dyn FrameworkVm + '_ {
                 if request.draw_requested {
                     self.draw_list_decorations(&view, depth)?;
                 }
-                let children = self
-                    .framework()
-                    .view
-                    .borrow()
-                    .view_group_children
-                    .get(&managed.view_key)
-                    .cloned()
-                    .unwrap_or_default();
+                let children = self.view_group_children_in_drawing_order(&view);
+                let mut previous_click_ids = HashMap::new();
                 {
                     let mut view_state = self.framework().view.borrow_mut();
                     let stale_click_ids: Vec<i32> = view_state
@@ -1459,7 +1453,10 @@ impl dyn FrameworkVm + '_ {
                         })
                         .unwrap_or_default();
                     for click_id in stale_click_ids {
-                        view_state.dynamic_view_click_targets.remove(&click_id);
+                        if let Some(view) = view_state.dynamic_view_click_targets.remove(&click_id)
+                        {
+                            previous_click_ids.insert(map_identity_key(&view), click_id);
+                        }
                     }
                 }
                 let mut item_layout_id = None;
@@ -1469,11 +1466,7 @@ impl dyn FrameworkVm + '_ {
                         item_layout_id.get_or_insert(layout_id);
                         let mut row = self.capture_adapter_row(child, layout_id);
                         row.place = Some(self.place_in_list(child));
-                        let click_id = self
-                            .framework()
-                            .view
-                            .borrow_mut()
-                            .allocate_adapter_item_click_id();
+                        let click_id = self.row_click_id(child, &previous_click_ids);
                         // cite: frameworks-base View.java#setOnClickListener, performClick
                         if self.view_has_click_binding(child) {
                             self.framework()
@@ -1482,7 +1475,8 @@ impl dyn FrameworkVm + '_ {
                                 .dynamic_view_click_targets
                                 .insert(click_id, child.clone());
                         }
-                        row.click_targets = self.register_clicks_inside_row(child);
+                        row.click_targets =
+                            self.register_clicks_inside_row(child, &previous_click_ids);
                         row.click_id = click_id;
                         captured_rows.push(row);
                     }

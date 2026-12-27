@@ -1,4 +1,4 @@
-use crate::dex::{DexMethodId, DexProto};
+use crate::dex::{DexFieldId, DexMethodId, DexProto};
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::helpers::{
@@ -8,23 +8,30 @@ use crate::framework::state::{GestureDetectorData, VelocitySample};
 use crate::framework::vm::FrameworkVm;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_ABSTRACT,
-    ACC_INTERFACE, ACC_PUBLIC,
+    ACC_FINAL, ACC_INTERFACE, ACC_PUBLIC,
 };
 use crate::input_dispatcher::{
-    read_motion_event_data, ACTION_CANCEL, ACTION_DOWN, ACTION_MASK, ACTION_MOVE, ACTION_UP,
+    allocate_motion_event, read_motion_event_data, ACTION_CANCEL, ACTION_DOWN, ACTION_MASK,
+    ACTION_MOVE, ACTION_UP, LONG_PRESS_TIMEOUT_MILLIS,
 };
 
-// cite: frameworks-base ViewConfiguration.java#TOUCH_SLOP, DOUBLE_TAP_SLOP, DOUBLE_TAP_TIMEOUT, DEFAULT_LONG_PRESS_TIMEOUT, MINIMUM_FLING_VELOCITY
+// cite: frameworks-base ViewConfiguration.java#TOUCH_SLOP, DOUBLE_TAP_SLOP, DOUBLE_TAP_TIMEOUT, TAP_TIMEOUT, MINIMUM_FLING_VELOCITY
 const TOUCH_SLOP_PX: f32 = 8.0;
 const DOUBLE_TAP_SLOP_PX: f32 = 100.0;
 const DOUBLE_TAP_TIMEOUT_MS: i64 = 300;
-const LONG_PRESS_TIMEOUT_MS: i64 = 500;
+const TAP_TIMEOUT_MS: i64 = 100;
 const MIN_FLING_VELOCITY: f32 = 50.0;
+
+// cite: frameworks-base GestureDetector.java#GestureHandler, SHOW_PRESS, LONG_PRESS
+const DETECTOR: &str = "Landroid/view/GestureDetector;";
+const GESTURE_TIMER: &str = "Landroid/view/GestureDetector$GestureHandler;";
+const SHOW_PRESS: i32 = 1;
+const LONG_PRESS: i32 = 2;
 
 // cite: frameworks-base GestureDetector.java#GestureDetector, OnGestureListener, OnDoubleTapListener, OnContextClickListener, SimpleOnGestureListener
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
-        descriptor: "Landroid/view/GestureDetector;",
+        descriptor: DETECTOR,
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[],
         modifiers: ACC_PUBLIC,
@@ -90,6 +97,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "onGenericMotionEvent",
                 proto: "(Landroid/view/MotionEvent;)Z",
                 handler: return_zero,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: GESTURE_TIMER,
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Ljava/lang/Runnable;"],
+        modifiers: ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base GestureDetector.java#handleMessage
+            MethodSpec {
+                name: "run",
+                proto: "()V",
+                handler: run_timer,
             },
         ],
     },
@@ -434,6 +459,67 @@ fn invoke_listener_void(
     Ok(())
 }
 
+fn timer_field(name: &str, type_descriptor: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: GESTURE_TIMER.to_owned(),
+        type_descriptor: type_descriptor.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn timer_key(detector: &DexValue) -> String {
+    format!("gesture:{}", map_identity_key(detector))
+}
+
+// cite: frameworks-base GestureDetector.java#onTouchEvent, mHandler
+fn start_timer(vm: &dyn FrameworkVm, detector: &DexValue, what: i32, delay_millis: i64) {
+    let timer = vm.allocate_object(GESTURE_TIMER.to_owned());
+    vm.write_stored_instance_field(&timer, &timer_field("this$0", DETECTOR), detector.clone());
+    vm.write_stored_instance_field(&timer, &timer_field("what", "I"), DexValue::Int(what));
+    vm.vm_post_handler_runnable(timer_key(detector), timer, delay_millis, false);
+}
+
+// cite: frameworks-base GestureDetector.java#handleMessage, dispatchLongPress
+fn run_timer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([timer]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(detector) = call.read_field(timer, &timer_field("this$0", DETECTOR)) else {
+        return Ok(None);
+    };
+    let is_long_press =
+        call.read_field(timer, &timer_field("what", "I")) == Some(DexValue::Int(LONG_PRESS));
+    let vm = call.vm();
+    let (listener, down_event) = {
+        let mut input = vm.framework().input.borrow_mut();
+        let Some(state) = input
+            .gesture_detectors
+            .get_mut(&map_identity_key(&detector))
+        else {
+            return Ok(None);
+        };
+        state.in_long_press |= is_long_press;
+        (state.listener.clone(), state.down_event.clone())
+    };
+    let Some(down_event) = down_event else {
+        return Ok(None);
+    };
+    invoke_listener_void(
+        vm,
+        &listener,
+        if is_long_press {
+            "onLongPress"
+        } else {
+            "onShowPress"
+        },
+        &["Landroid/view/MotionEvent;"],
+        "VL",
+        &[down_event],
+        call.depth(),
+    )?;
+    Ok(Some(DexExecutionResult::Void))
+}
+
 fn compute_fling_velocity(samples: &[VelocitySample]) -> (f32, f32) {
     if samples.len() < 2 {
         return (0.0, 0.0);
@@ -505,13 +591,18 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
             state.in_tap_region = true;
             state.always_in_tap_region = true;
             state.in_long_press = false;
-            state.down_event = Some(event.clone());
+            state.down_event = Some(allocate_motion_event(vm, data.clone()));
             state.velocity_samples.clear();
             state.velocity_samples.push(VelocitySample {
                 time_ms: data.event_time,
                 x,
                 y,
             });
+            vm.remove_handler_runnables(&timer_key(&args[0]), None);
+            start_timer(vm, &args[0], SHOW_PRESS, TAP_TIMEOUT_MS);
+            if state.longpress_enabled {
+                start_timer(vm, &args[0], LONG_PRESS, LONG_PRESS_TIMEOUT_MILLIS);
+            }
 
             if is_double_tap {
                 if let Some(dtl) = state.double_tap_listener.clone() {
@@ -545,6 +636,7 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
                 depth,
             )?;
         }
+        ACTION_MOVE if state.in_long_press => {}
         ACTION_MOVE => {
             state.velocity_samples.push(VelocitySample {
                 time_ms: data.event_time,
@@ -596,20 +688,7 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
                     state.last_y = y;
                     state.always_in_tap_region = false;
                     state.in_tap_region = false;
-                } else if state.longpress_enabled
-                    && !state.in_long_press
-                    && (data.event_time - state.down_time) >= LONG_PRESS_TIMEOUT_MS
-                {
-                    state.in_long_press = true;
-                    invoke_listener_void(
-                        vm,
-                        &state.listener,
-                        "onLongPress",
-                        &["Landroid/view/MotionEvent;"],
-                        "VL",
-                        std::slice::from_ref(&event),
-                        depth,
-                    )?;
+                    vm.remove_handler_runnables(&timer_key(&args[0]), None);
                 }
             } else if scroll_x.abs() >= 1.0 || scroll_y.abs() >= 1.0 {
                 let down_ev = state.down_event.clone().unwrap_or_else(|| event.clone());
@@ -637,6 +716,7 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
             }
         }
         ACTION_UP => {
+            vm.remove_handler_runnables(&timer_key(&args[0]), None);
             state.velocity_samples.push(VelocitySample {
                 time_ms: data.event_time,
                 x,
@@ -657,19 +737,6 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
                 state.is_double_tapping = false;
             } else if state.in_long_press {
                 state.in_long_press = false;
-            } else if state.always_in_tap_region
-                && state.longpress_enabled
-                && (data.event_time - state.down_time) >= LONG_PRESS_TIMEOUT_MS
-            {
-                invoke_listener_void(
-                    vm,
-                    &state.listener,
-                    "onLongPress",
-                    &["Landroid/view/MotionEvent;"],
-                    "VL",
-                    std::slice::from_ref(&event),
-                    depth,
-                )?;
             } else if state.always_in_tap_region {
                 handled = invoke_listener_bool(
                     vm,
@@ -723,6 +790,7 @@ fn on_touch_event(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
             state.always_in_tap_region = false;
         }
         ACTION_CANCEL => {
+            vm.remove_handler_runnables(&timer_key(&args[0]), None);
             state.in_tap_region = false;
             state.always_in_tap_region = false;
             state.in_long_press = false;

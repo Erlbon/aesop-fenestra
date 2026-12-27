@@ -430,6 +430,9 @@ impl dyn FrameworkVm + '_ {
     // cite: frameworks-base AbsListView.java#performLongPress
     // cite: frameworks-base View.java#performLongClick
     pub(crate) fn perform_view_long_click_by_id(&self, view_id: i32, depth: usize) -> Result<i32> {
+        if crate::input_dispatcher::a_view_holds_the_touch(self) {
+            return Ok(0);
+        }
         if let Some((list_view, position)) = self.adapter_item_click(view_id) {
             trace::event(
                 "click",
