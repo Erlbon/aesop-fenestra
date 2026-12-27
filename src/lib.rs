@@ -39,6 +39,7 @@ mod elf;
 mod error;
 mod external_storage;
 mod fdroid;
+mod font_fallback;
 mod frame_clock;
 mod framework;
 mod fxhash;
