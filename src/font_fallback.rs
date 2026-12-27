@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use skia_safe::{Canvas, Font, FontMgr, Paint, Point, Typeface};
+use skia_safe::{Canvas, Font, FontMgr, FontStyle, Paint, Point, Typeface};
 
 use crate::fxhash::FxHashMap;
 
@@ -8,6 +8,9 @@ const ZERO_WIDTH_JOINER: char = '\u{200d}';
 const TEXT_PRESENTATION: char = '\u{fe0e}';
 const EMOJI_PRESENTATION: char = '\u{fe0f}';
 const ANY_EMOJI: char = '\u{1f600}';
+
+// cite: frameworks-base UpdatableFontDir.java#NotoColorEmoji
+const ANDROID_EMOJI_FAMILY: &str = "Noto Color Emoji";
 
 thread_local! {
     static FALLBACK_TYPEFACES: RefCell<FxHashMap<(char, i32), Option<Typeface>>> =
@@ -82,23 +85,36 @@ fn fallback_typeface(character: char, font: &Font) -> Option<Typeface> {
         if let Some(known) = typefaces.get(&key) {
             return known.clone();
         }
-        let found = FontMgr::default()
-            .match_family_style_character("", style, &[], character as i32)
-            .filter(|typeface| covers(typeface, character))
-            .map(|typeface| {
-                typefaces
-                    .values()
-                    .flatten()
-                    .find(|known| {
-                        known.family_name() == typeface.family_name()
-                            && known.font_style() == typeface.font_style()
-                    })
-                    .cloned()
-                    .unwrap_or(typeface)
-            });
+        let found = matching_typeface(ANDROID_EMOJI_FAMILY, character, style).map(|typeface| {
+            typefaces
+                .values()
+                .flatten()
+                .find(|known| {
+                    known.family_name() == typeface.family_name()
+                        && known.font_style() == typeface.font_style()
+                })
+                .cloned()
+                .unwrap_or(typeface)
+        });
         typefaces.insert(key, found.clone());
         found
     })
+}
+
+fn matching_typeface(
+    preferred_family: &str,
+    character: char,
+    style: FontStyle,
+) -> Option<Typeface> {
+    let fonts = FontMgr::default();
+    fonts
+        .match_family_style(preferred_family, style)
+        .filter(|typeface| covers(typeface, character))
+        .or_else(|| {
+            fonts
+                .match_family_style_character("", style, &[], character as i32)
+                .filter(|typeface| covers(typeface, character))
+        })
 }
 
 fn covers(typeface: &Typeface, character: char) -> bool {
@@ -111,7 +127,7 @@ mod tests {
 
     fn main_font() -> Font {
         let typeface = FontMgr::default()
-            .match_family_style("Arial", skia_safe::FontStyle::normal())
+            .match_family_style("Arial", FontStyle::normal())
             .expect("main font");
         Font::new(typeface, 32.0)
     }
@@ -163,5 +179,20 @@ mod tests {
             .map(|point| pixels.get_color(point))
             .any(|color| color.r() > 180 && color.g() < 100);
         assert!(red);
+    }
+
+    // cite: frameworks-base SystemFonts.java#pushFamilyToFallback
+    #[test]
+    fn an_installed_preferred_font_comes_before_the_one_the_host_suggests() {
+        let family = |preferred: &str| {
+            matching_typeface(preferred, '\u{2764}', FontStyle::normal())
+                .expect("a font with a heart")
+                .family_name()
+        };
+        let suggested = family("A font that is not installed");
+
+        assert_ne!(suggested, "Segoe UI Symbol");
+        assert_eq!(family("Segoe UI Symbol"), "Segoe UI Symbol");
+        assert_eq!(family("Courier New"), suggested);
     }
 }
