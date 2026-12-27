@@ -17,11 +17,15 @@ pub(crate) struct ScheduledJob {
 
 pub(crate) struct JobsState {
     pub(crate) jobs: Vec<ScheduledJob>,
+    pub(crate) storage_checked: Option<(Instant, bool)>,
 }
 
 impl JobsState {
     pub(crate) fn new() -> Self {
-        Self { jobs: Vec::new() }
+        Self {
+            jobs: Vec::new(),
+            storage_checked: None,
+        }
     }
 }
 
@@ -33,7 +37,10 @@ holds!(ScheduledJob {
 
 impl JobsState {
     pub(crate) fn visit(&mut self, pass: &mut Pass<'_>) {
-        let Self { jobs } = self;
+        let Self {
+            jobs,
+            storage_checked: _,
+        } = self;
         pass.roots(jobs);
     }
 }

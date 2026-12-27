@@ -503,6 +503,17 @@ pub(crate) fn field_name(locale: &str, field: i32) -> Option<String> {
     Some(String::from_utf16_lossy(name))
 }
 
+pub(crate) fn script_of(locale: &str) -> &str {
+    locale
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .split(['-', '_'])
+        .skip(1)
+        .find(|part| part.len() == 4 && part.bytes().all(|letter| letter.is_ascii_alphabetic()))
+        .unwrap_or_default()
+}
+
 pub(crate) fn add_likely_subtags(locale: &str) -> Option<String> {
     let functions = functions()?;
     let locale = CString::new(locale).ok()?;

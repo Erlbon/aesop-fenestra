@@ -24,6 +24,7 @@ pub(super) struct ActivityHostContext {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) view_changed_before_input: std::cell::Cell<bool>,
+    pub(super) views_were_placed: std::cell::Cell<bool>,
 }
 
 impl host_window::ActivityHostBridge for ActivityHostContext {
@@ -142,8 +143,6 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
         let settle_nanos = settle_start.map(|start| start.elapsed().as_nanos() as i64);
 
         let frame_status = self.activity_runtime.finish_driven_frame_status()?;
-        let wants_more_frames = frame_status.wants_more_frames;
-        let main_thread_idle = frame_status.main_thread_idle;
         let next_wake_delay_millis = frame_status.next_wake_delay_millis;
 
         let surface_start = jank.then(std::time::Instant::now);
@@ -153,6 +152,9 @@ impl host_window::ActivityHostBridge for ActivityHostContext {
             None
         };
         let surface_nanos = surface_start.map(|start| start.elapsed().as_nanos() as i64);
+        let views_were_placed = self.views_were_placed.take();
+        let wants_more_frames = frame_status.wants_more_frames || views_were_placed;
+        let main_thread_idle = frame_status.main_thread_idle && !views_were_placed;
 
         if let Some(frame_start) = frame_start {
             let total = frame_start.elapsed().as_nanos() as i64;
@@ -218,7 +220,7 @@ impl ActivityHostContext {
             let _span = trace::span("runtime", "read refreshed activity snapshot");
             self.activity_runtime.surface_snapshot()?
         };
-        let (_activity_start, _layout_summary, surface) = project_activity_surface_inner(
+        let (_activity_start, layout_summary, surface) = project_activity_surface_inner(
             &self.activity_runtime,
             &self.apk,
             &self.package_name,
@@ -227,6 +229,12 @@ impl ActivityHostContext {
             surface_snapshot,
             true,
         )?;
+        if self
+            .activity_runtime
+            .place_views(layout_summary.placed_views)?
+        {
+            self.views_were_placed.set(true);
+        }
         render_metrics::record_surface_read_elapsed(render_metric_start);
 
         Ok(surface)
@@ -595,7 +603,7 @@ pub(super) fn activity_dialog_overlays(
     window_width: u32,
     window_height: u32,
 ) -> Result<Vec<host_window::ActivityDialogOverlay>> {
-    let content_width = window_width.saturating_sub(96).max(160);
+    let content_width = crate::ui::activity_dialog_content_width(window_width);
     let content_height = window_height.saturating_sub(260).max(120);
     let mut overlays = Vec::new();
 
@@ -628,6 +636,11 @@ pub(super) fn activity_dialog_overlays(
             view_images: fields.images,
             view_visibilities: fields.visibilities,
             transparent_view_ids: activity_snapshot.transparent_view_ids.clone(),
+            view_ids_to_place: Vec::new(),
+            surface_view_ids: Vec::new(),
+            // cite: frameworks-base AlertController.java#setupCustomContent
+            // cite: frameworks-base PhoneWindow.java#generateLayout, mIsFloating
+            window_wraps_content: true,
             view_enabled_states: fields.enabled_states,
             view_checked_states: fields.checked_states,
             click_listeners: fields.click_listeners,
@@ -654,6 +667,9 @@ pub(super) fn activity_dialog_overlays(
         let mut text_elements = activity_text_elements(&summary, content_width, content_height);
         apply_activity_image_resources(apk, &dialog_snapshot, &mut text_elements)?;
         apply_activity_text_cursors(&dialog_snapshot, &mut text_elements);
+        if let Some(message) = &dialog.message {
+            put_message_above(message, content_width, &mut text_elements);
+        }
 
         overlays.push(host_window::ActivityDialogOverlay {
             title: dialog.title.clone(),
@@ -681,6 +697,55 @@ pub(super) fn activity_dialog_overlays(
     }
 
     Ok(overlays)
+}
+
+// cite: frameworks-base alert_dialog_material.xml#contentPanel, scrollView, message, customPanel
+// cite: frameworks-base styles_material.xml#TextAppearance.Material.Subhead
+// cite: frameworks-base dimens_material.xml#text_size_subhead_material
+fn put_message_above(
+    message: &str,
+    width: u32,
+    elements: &mut Vec<host_window::ActivityTextElement>,
+) {
+    const TEXT_SIZE: u32 = 16;
+    let height = crate::skia_renderer::measure_label_text_height(message, width, TEXT_SIZE as f32);
+    for element in elements.iter_mut() {
+        *element = crate::ui::offset_dialog_element(element, 0, height);
+    }
+    elements.insert(
+        0,
+        host_window::ActivityTextElement {
+            text: message.to_owned(),
+            kind: host_window::ActivityTextKind::Label,
+            view_id: None,
+            preference_key: None,
+            accessory: None,
+            image: None,
+            text_size: Some(TEXT_SIZE),
+            text_padding_left: 0,
+            text_padding_right: 0,
+            text_color: None,
+            background_color: None,
+            background_corner_radius: 0,
+            background_border_color: None,
+            background_border_width: 0,
+            elevation_px: 0,
+            alignment: host_window::ActivityTextAlignment::Start,
+            editable: false,
+            enabled: true,
+            cursor: None,
+            x: 0,
+            y: 0,
+            width,
+            height,
+            clip: Some(host_window::ActivityRect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            }),
+        },
+    );
 }
 
 pub(super) fn expand_scrollable_text_elements(
@@ -968,7 +1033,12 @@ pub(super) fn append_preference_text_elements(
     let bottom_margin = 28;
     let mut top_y = preference_row_start_top(elements);
     let viewport = preference_row_viewport(top_y, bottom_margin, window_width, window_height);
-    let colors = preference_row_colors(elements, window_width);
+    let mut colors = preference_row_colors(elements, window_width);
+    if let Some(apk) = apk {
+        let (background, text) = layout_render::theme_window_colors(apk, theme)?;
+        colors.background = colors.background.or(background);
+        colors.text = colors.text.or(text);
+    }
 
     for preference in preferences {
         if preference.title.trim().is_empty() {
@@ -1252,6 +1322,12 @@ pub(super) fn preference_row_accessory(
     preference: &dex_run::DexPreferenceSnapshot,
 ) -> Option<host_window::ActivityTextAccessory> {
     match preference.kind {
+        // cite: frameworks-base preference_widget_checkbox.xml#checkbox
+        dex_run::DexPreferenceKind::Switch { checked }
+            if preference.class_descriptor.ends_with("CheckBoxPreference;") =>
+        {
+            Some(host_window::ActivityTextAccessory::CheckBox { checked, start: 0 })
+        }
         dex_run::DexPreferenceKind::Switch { checked } => {
             Some(host_window::ActivityTextAccessory::Switch { checked })
         }
@@ -1301,21 +1377,17 @@ pub(super) fn build_activity_action_bar(
         return Ok(None);
     }
 
-    const SHOW_AS_ACTION_IF_ROOM_OR_ALWAYS: i32 = 0x3;
     let theme = layout_render::layout_theme_from_snapshot(snapshot);
     let mut items = Vec::with_capacity(snapshot.options_menu.len());
     for item in &snapshot.options_menu {
-        let shows_as_action = item.show_as_action & SHOW_AS_ACTION_IF_ROOM_OR_ALWAYS != 0;
-        let icon_resource_id = item.icon_resource.and_then(|id| u32::try_from(id).ok());
         // cite: androidx ActionMenuPresenter.java#flagActionItems
-        let image = if !shows_as_action {
-            None
-        } else if let Some(resource_id) = icon_resource_id {
-            let mut image = load_activity_image_resource(Some(apk), resource_id, &theme)?;
-            image.tint_color = item.icon_tint.or(image.tint_color);
-            Some(image)
-        } else {
-            None
+        let image = match item.icon_resource {
+            Some(resource_id) if item.shows_in_action_bar() => {
+                let mut image = load_activity_image_resource(Some(apk), resource_id, &theme)?;
+                image.tint_color = item.icon_tint.or(image.tint_color);
+                Some(image)
+            }
+            _ => None,
         };
         let overflow = image.is_none();
         items.push(host_window::ActivityActionItem {
@@ -1361,7 +1433,9 @@ pub(super) fn action_bar_overflow_overlay(
     if !snapshot.action_bar_overflow_open {
         return None;
     }
-    let action_bar = action_bar?;
+    let Some(action_bar) = action_bar else {
+        return options_panel_overlay(&snapshot.options_menu);
+    };
     let items: Vec<host_window::ActivityOverlayItem> = action_bar
         .items
         .iter()
@@ -1380,6 +1454,25 @@ pub(super) fn action_bar_overflow_overlay(
     Some(host_window::ActivityOverlay {
         anchor_view_id: Some(host_window::ACTION_BAR_OVERFLOW_TOGGLE_ID),
         items,
+    })
+}
+
+// cite: frameworks-base PhoneWindow.java#openPanel, initializePanelContent
+fn options_panel_overlay(items: &[dex_run::DexMenuItem]) -> Option<host_window::ActivityOverlay> {
+    if items.is_empty() {
+        return None;
+    }
+    Some(host_window::ActivityOverlay {
+        anchor_view_id: Some(crate::ui::OPTIONS_PANEL_ID),
+        items: items
+            .iter()
+            .map(|item| host_window::ActivityOverlayItem {
+                item_id: item.item_id,
+                text: item.title.clone(),
+                enabled: item.enabled,
+                check_mark: item.check_mark.map(menu_check_mark),
+            })
+            .collect(),
     })
 }
 
@@ -1478,6 +1571,7 @@ pub(super) fn activity_text_kind(
     match kind {
         layout_render::LayoutTextKind::Label => host_window::ActivityTextKind::Label,
         layout_render::LayoutTextKind::Button => host_window::ActivityTextKind::Button,
+        layout_render::LayoutTextKind::Surface => host_window::ActivityTextKind::Surface,
     }
 }
 
@@ -1497,7 +1591,26 @@ pub(super) fn activity_view_id(view_id: Option<u32>) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{activity_image, load_activity_image_resource_with_strict, preference_row_image};
+    use super::{
+        activity_image, load_activity_image_resource_with_strict, preference_row_image,
+        put_message_above,
+    };
+
+    // cite: frameworks-base alert_dialog_material.xml#contentPanel, scrollView, message, customPanel
+    #[test]
+    fn long_dialog_message_wraps_above_the_custom_view_and_can_be_scrolled() {
+        let mut elements = Vec::new();
+        put_message_above("custom view", 320, &mut elements);
+        put_message_above(&"a longer message ".repeat(12), 320, &mut elements);
+
+        let [message, custom] = &elements[..] else {
+            panic!("unexpected elements: {elements:?}");
+        };
+        assert!(message.height > 3 * custom.height);
+        assert_eq!(custom.y, message.height as i32);
+        assert_eq!(message.clip.unwrap().height, message.height);
+        assert_eq!(custom.clip.unwrap().y, message.height);
+    }
 
     // cite: frameworks-base ResourcesImpl.java#loadDrawable, loadDrawableForCookie
     // cite: frameworks-base Resources.java#resolveAttribute

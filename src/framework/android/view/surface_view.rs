@@ -121,6 +121,27 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/view/Surface;",
                 handler: get_surface,
             },
+            // cite: frameworks-base SurfaceView.java#lockCanvas, lockHardwareCanvas, internalLockCanvas, unlockCanvasAndPost
+            MethodSpec {
+                name: "lockCanvas",
+                proto: "()Landroid/graphics/Canvas;",
+                handler: lock_canvas,
+            },
+            MethodSpec {
+                name: "lockCanvas",
+                proto: "(Landroid/graphics/Rect;)Landroid/graphics/Canvas;",
+                handler: lock_canvas,
+            },
+            MethodSpec {
+                name: "lockHardwareCanvas",
+                proto: "()Landroid/graphics/Canvas;",
+                handler: lock_canvas,
+            },
+            MethodSpec {
+                name: "unlockCanvasAndPost",
+                proto: "(Landroid/graphics/Canvas;)V",
+                handler: unlock_canvas_and_post,
+            },
         ],
     },
     FrameworkClassSpec {
@@ -224,11 +245,7 @@ fn with_holder(
     change(
         gles.surface_holders
             .entry(key)
-            .or_insert_with(|| SurfaceHolderState {
-                view,
-                follows_attachment: false,
-                callbacks: Vec::new(),
-            }),
+            .or_insert_with(|| SurfaceHolderState::new(view)),
     );
 }
 
@@ -318,6 +335,98 @@ fn view_key_of_surface(vm: &dyn FrameworkVm, surface: &DexValue) -> Option<Strin
         .cloned()
 }
 
+// cite: frameworks-base Surface.java#lockCanvas
+fn lock_canvas(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(key) = holder_key(call.arg(0)).map(str::to_owned) else {
+        return Ok(None);
+    };
+    let dirty = call.arg(1).cloned();
+    let can_lock = call
+        .vm()
+        .framework()
+        .gles
+        .borrow()
+        .surface_holders
+        .get(&key)
+        .is_some_and(|holder| holder.locked_canvas.is_none());
+    let size = call.vm().surface_size(&key).filter(|_| can_lock);
+    let Some((width, height)) = size else {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    };
+    if let Some(dirty) = dirty.filter(|dirty| call.value_is_object_like(dirty)) {
+        write_rect(call, &dirty, width as i32, height as i32);
+    }
+    let canvas = call.alloc_object("Landroid/graphics/Canvas;");
+    for (name, length) in [("width", width), ("height", height)] {
+        call.write_field(
+            &canvas,
+            &surface_canvas_size_field(name),
+            DexValue::Int(length as i32),
+        );
+    }
+    let mut gles = call.vm().framework().gles.borrow_mut();
+    if let Some(holder) = gles.surface_holders.get_mut(&key) {
+        holder.locked_canvas = Some(canvas.clone());
+    }
+    Ok(Some(DexExecutionResult::Value(canvas)))
+}
+
+// cite: frameworks-base Surface.java#unlockCanvasAndPost, unlockSwCanvasAndPost
+fn unlock_canvas_and_post(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(key), Some(canvas)) = (holder_key(call.arg(0)), call.arg(1)) else {
+        return Ok(None);
+    };
+    let framework = call.vm().framework();
+    let mut gles = framework.gles.borrow_mut();
+    let Some(holder) = gles.surface_holders.get_mut(key) else {
+        return Ok(None);
+    };
+    if holder.locked_canvas.as_ref() != Some(canvas) {
+        let exception = if holder.locked_canvas.is_some() {
+            "Ljava/lang/IllegalArgumentException;"
+        } else {
+            "Ljava/lang/IllegalStateException;"
+        };
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object(exception),
+        )));
+    }
+    let replaced = std::mem::replace(&mut holder.posted_canvas, holder.locked_canvas.take());
+    holder.has_new_picture = true;
+    if let Some(replaced) = replaced {
+        framework
+            .graphics
+            .borrow_mut()
+            .canvas_draw_ops
+            .remove_value(&replaced);
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+pub(crate) fn surface_canvas_size_field(name: &str) -> crate::dex::DexFieldId {
+    crate::dex::DexFieldId {
+        class_descriptor: "Landroid/view/Surface$CompatibleCanvas;".to_owned(),
+        name: name.to_owned(),
+        type_descriptor: "I".to_owned(),
+    }
+}
+
+fn write_rect(call: &FrameworkCall<'_>, rect: &DexValue, right: i32, bottom: i32) {
+    for (name, value) in [
+        ("left", 0),
+        ("top", 0),
+        ("right", right),
+        ("bottom", bottom),
+    ] {
+        let field = crate::dex::DexFieldId {
+            class_descriptor: "Landroid/graphics/Rect;".to_owned(),
+            name: name.to_owned(),
+            type_descriptor: "I".to_owned(),
+        };
+        call.write_field(rect, &field, DexValue::Int(value));
+    }
+}
+
 fn get_surface_frame(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(key) = holder_key(call.arg(0)) else {
         return Ok(None);
@@ -334,19 +443,11 @@ fn get_surface_frame(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
         return Ok(None);
     };
     let bound = |name| call.vm().read_view_bound(&view, name);
+    let (width, height) = (
+        bound("right") - bound("left"),
+        bound("bottom") - bound("top"),
+    );
     let rect = call.alloc_object("Landroid/graphics/Rect;");
-    for (name, value) in [
-        ("left", 0),
-        ("top", 0),
-        ("right", bound("right") - bound("left")),
-        ("bottom", bound("bottom") - bound("top")),
-    ] {
-        let field = crate::dex::DexFieldId {
-            class_descriptor: "Landroid/graphics/Rect;".to_owned(),
-            name: name.to_owned(),
-            type_descriptor: "I".to_owned(),
-        };
-        call.write_field(&rect, &field, DexValue::Int(value));
-    }
+    write_rect(call, &rect, width, height);
     Ok(Some(DexExecutionResult::Value(rect)))
 }

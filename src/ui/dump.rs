@@ -871,6 +871,7 @@ fn text_element_dump_node(
             }
             ActivityTextKind::ListItem => "android.widget.TextView",
             ActivityTextKind::RuntimeViewRoot => "android.view.View",
+            ActivityTextKind::Surface => "android.view.SurfaceView",
             ActivityTextKind::Label => {
                 if element.text.is_empty() && element.image.is_some() {
                     "android.widget.ImageView"

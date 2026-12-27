@@ -4,6 +4,7 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
+use crate::icu;
 
 // cite: frameworks-base LocaleList.java#LocaleList
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
@@ -58,6 +59,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(I)Ljava/util/Locale;",
             handler: get_locale,
         },
+        // cite: frameworks-base LocaleList.java#matchesLanguageAndScript
+        MethodSpec {
+            name: "matchesLanguageAndScript",
+            proto: "(Ljava/util/Locale;Ljava/util/Locale;)Z",
+            handler: matches_language_and_script,
+        },
     ],
 }];
 
@@ -104,6 +111,49 @@ fn for_language_tags(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     let array = call.alloc_filled_array("[Ljava/util/Locale;", locales);
     call.write_field(&list, &locales_field(), array);
     Ok(Some(DexExecutionResult::Value(list)))
+}
+
+// cite: frameworks-base LocaleList.java#getLikelyScript
+fn likely_script((language, script, region): &(String, String, String)) -> String {
+    if !script.is_empty() {
+        return script.clone();
+    }
+    let id = [language.as_str(), region].join("_");
+    icu::add_likely_subtags(id.trim_end_matches('_'))
+        .map(|likely| icu::script_of(&likely).to_owned())
+        .unwrap_or_default()
+}
+
+// cite: frameworks-base LocaleList.java#isPseudoLocale, STRING_EN_XA, STRING_AR_XB
+fn is_pseudo_locale((language, script, region): &(String, String, String)) -> bool {
+    script.is_empty()
+        && matches!(
+            (language.as_str(), region.as_str()),
+            ("en", "XA") | ("ar", "XB")
+        )
+}
+
+// cite: frameworks-base LocaleList.java#matchesLanguageAndScript
+fn matches_language_and_script(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([supported, desired]) = call.args() else {
+        return Ok(None);
+    };
+    let supported = call.vm().locale_subtags(supported, call.depth())?;
+    let desired = call.vm().locale_subtags(desired, call.depth())?;
+    let matches = if supported == desired {
+        true
+    } else if supported.0 != desired.0 || is_pseudo_locale(&supported) || is_pseudo_locale(&desired)
+    {
+        false
+    } else {
+        let script = likely_script(&supported);
+        if script.is_empty() {
+            supported.2.is_empty() || supported.2 == desired.2
+        } else {
+            script == likely_script(&desired)
+        }
+    };
+    Ok(Some(DexExecutionResult::Int(i32::from(matches))))
 }
 
 fn get_default(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

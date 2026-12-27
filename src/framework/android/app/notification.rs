@@ -685,6 +685,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Landroid/app/Notification$Builder;",
                 handler: builder_set_shortcut_id,
             },
+            // cite: frameworks-base Notification.java#setSettingsText
+            MethodSpec {
+                name: "setSettingsText",
+                proto: "(Ljava/lang/CharSequence;)Landroid/app/Notification$Builder;",
+                handler: builder_set_settings_text,
+            },
             MethodSpec {
                 name: "setTimeoutAfter",
                 proto: "(J)Landroid/app/Notification$Builder;",
@@ -2209,6 +2215,19 @@ fn builder_set_badge_icon_type(call: &mut FrameworkCall<'_>) -> Result<Option<De
 }
 
 // cite: frameworks-base Notification.java#setShortcutId
+fn builder_set_settings_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, settings_text]) = call.args() else {
+        return Ok(None);
+    };
+    let notification = ensure_builder_notification(call, receiver);
+    call.write_field(
+        &notification,
+        &notification_field("mSettingsText", "Ljava/lang/CharSequence;"),
+        settings_text.clone(),
+    );
+    Ok(Some(DexExecutionResult::Value(receiver.clone())))
+}
+
 fn builder_set_shortcut_id(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([receiver, shortcut_id]) = call.args() else {
         return Ok(None);

@@ -182,6 +182,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Landroid/window/OnBackInvokedDispatcher;",
                 handler: find_on_back_invoked_dispatcher,
             },
+            // cite: frameworks-base View.java#getKeyDispatcherState
+            MethodSpec {
+                name: "getKeyDispatcherState",
+                proto: "()Landroid/view/KeyEvent$DispatcherState;",
+                handler: get_key_dispatcher_state,
+            },
             // cite: frameworks-base View.java#getHandler
             MethodSpec {
                 name: "getHandler",
@@ -1869,6 +1875,29 @@ fn get_root_view(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResu
         .vm()
         .read_view_root(invocation)
         .map(DexExecutionResult::Value))
+}
+
+fn get_key_dispatcher_state(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (Some(view), Some(invocation)) = (call.arg(0), call.invocation()) else {
+        return Ok(None);
+    };
+    if !call.vm().view_value_is_attached_to_window(view) {
+        return Ok(Some(DexExecutionResult::Value(DexValue::Null)));
+    }
+    let Some(root) = call.vm().read_view_root(invocation) else {
+        return Ok(None);
+    };
+    let field = DexFieldId {
+        class_descriptor: "Landroid/view/View;".to_owned(),
+        type_descriptor: "Landroid/view/KeyEvent$DispatcherState;".to_owned(),
+        name: "mKeyDispatchState".to_owned(),
+    };
+    let state = call.read_field(&root, &field).unwrap_or_else(|| {
+        let state = call.alloc_object("Landroid/view/KeyEvent$DispatcherState;");
+        call.write_field(&root, &field, state.clone());
+        state
+    });
+    Ok(Some(DexExecutionResult::Value(state)))
 }
 
 fn get_root_window_insets(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

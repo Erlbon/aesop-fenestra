@@ -892,6 +892,125 @@ fn menu_inflater_applies_groups_and_nests_sub_menus() {
     assert_eq!(item_ids(&program, &sub_menu), [4]);
 }
 
+// cite: frameworks-base PhoneWindow.java#onKeyUpPanel, openPanel, closePanel
+#[test]
+fn menu_key_opens_the_options_panel_and_a_second_press_closes_it() {
+    let program = DexProgram::new(Vec::new());
+    let menu = program.allocate_object("Landroid/view/Menu;".to_owned());
+    add_item(&program, &menu, [0, 1, 0], "End Game");
+    let is_open = || {
+        let app = program.runtime.framework.app.borrow();
+        app.action_bar_overflow_open
+    };
+
+    assert!(!program.fw().toggle_options_panel(0).unwrap());
+    assert!(!is_open());
+
+    super::android_view_core::push_test_activity(&program);
+    program.runtime.framework.app.borrow_mut().options_menu = Some(menu);
+    assert!(program.fw().toggle_options_panel(0).unwrap());
+    assert!(is_open());
+    assert!(program.fw().toggle_options_panel(0).unwrap());
+    assert!(!is_open());
+}
+
+// cite: frameworks-base Preference.java#performClick
+// cite: frameworks-base TwoStatePreference.java#onClick
+#[test]
+fn clicked_check_box_preference_saves_its_new_state_and_tells_its_listener() {
+    let listener = TestClass {
+        descriptor: "Ltest/Listener;",
+        superclass: "Ljava/lang/Object;",
+        static_fields: &[("clicks", "I")],
+        methods: vec![TestMethod {
+            name: "onPreferenceClick",
+            return_type: "Z",
+            parameters: &["Landroid/preference/Preference;"],
+            constructor: false,
+            registers: 3,
+            code: vec![
+                Op::Sget(0, "clicks"),
+                Op::AddLit8(0, 0, 1),
+                Op::Sput(0, "clicks"),
+                Op::Return(0),
+            ],
+        }],
+    };
+    let listener = crate::dex::parse_dex_file("listener.dex", build_dex(&listener)).unwrap();
+    let mut program = DexProgram::new(vec![listener]);
+    program.package_name = Some("com.example.settings".to_owned());
+    program
+        .runtime
+        .framework
+        .app
+        .borrow_mut()
+        .inflated_preferences
+        .push(crate::framework::state::InflatedPreference {
+            key: Some("showFPS".to_owned()),
+            title: "Show FPS".to_owned(),
+            summary: None,
+            icon_resource_id: None,
+            class_descriptor: "Landroid/preference/CheckBoxPreference;".to_owned(),
+            kind: DexPreferenceKind::Switch { checked: false },
+            depth: 0,
+            object: None,
+        });
+    let preference = program
+        .fw()
+        .preference_find(&test_invocation(vec![
+            DexValue::Null,
+            DexValue::String("showFPS".into()),
+        ]))
+        .unwrap();
+    on(
+        &program,
+        &preference,
+        "setOnPreferenceClickListener(Landroid/preference/Preference$OnPreferenceClickListener;)V",
+        &[program.allocate_object("Ltest/Listener;".to_owned())],
+    );
+
+    program
+        .fw()
+        .perform_preference_click("inflated-preference/0")
+        .unwrap();
+
+    let store = program.fw().default_shared_preferences_reference().unwrap();
+    assert_eq!(
+        on(
+            &program,
+            &store,
+            "getBoolean(Ljava/lang/String;Z)Z",
+            &[DexValue::String("showFPS".into()), DexValue::Int(0)],
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program
+            .fw()
+            .read_default_shared_preference_string("showFPS")
+            .as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        on(&program, &preference, "isChecked()Z", &[]),
+        Some(DexExecutionResult::Int(1))
+    );
+    let clicks = DexFieldId {
+        class_descriptor: "Ltest/Listener;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: "clicks".to_owned(),
+    };
+    assert_eq!(
+        program.fw().read_static_field(&clicks),
+        Some(DexValue::Int(1))
+    );
+    let app = program.runtime.framework.app.borrow();
+    assert_eq!(
+        app.inflated_preferences[0].kind,
+        DexPreferenceKind::Switch { checked: true }
+    );
+}
+
 fn answering_listener(descriptor: &'static str, handled: i32) -> crate::dex::DexFile {
     let listener = TestClass {
         descriptor,

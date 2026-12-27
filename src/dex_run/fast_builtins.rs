@@ -1842,15 +1842,11 @@ fn fast_string_length(
         return Ok(None);
     };
     let len = match tag {
-        RegTag::String => {
-            let Some(text) = frame.read_boxed_str(args[0]) else {
+        RegTag::String | RegTag::BoxedString => {
+            let Some(text) = frame.read_string(args[0]) else {
                 return Ok(None);
             };
-            if text.is_ascii() {
-                text.len()
-            } else {
-                text.encode_utf16().count()
-            }
+            crate::utf16_text::length(&text)
         }
         RegTag::Object | RegTag::BoxedObject => {
             let runtime = handler.program.runtime.framework.text.borrow();
@@ -1896,21 +1892,14 @@ fn fast_string_char_at(
         return Ok(None);
     };
     let code_unit = match tag {
-        RegTag::String => {
-            let Some(text) = frame.read_boxed_str(args[0]) else {
+        RegTag::String | RegTag::BoxedString => {
+            let Some(text) = frame.read_string(args[0]) else {
                 return Ok(None);
             };
-            if text.is_ascii() {
-                let Some(&b) = text.as_bytes().get(index) else {
-                    return Ok(None);
-                };
-                i32::from(b)
-            } else {
-                let Some(u) = text.encode_utf16().nth(index) else {
-                    return Ok(None);
-                };
-                i32::from(u)
-            }
+            let Some(unit) = crate::utf16_text::unit_at(&text, index) else {
+                return Ok(None);
+            };
+            i32::from(unit)
         }
         RegTag::Object | RegTag::BoxedObject => {
             let runtime = handler.program.runtime.framework.text.borrow();

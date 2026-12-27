@@ -1,4 +1,4 @@
-use crate::dex_interpreter::DexExecutionResult;
+use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, FrameworkNewInstanceKind, MethodSpec, ACC_FINAL, ACC_PUBLIC,
@@ -32,6 +32,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             name: "setPath",
             proto: "(Landroid/graphics/Path;)V",
             handler: set_path,
+        },
+        // cite: frameworks-base Outline.java#offset
+        MethodSpec {
+            name: "offset",
+            proto: "(II)V",
+            handler: offset,
         },
         // cite: frameworks-base Outline.java#canClip
         MethodSpec {
@@ -69,6 +75,16 @@ fn set_path(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
     Ok(call
         .vm()
         .outline_set_path(invocation)
+        .map(|()| DexExecutionResult::Void))
+}
+
+fn offset(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([outline, DexValue::Int(dx), DexValue::Int(dy)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .outline_offset(outline, *dx, *dy)
         .map(|()| DexExecutionResult::Void))
 }
 

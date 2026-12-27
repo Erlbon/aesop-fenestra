@@ -502,6 +502,16 @@ pub(crate) fn collect_dynamic_children_elements_cached(
         return Ok(());
     }
 
+    let is_number_picker = container.container_tag_name == NUMBER_PICKER_TAG;
+    let rows: Vec<(ViewNode, Option<i32>)> = if is_number_picker {
+        number_picker_rows(&visible_rows, resources, theme, cache)
+    } else {
+        visible_rows
+            .iter()
+            .map(|row| (dynamic_view_to_view_node(row), row.click_id))
+            .collect()
+    };
+    let (children, click_ids): (Vec<ViewNode>, Vec<Option<i32>>) = rows.into_iter().unzip();
     let wrapper = ViewNode {
         name: "LinearLayout".to_owned(),
         attributes: vec![ViewAttribute {
@@ -510,10 +520,7 @@ pub(crate) fn collect_dynamic_children_elements_cached(
             typed_value: XmlValue::Integer(1),
             reference: None,
         }],
-        children: visible_rows
-            .iter()
-            .map(|row| dynamic_view_to_view_node(row))
-            .collect(),
+        children,
     };
 
     // cite: frameworks-base ScrollView.java#measureChild
@@ -525,11 +532,11 @@ pub(crate) fn collect_dynamic_children_elements_cached(
     };
 
     // cite: frameworks-base View.java#setOnClickListener, performClick
-    for (row, (row_node, row_frame)) in visible_rows
+    for (click_id, (row_node, row_frame)) in click_ids
         .into_iter()
         .zip(measure_child_frames(&wrapper, content_frame))
     {
-        if let Some(click_id) = row.click_id {
+        if let Some(click_id) = click_id {
             let mut target = row_click_target(click_id as u32, row_frame);
             if target.clip.is_none() {
                 target.clip = scroll_clip;
@@ -548,6 +555,113 @@ pub(crate) fn collect_dynamic_children_elements_cached(
     }
 
     Ok(())
+}
+
+const NUMBER_PICKER_TAG: &str = "NumberPicker";
+// cite: frameworks-base styles_material.xml#internalMaxHeight, internalMinWidth, selectionDividerHeight, selectionDividersDistance
+const NUMBER_PICKER_HEIGHT: i32 = 180;
+const NUMBER_PICKER_MIN_WIDTH: i32 = 64;
+const NUMBER_PICKER_DIVIDER_HEIGHT: i32 = 2;
+const NUMBER_PICKER_DIVIDERS_DISTANCE: i32 = 48;
+
+// cite: frameworks-base NumberPicker.java#onMeasure, makeMeasureSpec
+pub(crate) fn size_number_pickers(
+    node: &mut ViewNode,
+    containers: &BTreeMap<u32, &crate::dex_run::DexDynamicViewGroup>,
+) {
+    let is_number_picker = node_id(node)
+        .and_then(|view_id| containers.get(&view_id))
+        .is_some_and(|container| container.container_tag_name == NUMBER_PICKER_TAG);
+    if is_number_picker {
+        if signed_dimension_attribute(node, "layout_height") == Some(WRAP_CONTENT) {
+            set_integer_attribute(node, "layout_height", NUMBER_PICKER_HEIGHT);
+        }
+        set_integer_attribute(node, "minWidth", NUMBER_PICKER_MIN_WIDTH);
+    }
+
+    for child in &mut node.children {
+        size_number_pickers(child, containers);
+    }
+}
+
+// cite: frameworks-base NumberPicker.java#onLayout, initializeSelectorWheel, onDraw
+// cite: frameworks-base number_picker_material.xml#numberpicker_input
+// cite: frameworks-base number_picker_divider_material.xml#colorControlNormal
+// cite: frameworks-base themes_material.xml#colorControlNormal
+fn number_picker_rows(
+    views: &[&crate::dex_run::DexDynamicView],
+    resources: Option<&[u8]>,
+    theme: Option<&LayoutTheme>,
+    cache: &mut LayoutResolutionCache,
+) -> Vec<(ViewNode, Option<i32>)> {
+    const ANDROID_ATTR_TEXT_COLOR_SECONDARY: u32 = 0x0101_0038;
+    const BODY_TEXT_SIZE: i32 = 14;
+    const GRAVITY_CENTER: i32 = 0x11;
+    let wheel_row_height = NUMBER_PICKER_HEIGHT / 3;
+    let above_dividers =
+        (NUMBER_PICKER_HEIGHT - NUMBER_PICKER_DIVIDERS_DISTANCE) / 2 - NUMBER_PICKER_DIVIDER_HEIGHT;
+    let divider_color = resources.and_then(|resources| {
+        resolve_layout_theme_color_attribute_cached(
+            resources,
+            theme,
+            cache,
+            ANDROID_ATTR_TEXT_COLOR_SECONDARY,
+        )
+        .ok()
+    });
+
+    let mut rows = Vec::new();
+    for (index, view) in views.iter().enumerate() {
+        let is_input = view.tag_name == "EditText";
+        let mut node = dynamic_view_to_view_node(view);
+        set_integer_attribute(&mut node, "layout_width", MATCH_PARENT);
+        set_integer_attribute(&mut node, "gravity", GRAVITY_CENTER);
+        set_integer_attribute(&mut node, "textSize", BODY_TEXT_SIZE);
+        if is_input {
+            set_integer_attribute(&mut node, "layout_height", NUMBER_PICKER_DIVIDERS_DISTANCE);
+        } else {
+            set_integer_attribute(&mut node, "layout_height", wheel_row_height);
+            let side = if index == 0 {
+                "layout_marginBottom"
+            } else {
+                "layout_marginTop"
+            };
+            set_integer_attribute(&mut node, side, above_dividers - wheel_row_height);
+        }
+
+        let divider = || {
+            let view = crate::dex_run::DexDynamicView {
+                tag_name: "View".to_owned(),
+                text: None,
+                background_color: divider_color,
+                drawable_resource_id: None,
+                visibility: ANDROID_VIEW_VISIBLE,
+                explicit_width: None,
+                explicit_height: Some(NUMBER_PICKER_DIVIDER_HEIGHT as u32),
+                click_id: None,
+                children: Vec::new(),
+            };
+            let mut divider = dynamic_view_to_view_node(&view);
+            set_integer_attribute(&mut divider, "layout_width", MATCH_PARENT);
+            (divider, None)
+        };
+        if is_input {
+            rows.extend([divider(), (node, view.click_id), divider()]);
+        } else {
+            rows.push((node, view.click_id));
+        }
+    }
+    rows
+}
+
+pub(crate) fn set_integer_attribute(node: &mut ViewNode, name: &str, value: i32) {
+    set_node_attribute(
+        node,
+        name,
+        value.to_string(),
+        XmlValue::Integer(value),
+        None,
+    );
 }
 
 fn dynamic_view_to_view_node(view: &crate::dex_run::DexDynamicView) -> ViewNode {
@@ -755,6 +869,22 @@ pub(crate) fn apply_runtime_visibility(node: &mut ViewNode, visibilities: &BTree
 
     for child in &mut node.children {
         apply_runtime_visibility(child, visibilities);
+    }
+}
+
+pub(crate) fn mark_surface_views(node: &mut ViewNode, view_ids: &BTreeSet<u32>) {
+    if node_id(node).is_some_and(|view_id| view_ids.contains(&view_id)) {
+        set_node_attribute(
+            node,
+            SURFACE_VIEW_ATTR,
+            "true".to_owned(),
+            XmlValue::Boolean(true),
+            None,
+        );
+    }
+
+    for child in &mut node.children {
+        mark_surface_views(child, view_ids);
     }
 }
 

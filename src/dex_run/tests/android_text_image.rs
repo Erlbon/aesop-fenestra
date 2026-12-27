@@ -4426,6 +4426,11 @@ fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
         &text_layout_int_field("width"),
         DexValue::Int(width)
     ));
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &boring_layout_int_field("height"),
+        DexValue::Int(48)
+    ));
 
     assert_eq!(
         call("getLineCount", "I", "I", vec![], vec![layout.clone()]),
@@ -4441,6 +4446,20 @@ fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
         ),
         Some(DexExecutionResult::Int(8))
     );
+    // cite: frameworks-base Layout.java#getSelection, addSelection
+    let selection = program.fw().text_layout_selection(&layout, 4, 10).unwrap();
+    let [selected, rest_of_line, second_line] = selection[..] else {
+        panic!("unexpected rectangles: {selection:?}");
+    };
+    assert_eq!(
+        [selected[0], second_line[0], second_line[2]],
+        [ui_text_width("aaa ", 20.0), 0.0, ui_text_width("cc", 20.0)]
+    );
+    assert_eq!(
+        [rest_of_line[0], rest_of_line[2]],
+        [selected[2], width as f32]
+    );
+    assert_eq!(second_line[1], selected[3]);
 
     assert!(program.write_stored_instance_field(
         &layout,
@@ -4466,11 +4485,30 @@ fn builtin_static_layout_wraps_at_width_and_ellipsizes_at_max_lines() {
         "II",
         "I",
         vec!["I"],
-        vec![layout, DexValue::Int(0)],
+        vec![layout.clone(), DexValue::Int(0)],
     ) else {
         panic!("getEllipsisCount should return an int");
     };
     assert!(ellipsis > 0);
+
+    assert!(program.write_stored_instance_field(
+        &layout,
+        &text_layout_char_sequence_field("text"),
+        DexValue::String(std::rc::Rc::from("aaa\n\nbbb")),
+    ));
+    let first_line = |name: &str| {
+        let arguments = vec![layout.clone(), DexValue::Int(0)];
+        call(name, "II", "I", vec!["I"], arguments)
+    };
+    assert_eq!(first_line("getLineEnd"), Some(DexExecutionResult::Int(4)));
+    assert_eq!(
+        first_line("getEllipsisStart"),
+        Some(DexExecutionResult::Int(3))
+    );
+    assert_eq!(
+        first_line("getEllipsisCount"),
+        Some(DexExecutionResult::Int(1))
+    );
 }
 
 // cite: frameworks-base StaticLayout.java#calculateEllipsis

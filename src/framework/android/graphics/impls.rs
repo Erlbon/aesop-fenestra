@@ -481,6 +481,58 @@ impl dyn FrameworkVm + '_ {
         Some(())
     }
 
+    // cite: frameworks-base Path.java#reset, addRect
+    pub(crate) fn path_set_rectangles(&self, path: &DexValue, rectangles: Vec<[f32; 4]>) {
+        let ops = rectangles
+            .into_iter()
+            .map(|[left, top, right, bottom]| PathOp::Rect {
+                left,
+                top,
+                right,
+                bottom,
+                clockwise: true,
+            })
+            .collect();
+        self.framework()
+            .graphics
+            .borrow_mut()
+            .path_ops
+            .insert(map_identity_key(path), ops);
+    }
+
+    // cite: frameworks-base Path.java#addPath
+    pub(crate) fn path_add_path(
+        &self,
+        path: &DexValue,
+        source: &DexValue,
+        dx: f32,
+        dy: f32,
+    ) -> Option<()> {
+        let mut graphics = self.framework().graphics.borrow_mut();
+        let mut added: Vec<PathOp> = graphics
+            .path_ops
+            .get(&map_identity_key(source))
+            .cloned()
+            .unwrap_or_default();
+        if !shift_path_ops(&mut added, dx, dy) {
+            return None;
+        }
+        graphics
+            .path_ops
+            .entry(map_identity_key(path))
+            .or_default()
+            .append(&mut added);
+        Some(())
+    }
+
+    pub(crate) fn path_offset(&self, path: &DexValue, dx: f32, dy: f32) -> Option<()> {
+        let mut graphics = self.framework().graphics.borrow_mut();
+        let Some(ops) = graphics.path_ops.get_mut(&map_identity_key(path)) else {
+            return Some(());
+        };
+        shift_path_ops(ops, dx, dy).then_some(())
+    }
+
     pub(crate) fn matrix_get_values(&self, invocation: &DexInvocation) -> Option<()> {
         if invocation.arguments.len() != 2 {
             return None;
@@ -2903,6 +2955,17 @@ impl dyn FrameworkVm + '_ {
             );
         }
 
+        // cite: frameworks-base Surface.java#lockCanvas, mCanvas
+        let surface_size = ["width", "height"].map(|name| {
+            self.read_stored_instance_field(
+                canvas,
+                &crate::framework::android::view::surface_view::surface_canvas_size_field(name),
+            )
+        });
+        if let [Some(DexValue::Int(width)), Some(DexValue::Int(height))] = surface_size {
+            return (width, height);
+        }
+
         if self
             .read_stored_instance_field(canvas, &recording_canvas_render_node_field())
             .is_some()
@@ -3178,6 +3241,27 @@ impl dyn FrameworkVm + '_ {
 
         self.write_stored_instance_field(&invocation.arguments[0], &outline_path_field(), path_copy)
             .then_some(())
+    }
+
+    // cite: frameworks-base Outline.java#offset
+    pub(crate) fn outline_offset(&self, outline: &DexValue, dx: i32, dy: i32) -> Option<()> {
+        for (name, distance) in [
+            ("roundRectLeft", dx),
+            ("roundRectTop", dy),
+            ("roundRectRight", dx),
+            ("roundRectBottom", dy),
+        ] {
+            let field = outline_field(name, &DexValue::Int(0));
+            if let Some(DexValue::Int(edge)) = self.read_stored_instance_field(outline, &field) {
+                self.write_stored_instance_field(outline, &field, DexValue::Int(edge + distance));
+            }
+        }
+        if let Some(path) = self.read_stored_instance_field(outline, &outline_path_field()) {
+            let moved = self.allocate_object("Landroid/graphics/Path;".to_owned());
+            self.path_add_path(&moved, &path, dx as f32, dy as f32)?;
+            self.write_stored_instance_field(outline, &outline_path_field(), moved);
+        }
+        Some(())
     }
 
     pub(crate) fn outline_set_alpha(&self, invocation: &DexInvocation) -> Option<()> {
@@ -4365,6 +4449,38 @@ fn rect_as_lines(op: PathOp) -> Vec<PathOp> {
         },
         PathOp::Close,
     ]
+}
+
+fn shift_path_ops(ops: &mut [PathOp], dx: f32, dy: f32) -> bool {
+    let shift = [1.0, 0.0, dx, 0.0, 1.0, dy, 0.0, 0.0, 1.0];
+    ops.iter_mut().all(|op| match op {
+        PathOp::Rect {
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        }
+        | PathOp::RoundRect {
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        } => {
+            for edge in [left, right] {
+                *edge += dx;
+            }
+            for edge in [top, bottom] {
+                *edge += dy;
+            }
+            true
+        }
+        PathOp::BooleanOp { left, right, .. } => {
+            shift_path_ops(left, dx, dy) && shift_path_ops(right, dx, dy)
+        }
+        _ => transform_path_op(op, &shift),
+    })
 }
 
 fn transform_path_op(op: &mut PathOp, matrix: &[f32; 9]) -> bool {

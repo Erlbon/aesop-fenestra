@@ -7,6 +7,24 @@ use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL,
 // cite: frameworks-base Settings.java#NameValueTable, Global
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
+        descriptor: "Landroid/provider/Settings;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base Settings.java#canDrawOverlays
+            MethodSpec {
+                name: "canDrawOverlays",
+                proto: "(Landroid/content/Context;)Z",
+                handler: overlay_permission_not_granted,
+            },
+        ],
+    },
+    FrameworkClassSpec {
         descriptor: "Landroid/provider/Settings$NameValueTable;",
         superclass: Some("Ljava/lang/Object;"),
         interfaces: &[],
@@ -66,6 +84,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         ],
     },
 ];
+
+fn overlay_permission_not_granted(
+    _call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(0)))
+}
 
 fn global_get_uri_for(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some(invocation) = call.invocation() else {

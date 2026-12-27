@@ -42,6 +42,78 @@ impl dyn FrameworkVm + '_ {
         Ok(())
     }
 
+    // cite: frameworks-base SurfaceView.java#updateSurface
+    pub(crate) fn surface_size(&self, holder_key: &str) -> Option<(u32, u32)> {
+        let (view, follows_attachment) = {
+            let gles = self.framework().gles.borrow();
+            let holder = gles.surface_holders.get(holder_key)?;
+            (holder.view.clone(), holder.follows_attachment)
+        };
+        let width = self.read_view_bound(&view, "right") - self.read_view_bound(&view, "left");
+        let height = self.read_view_bound(&view, "bottom") - self.read_view_bound(&view, "top");
+        (width > 0
+            && height > 0
+            && self.view_value_is_attached_to_window(&view)
+            && (follows_attachment || self.view_value_is_shown(&view)))
+        .then_some((width as u32, height as u32))
+    }
+
+    pub(crate) fn take_new_surface_pictures(&self) -> usize {
+        let mut gles = self.framework().gles.borrow_mut();
+        gles.surface_holders
+            .values_mut()
+            .map(|holder| usize::from(std::mem::take(&mut holder.has_new_picture)))
+            .sum()
+    }
+
+    pub(crate) fn place_views(&self, places: &[(i32, [i32; 4])]) -> bool {
+        let mut changed = false;
+        for (view_id, place) in places {
+            let known = self
+                .framework()
+                .gles
+                .borrow_mut()
+                .projected_view_places
+                .insert(*view_id, Some(*place));
+            changed |= known != Some(Some(*place));
+        }
+        if changed {
+            self.framework()
+                .view
+                .borrow_mut()
+                .request_layout_traversal();
+        }
+        changed
+    }
+
+    // cite: frameworks-base LinearLayout.java#layoutVertical, setChildFrame
+    fn lay_out_child_where_it_is_projected(
+        &self,
+        parent: &DexValue,
+        child: &DexValue,
+    ) -> Option<bool> {
+        let view_id = self.view_id_from_value(child)?;
+        let place = *self
+            .framework()
+            .gles
+            .borrow_mut()
+            .projected_view_places
+            .entry(view_id)
+            .or_default();
+        let Some([left, top, right, bottom]) = place else {
+            return Some(false);
+        };
+        let (parent_x, parent_y) = self.view_location_on_screen(parent)?;
+        self.write_view_bounds(
+            child,
+            left - parent_x,
+            top - parent_y,
+            right - parent_x,
+            bottom - parent_y,
+        );
+        Some(true)
+    }
+
     fn path_from_content_layout(&self, view: &DexValue) -> Option<Vec<DexValue>> {
         let content_layouts = {
             let app = self.framework().app.borrow();
@@ -80,6 +152,9 @@ impl dyn FrameworkVm + '_ {
             || (self.value_matches_type(child, "Landroid/view/ViewGroup;")
                 && [params.width, params.height].contains(&WRAP_CONTENT))
         {
+            if let Some(is_placed) = self.lay_out_child_where_it_is_projected(parent, child) {
+                return Ok(is_placed);
+            }
             let class = value_class_descriptor(parent).unwrap_or_default();
             let error = FenestraError::new(format!(
                 "a surface view was not laid out\nparent: {parent}\nchild: {child}\nnext missing primitive: {class}.onLayout around a SurfaceView"

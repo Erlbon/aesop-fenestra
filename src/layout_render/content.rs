@@ -57,6 +57,25 @@ pub(crate) fn node_render_content_cached(
         }));
     }
 
+    if attribute(node, SURFACE_VIEW_ATTR).is_some() {
+        return Ok(Some(NodeRenderContent {
+            text: String::new(),
+            drawable_resource_id: None,
+            drawable_padding: 0,
+            drawable_tint: None,
+            drawable_center_inside: false,
+            text_size: None,
+            text_padding_left: 0,
+            text_padding_right: 0,
+            text_color: None,
+            background_color: None,
+            background_corner_radius,
+            background_border_color,
+            background_border_width,
+            elevation_px: 0,
+        }));
+    }
+
     if is_text_view_node(node) && node_id(node).is_some() {
         return Ok(Some(NodeRenderContent {
             text: String::new(),
@@ -182,6 +201,9 @@ pub(crate) fn node_render_content_cached(
 pub(crate) fn text_element_kind(node: &ViewNode) -> LayoutTextKind {
     if is_button_node(node) {
         return LayoutTextKind::Button;
+    }
+    if attribute(node, SURFACE_VIEW_ATTR).is_some() {
+        return LayoutTextKind::Surface;
     }
 
     LayoutTextKind::Label
@@ -637,6 +659,7 @@ pub(crate) fn layout_text_kind_name(kind: LayoutTextKind) -> &'static str {
     match kind {
         LayoutTextKind::Label => "label",
         LayoutTextKind::Button => "button",
+        LayoutTextKind::Surface => "surface",
     }
 }
 

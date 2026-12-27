@@ -367,6 +367,7 @@ fn run_installed(
         width: window_request.width,
         height: window_request.height,
         view_changed_before_input: std::cell::Cell::new(false),
+        views_were_placed: std::cell::Cell::new(false),
     });
     let click_handler = host_window::ActivityClickHandler::new(host_context.clone());
     trace::event(
@@ -627,6 +628,9 @@ mod tests {
             view_images: Vec::new(),
             view_visibilities: Vec::new(),
             transparent_view_ids: Vec::new(),
+            view_ids_to_place: Vec::new(),
+            surface_view_ids: Vec::new(),
+            window_wraps_content: false,
             view_enabled_states: Vec::new(),
             view_checked_states: Vec::new(),
             click_listeners: Vec::new(),
@@ -689,6 +693,7 @@ mod tests {
             lines: Vec::new(),
             view_visibilities: Vec::new(),
             scrollable_view_ids: std::collections::BTreeSet::new(),
+            placed_views: Vec::new(),
             text_elements: vec![
                 layout_render::LayoutTextElement {
                     text: "Welcome".to_owned(),
@@ -819,6 +824,7 @@ mod tests {
             lines: Vec::new(),
             view_visibilities: Vec::new(),
             scrollable_view_ids: std::collections::BTreeSet::new(),
+            placed_views: Vec::new(),
             text_elements: vec![layout_render::LayoutTextElement {
                 text: "7×8".to_owned(),
                 kind: layout_render::LayoutTextKind::Label,
@@ -904,6 +910,7 @@ mod tests {
             lines: Vec::new(),
             view_visibilities: Vec::new(),
             scrollable_view_ids: std::collections::BTreeSet::new(),
+            placed_views: Vec::new(),
             text_elements,
         };
 

@@ -577,9 +577,9 @@ fn with_rendered_activity_surface<R>(
             let theme_colors = surface_theme_colors(elements);
             // cite: frameworks-base PhoneWindow.java#Window_windowBackground
             canvas.clear(
-                theme_colors
-                    .background_color()
-                    .or(window_background.map(android_argb_color))
+                window_background
+                    .map(android_argb_color)
+                    .or(theme_colors.background_color())
                     .unwrap_or(BACKGROUND),
             );
             canvas.scale((scale, scale));
@@ -646,7 +646,12 @@ fn with_rendered_activity_surface<R>(
                         element.elevation_px as f32,
                     );
                 }
-                for element in elements {
+                // cite: frameworks-base SurfaceView.java#dispatchDraw, clearSurfaceViewPort
+                let first_above_surface = elements
+                    .iter()
+                    .rposition(|element| element.kind == ActivityTextKind::Surface)
+                    .unwrap_or(elements.len());
+                for element in &elements[..first_above_surface] {
                     if !is_background_only_element(element) {
                         continue;
                     }
@@ -679,8 +684,8 @@ fn with_rendered_activity_surface<R>(
                         );
                     }
                 }
-                for element in elements {
-                    if is_background_only_element(element) {
+                for (index, element) in elements.iter().enumerate() {
+                    if index < first_above_surface && is_background_only_element(element) {
                         continue;
                     }
                     draw_text_element(
@@ -1326,6 +1331,7 @@ fn draw_text_element(
             element,
             runtime_canvas_frames,
         ),
+        ActivityTextKind::Surface => Ok(()),
     };
 
     if element.clip.is_some() {
@@ -3058,7 +3064,7 @@ fn draw_list_item(
         canvas.restore();
     }
 
-    draw_list_item_accessory(canvas, &rect, element.accessory);
+    draw_list_item_accessory(canvas, &rect, element.accessory, title_paint.color());
     Ok(())
 }
 
@@ -3211,6 +3217,7 @@ fn draw_list_item_accessory(
     canvas: &skia_safe::Canvas,
     rect: &Rect,
     accessory: Option<ActivityTextAccessory>,
+    unchecked_color: Color,
 ) {
     match accessory {
         Some(ActivityTextAccessory::Switch { checked }) => {
@@ -3219,8 +3226,15 @@ fn draw_list_item_accessory(
             draw_switch_accessory(canvas, &switch_rect, checked)
         }
         Some(ActivityTextAccessory::ListValue) => draw_chevron_accessory(canvas, rect),
-        Some(ActivityTextAccessory::Radio { .. } | ActivityTextAccessory::CheckBox { .. })
-        | None => {}
+        Some(
+            ref mark @ (ActivityTextAccessory::Radio { checked, .. }
+            | ActivityTextAccessory::CheckBox { checked, .. }),
+        ) => {
+            let center = Point::new(rect.right() - 28.0, rect.center_y());
+            let is_exclusive = matches!(mark, ActivityTextAccessory::Radio { .. });
+            draw_choice_mark(canvas, center, is_exclusive, checked, unchecked_color);
+        }
+        None => {}
     }
 }
 

@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::content::context_storage_impl::context_wrapper_base_field;
 use crate::framework::android::media::noop_void;
+use crate::framework::prelude::value_class_descriptor;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -186,6 +188,20 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "createCredentialProtectedStorageContext",
                 proto: "()Landroid/content/Context;",
                 handler: create_credential_protected_storage_context,
+            },
+            // cite: frameworks-base ContextWrapper.java#isUiContext
+            // cite: frameworks-base ContextImpl.java#isUiContext, CONTEXT_TYPE_ACTIVITY
+            MethodSpec {
+                name: "isUiContext",
+                proto: "()Z",
+                handler: is_ui_context,
+            },
+            // cite: frameworks-base ContextWrapper.java#getDisplay
+            // cite: frameworks-base ContextImpl.java#getDisplay, isAssociatedWithDisplay
+            MethodSpec {
+                name: "getDisplay",
+                proto: "()Landroid/view/Display;",
+                handler: get_display,
             },
             // cite: frameworks-base Context.java#isDeviceProtectedStorage
             MethodSpec {
@@ -627,6 +643,37 @@ fn create_credential_protected_storage_context(
         .vm()
         .create_private_storage_context(context, PrivateStorageKind::CredentialProtected)
         .map(DexExecutionResult::Value))
+}
+
+fn wraps_an_activity(call: &FrameworkCall<'_>) -> bool {
+    let mut context = context_receiver(call).cloned();
+    while let Some(class) = context.as_ref().and_then(value_class_descriptor) {
+        if call.vm().is_activity_class(class) {
+            return true;
+        }
+        context = context.and_then(|wrapper| {
+            call.vm()
+                .read_stored_instance_field(&wrapper, &context_wrapper_base_field())
+        });
+    }
+    false
+}
+
+fn is_ui_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(i32::from(wraps_an_activity(
+        call,
+    )))))
+}
+
+fn get_display(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if !wraps_an_activity(call) {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/UnsupportedOperationException;"),
+        )));
+    }
+    Ok(Some(DexExecutionResult::Value(DexValue::Reference(
+        "Landroid/view/Display;.bootstrap".into(),
+    ))))
 }
 
 fn is_device_protected_storage(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -157,6 +157,12 @@ impl dyn FrameworkVm + '_ {
         {
             Some(DexValue::String(value)) => Some(value.to_string()),
             Some(DexValue::Int(value)) => Some(value.to_string()),
+            Some(DexValue::Reference(value)) if value.as_ref() == BOXED_TRUE => {
+                Some("true".to_owned())
+            }
+            Some(DexValue::Reference(value)) if value.as_ref() == BOXED_FALSE => {
+                Some("false".to_owned())
+            }
             _ => None,
         }
     }

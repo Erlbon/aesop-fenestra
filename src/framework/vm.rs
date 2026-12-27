@@ -344,6 +344,10 @@ pub(crate) trait FrameworkVm {
     fn activity_theme(&self, class_descriptor: &str) -> Option<u32>;
     fn activity_label(&self, class_descriptor: &str) -> Option<u32>;
     fn resource_identifier(&self, name: &str, def_type: &str, def_package: &str) -> i32;
+    fn resource_name(
+        &self,
+        resource_id: u32,
+    ) -> Result<Option<crate::resource_table::ResourceName>>;
     fn resolve_resource_value(&self, resource_id: u32) -> Result<Option<ResourceValue>>;
     fn resolve_resource_file(&self, resource_id: u32) -> Result<Option<ResourceFile>>;
     fn resource_resolution_config(&self) -> ResourceResolutionConfig;

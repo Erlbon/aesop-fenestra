@@ -1618,6 +1618,52 @@ impl dyn FrameworkVm + '_ {
         next_line.checked_mul(line_height)
     }
 
+    // cite: frameworks-base Layout.java#getSelection, addSelection
+    pub(crate) fn text_layout_selection(
+        &self,
+        layout: &DexValue,
+        start: i32,
+        end: i32,
+    ) -> Option<Vec<[f32; 4]>> {
+        if start == end {
+            return Some(Vec::new());
+        }
+        let text = self.text_layout_text(layout)?;
+        let lines = self.text_layout_lines(layout)?;
+        let line_height =
+            self.text_layout_line_height(layout, i32::try_from(lines.len()).ok()?)? as f32;
+        let paint = self.read_stored_instance_field(layout, &text_layout_paint_field())?;
+        let width = match self.read_stored_instance_field(layout, &text_layout_int_field("width")) {
+            Some(DexValue::Int(width)) => width as f32,
+            _ => return None,
+        };
+        let first = self.text_layout_line_for_offset(layout, start)?;
+        let last = self.text_layout_line_for_offset(layout, end)?;
+        let mut rectangles = Vec::new();
+        for (index, line) in lines.iter().enumerate().take(last + 1).skip(first) {
+            let top = index as f32 * line_height;
+            let bottom = top + line_height;
+            if index != first && index != last {
+                rectangles.push([0.0, top, width, bottom]);
+                continue;
+            }
+            let visible_end = text_layout_line_visible_end(&text, line.start, line.end)?;
+            let x_of = |offset: i32| {
+                let before = utf16_string_slice(&text, line.start, offset)?;
+                self.text_layout_measure_desired_width(&before, &paint)
+            };
+            let from = start.max(line.start);
+            let to = end.min(visible_end);
+            if from < to {
+                rectangles.push([x_of(from)?, top, x_of(to)?, bottom]);
+            }
+            if index == first && first != last {
+                rectangles.push([x_of(visible_end)?, top, width, bottom]);
+            }
+        }
+        Some(rectangles)
+    }
+
     pub(crate) fn text_layout_get_text(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 1 {
             return None;
@@ -1875,15 +1921,18 @@ impl dyn FrameworkVm + '_ {
                 let ellipsis_width =
                     self.text_layout_measure_desired_width("\u{2026}", paint.as_ref()?)?;
                 let available = ellipsized_width as f32 - ellipsis_width;
-                last.end = i32::try_from(units.len()).ok()?;
-                let len = units.len() - start;
+                // cite: frameworks-base StaticLayout.java#generate, calculateEllipsis
+                let end = units[start..]
+                    .iter()
+                    .position(|unit| *unit == 10)
+                    .map_or(units.len(), |index| start + index + 1);
+                last.end = i32::try_from(end).ok()?;
+                let len = end - start;
                 let char_width = |index: usize| measure(start + index, start + index + 1);
                 match ellipsize {
                     TextLayoutEllipsize::End => {
                         let mut keep = 0_usize;
-                        while start + keep < units.len()
-                            && measure(start, start + keep + 1)? <= available
-                        {
+                        while keep + 1 < len && measure(start, start + keep + 1)? <= available {
                             keep += 1;
                         }
                         last.ellipsis_start = i32::try_from(keep).ok()?;
@@ -2437,15 +2486,21 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let value = self.string_text(&invocation.arguments[0])?;
         let DexValue::Int(start) = invocation.arguments[1] else {
             return None;
         };
         let DexValue::Int(end) = invocation.arguments[2] else {
             return None;
         };
+        let part = if let DexValue::String(text) = &invocation.arguments[0] {
+            let (start, end) = (usize::try_from(start).ok()?, usize::try_from(end).ok()?);
+            crate::utf16_text::slice(text, start, end)
+        } else {
+            let value = self.string_text(&invocation.arguments[0])?;
+            utf16_string_slice(&value, start, end)
+        };
 
-        utf16_string_slice(&value, start, end).map(|value| DexValue::String(value.into()))
+        part.map(|value| DexValue::String(value.into()))
     }
 
     pub(crate) fn string_index_of(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -2453,14 +2508,22 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let value = self.string_text(&invocation.arguments[0])?;
         let needle = self.string_text(&invocation.arguments[1])?;
         let from_index = match invocation.arguments.get(2) {
             Some(DexValue::Int(value)) => *value,
             Some(_) => return None,
             None => 0,
         };
+        if let DexValue::String(text) = &invocation.arguments[0] {
+            let needle: Vec<u16> = needle.encode_utf16().collect();
+            return index_or_minus_one(crate::utf16_text::index_of(
+                text,
+                &needle,
+                usize::try_from(from_index).unwrap_or(0),
+            ));
+        }
 
+        let value = self.string_text(&invocation.arguments[0])?;
         string_index_of_units(&value, &needle, from_index)
     }
 
@@ -2469,7 +2532,6 @@ impl dyn FrameworkVm + '_ {
             return None;
         }
 
-        let value = self.string_text(&invocation.arguments[0])?;
         let DexValue::Int(code_point) = invocation.arguments[1] else {
             return None;
         };
@@ -2478,7 +2540,17 @@ impl dyn FrameworkVm + '_ {
             Some(_) => return None,
             None => 0,
         };
+        if let (DexValue::String(text), Ok(unit)) =
+            (&invocation.arguments[0], u16::try_from(code_point))
+        {
+            return index_or_minus_one(crate::utf16_text::index_of(
+                text,
+                &[unit],
+                usize::try_from(from_index).unwrap_or(0),
+            ));
+        }
 
+        let value = self.string_text(&invocation.arguments[0])?;
         string_index_of_code_point_in_text(&value, code_point, from_index)
     }
 
@@ -3029,6 +3101,10 @@ pub(crate) fn boxed_reference_display_value(reference: &str) -> Option<String> {
 
     boxed_double_reference_value(reference)
         .map(|bits| java_double_to_string(f64::from_bits(bits as u64)))
+}
+
+fn index_or_minus_one(index: Option<usize>) -> Option<i32> {
+    index.map_or(Some(-1), |index| i32::try_from(index).ok())
 }
 
 pub(crate) fn string_index_of_units(value: &str, needle: &str, from_index: i32) -> Option<i32> {

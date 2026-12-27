@@ -5776,6 +5776,47 @@ fn path_transform_turns_an_added_rect_into_transformed_lines() {
     );
 }
 
+// cite: frameworks-base Path.java#addPath, offset
+#[test]
+fn a_path_can_be_added_to_another_and_moved() {
+    const PATH: &str = "Landroid/graphics/Path;";
+    let program = DexProgram::new(Vec::new());
+    let square = construct(&program, PATH, &[], &[]);
+    let copy = construct(&program, PATH, &[], &[]);
+    let add_square = "addRect(Landroid/graphics/RectF;Landroid/graphics/Path$Direction;)V";
+    let square_arguments = [
+        rectf(&program, [1.0, 2.0, 3.0, 4.0]),
+        DexValue::Reference("Landroid/graphics/Path$Direction;.CW".into()),
+    ];
+    returned_void(on(&program, &square, add_square, &square_arguments));
+
+    let mut added = vec![square.clone()];
+    added.extend(floats(&[10.0, 20.0]));
+    let add_path = "addPath(Landroid/graphics/Path;FF)V";
+    returned_void(on(&program, &copy, add_path, &added));
+    returned_void(on(&program, &copy, "offset(FF)V", &floats(&[0.5, 0.0])));
+
+    let rect_of = |path: &DexValue| {
+        let ops = &program.fw().framework().graphics.borrow().path_ops;
+        match ops[&map_identity_key(path)][..] {
+            [PathOp::Rect {
+                left,
+                top,
+                right,
+                bottom,
+                ..
+            }] => [left, top, right, bottom],
+            ref other => panic!("unexpected path: {other:?}"),
+        }
+    };
+    assert_eq!(rect_of(&copy), [11.5, 22.0, 13.5, 24.0]);
+    assert_eq!(rect_of(&square), [1.0, 2.0, 3.0, 4.0]);
+}
+
+fn returned_void(result: Option<DexExecutionResult>) {
+    assert_eq!(result, Some(DexExecutionResult::Void));
+}
+
 const MATRIX: &str = "Landroid/graphics/Matrix;";
 const CANVAS: &str = "Landroid/graphics/Canvas;";
 const PAINT: &str = "Landroid/graphics/Paint;";

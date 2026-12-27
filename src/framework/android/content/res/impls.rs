@@ -2824,6 +2824,16 @@ impl dyn FrameworkVm + '_ {
         }
 
         let bytes = self.read_raw_resource_bytes(resource_id as i32).ok()?;
+        let drawable = self.bitmap_drawable_of_encoded_image(bytes)?;
+        self.write_stored_instance_field(
+            &drawable,
+            &bitmap_drawable_resource_id_field(),
+            DexValue::Int(resource_id as i32),
+        )
+        .then_some(drawable)
+    }
+
+    pub(crate) fn bitmap_drawable_of_encoded_image(&self, bytes: Vec<u8>) -> Option<DexValue> {
         let (width, height) = encoded_bitmap_dimensions(&bytes)?;
         let drawable =
             self.allocate_object("Landroid/graphics/drawable/BitmapDrawable;".to_owned());
@@ -2855,12 +2865,6 @@ impl dyn FrameworkVm + '_ {
             &drawable,
             &bitmap_drawable_bitmap_field(),
             bitmap.clone(),
-        )
-        .then_some(())?;
-        self.write_stored_instance_field(
-            &drawable,
-            &bitmap_drawable_resource_id_field(),
-            DexValue::Int(resource_id as i32),
         )
         .then_some(())?;
         self.framework()
@@ -4194,32 +4198,20 @@ fn xml_string_int(value: &str) -> Option<i32> {
     value.checked_mul(sign)
 }
 
+// cite: frameworks-base public-final.xml#theme, label, icon
 fn android_framework_attr_name(resource_id: u32) -> Option<&'static str> {
-    match resource_id {
-        // cite: frameworks-base public-final.xml#font, fontWeight, fontStyle, ttcIndex, fontVariationSettings
-        0x01010532 => Some("font"),
-        0x01010533 => Some("fontWeight"),
-        0x0101053f => Some("fontStyle"),
-        0x0101056f => Some("ttcIndex"),
-        0x01010570 => Some("fontVariationSettings"),
-        // cite: frameworks-base public-final.xml#gravity
-        16842927 => Some("gravity"),
-        16843093 => Some("height"),
-        16843097 => Some("width"),
-        16843041 => Some("tint"),
-        16843754 => Some("autoMirrored"),
-        16843778 => Some("viewportWidth"),
-        16843779 => Some("viewportHeight"),
-        16843780 => Some("fillColor"),
-        16843781 => Some("pathData"),
-        16843782 => Some("strokeColor"),
-        16843784 => Some("trimPathStart"),
-        16843785 => Some("trimPathEnd"),
-        16843786 => Some("trimPathOffset"),
-        16843979 => Some("strokeAlpha"),
-        16843980 => Some("fillAlpha"),
-        _ => None,
-    }
+    const FIRST_ATTRIBUTE_ID: u32 = 0x0101_0000;
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        include_str!("framework_attribute_names.txt")
+            .lines()
+            .collect()
+    });
+    let index = resource_id.checked_sub(FIRST_ATTRIBUTE_ID)?;
+    names
+        .get(index as usize)
+        .copied()
+        .filter(|name| !name.is_empty())
 }
 
 fn typed_array_get_value_arguments(invocation: &DexInvocation) -> Option<(i32, &DexValue)> {

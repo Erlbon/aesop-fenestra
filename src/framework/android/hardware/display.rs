@@ -22,6 +22,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(I)Landroid/view/Display;",
             handler: get_display,
         },
+        // cite: frameworks-base DisplayManager.java#getDisplays
+        MethodSpec {
+            name: "getDisplays",
+            proto: "()[Landroid/view/Display;",
+            handler: get_displays,
+        },
         // cite: frameworks-base DisplayManager.java#registerDisplayListener, unregisterDisplayListener
         MethodSpec {
             name: "registerDisplayListener",
@@ -42,11 +48,22 @@ fn get_display(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         return Ok(None);
     };
     let display = if *display_id == DEFAULT_DISPLAY {
-        DexValue::Reference("Landroid/view/Display;.bootstrap".into())
+        only_display()
     } else {
         DexValue::Null
     };
     Ok(Some(DexExecutionResult::Value(display)))
+}
+
+fn only_display() -> DexValue {
+    DexValue::Reference("Landroid/view/Display;.bootstrap".into())
+}
+
+fn get_displays(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.vm()
+            .allocate_filled_array("[Landroid/view/Display;".to_owned(), vec![only_display()]),
+    )))
 }
 
 fn display_listener_accepted(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

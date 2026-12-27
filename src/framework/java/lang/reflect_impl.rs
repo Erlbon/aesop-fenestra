@@ -1186,10 +1186,12 @@ impl dyn FrameworkVm + '_ {
     // cite: libcore Class.java#isSynthetic, isAnnotation, getModifiers
     pub(crate) fn class_is_synthetic(&self, invocation: &DexInvocation) -> Option<i32> {
         let descriptor = class_reference_descriptor(invocation)?;
-        let loaded_class = self.load_class(descriptor)?;
-        Some(i32::from(
-            loaded_class.class_def.access_flags & JAVA_ACC_SYNTHETIC != 0,
-        ))
+        let flags = match self.load_class(descriptor) {
+            Some(class) => class.class_def.access_flags,
+            None if is_bootstrap_class_descriptor(descriptor) => 0,
+            None => return None,
+        };
+        Some(i32::from(flags & JAVA_ACC_SYNTHETIC != 0))
     }
 
     pub(crate) fn class_is_annotation(&self, invocation: &DexInvocation) -> Option<i32> {
