@@ -10,6 +10,7 @@ use skia_safe::{
 };
 
 use crate::error::{FenestraError, Result};
+use crate::font_fallback::{draw_text, has_glyph, text_width};
 use crate::render_metrics;
 use crate::ui::{
     activity_action_bar_layout, activity_dialog_button_frames, activity_dialog_content_rect,
@@ -923,11 +924,12 @@ fn draw_top_window_layers(
             canvas.draw_round_rect(pill_rect, radius, radius, &fill_paint(TOAST_PILL_FILL));
             let font = ui_font(14.0, false);
             let (_, bounds) = font.measure_str(text, None);
-            let text_x = pill_rect.left + ((pill_rect.width() - bounds.width()).max(0.0) * 0.5)
-                - bounds.left;
+            let text_x =
+                pill_rect.left + ((pill_rect.width() - text_width(text, &font)).max(0.0) * 0.5);
             let text_y = pill_rect.top + ((pill_rect.height() - bounds.height()).max(0.0) * 0.5)
                 - bounds.top;
-            canvas.draw_str(
+            draw_text(
+                canvas,
                 text,
                 Point::new(text_x, text_y),
                 &font,
@@ -1406,7 +1408,8 @@ fn draw_activity_overlay_item(
     let paint = fill_paint(color);
     let baseline = rect.top() + (ACTIVITY_OVERLAY_ITEM_HEIGHT as f32 / 2.0) + 5.0;
 
-    canvas.draw_str(
+    draw_text(
+        canvas,
         &text,
         Point::new(rect.left() + 16.0, baseline),
         &font,
@@ -1470,8 +1473,9 @@ fn draw_dialog_title(
 
     let font = ui_font(19.0, true);
     let paint = fill_paint(dialog_title_color(theme_colors));
-    canvas.draw_str(
-        clean_render_text(title),
+    draw_text(
+        canvas,
+        &clean_render_text(title),
         Point::new(rect.left() + 22.0, rect.top() + 34.0),
         &font,
         &paint,
@@ -1568,7 +1572,8 @@ fn draw_dialog_item(
         None,
         Some(false),
     );
-    canvas.draw_str(
+    draw_text(
+        canvas,
         &text,
         Point::new(rect.left() + 14.0, baseline),
         &font,
@@ -1625,8 +1630,9 @@ fn draw_dialog_buttons(
         let text = clean_render_text(&button_frame.button.text);
         let button_rect = activity_rect_to_skia_rect(button_frame.frame);
         let baseline = button_rect.top() + 25.0;
-        canvas.draw_str(
-            text,
+        draw_text(
+            canvas,
+            &text,
             Point::new(button_rect.left() + 12.0, baseline),
             &font,
             &paint,
@@ -1640,7 +1646,7 @@ fn draw_bootstrap_message(canvas: &skia_safe::Canvas, message: &str) {
     let mut y = 28.0;
 
     for line in message.lines().take(24) {
-        canvas.draw_str(line, Point::new(18.0, y), &font, &paint);
+        draw_text(canvas, line, Point::new(18.0, y), &font, &paint);
         y += 20.0;
     }
 }
@@ -1690,8 +1696,9 @@ fn draw_action_bar(
 
         if !action_bar.title.is_empty() {
             let title_font = ui_font(20.0, true);
-            canvas.draw_str(
-                clean_render_text(&action_bar.title),
+            draw_text(
+                canvas,
+                &clean_render_text(&action_bar.title),
                 Point::new(title_x, bar_height / 2.0 + 7.0),
                 &title_font,
                 &fill_paint(android_argb_color(foreground_argb)),
@@ -1845,7 +1852,8 @@ fn draw_runtime_view_root(
     let detail_paint = fill_paint(LIST_ITEM_SECONDARY_TEXT);
     let text_x = frame.left() + 24.0;
 
-    canvas.draw_str(
+    draw_text(
+        canvas,
         title,
         Point::new(text_x, frame.top() + 37.0),
         &title_font,
@@ -1853,7 +1861,8 @@ fn draw_runtime_view_root(
     );
 
     if !detail.is_empty() {
-        canvas.draw_str(
+        draw_text(
+            canvas,
             detail,
             Point::new(text_x, frame.top() + 54.0),
             &detail_font,
@@ -2034,7 +2043,7 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
             }
 
             let font = ui_font((*text_size).max(1.0), false);
-            let width = font.measure_str(text, None).0;
+            let width = text_width(text, &font);
             // cite: frameworks-base Paint.java#Align
             let left = match align {
                 ActivityRuntimeCanvasTextAlign::Left => *x,
@@ -2060,7 +2069,7 @@ fn draw_runtime_canvas_op(canvas: &skia_safe::Canvas, op: &ActivityRuntimeCanvas
                     .flatten(),
             ];
             draw_with_runtime_paint(canvas, paint, |canvas, paint| {
-                canvas.draw_str(text, Point::new(left, *y), &font, paint);
+                draw_text(canvas, text, Point::new(left, *y), &font, paint);
                 for (position, thickness) in decorations.into_iter().flatten() {
                     let line = Rect::from_xywh(left, *y + position, width, thickness);
                     canvas.draw_rect(line, paint);
@@ -2738,14 +2747,14 @@ fn draw_label(
         let source_lines = clean_render_text_lines(&element.text);
         // cite: frameworks-base TextView.java#onMeasure
         let wrap_width = text_frame.width();
-        let visual_lines = wrap_render_lines(&source_lines, &font, &paint, wrap_width);
+        let visual_lines = wrap_render_lines(&source_lines, &font, wrap_width);
         if visual_lines.len() > 1 {
             draw_wrapped_label_lines(canvas, &text_frame, element, &visual_lines, &font, &paint);
             return Ok(());
         }
     }
 
-    let text_width = font.measure_str(&cleaned, Some(&paint)).0;
+    let text_width = text_width(&cleaned, &font);
     let text_x = compound_label_text_x(&text_frame, element, text_width);
     // cite: frameworks-base TextView.java#getBaseline, getVerticalOffset, setIncludeFontPadding
     // cite: frameworks-base Layout.java#getLineBaseline
@@ -2754,9 +2763,15 @@ fn draw_label(
     let baseline = frame.top() + (frame.height() - line_height).max(0.0) / 2.0 - metrics.top;
 
     if !cleaned.is_empty() {
-        canvas.draw_str(&cleaned, Point::new(text_x, baseline), &font, &paint);
+        draw_text(
+            canvas,
+            &cleaned,
+            Point::new(text_x, baseline),
+            &font,
+            &paint,
+        );
     }
-    draw_text_cursor(canvas, element, &cleaned, &font, &paint, text_x, baseline);
+    draw_text_cursor(canvas, element, &cleaned, &font, text_x, baseline);
 
     Ok(())
 }
@@ -2775,9 +2790,9 @@ fn draw_wrapped_label_lines(
 
     for line in lines {
         if !line.is_empty() {
-            let line_width = font.measure_str(line, Some(paint)).0;
+            let line_width = text_width(line, font);
             let text_x = aligned_label_text_x(frame, element.alignment, line_width);
-            canvas.draw_str(line, Point::new(text_x, baseline), font, paint);
+            draw_text(canvas, line, Point::new(text_x, baseline), font, paint);
         }
         baseline += line_height;
     }
@@ -2851,7 +2866,6 @@ fn draw_text_cursor(
     element: &ActivityTextElement,
     text: &str,
     font: &Font,
-    text_paint: &Paint,
     text_x: f32,
     baseline: f32,
 ) {
@@ -2863,8 +2877,15 @@ fn draw_text_cursor(
     }
 
     let selection = cursor.selection_end.max(cursor.selection_start).max(0) as usize;
-    let prefix = text.chars().take(selection).collect::<String>();
-    let prefix_width = font.measure_str(&prefix, Some(text_paint)).0;
+    let mut units = 0;
+    let prefix = text
+        .chars()
+        .take_while(|character| {
+            units += character.len_utf16();
+            units <= selection
+        })
+        .collect::<String>();
+    let prefix_width = text_width(&prefix, font);
     let cursor_x = text_x + prefix_width + 2.0;
     let cursor_top = baseline - font.size() * 0.78;
     let cursor_bottom = baseline + 4.0;
@@ -2965,11 +2986,17 @@ fn draw_button(
         draw_compound_label_image(canvas, &rect, image, image_tint)?;
     }
 
-    let text_width = font.measure_str(&text, Some(&text_paint)).0;
+    let text_width = text_width(&text, &font);
     let text_x = compound_button_text_x(&rect, element, text_width);
     let text_y = rect.top() + rect.height() / 2.0 + 8.0;
 
-    canvas.draw_str(&text, Point::new(text_x, text_y), &font, &text_paint);
+    draw_text(
+        canvas,
+        &text,
+        Point::new(text_x, text_y),
+        &font,
+        &text_paint,
+    );
 
     Ok(())
 }
@@ -3034,13 +3061,15 @@ fn draw_list_item(
             None,
             Some(false),
         );
-        canvas.draw_str(
+        draw_text(
+            canvas,
             &title,
             Point::new(text_x, rect.top() + 22.0),
             &title_font,
             &title_paint,
         );
-        canvas.draw_str(
+        draw_text(
+            canvas,
             &summary,
             Point::new(text_x, rect.top() + 42.0),
             &summary_font,
@@ -3055,7 +3084,8 @@ fn draw_list_item(
             None,
             Some(false),
         );
-        canvas.draw_str(
+        draw_text(
+            canvas,
             &title,
             Point::new(text_x, baseline),
             &title_font,
@@ -3871,7 +3901,7 @@ fn measured_ui_text_width(text: &str, text_size: f32, strong: bool) -> u32 {
     let font = ui_font(text_size, strong);
     clean_render_text_lines(text)
         .iter()
-        .map(|line| font.measure_str(line, None).0)
+        .map(|line| text_width(line, &font))
         .fold(0.0_f32, f32::max)
         .ceil() as u32
 }
@@ -3882,7 +3912,7 @@ thread_local! {
 }
 
 pub(crate) fn label_font_has_glyph(character: char) -> bool {
-    ui_font(16.0, false).unichar_to_glyph(character as i32) != 0
+    has_glyph(character, &ui_font(16.0, false))
 }
 
 fn ui_font(size: f32, strong: bool) -> Font {
@@ -3982,20 +4012,14 @@ pub fn measure_label_text_height(text: &str, width: u32, font_size: f32) -> u32 
 
 pub fn label_line_count(text: &str, width: u32, font_size: f32) -> usize {
     let font = ui_font(font_size, false);
-    let paint = fill_paint(android_argb_color(0xff00_0000));
-    wrap_render_lines(&clean_render_text_lines(text), &font, &paint, width as f32).len()
+    wrap_render_lines(&clean_render_text_lines(text), &font, width as f32).len()
 }
 
 fn clean_render_text_lines(text: &str) -> Vec<String> {
     text.split('\n').map(clean_render_text).collect::<Vec<_>>()
 }
 
-fn wrap_render_lines(
-    lines: &[String],
-    font: &skia_safe::Font,
-    paint: &Paint,
-    max_width: f32,
-) -> Vec<String> {
+fn wrap_render_lines(lines: &[String], font: &skia_safe::Font, max_width: f32) -> Vec<String> {
     if max_width <= 0.0 {
         return lines.to_vec();
     }
@@ -4014,7 +4038,7 @@ fn wrap_render_lines(
             } else {
                 format!("{current} {word}")
             };
-            if font.measure_str(&candidate, Some(paint)).0 <= max_width || current.is_empty() {
+            if text_width(&candidate, font) <= max_width || current.is_empty() {
                 current = candidate;
             } else {
                 wrapped.push(std::mem::take(&mut current));
@@ -4228,7 +4252,7 @@ mod tests {
             "short".to_owned(),
         ];
 
-        let wrapped = wrap_render_lines(&source, &font, &paint, 80.0);
+        let wrapped = wrap_render_lines(&source, &font, 80.0);
 
         assert!(wrapped.len() > 3);
         assert!(wrapped.iter().any(|line| line.is_empty()));
