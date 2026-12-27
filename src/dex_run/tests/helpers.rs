@@ -1,6 +1,43 @@
 use super::super::*;
 use super::dex_builder::{build_dex, Op, TestClass, TestMethod};
 use crate::dex_interpreter::DexInvokeKind;
+use std::fs;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub(super) struct TestDirectory {
+    path: PathBuf,
+}
+
+impl TestDirectory {
+    pub(super) fn new(name: &str) -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "aesopfenestra-test-{name}-{}-{id}",
+            std::process::id()
+        ));
+        fs::remove_dir_all(&path).ok();
+        fs::create_dir_all(&path).unwrap();
+        Self { path }
+    }
+}
+
+impl Deref for TestDirectory {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.path).ok();
+    }
+}
+
 pub(super) fn test_invocation(arguments: Vec<DexValue>) -> DexInvocation {
     DexInvocation {
         kind: DexInvokeKind::Virtual,

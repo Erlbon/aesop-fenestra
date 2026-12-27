@@ -363,9 +363,10 @@ mod tests {
     }
 
     fn write_scratch(name: &str, data: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("aesopfenestra-apk-signature-tests");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "aesopfenestra-apk-signature-{}-{name}",
+            std::process::id()
+        ));
         std::fs::write(&path, data).unwrap();
         path
     }

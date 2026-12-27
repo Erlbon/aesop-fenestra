@@ -1,46 +1,16 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use rusqlite::types::Value;
 
 use super::super::*;
-
-static SQLITE_SECURITY_TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-struct SqliteSecurityTestDirectory {
-    path: PathBuf,
-}
-
-impl SqliteSecurityTestDirectory {
-    fn new(name: &str) -> Self {
-        let nonce = SQLITE_SECURITY_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "aesopfenestra-sqlite-security-{}-{nonce}-{name}",
-            std::process::id()
-        ));
-        fs::remove_dir_all(&path).ok();
-        fs::create_dir_all(&path).unwrap();
-        Self { path }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for SqliteSecurityTestDirectory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.path).ok();
-    }
-}
+use super::helpers::TestDirectory;
 
 #[test]
 fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum() {
-    let directory = SqliteSecurityTestDirectory::new("filename-operations");
+    let directory = TestDirectory::new("filename-operations");
     let program = DexProgram::new(Vec::new());
     let database = DexValue::Reference(std::rc::Rc::from("database"));
-    let database_path = directory.path().join("main.db");
+    let database_path = directory.join("main.db");
     program
         .fw()
         .register_sqlite_database_path(&database, &database_path)
@@ -67,7 +37,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         Some(())
     );
 
-    let literal_attachment = directory.path().join("literal.db");
+    let literal_attachment = directory.join("literal.db");
     let literal_sql = format!(
         "ATTACH DATABASE {} AS literal",
         sqlite_test_path_literal(&literal_attachment)
@@ -79,8 +49,8 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let expression_attachment = directory.path().join("expression.db");
-    let expression_stem = directory.path().join("expression");
+    let expression_attachment = directory.join("expression.db");
+    let expression_stem = directory.join("expression");
     let expression_sql = format!(
         "ATTACH DATABASE ({} || '.db') AS expression",
         sqlite_test_path_literal(&expression_stem)
@@ -92,7 +62,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let bound_attachment = directory.path().join("bound.db");
+    let bound_attachment = directory.join("bound.db");
     assert_eq!(
         program.fw().sqlite_execute_database_sql(
             &database,
@@ -102,7 +72,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let uri_attachment = directory.path().join("uri.db");
+    let uri_attachment = directory.join("uri.db");
     let uri = format!(
         "file:{}?mode=rwc&cache=shared",
         uri_attachment.to_string_lossy()
@@ -118,7 +88,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let vacuum_output = directory.path().join("vacuum.db");
+    let vacuum_output = directory.join("vacuum.db");
     let vacuum_sql = format!("VACUUM INTO {}", sqlite_test_path_literal(&vacuum_output));
     assert_eq!(
         program
@@ -127,7 +97,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let bound_vacuum_output = directory.path().join("bound-vacuum.db");
+    let bound_vacuum_output = directory.join("bound-vacuum.db");
     assert_eq!(
         program.fw().sqlite_execute_database_sql(
             &database,
@@ -139,7 +109,7 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
         None
     );
 
-    let query_vacuum_output = directory.path().join("query-vacuum.db");
+    let query_vacuum_output = directory.join("query-vacuum.db");
     let query_vacuum_sql = format!(
         "VACUUM INTO {}",
         sqlite_test_path_literal(&query_vacuum_output)
@@ -170,10 +140,10 @@ fn sqlite_authorizer_blocks_host_filename_operations_and_preserves_plain_vacuum(
 
 #[test]
 fn sqlite_authorizer_blocks_host_path_pragmas_and_preserves_schema_pragmas() {
-    let directory = SqliteSecurityTestDirectory::new("path-pragmas");
+    let directory = TestDirectory::new("path-pragmas");
     let program = DexProgram::new(Vec::new());
     let database = DexValue::Reference(std::rc::Rc::from("database"));
-    let database_path = directory.path().join("main.db");
+    let database_path = directory.join("main.db");
     program
         .fw()
         .register_sqlite_database_path(&database, &database_path)
@@ -202,7 +172,7 @@ fn sqlite_authorizer_blocks_host_path_pragmas_and_preserves_schema_pragmas() {
 
     let directory_pragma = format!(
         "PRAGMA temp_store_directory = {}",
-        sqlite_test_path_literal(directory.path())
+        sqlite_test_path_literal(&directory)
     );
     assert_eq!(
         program
@@ -226,12 +196,12 @@ fn sqlite_authorizer_blocks_host_path_pragmas_and_preserves_schema_pragmas() {
 // cite: frameworks-base SQLiteConnection.java#acquirePreparedStatement
 #[test]
 fn sqlite_exec_sql_ignores_statements_after_the_first_android_statement() {
-    let directory = SqliteSecurityTestDirectory::new("single-statement");
+    let directory = TestDirectory::new("single-statement");
     let program = DexProgram::new(Vec::new());
     let database = DexValue::Reference(std::rc::Rc::from("database"));
     program
         .fw()
-        .register_sqlite_database_path(&database, &directory.path().join("main.db"))
+        .register_sqlite_database_path(&database, &directory.join("main.db"))
         .unwrap();
     assert_eq!(
         program.fw().sqlite_execute_database_sql(

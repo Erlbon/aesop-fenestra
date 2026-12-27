@@ -1252,15 +1252,7 @@ fn audio_record_read_blocking_parks_background_thread_and_unparks_on_stop() {
 ))]
 #[test]
 fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem() {
-    let app_dir = std::env::temp_dir().join(format!(
-        "aesopfenestra-media-muxer-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let _ = std::fs::remove_dir_all(&app_dir);
+    let app_dir = TestDirectory::new("media-muxer");
     let data_dir = app_dir.join("apps/com.example/data");
     let files_dir = data_dir.join("files");
     let shared_dir = app_dir.join("storage");
@@ -1803,7 +1795,6 @@ fn media_codec_aac_encoder_and_media_muxer_write_valid_m4a_via_guest_filesystem(
         / (decoded.samples.len().max(1) as f64))
         .sqrt();
     assert!(rms > 0.2, "expected audible sine wave RMS, got {rms}");
-    let _ = std::fs::remove_dir_all(&app_dir);
 }
 
 #[test]
@@ -1950,12 +1941,7 @@ fn media_extractor_and_media_codec_aac_decode_roundtrip_on_muxed_m4a() {
         pcm_bytes.extend_from_slice(&sample.to_le_bytes());
     }
 
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "aesopfenestra-p7-extractor-test-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    std::fs::create_dir_all(&tmp_dir).expect("create test dir");
+    let tmp_dir = TestDirectory::new("p7-extractor");
     let m4a_host_path = tmp_dir.join("clip.m4a");
     {
         let file = std::fs::OpenOptions::new()
@@ -2320,7 +2306,6 @@ fn media_extractor_and_media_codec_aac_decode_roundtrip_on_muxed_m4a() {
         vec![],
         vec![extractor],
     );
-    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
 // cite: frameworks-base MediaSession.java#MediaSession, getSessionToken, setPlaybackState, setActive, isActive, release
