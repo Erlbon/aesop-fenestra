@@ -1,6 +1,4 @@
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::*;
 use super::helpers::*;
@@ -128,7 +126,7 @@ fn builtin_context_get_application_context_uses_manifest_application_class() {
 
 #[test]
 fn context_impl_get_cache_dir_returns_android_guest_path() {
-    let app_dir = test_app_data_dir("context_cache_dir");
+    let app_dir = TestDirectory::new("context_cache_dir");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -154,13 +152,11 @@ fn context_impl_get_cache_dir_returns_android_guest_path() {
         "/data/user/0/com.example/cache"
     );
     assert!(app_dir.join("apps/com.example/data/cache").is_dir());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_impl_get_files_dir_returns_android_guest_path() {
-    let app_dir = test_app_data_dir("context_files_dir");
+    let app_dir = TestDirectory::new("context_files_dir");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -186,15 +182,13 @@ fn context_impl_get_files_dir_returns_android_guest_path() {
         "/data/user/0/com.example/files"
     );
     assert!(app_dir.join("apps/com.example/data/files").is_dir());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
     // cite: frameworks-base ContextImpl.java#deleteFile, makeFilename
     // cite: libcore File.java#list
-    let app_dir = test_app_data_dir("context_delete_file");
+    let app_dir = TestDirectory::new("context_delete_file");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(data_dir.join("files")).expect("files dir should be created");
@@ -276,8 +270,6 @@ fn context_delete_file_removes_from_files_dir_and_file_list_names_children() {
         open_named("drop.txt"),
         Some(DexExecutionResult::Throw(_))
     ));
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
@@ -346,7 +338,7 @@ fn package_manager_check_permission_matches_package_name_and_grant_state() {
 fn context_impl_get_external_files_dirs_returns_single_primary_volume_entry() {
     // cite: frameworks-base ContextImpl.java#getExternalFilesDirs
     // cite: frameworks-base Environment.java#buildExternalStorageAppFilesDirs, buildPaths
-    let app_dir = test_app_data_dir("context_external_files_dirs");
+    let app_dir = TestDirectory::new("context_external_files_dirs");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -385,13 +377,11 @@ fn context_impl_get_external_files_dirs_returns_single_primary_volume_entry() {
     assert!(app_dir
         .join("storage/Android/data/com.example/files")
         .is_dir());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_impl_get_database_path_returns_android_guest_path() {
-    let app_dir = test_app_data_dir("context_database_path");
+    let app_dir = TestDirectory::new("context_database_path");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -418,13 +408,11 @@ fn context_impl_get_database_path_returns_android_guest_path() {
         "/data/user/0/com.example/databases/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/databases").is_dir());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_impl_make_filename_rejects_database_names_with_path_separators() {
-    let app_dir = test_app_data_dir("context_database_separator");
+    let app_dir = TestDirectory::new("context_database_separator");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -452,13 +440,11 @@ fn context_impl_make_filename_rejects_database_names_with_path_separators() {
         panic!("database name with a separator should throw");
     };
     assert!(program.value_matches_type(&exception, "Ljava/lang/IllegalArgumentException;"));
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace() {
-    let app_dir = test_app_data_dir("context_database_absolute");
+    let app_dir = TestDirectory::new("context_database_absolute");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -498,8 +484,6 @@ fn context_impl_get_database_path_keeps_an_absolute_name_in_the_guest_namespace(
         "/data/user/0/com.example/custom/timer.db"
     );
     assert!(app_dir.join("apps/com.example/data/custom").is_dir());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
@@ -508,7 +492,7 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
     // cite: frameworks-base ContextImpl.java#createDeviceProtectedStorageContext, createCredentialProtectedStorageContext, isDeviceProtectedStorage, isCredentialProtectedStorage, getDataDir, getFilesDir, getNoBackupFilesDir, getCacheDir, getCodeCacheDir, getDatabasePath, getDatabasesDir, getSharedPreferencesPath, getPreferencesDir
     // cite: frameworks-base ContextThemeWrapper.java#ContextThemeWrapper
     // cite: frameworks-base ContextWrapper.java#getDataDir
-    let app_dir = test_app_data_dir("device_protected_context");
+    let app_dir = TestDirectory::new("device_protected_context");
     let data_dir = app_dir.join("apps/com.example/data");
     let device_data_dir = app_dir.join("apps/com.example/data_de");
     let shared_dir = app_dir.join("storage");
@@ -651,14 +635,12 @@ fn cts_device_protected_context_uses_a_distinct_private_storage_root() {
         assert!(device_data_dir.join(directory_name).is_dir());
         assert!(!data_dir.join(directory_name).exists());
     }
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
     // cite: frameworks-base ContextImpl.java#getSharedPreferences, getSharedPreferencesPath, getPreferencesDir, getDataDir
-    let app_dir = test_app_data_dir("device_protected_preferences");
+    let app_dir = TestDirectory::new("device_protected_preferences");
     let data_dir = app_dir.join("apps/com.example/data");
     let device_data_dir = app_dir.join("apps/com.example/data_de");
     let shared_dir = app_dir.join("storage");
@@ -802,8 +784,6 @@ fn context_shared_preferences_persist_in_the_receivers_storage_domain() {
         ),
         Some(DexExecutionResult::Int(0))
     );
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
@@ -811,7 +791,7 @@ fn cts_application_info_exposes_both_private_roots_and_credential_default() {
     // cite: cts ApplicationInfoTest.java#verifyDefaultValues
     // cite: frameworks-base ScanPackageUtils.java#applyPolicy
     // cite: frameworks-base ApplicationInfo.java#initForUser
-    let app_dir = test_app_data_dir("application_info_private_roots");
+    let app_dir = TestDirectory::new("application_info_private_roots");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("credential data dir should be created");
@@ -845,15 +825,13 @@ fn cts_application_info_exposes_both_private_roots_and_credential_default() {
             Some(DexValue::String(std::rc::Rc::from(expected)))
         );
     }
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[test]
 fn sqlite_open_helper_uses_its_context_storage_domain() {
     // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
     // cite: frameworks-base ContextImpl.java#getDatabasePath, getDatabasesDir, getDataDir
-    let app_dir = test_app_data_dir("sqlite_context_storage");
+    let app_dir = TestDirectory::new("sqlite_context_storage");
     let data_dir = app_dir.join("apps/com.example/data");
     let device_data_dir = app_dir.join("apps/com.example/data_de");
     let shared_dir = app_dir.join("storage");
@@ -920,8 +898,6 @@ fn sqlite_open_helper_uses_its_context_storage_domain() {
             Some("timer.db"),
         )
         .is_err());
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[cfg(unix)]
@@ -929,7 +905,7 @@ fn sqlite_open_helper_uses_its_context_storage_domain() {
 fn sqlite_guest_vfs_uses_the_held_private_root_after_visible_replacement() {
     // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
     // cite: frameworks-base ContextImpl.java#getDatabasePath, getDatabasesDir, getDataDir
-    let app_dir = test_app_data_dir("sqlite_capability_root");
+    let app_dir = TestDirectory::new("sqlite_capability_root");
     let data_dir = app_dir.join("apps/com.example/data");
     let device_data_dir = app_dir.join("apps/com.example/data_de");
     let shared_dir = app_dir.join("storage");
@@ -968,7 +944,6 @@ fn sqlite_guest_vfs_uses_the_held_private_root_after_visible_replacement() {
 
     drop(program);
     fs::remove_file(&data_dir).ok();
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[cfg(unix)]
@@ -976,7 +951,7 @@ fn sqlite_guest_vfs_uses_the_held_private_root_after_visible_replacement() {
 fn cts_sqlite_transactions_persist_through_guest_vfs_reopen() {
     // cite: cts SQLiteDatabaseTest.java#testTransaction
     // cite: frameworks-base SQLiteOpenHelper.java#getDatabaseLocked
-    let app_dir = test_app_data_dir("sqlite_transaction_reopen");
+    let app_dir = TestDirectory::new("sqlite_transaction_reopen");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("credential data dir should be created");
@@ -1038,8 +1013,6 @@ fn cts_sqlite_transactions_persist_through_guest_vfs_reopen() {
             .expect("reopened transaction value should be readable");
         assert_eq!(cursor.rows, vec![vec![DexValue::Long(1)]]);
     }
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 #[cfg(unix)]
@@ -1556,8 +1529,8 @@ fn builtin_empty_shared_preferences_returns_absent_and_defaults() {
 
 #[test]
 fn builtin_shared_preferences_editor_flow_completes() {
-    let data_dir = test_app_data_dir("shared_preferences_editor_flow");
-    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
+    let data_dir = TestDirectory::new("shared_preferences_editor_flow");
+    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.to_path_buf())
         .expect("program should create app data backed runtime");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
     let edit_invocation = test_invocation(vec![preferences.clone()]);
@@ -1675,14 +1648,12 @@ fn builtin_shared_preferences_editor_flow_completes() {
         ),
         Some(DexExecutionResult::Int(1))
     );
-
-    fs::remove_dir_all(data_dir).ok();
 }
 
 #[test]
 fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
-    let data_dir = test_app_data_dir("shared_preferences_remove_clear");
-    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
+    let data_dir = TestDirectory::new("shared_preferences_remove_clear");
+    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.to_path_buf())
         .expect("program should create app data backed runtime");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
     let editor = shared_preferences_editor(&program, preferences.clone());
@@ -1777,16 +1748,14 @@ fn builtin_shared_preferences_remove_and_clear_apply_through_editor() {
         ),
         Some(DexExecutionResult::Int(7))
     );
-
-    fs::remove_dir_all(data_dir).ok();
 }
 
 #[test]
 fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set() {
-    let data_dir = test_app_data_dir("shared_preferences_persist");
+    let data_dir = TestDirectory::new("shared_preferences_persist");
 
     {
-        let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
+        let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.to_path_buf())
             .expect("program should create app data backed runtime");
         let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
         let editor = shared_preferences_editor(&program, preferences.clone());
@@ -1833,7 +1802,7 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
         );
     }
 
-    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
+    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.to_path_buf())
         .expect("program should reload persisted app data");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
     // cite: frameworks-base SharedPreferencesImpl.java#getAll, putBoolean, putInt
@@ -1885,13 +1854,11 @@ fn builtin_shared_preferences_persist_across_programs_when_app_data_dir_is_set()
             std::rc::Rc::from("OpenCalculator")
         )))
     );
-
-    fs::remove_dir_all(data_dir).ok();
 }
 
 #[test]
 fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
-    let data_dir = test_app_data_dir("shared_preferences_v1_migration");
+    let data_dir = TestDirectory::new("shared_preferences_v1_migration");
     let store_dir = data_dir.join("shared_prefs");
     fs::create_dir_all(&store_dir).expect("legacy preferences directory should exist");
     fs::write(
@@ -1899,7 +1866,7 @@ fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
         "aesopfenestra-shared-preferences-v1\n7265666572656e63653a4c616e64726f69642f636f6e74656e742f536861726564507265666572656e6365733b3a7072656673\t656e61626c6564\tint\t1\n",
     )
     .expect("legacy preferences store should exist");
-    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.clone())
+    let program = DexProgram::with_app_data_dir(Vec::new(), data_dir.to_path_buf())
         .expect("legacy preferences store should load");
     let preferences = context_shared_preferences(&program, bootstrap_context(), "prefs");
 
@@ -1914,8 +1881,6 @@ fn shared_preferences_v1_store_migrates_legacy_credential_identity() {
         ),
         Some(DexExecutionResult::Int(1))
     );
-
-    fs::remove_dir_all(data_dir).ok();
 }
 
 fn shared_preferences_editor(program: &DexProgram, preferences: DexValue) -> DexValue {
@@ -2140,18 +2105,6 @@ fn context_shared_preferences(program: &DexProgram, context: DexValue, name: &st
 
 fn bootstrap_context() -> DexValue {
     DexValue::Reference(std::rc::Rc::from("Landroid/content/Context;.bootstrap"))
-}
-
-fn test_app_data_dir(name: &str) -> PathBuf {
-    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("aesopfenestra-{name}-{}-{id}", std::process::id()));
-
-    fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir).expect("test app data dir should be created");
-
-    dir
 }
 
 #[test]
@@ -2649,7 +2602,7 @@ fn builtin_intent_set_action_and_set_data_and_type_accept_null_as_zero() {
 #[test]
 fn system_get_property_tmpdir_is_the_application_cache_directory() {
     // cite: frameworks-base ActivityThread.java#handleBindApplication
-    let app_dir = test_app_data_dir("system_tmpdir");
+    let app_dir = TestDirectory::new("system_tmpdir");
     let data_dir = app_dir.join("apps/com.example/data");
     let shared_dir = app_dir.join("storage");
     fs::create_dir_all(&data_dir).expect("data dir should be created");
@@ -2678,8 +2631,6 @@ fn system_get_property_tmpdir_is_the_application_cache_directory() {
             std::rc::Rc::from("/data/user/0/com.example/cache")
         )))
     );
-
-    fs::remove_dir_all(app_dir).ok();
 }
 
 // cite: libcore System.java#setProperty, getProperty

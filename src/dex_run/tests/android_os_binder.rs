@@ -654,9 +654,7 @@ fn binder_proxy_carries_a_service_exception_in_the_reply_to_read_exception() {
 // cite: frameworks-native IPCThreadState.cpp#getCallingUid, clearCallingIdentity
 #[test]
 fn service_sees_the_calling_package_uid_only_during_the_transaction() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-binder-uid-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("binder-uid");
     let (mut client, server, _binder, proxy) = linked_programs(uid_binder_dex(), UID_BINDER);
     let mut caller =
         super::android_app_job::installed_package("com.example.client", "1", b"c", &directory);
@@ -676,7 +674,6 @@ fn service_sees_the_calling_package_uid_only_during_the_transaction() {
         invoke(&server, BINDER, "getCallingUid", "I", &[], vec![]),
         DexExecutionResult::Int(10000)
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base BinderProxy.java#getInterfaceDescriptor, queryLocalInterface
@@ -1112,8 +1109,7 @@ fn manifest_xml(package: &str, service: &str) -> Vec<u8> {
 // cite: frameworks-native ProcessState.cpp#getStrongProxyForHandle
 #[test]
 fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_its_binder() {
-    let root =
-        std::env::temp_dir().join(format!("aesopfenestra-bind-service-{}", std::process::id()));
+    let root = TestDirectory::new("bind-service");
     let client_dir = root.join("client");
     let service_dir = root.join("service");
     std::fs::create_dir_all(&client_dir).unwrap();
@@ -1190,7 +1186,6 @@ fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_it
         DexExecutionResult::Int(1)
     );
     assert_eq!(read_int(&client, &reply), 10042);
-    std::fs::remove_dir_all(&root).ok();
 }
 
 // cite: frameworks-base ContextImpl.java#bindServiceCommon
@@ -1198,8 +1193,7 @@ fn bind_service_starts_the_other_packages_vm_and_hands_the_client_a_proxy_for_it
 fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder() {
     use crate::framework::android::app::service::{bind_service_by_name, ServiceBindOutcome};
 
-    let root =
-        std::env::temp_dir().join(format!("aesopfenestra-bind-by-name-{}", std::process::id()));
+    let root = TestDirectory::new("bind-by-name");
     let service_dir = root.join("service");
     std::fs::create_dir_all(service_dir.join("runtime").join("dex")).unwrap();
     std::fs::write(
@@ -1255,7 +1249,6 @@ fn bind_service_by_name_runs_on_bind_in_the_service_package_and_names_the_binder
     .expect("transact runs onTransact in the service VM");
     assert!(reply.handled);
     assert_eq!(reply.reply_size, 4);
-    std::fs::remove_dir_all(&root).ok();
 }
 
 // cite: GmsCore SafeParcelWriter.java#beginObjectHeader, writeHeader

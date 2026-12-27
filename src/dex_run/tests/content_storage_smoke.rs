@@ -1,7 +1,4 @@
-use std::fs;
 use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::*;
 use super::helpers::*;
@@ -1975,6 +1972,7 @@ fn builtin_sqlite_master_query_returns_recorded_views() {
 
 #[test]
 fn builtin_sqlite_temp_table_persists_for_database_object() {
+    let directory = TestDirectory::new("shared-sqlite");
     let program = DexProgram::new(Vec::new());
     let exec_sql = DexMethodId {
         class_descriptor: "Landroid/database/sqlite/SQLiteDatabase;".to_owned(),
@@ -2000,13 +1998,7 @@ fn builtin_sqlite_temp_table_persists_for_database_object() {
         },
     };
     let writer_database = DexValue::Reference(std::rc::Rc::from("database-writer"));
-    let database_path = std::env::temp_dir().join(format!(
-        "aesopfenestra-shared-sqlite-{}.db",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let database_path = directory.join("shared.db");
     program
         .fw()
         .register_sqlite_database_path(&writer_database, &database_path)
@@ -2280,7 +2272,7 @@ fn sqlite_transaction_num(program: &DexProgram, database: &DexValue) -> i64 {
 
 struct SqliteTestFixture {
     program: DexProgram,
-    data_dir: PathBuf,
+    data_dir: TestDirectory,
 }
 
 impl SqliteTestFixture {
@@ -2289,14 +2281,8 @@ impl SqliteTestFixture {
     }
 
     fn with_dex_files(name: &str, dex_files: Vec<DexFile>) -> Self {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let data_dir = std::env::temp_dir().join(format!(
-            "aesopfenestra-content-storage-{name}-{}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&data_dir).expect("SQLite test data directory should exist");
-        let program = DexProgram::with_app_data_dir(dex_files, data_dir.clone())
+        let data_dir = TestDirectory::new(&format!("content-storage-{name}"));
+        let program = DexProgram::with_app_data_dir(dex_files, data_dir.to_path_buf())
             .expect("SQLite test program should have private storage");
 
         Self { program, data_dir }
@@ -2319,11 +2305,5 @@ impl Deref for SqliteTestFixture {
 
     fn deref(&self) -> &Self::Target {
         &self.program
-    }
-}
-
-impl Drop for SqliteTestFixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.data_dir).ok();
     }
 }

@@ -860,11 +860,9 @@ fn component_enabled_setting_round_trips_and_defaults_to_default_state() {
 #[test]
 fn sqlite_blob_values_round_trip_through_bind_and_cursor_rows() {
     // cite: frameworks-base SQLiteProgram.java#bindBlob, CursorWindow.java#getBlob
+    let directory = TestDirectory::new("job-blob");
     let program = DexProgram::new(Vec::new());
     let database = DexValue::Reference(Rc::from("database"));
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-job-blob-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
     program
         .fw()
         .register_sqlite_database_path(&database, &directory.join("blob.db"))
@@ -894,7 +892,6 @@ fn sqlite_blob_values_round_trip_through_bind_and_cursor_rows() {
         program.array_to_vec(&payload),
         Some(vec![DexValue::Int(1), DexValue::Int(2), DexValue::Int(-1)])
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 const PACKAGE_MANAGER: &str = "Landroid/content/pm/PackageManager;";
@@ -992,8 +989,7 @@ fn signature_bytes(program: &DexProgram, signature: &DexValue) -> Vec<DexValue> 
 // cite: frameworks-base Signature.java#toByteArray, equals
 #[test]
 fn get_package_info_answers_other_installed_packages_with_version_and_signature() {
-    let directory = std::env::temp_dir().join(format!("aesopfenestra-pm-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm");
     let certificate = b"certificate-one";
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![
@@ -1073,16 +1069,13 @@ fn get_package_info_answers_other_installed_packages_with_version_and_signature(
         ),
         None
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base PackageManager.java#getInstalledPackages
 // cite: frameworks-base PackageInfo.java#packageName, versionCode
 #[test]
 fn get_installed_packages_lists_every_installed_package() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-list-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-list");
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![
         installed_package("com.example.other", "7", b"certificate-one", &directory),
@@ -1124,16 +1117,13 @@ fn get_installed_packages_lists_every_installed_package() {
         info_field(&program, &second, "versionCode", "I"),
         DexValue::Int(8)
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base ApplicationPackageManager.java#getApplicationInfo
 // cite: frameworks-base ApplicationInfo.java#sourceDir, dataDir
 #[test]
 fn get_application_info_describes_another_installed_package_and_throws_for_an_absent_one() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-info-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-info");
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![installed_package(
         "com.example.other",
@@ -1174,16 +1164,13 @@ fn get_application_info_describes_another_installed_package_and_throws_for_an_ab
         thrown_class(info_of("com.example.absent")),
         "Landroid/content/pm/PackageManager$NameNotFoundException;"
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
 // cite: frameworks-base Intent.java#ACTION_MAIN, FLAG_ACTIVITY_NEW_TASK
 #[test]
 fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-launch-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-launch");
     let mut program = DexProgram::new(Vec::new());
     let mut installed = installed_package("com.example.other", "7", b"c", &directory);
     installed.launch_activity = "com.example.other.Main".to_owned();
@@ -1237,16 +1224,13 @@ fn get_launch_intent_for_package_targets_the_installed_launcher_activity() {
         )),
         DexValue::String(Rc::from("com.example.other.Main"))
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base Instrumentation.java#execStartActivity
 // cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
 #[test]
 fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-start-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-start");
     let mut program = DexProgram::new(Vec::new());
     program.package_name = Some("com.example.own".to_owned());
     let mut installed = installed_package("com.example.other", "7", b"c", &directory);
@@ -1274,15 +1258,12 @@ fn start_activity_for_another_installed_package_enqueues_a_package_launch() {
             package_name: "com.example.other".to_owned()
         }]
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base PackageManager.java#getPackageInfo, GET_SIGNING_CERTIFICATES, NameNotFoundException
 #[test]
 fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-missing-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-missing");
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![installed_package(
         "com.example.other",
@@ -1308,7 +1289,6 @@ fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing
         ),
         None
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base Process.java#myUid
@@ -1317,9 +1297,7 @@ fn get_package_info_rejects_unknown_packages_and_reports_signing_info_as_missing
 // cite: frameworks-base ApplicationInfo.java#uid
 #[test]
 fn package_uid_drives_my_uid_calling_uid_packages_for_uid_and_application_info() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-uid-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-uid");
     let mut own = installed_package("com.example.own", "1", b"a", &directory);
     own.uid = Some(10003);
     let mut other = installed_package("com.example.other", "1", b"b", &directory);
@@ -1388,15 +1366,12 @@ fn package_uid_drives_my_uid_calling_uid_packages_for_uid_and_application_info()
         ),
         Some(DexValue::Int(10003))
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 // cite: frameworks-base PackageInfo.java#getLongVersionCode, composeLongVersionCode
 #[test]
 fn package_info_long_version_code_composes_major_and_minor() {
-    let directory =
-        std::env::temp_dir().join(format!("aesopfenestra-pm-long-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("pm-long");
     let mut program = DexProgram::new(Vec::new());
     program.installed_packages = vec![installed_package(
         "com.example.other",
@@ -1421,5 +1396,4 @@ fn package_info_long_version_code_composes_major_and_minor() {
         )),
         4_294_967_295
     );
-    std::fs::remove_dir_all(&directory).ok();
 }
