@@ -383,6 +383,11 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
             MethodSpec {
                 name: "<init>",
+                proto: "(Landroid/content/Context;Landroid/util/AttributeSet;)V",
+                handler: margin_layout_params_init_from_attributes,
+            },
+            MethodSpec {
+                name: "<init>",
                 proto: "(Landroid/view/ViewGroup$MarginLayoutParams;)V",
                 handler: margin_layout_params_init_copy,
             },
@@ -1204,6 +1209,19 @@ fn set_margins(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
         .vm()
         .write_view_group_margin_layout_params_margins(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+// cite: frameworks-base ViewGroup.java#MarginLayoutParams, setBaseAttributes
+fn margin_layout_params_init_from_attributes(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([receiver, _, attrs]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(call
+        .vm()
+        .init_margin_layout_params_from_attributes(receiver, attrs)?
+        .then_some(DexExecutionResult::Void))
 }
 
 // cite: frameworks-base ViewGroup.java#MarginLayoutParams

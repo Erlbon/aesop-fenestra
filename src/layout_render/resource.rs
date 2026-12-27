@@ -52,6 +52,22 @@ pub fn summarize_activity_layouts(
         .iter()
         .filter_map(|view_id| u32::try_from(*view_id).ok())
         .collect();
+    let click_listener_view_ids: BTreeSet<u32> = snapshot
+        .click_listeners
+        .iter()
+        .filter_map(|listener| u32::try_from(listener.view_id).ok())
+        .collect();
+    let app_places_by_parent: BTreeMap<u32, BTreeMap<u32, [i32; 4]>> = snapshot
+        .app_placed_children
+        .iter()
+        .filter_map(|(parent_id, children)| {
+            let children = children
+                .iter()
+                .filter_map(|(view_id, bounds)| Some((u32::try_from(*view_id).ok()?, *bounds)))
+                .collect();
+            Some((u32::try_from(*parent_id).ok()?, children))
+        })
+        .collect();
     let runtime_visibility_by_id = runtime_visibility_by_id(snapshot);
     // cite: frameworks-base View.java#isVisibleToUser
     let transparent_by_id: BTreeMap<u32, i32> = snapshot
@@ -138,7 +154,9 @@ pub fn summarize_activity_layouts(
                 0,
             )?;
         }
-        mark_surface_views(&mut tree, &surface_view_ids);
+        mark_views(&mut tree, &surface_view_ids, SURFACE_VIEW_ATTR);
+        mark_views(&mut tree, &click_listener_view_ids, CLICK_LISTENER_ATTR);
+        place_app_children(&mut tree, &app_places_by_parent);
         size_number_pickers(&mut tree, &dynamic_children_by_id);
         apply_runtime_visibility(&mut tree, &runtime_visibility_by_id);
         apply_runtime_enabled(&mut tree, &runtime_enabled_by_id);
@@ -203,10 +221,19 @@ pub fn summarize_activity_layouts(
                 &mut subtree_ends,
             )?;
         }
+        let mut insertions = Vec::new();
         if !adapter_render.is_empty() {
             let _span = trace::stat_span("perf", "layout expand adapter rows");
             let mut adapter_frames = BTreeMap::new();
-            collect_adapter_view_frames(&tree, window_frame, &adapter_ids, &mut adapter_frames);
+            let mut adapter_clips = ViewFrameClips::new();
+            collect_adapter_view_frames_with_clip(
+                &tree,
+                window_frame,
+                ViewFrameClip::default(),
+                &adapter_ids,
+                &mut adapter_frames,
+                &mut adapter_clips,
+            );
             for (view_id, list_frame) in adapter_frames {
                 let Some(adapter) = adapter_render.get(&view_id) else {
                     continue;
@@ -221,6 +248,7 @@ pub fn summarize_activity_layouts(
                 for item_tree in adapter.item_trees.values() {
                     populate_tree_color_state_lists(apk, resources, &theme, &mut cache, item_tree);
                 }
+                let mut row_elements = Vec::new();
                 collect_adapter_rows_elements_cached(
                     adapter,
                     list_frame,
@@ -229,23 +257,26 @@ pub fn summarize_activity_layouts(
                     Some(resources),
                     Some(&theme),
                     &mut cache,
-                    &mut layout_text_elements,
+                    &mut row_elements,
                 )?;
+                if let Some(parent) = adapter_clips[&view_id].parent {
+                    clip_to_parent(&mut row_elements, parent);
+                }
+                insertions.push((view_id, row_elements));
             }
         }
         if !dynamic_children_by_id.is_empty() {
             let _span = trace::stat_span("perf", "layout expand dynamic addView children");
             let mut dynamic_frames = BTreeMap::new();
-            let mut dynamic_clips = BTreeMap::new();
+            let mut dynamic_clips = ViewFrameClips::new();
             collect_adapter_view_frames_with_clip(
                 &tree,
                 window_frame,
-                None,
+                ViewFrameClip::default(),
                 &dynamic_children_ids,
                 &mut dynamic_frames,
                 &mut dynamic_clips,
             );
-            let mut insertions = Vec::new();
             for (view_id, list_frame) in dynamic_frames {
                 let Some(container) = dynamic_children_by_id.get(&view_id) else {
                     continue;
@@ -254,25 +285,30 @@ pub fn summarize_activity_layouts(
                 collect_dynamic_children_elements_cached(
                     container,
                     list_frame,
-                    dynamic_clips.get(&view_id).copied(),
+                    dynamic_clips[&view_id].scroll,
                     window_height,
                     Some(resources),
                     Some(&theme),
                     &mut cache,
                     &mut child_elements,
                 )?;
-                let at = subtree_ends
-                    .get(&view_id)
-                    .copied()
-                    .unwrap_or(layout_text_elements.len());
-                insertions.push((at, child_elements));
+                if let Some(parent) = dynamic_clips[&view_id].parent {
+                    clip_to_parent(&mut child_elements, parent);
+                }
+                insertions.push((view_id, child_elements));
             }
-            // cite: frameworks-base ViewGroup.java#dispatchDraw, buildOrderedChildList
-            insertions.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-            for (at, child_elements) in insertions {
-                let at = at.min(layout_text_elements.len());
-                layout_text_elements.splice(at..at, child_elements);
-            }
+        }
+        // cite: frameworks-base ViewGroup.java#dispatchDraw, buildOrderedChildList
+        let mut insertions: Vec<_> = insertions
+            .into_iter()
+            .map(|(view_id, elements)| {
+                let end = subtree_ends.get(&view_id).copied();
+                (end.unwrap_or(layout_text_elements.len()), elements)
+            })
+            .collect();
+        insertions.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        for (at, elements) in insertions {
+            layout_text_elements.splice(at..at, elements);
         }
         {
             let _span = trace::stat_span("perf", "layout attach drawables");
@@ -314,9 +350,7 @@ pub fn summarize_activity_layouts(
         placed_views: placed_frames
             .into_iter()
             .map(|(view_id, frame)| {
-                let right = frame.x.saturating_add(frame.width);
-                let bottom = frame.y.saturating_add(frame.height);
-                let bounds = [frame.x, frame.y, right, bottom].map(|edge| edge as i32);
+                let bounds = [frame.x, frame.y, frame.right(), frame.bottom()];
                 (view_id as i32, bounds)
             })
             .collect(),
@@ -1743,7 +1777,9 @@ fn find_inline_drawable_slice(events: &[XmlEvent]) -> Option<&[XmlEvent]> {
 }
 
 // cite: frameworks-base StateSet.java#stateSetMatches
-fn selector_item_matches_default_state(element: &crate::binary_xml::XmlStartElement) -> bool {
+pub(crate) fn selector_item_matches_default_state(
+    element: &crate::binary_xml::XmlStartElement,
+) -> bool {
     for attr in &element.attributes {
         if !attr.name.starts_with("state_") {
             continue;

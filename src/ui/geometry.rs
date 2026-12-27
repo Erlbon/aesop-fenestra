@@ -100,7 +100,10 @@ pub fn offset_dialog_element(
     offset.y = offset
         .y
         .saturating_add(i32::try_from(offset_y).unwrap_or(i32::MAX));
-    if let Some(clip) = &mut offset.clip {
+    for clip in [&mut offset.clip, &mut offset.parent_clip]
+        .into_iter()
+        .flatten()
+    {
         clip.x = clip.x.saturating_add(offset_x);
         clip.y = clip.y.saturating_add(offset_y);
     }

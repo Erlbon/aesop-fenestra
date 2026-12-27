@@ -12,9 +12,6 @@
   Device: Android Emulator "Medium_Phone_API_36.0", Android 16 (API 36),
   arm64-v8a, google_apis_playstore image, 1080x2400. Captured 2026-07-17 with
   scripts/capture_oracle.sh.
-- Known divergence at capture time (scripts/diff_ui_dump.py): `input` projects
-  as a 20px right-edge sliver (drift 0.9), `sliding_layout_button` position,
-  `resultDisplay` classed View instead of TextView, missing
-  `history_sliding_layout_button` / clickable `constraintLayout3`, extra
-  hidden `history_recylcle_view`. Fixing any of these should change the
-  golden deliberately.
+- Known divergence (scripts/diff_ui_dump.py): `input` projects as a 20px
+  right-edge sliver (drift 0.9), `resultDisplay` classed View instead of
+  TextView. Fixing either should change the golden deliberately.

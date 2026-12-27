@@ -57,6 +57,7 @@ pub struct LayoutTextElement {
     pub depth: usize,
     pub frame: Option<LayoutFrame>,
     pub clip: Option<LayoutFrame>,
+    pub parent_clip: Option<LayoutFrame>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,10 +100,36 @@ pub enum LayoutTextAlignment {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayoutFrame {
-    pub x: u32,
-    pub y: u32,
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
+}
+
+impl LayoutFrame {
+    pub(crate) fn right(self) -> i32 {
+        self.x.saturating_add_unsigned(self.width)
+    }
+
+    pub(crate) fn bottom(self) -> i32 {
+        self.y.saturating_add_unsigned(self.height)
+    }
+
+    // cite: frameworks-base Rect.java#intersect
+    pub(crate) fn intersect(self, other: LayoutFrame) -> LayoutFrame {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        LayoutFrame {
+            x,
+            y,
+            width: length_between(x, self.right().min(other.right())),
+            height: length_between(y, self.bottom().min(other.bottom())),
+        }
+    }
+}
+
+pub(crate) fn length_between(start: i32, end: i32) -> u32 {
+    end.saturating_sub(start).max(0).unsigned_abs()
 }
 
 mod content;
@@ -142,6 +169,7 @@ pub(crate) mod tests {
             view_visibilities: Vec::new(),
             transparent_view_ids: Vec::new(),
             view_ids_to_place: Vec::new(),
+            app_placed_children: Vec::new(),
             surface_view_ids: Vec::new(),
             window_wraps_content: false,
             view_enabled_states: Vec::new(),
@@ -270,6 +298,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 28,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -459,6 +488,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 28,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -527,6 +557,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 28,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -658,6 +689,7 @@ pub(crate) mod tests {
                     width: DEFAULT_VIEW_HEIGHT,
                     height: DEFAULT_VIEW_HEIGHT,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -728,6 +760,7 @@ pub(crate) mod tests {
                     width: 64,
                     height: 48,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -801,6 +834,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 28,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1283,6 +1317,49 @@ pub(crate) mod tests {
         assert_eq!(style.solid_color, Some(0xff12_3456));
     }
 
+    // cite: frameworks-base StateListDrawable.java#inflateChildElements, indexOfStateSet
+    #[test]
+    fn a_state_list_background_is_the_shape_of_the_first_item_that_fits_a_view_at_rest() {
+        let start = |name: &str, attribute: Option<(&str, XmlValue)>| {
+            XmlEvent::Start(XmlStartElement {
+                name: name.to_owned(),
+                namespace: None,
+                attributes: attribute
+                    .into_iter()
+                    .map(|(name, value)| XmlAttribute {
+                        name: name.to_owned(),
+                        namespace: None,
+                        value,
+                    })
+                    .collect(),
+            })
+        };
+        let solid = |color| start("solid", Some(("color", XmlValue::Color(color))));
+        let events = [
+            start("selector", None),
+            start("item", Some(("state_pressed", XmlValue::Boolean(true)))),
+            start("shape", None),
+            solid(0xffff_0000),
+            start("item", None),
+            start("shape", None),
+            solid(0xff12_3456),
+            start("item", None),
+            start("shape", None),
+            solid(0xff00_ff00),
+        ];
+        let theme = LayoutTheme {
+            styles: Vec::new(),
+            config: resource_table::ResourceResolutionConfig::android_with_display(35, 0, 420, 760),
+        };
+
+        let style =
+            test_shape_drawable_style_from_events(&style_resource_table(&[]), &theme, &events)
+                .unwrap()
+                .unwrap();
+
+        assert_eq!(style.solid_color, Some(0xff12_3456));
+    }
+
     #[test]
     fn collects_text_color_from_framework_color_resource() {
         let resources = Vec::new();
@@ -1428,6 +1505,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 120,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1534,6 +1612,7 @@ pub(crate) mod tests {
                     width: DEFAULT_VIEW_HEIGHT,
                     height: 100,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1907,6 +1986,7 @@ pub(crate) mod tests {
                     width: 64,
                     height: 48,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1968,6 +2048,55 @@ pub(crate) mod tests {
         assert_eq!(elements[0].alignment, LayoutTextAlignment::Start);
         assert_eq!(elements[1].alignment, LayoutTextAlignment::Center);
         assert_eq!(elements[2].alignment, LayoutTextAlignment::End);
+    }
+
+    // cite: frameworks-base View.java#layout, setFrame
+    // cite: frameworks-base ViewGroup.java#FLAG_CLIP_CHILDREN, drawChild
+    #[test]
+    fn children_placed_by_the_app_keep_its_bounds_take_taps_and_are_cut_off_at_their_parent() {
+        const GROUP_ID: u32 = 0x7f0901f6;
+        const PANEL_ID: u32 = 0x7f090099;
+        let mut tree = ViewNode {
+            name: "test.SlidingGroup".to_owned(),
+            attributes: vec![view_attribute("id", XmlValue::Reference(GROUP_ID))],
+            children: vec![ViewNode {
+                name: "FrameLayout".to_owned(),
+                attributes: vec![view_attribute("id", XmlValue::Reference(PANEL_ID))],
+                children: vec![ViewNode {
+                    name: "TextView".to_owned(),
+                    attributes: vec![
+                        view_attribute("text", XmlValue::String("handle".to_owned())),
+                        view_attribute("layout_width", XmlValue::Integer(MATCH_PARENT)),
+                        view_attribute("layout_height", XmlValue::Integer(MATCH_PARENT)),
+                    ],
+                    children: Vec::new(),
+                }],
+            }],
+        };
+        let places = BTreeMap::from([(PANEL_ID, [0, -300, 420, 41])]);
+        place_app_children(&mut tree, &BTreeMap::from([(GROUP_ID, places)]));
+        mark_views(&mut tree, &BTreeSet::from([PANEL_ID]), CLICK_LISTENER_ATTR);
+        let group = LayoutFrame {
+            x: 0,
+            y: 198,
+            width: 420,
+            height: 562,
+        };
+        let mut elements = Vec::new();
+        collect_text_elements(&tree, 0, group, None, None, &mut elements).unwrap();
+
+        let panel = LayoutFrame {
+            x: 0,
+            y: -102,
+            width: 420,
+            height: 341,
+        };
+        assert_eq!(elements[0].view_id, Some(PANEL_ID));
+        assert_eq!(elements[1].text, "handle");
+        for element in &elements {
+            assert_eq!(element.frame, Some(panel));
+            assert_eq!(element.parent_clip, Some(group));
+        }
     }
 
     // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
@@ -2084,6 +2213,7 @@ pub(crate) mod tests {
                         width: edit_text_width,
                         height: 128,
                     }),
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -2111,11 +2241,12 @@ pub(crate) mod tests {
                     enabled: true,
                     depth: 1,
                     frame: Some(LayoutFrame {
-                        x: 992 - menu_width,
+                        x: 992 - menu_width as i32,
                         y: 8,
                         width: menu_width,
                         height: DEFAULT_VIEW_HEIGHT,
                     }),
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -2124,6 +2255,79 @@ pub(crate) mod tests {
                 },
             ]
         );
+    }
+
+    // cite: frameworks-base LinearLayout.java#measureVertical, useExcessSpace
+    // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
+    #[test]
+    fn a_box_tied_only_at_its_top_is_as_tall_as_the_weighted_list_inside_it() {
+        let sized = |name: &str, height: i32, children: Vec<ViewNode>| ViewNode {
+            name: name.to_owned(),
+            attributes: vec![view_attribute("layout_height", XmlValue::Integer(height))],
+            children,
+        };
+        let mut list = sized("FrameLayout", 0, vec![sized("View", 900, Vec::new())]);
+        list.attributes.push(view_attribute(
+            "layout_weight",
+            XmlValue::Float(1.0f32.to_bits()),
+        ));
+        let mut column = sized("LinearLayout", MATCH_PARENT, vec![list]);
+        column
+            .attributes
+            .push(view_attribute("orientation", XmlValue::Integer(1)));
+        let mut box_tied_at_top = sized("FrameLayout", 0, vec![column]);
+        box_tied_at_top.attributes.push(view_attribute(
+            "layout_constraintTop_toTopOf",
+            XmlValue::Integer(0),
+        ));
+        let page = sized(
+            "androidx.constraintlayout.widget.ConstraintLayout",
+            WRAP_CONTENT,
+            vec![box_tied_at_top],
+        );
+
+        assert_eq!(wrap_content_height(&page, 4096, 420), 900);
+    }
+
+    // cite: frameworks-base FrameLayout.java#onMeasure
+    // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
+    #[test]
+    fn a_card_is_as_tall_as_its_column_even_when_the_top_line_comes_last_in_the_file() {
+        let line = |id: u32, height: i32, above: Option<u32>| ViewNode {
+            name: "View".to_owned(),
+            attributes: [
+                view_attribute("id", XmlValue::Reference(id)),
+                view_attribute("layout_width", XmlValue::Integer(MATCH_PARENT)),
+                view_attribute("layout_height", XmlValue::Integer(height)),
+            ]
+            .into_iter()
+            .chain(above.map(|above| {
+                view_attribute(
+                    "layout_constraintTop_toBottomOf",
+                    XmlValue::Reference(above),
+                )
+            }))
+            .collect(),
+            children: Vec::new(),
+        };
+        let card = ViewNode {
+            name: "androidx.cardview.widget.CardView".to_owned(),
+            attributes: Vec::new(),
+            children: vec![ViewNode {
+                name: "androidx.constraintlayout.widget.ConstraintLayout".to_owned(),
+                attributes: vec![view_attribute(
+                    "layout_height",
+                    XmlValue::Integer(MATCH_PARENT),
+                )],
+                children: vec![
+                    line(0x7f09_0105, 49, Some(0x7f09_010b)),
+                    line(0x7f09_0106, 38, Some(0x7f09_0105)),
+                    line(0x7f09_010b, 40, None),
+                ],
+            }],
+        };
+
+        assert_eq!(wrap_content_height(&card, 760, 420), 40 + 49 + 38);
     }
 
     // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
@@ -2226,6 +2430,7 @@ pub(crate) mod tests {
                     width: 200,
                     height: 20,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -2291,7 +2496,7 @@ pub(crate) mod tests {
 
         assert_eq!(cells, [(1, 70), (73, 50), (124, 0), (1, 70), (73, 50)]);
         assert_eq!(width, 70 + 50 + 4);
-        assert_eq!(rows[1].1.y, rows[0].1.height);
+        assert_eq!(rows[1].1.y, rows[0].1.bottom());
         assert_eq!(height, 2 * rows[0].1.height);
     }
 
@@ -2373,6 +2578,7 @@ pub(crate) mod tests {
                         width: 200,
                         height: 28,
                     }),
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -2405,6 +2611,7 @@ pub(crate) mod tests {
                         width: 200,
                         height: 28,
                     }),
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -2479,6 +2686,7 @@ pub(crate) mod tests {
                     width: 152,
                     height: 44,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -3132,7 +3340,7 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(texts, vec!["USD", "US dollar", "GBP", "Pound"]);
 
-        let click_targets: Vec<(u32, u32)> = elements
+        let click_targets: Vec<(u32, i32)> = elements
             .iter()
             .filter(|element| element.text.is_empty())
             .map(|element| {
@@ -3316,7 +3524,7 @@ pub(crate) mod tests {
             width: 300,
             height: 400,
         };
-        let panels = |dialog: &ViewNode| -> Vec<(u32, u32)> {
+        let panels = |dialog: &ViewNode| -> Vec<(i32, u32)> {
             measure_child_frames(dialog, window)
                 .into_iter()
                 .map(|(_, frame)| (frame.y, frame.height))

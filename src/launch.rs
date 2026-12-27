@@ -334,6 +334,14 @@ fn run_installed(
         let _span = trace::span("ui", "register layout state into runtime");
         register_layout_state(&activity_runtime, &layout_summary)?;
     }
+    // cite: frameworks-base ViewRootImpl.java#performTraversals, performLayout, performDraw
+    if activity_runtime.place_views(layout_summary.placed_views)? {
+        settle_runtime_view_frames(
+            &activity_runtime,
+            window_request.width,
+            window_request.height,
+        )?;
+    }
     let surface_snapshot = {
         let _span = trace::span("runtime", "read registered activity snapshot");
         activity_runtime.surface_snapshot()?
@@ -629,6 +637,7 @@ mod tests {
             view_visibilities: Vec::new(),
             transparent_view_ids: Vec::new(),
             view_ids_to_place: Vec::new(),
+            app_placed_children: Vec::new(),
             surface_view_ids: Vec::new(),
             window_wraps_content: false,
             view_enabled_states: Vec::new(),
@@ -721,6 +730,7 @@ mod tests {
                         width: 200,
                         height: 30,
                     }),
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -748,6 +758,7 @@ mod tests {
                     enabled: true,
                     depth: 1,
                     frame: None,
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -782,6 +793,7 @@ mod tests {
                     y: 100,
                     width: 200,
                     height: 30,
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -808,6 +820,7 @@ mod tests {
                     y: 86,
                     width: 364,
                     height: 26,
+                    parent_clip: None,
                     clip: None,
                     background_corner_radius: 0,
                     background_border_color: None,
@@ -851,6 +864,7 @@ mod tests {
                     width: 8,
                     height: 0,
                 }),
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -889,6 +903,7 @@ mod tests {
                 enabled: true,
                 depth: 1,
                 frame,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -942,6 +957,7 @@ mod tests {
             y: 0,
             width: 404,
             height: 28,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -981,6 +997,7 @@ mod tests {
             y: 0,
             width: 404,
             height: 28,
+            parent_clip: None,
             clip: None,
             background_corner_radius: 0,
             background_border_color: None,
@@ -1053,6 +1070,7 @@ mod tests {
                     y: 8,
                     width: 420,
                     height: 42,
+                    parent_clip: None,
                     clip: Some(host_window::ActivityRect {
                         x: 0,
                         y: 8,
@@ -1084,6 +1102,7 @@ mod tests {
                     y: 50,
                     width: 420,
                     height: 58,
+                    parent_clip: None,
                     clip: Some(host_window::ActivityRect {
                         x: 0,
                         y: 8,
@@ -1122,6 +1141,7 @@ mod tests {
                 y: 0,
                 width: 420,
                 height: 620,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1148,6 +1168,7 @@ mod tests {
                 y: 704,
                 width: 320,
                 height: 56,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1205,6 +1226,7 @@ mod tests {
                 y: 0,
                 width: 320,
                 height: 56,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,
@@ -1231,6 +1253,7 @@ mod tests {
                 y: 154,
                 width: 348,
                 height: 26,
+                parent_clip: None,
                 clip: None,
                 background_corner_radius: 0,
                 background_border_color: None,

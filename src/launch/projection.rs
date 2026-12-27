@@ -513,7 +513,10 @@ fn offset_elements_into_panel(
     for element in elements {
         element.x = element.x.saturating_add(panel.x);
         element.y = element.y.saturating_add(offset_y);
-        if let Some(clip) = &mut element.clip {
+        for clip in [&mut element.clip, &mut element.parent_clip]
+            .into_iter()
+            .flatten()
+        {
             clip.x = clip.x.saturating_add(panel.x);
             clip.y = clip.y.saturating_add(panel.y);
         }
@@ -637,6 +640,7 @@ pub(super) fn activity_dialog_overlays(
             view_visibilities: fields.visibilities,
             transparent_view_ids: activity_snapshot.transparent_view_ids.clone(),
             view_ids_to_place: Vec::new(),
+            app_placed_children: Vec::new(),
             surface_view_ids: Vec::new(),
             // cite: frameworks-base AlertController.java#setupCustomContent
             // cite: frameworks-base PhoneWindow.java#generateLayout, mIsFloating
@@ -738,6 +742,7 @@ fn put_message_above(
             y: 0,
             width,
             height,
+            parent_clip: None,
             clip: Some(host_window::ActivityRect {
                 x: 0,
                 y: 0,
@@ -930,7 +935,10 @@ pub(super) fn activity_text_elements(
     for source in &summary.text_elements {
         if let Some(frame) = source.frame {
             // cite: frameworks-base ViewGroup.java#FLAG_CLIP_CHILDREN, drawChild
-            if frame.width == 0 || frame.height == 0 {
+            let visible = source
+                .parent_clip
+                .map_or(frame, |clip| frame.intersect(clip));
+            if visible.width == 0 || visible.height == 0 {
                 continue;
             }
             elements.push(host_window::ActivityTextElement {
@@ -956,11 +964,12 @@ pub(super) fn activity_text_elements(
                 editable: source.editable,
                 enabled: source.enabled,
                 cursor: None,
-                x: frame.x,
-                y: i32::try_from(frame.y).unwrap_or(i32::MAX),
+                x: frame.x.max(0).unsigned_abs(),
+                y: frame.y,
                 width: frame.width,
                 height: frame.height,
                 clip: source.clip.map(layout_frame_to_activity_rect),
+                parent_clip: source.parent_clip.map(layout_frame_to_activity_rect),
             });
             continue;
         }
@@ -1011,6 +1020,7 @@ pub(super) fn activity_text_elements(
             y: i32::try_from(top_y).unwrap_or(i32::MAX),
             width,
             height: label_height,
+            parent_clip: None,
             clip: None,
         });
     }
@@ -1070,6 +1080,7 @@ pub(super) fn append_preference_text_elements(
             y: i32::try_from(top_y).unwrap_or(i32::MAX),
             width,
             height: row_height,
+            parent_clip: None,
             clip: Some(viewport),
             background_corner_radius: 0,
             background_border_color: None,
@@ -1171,6 +1182,7 @@ pub(super) fn append_runtime_view_root_elements(
         y: 0,
         width: window_width,
         height: window_height,
+        parent_clip: None,
         clip: None,
         background_corner_radius: 0,
         background_border_color: None,
@@ -1238,10 +1250,10 @@ pub(super) fn runtime_view_root_text(root: &dex_run::DexRuntimeViewRoot) -> Stri
 
 fn layout_frame_to_activity_rect(clip: layout_render::LayoutFrame) -> host_window::ActivityRect {
     host_window::ActivityRect {
-        x: clip.x,
-        y: clip.y,
-        width: clip.width,
-        height: clip.height,
+        x: clip.x.max(0).unsigned_abs(),
+        y: clip.y.max(0).unsigned_abs(),
+        width: layout_render::length_between(clip.x.max(0), clip.right()),
+        height: layout_render::length_between(clip.y.max(0), clip.bottom()),
     }
 }
 
@@ -1483,7 +1495,10 @@ pub(super) fn inset_elements_below_action_bar(
 ) {
     for element in elements {
         element.y = element.y.saturating_add(inset as i32);
-        if let Some(clip) = &mut element.clip {
+        for clip in [&mut element.clip, &mut element.parent_clip]
+            .into_iter()
+            .flatten()
+        {
             clip.y = clip.y.saturating_add(inset);
             let max_height = window_height.saturating_sub(clip.y);
             clip.height = clip.height.min(max_height);

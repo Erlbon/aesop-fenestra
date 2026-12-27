@@ -1,5 +1,6 @@
 pub(crate) mod accessibility;
 pub(crate) mod animation;
+pub(crate) mod app_view_groups;
 pub(crate) mod autofill;
 pub(crate) mod choreographer;
 pub(crate) mod context_theme_wrapper;

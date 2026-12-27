@@ -8,6 +8,10 @@ pub(crate) fn measure_child_frames(
         return Vec::new();
     }
 
+    if let Some(children) = app_placed_children(parent, frame) {
+        return children;
+    }
+
     if is_constraint_layout(parent) {
         return measure_constraint_layout_children(parent, frame);
     }
@@ -19,14 +23,55 @@ pub(crate) fn measure_child_frames(
     }
 }
 
+// cite: frameworks-base ViewGroup.java#onLayout
+// cite: frameworks-base View.java#layout, setFrame
+fn app_placed_children(
+    parent: &ViewNode,
+    frame: LayoutFrame,
+) -> Option<Vec<(&ViewNode, LayoutFrame)>> {
+    if !is_placed_by_app(parent) {
+        return None;
+    }
+    let children = visible_children(parent).filter_map(|child| {
+        let [left, top, right, bottom] = APP_BOUNDS_ATTRS.map(|name| int_attribute(child, name));
+        let (left, top) = (left?, top?);
+        let child_frame = LayoutFrame {
+            x: frame.x.saturating_add(left),
+            y: frame.y.saturating_add(top),
+            width: length_between(left, right?),
+            height: length_between(top, bottom?),
+        };
+        Some((child, child_frame))
+    });
+    Some(children.collect())
+}
+
+pub(crate) fn is_placed_by_app(node: &ViewNode) -> bool {
+    attribute(node, PLACED_BY_APP_ATTR).is_some()
+}
+
 pub(crate) fn measure_constraint_layout_children(
     parent: &ViewNode,
     frame: LayoutFrame,
 ) -> Vec<(&ViewNode, LayoutFrame)> {
-    let padding = padding_edges(parent);
-    let content = inset_frame(frame, padding);
-    // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
-    // cite: androidx Guideline.java#Guideline
+    let content = inset_frame(frame, padding_edges(parent));
+    let (children, mut frames, mut id_frames) = solve_constraint_children(parent, content);
+
+    resolve_horizontal_constraint_chains(&children, content, &mut frames, &mut id_frames);
+
+    children
+        .into_iter()
+        .zip(frames)
+        .filter(|(child, _)| !is_constraint_guideline(child))
+        .collect()
+}
+
+// cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
+// cite: androidx Guideline.java#Guideline
+fn solve_constraint_children(
+    parent: &ViewNode,
+    content: LayoutFrame,
+) -> (Vec<&ViewNode>, Vec<LayoutFrame>, BTreeMap<u32, LayoutFrame>) {
     let children: Vec<&ViewNode> = parent
         .children
         .iter()
@@ -56,13 +101,7 @@ pub(crate) fn measure_constraint_layout_children(
         }
     }
 
-    resolve_horizontal_constraint_chains(&children, content, &mut frames, &mut id_frames);
-
-    children
-        .into_iter()
-        .zip(frames)
-        .filter(|(child, _)| !is_constraint_guideline(child))
-        .collect()
+    (children, frames, id_frames)
 }
 
 // cite: androidx Chain.java#applyChainConstraints
@@ -166,7 +205,7 @@ fn resolve_horizontal_constraint_chains(
         for &idx in &chain {
             visited[idx] = true;
             let margins = margin_edges(children[idx]);
-            cursor_x = cursor_x.saturating_add(margins.left);
+            cursor_x = cursor_x.saturating_add_unsigned(margins.left);
             let width = if signed_dimension_attribute(children[idx], "layout_width") == Some(0) {
                 each_width
             } else {
@@ -177,7 +216,9 @@ fn resolve_horizontal_constraint_chains(
             if let Some(id) = node_id(children[idx]) {
                 id_frames.insert(id, frames[idx]);
             }
-            cursor_x = cursor_x.saturating_add(width).saturating_add(margins.right);
+            cursor_x = cursor_x
+                .saturating_add_unsigned(width)
+                .saturating_add_unsigned(margins.right);
         }
     }
 }
@@ -199,11 +240,13 @@ pub(crate) fn measure_constraint_guideline(
         let y = if let Some(percent) = percent {
             parent
                 .y
-                .saturating_add(((parent.height as f32) * percent).round() as u32)
+                .saturating_add_unsigned(((parent.height as f32) * percent).round() as u32)
         } else if let Some(begin) = begin {
-            parent.y.saturating_add(begin)
+            parent.y.saturating_add_unsigned(begin)
         } else if let Some(end) = end {
-            parent.y.saturating_add(parent.height.saturating_sub(end))
+            parent
+                .y
+                .saturating_add_unsigned(parent.height.saturating_sub(end))
         } else {
             parent.y
         };
@@ -219,11 +262,13 @@ pub(crate) fn measure_constraint_guideline(
     let x = if let Some(percent) = percent {
         parent
             .x
-            .saturating_add(((parent.width as f32) * percent).round() as u32)
+            .saturating_add_unsigned(((parent.width as f32) * percent).round() as u32)
     } else if let Some(begin) = begin {
-        parent.x.saturating_add(begin)
+        parent.x.saturating_add_unsigned(begin)
     } else if let Some(end) = end {
-        parent.x.saturating_add(parent.width.saturating_sub(end))
+        parent
+            .x
+            .saturating_add_unsigned(parent.width.saturating_sub(end))
     } else {
         parent.x
     };
@@ -246,22 +291,22 @@ pub(crate) fn measure_constraint_child(
     let right = constraint_right(child, parent, id_frames, margins);
     let top = constraint_top(child, parent, id_frames, margins);
     let bottom = constraint_bottom(child, parent, id_frames, margins);
-    let available_left = left.unwrap_or_else(|| parent.x.saturating_add(margins.left));
+    let available_left = left.unwrap_or_else(|| parent.x.saturating_add_unsigned(margins.left));
     let available_right = right.unwrap_or_else(|| {
         parent
             .x
-            .saturating_add(parent.width)
-            .saturating_sub(margins.right)
+            .saturating_add_unsigned(parent.width)
+            .saturating_sub_unsigned(margins.right)
     });
-    let available_top = top.unwrap_or_else(|| parent.y.saturating_add(margins.top));
+    let available_top = top.unwrap_or_else(|| parent.y.saturating_add_unsigned(margins.top));
     let available_bottom = bottom.unwrap_or_else(|| {
         parent
             .y
-            .saturating_add(parent.height)
-            .saturating_sub(margins.bottom)
+            .saturating_add_unsigned(parent.height)
+            .saturating_sub_unsigned(margins.bottom)
     });
-    let available_width = available_right.saturating_sub(available_left);
-    let available_height = available_bottom.saturating_sub(available_top);
+    let available_width = length_between(available_left, available_right);
+    let available_height = length_between(available_top, available_bottom);
     let width =
         constraint_measured_width(child, available_width, left.is_some() && right.is_some());
     let height = constraint_measured_height(
@@ -278,15 +323,17 @@ pub(crate) fn measure_constraint_child(
         .unwrap_or(0.5)
         .clamp(0.0, 1.0);
     let x = match (left, right) {
-        (None, Some(_)) => available_right.saturating_sub(width),
-        (Some(_), Some(_)) if width < available_width => available_left
-            .saturating_add((((available_width - width) as f32) * horizontal_bias).round() as u32),
+        (None, Some(_)) => available_right.saturating_sub_unsigned(width),
+        (Some(_), Some(_)) if width < available_width => available_left.saturating_add_unsigned(
+            (((available_width - width) as f32) * horizontal_bias).round() as u32,
+        ),
         _ => available_left,
     };
     let y = match (top, bottom) {
-        (None, Some(_)) => available_bottom.saturating_sub(height),
-        (Some(_), Some(_)) if height < available_height => available_top
-            .saturating_add((((available_height - height) as f32) * vertical_bias).round() as u32),
+        (None, Some(_)) => available_bottom.saturating_sub_unsigned(height),
+        (Some(_), Some(_)) if height < available_height => available_top.saturating_add_unsigned(
+            (((available_height - height) as f32) * vertical_bias).round() as u32,
+        ),
         _ => available_top,
     };
 
@@ -306,7 +353,7 @@ pub(crate) fn constraint_measured_width(
     match signed_dimension_attribute(node, "layout_width") {
         Some(0) if constrained_on_both_sides => available_width,
         Some(MATCH_PARENT) | None => available_width,
-        Some(WRAP_CONTENT) => wrap_content_width(node, available_width),
+        Some(0 | WRAP_CONTENT) => wrap_content_width(node, available_width),
         Some(value) if value >= 0 => (value as u32).min(available_width),
         Some(_) => available_width,
     }
@@ -321,7 +368,9 @@ pub(crate) fn constraint_measured_height(
     match signed_dimension_attribute(node, "layout_height") {
         Some(0) if constrained_on_both_sides => available_height,
         Some(MATCH_PARENT) => available_height,
-        Some(WRAP_CONTENT) | None => wrap_content_height(node, available_height, measured_width),
+        Some(0 | WRAP_CONTENT) | None => {
+            wrap_content_height(node, available_height, measured_width)
+        }
         Some(value) if value >= 0 => (value as u32).min(available_height),
         Some(_) => available_height,
     }
@@ -424,20 +473,20 @@ pub(crate) fn measure_vertical_linear_children(
     // cite: frameworks-base LinearLayout.java#layoutVertical
     let mut cursor_y = content.y;
     match parent_gravity & 0x0000_0070 {
-        0x0000_0050 => cursor_y = content.y.saturating_add(remaining),
-        0x0000_0010 => cursor_y = content.y.saturating_add(remaining / 2),
+        0x0000_0050 => cursor_y = content.y.saturating_add_unsigned(remaining),
+        0x0000_0010 => cursor_y = content.y.saturating_add_unsigned(remaining / 2),
         _ => {}
     }
     let mut result = Vec::with_capacity(children.len());
     for (child, height) in children.into_iter().zip(heights) {
         let margins = margin_edges(child);
         let width = width_of(child);
-        let mut x = content.x.saturating_add(margins.left);
+        let mut x = content.x.saturating_add_unsigned(margins.left);
         if should_center_horizontally(child, parent_gravity) {
             x = centered_position(content.x, content.width, width, margins.left, margins.right);
         }
 
-        let y = cursor_y.saturating_add(margins.top);
+        let y = cursor_y.saturating_add_unsigned(margins.top);
         result.push((
             child,
             LayoutFrame {
@@ -447,7 +496,9 @@ pub(crate) fn measure_vertical_linear_children(
                 height,
             },
         ));
-        cursor_y = y.saturating_add(height).saturating_add(margins.bottom);
+        cursor_y = y
+            .saturating_add_unsigned(height)
+            .saturating_add_unsigned(margins.bottom);
     }
 
     result
@@ -555,8 +606,8 @@ pub(crate) fn measure_horizontal_linear_children(
     // cite: frameworks-base LinearLayout.java#layoutHorizontal
     let mut cursor_x = content.x;
     match parent_gravity & 0x0000_0007 {
-        0x0000_0005 => cursor_x = content.x.saturating_add(remaining),
-        0x0000_0001 => cursor_x = content.x.saturating_add(remaining / 2),
+        0x0000_0005 => cursor_x = content.x.saturating_add_unsigned(remaining),
+        0x0000_0001 => cursor_x = content.x.saturating_add_unsigned(remaining / 2),
         _ => {}
     }
     let mut result = Vec::with_capacity(children.len());
@@ -564,8 +615,8 @@ pub(crate) fn measure_horizontal_linear_children(
         let margins = margin_edges(child);
         let available_height = content.height.saturating_sub(margins.vertical());
         let height = measured_height(child, available_height, width);
-        let x = cursor_x.saturating_add(margins.left);
-        let mut y = content.y.saturating_add(margins.top);
+        let x = cursor_x.saturating_add_unsigned(margins.left);
+        let mut y = content.y.saturating_add_unsigned(margins.top);
         if should_center_vertically(child, parent_gravity) {
             y = centered_position(
                 content.y,
@@ -585,7 +636,9 @@ pub(crate) fn measure_horizontal_linear_children(
                 height,
             },
         ));
-        cursor_x = x.saturating_add(width).saturating_add(margins.right);
+        cursor_x = x
+            .saturating_add_unsigned(width)
+            .saturating_add_unsigned(margins.right);
     }
 
     result
@@ -612,9 +665,9 @@ pub(crate) fn measure_relative_children(
                 let margins = margin_edges(child);
                 child_frame.x = content
                     .x
-                    .saturating_add(content.width)
-                    .saturating_sub(margins.right)
-                    .saturating_sub(child_frame.width);
+                    .saturating_add_unsigned(content.width)
+                    .saturating_sub_unsigned(margins.right)
+                    .saturating_sub_unsigned(child_frame.width);
             }
         }
         // cite: androidx Toolbar.java#onLayout, getChildTop, getChildVerticalGravity, mGravity
@@ -629,9 +682,9 @@ pub(crate) fn measure_relative_children(
                     0x0000_0050 => {
                         child_frame.y = content
                             .y
-                            .saturating_add(content.height)
-                            .saturating_sub(margins.bottom)
-                            .saturating_sub(child_frame.height);
+                            .saturating_add_unsigned(content.height)
+                            .saturating_sub_unsigned(margins.bottom)
+                            .saturating_sub_unsigned(child_frame.height);
                     }
                     _ => {
                         child_frame.y = centered_position(
@@ -672,30 +725,30 @@ pub(crate) fn measure_relative_child(
         .map(|frame| {
             frame
                 .x
-                .saturating_add(frame.width)
-                .saturating_add(margins.left)
+                .saturating_add_unsigned(frame.width)
+                .saturating_add_unsigned(margins.left)
         });
     let left_of_anchor = reference_attribute(child, "layout_toLeftOf")
         .or_else(|| reference_attribute(child, "layout_toStartOf"))
         .and_then(|id| id_frames.get(&id))
-        .map(|frame| frame.x.saturating_sub(margins.right));
+        .map(|frame| frame.x.saturating_sub_unsigned(margins.right));
 
     let width = match (right_of_anchor, left_of_anchor) {
-        (Some(left), Some(right)) => right.saturating_sub(left).min(available_width),
+        (Some(left), Some(right)) => length_between(left, right).min(available_width),
         _ => measured_width(child, available_width),
     };
     let height = measured_height(child, available_height, width);
-    let mut x = parent.x.saturating_add(margins.left);
-    let mut y = parent.y.saturating_add(margins.top);
+    let mut x = parent.x.saturating_add_unsigned(margins.left);
+    let mut y = parent.y.saturating_add_unsigned(margins.top);
 
     // cite: frameworks-base FrameLayout.java#layoutChildren
     let layout_gravity = int_attribute(child, "layout_gravity").unwrap_or(0);
     if layout_gravity & 0x0000_0007 == 0x0000_0005 {
         x = parent
             .x
-            .saturating_add(parent.width)
-            .saturating_sub(margins.right)
-            .saturating_sub(width);
+            .saturating_add_unsigned(parent.width)
+            .saturating_sub_unsigned(margins.right)
+            .saturating_sub_unsigned(width);
     }
     if gravity_centers_horizontally(layout_gravity) {
         x = centered_position(parent.x, parent.width, width, margins.left, margins.right);
@@ -703,9 +756,9 @@ pub(crate) fn measure_relative_child(
     if layout_gravity & 0x0000_0070 == 0x0000_0050 {
         y = parent
             .y
-            .saturating_add(parent.height)
-            .saturating_sub(margins.bottom)
-            .saturating_sub(height);
+            .saturating_add_unsigned(parent.height)
+            .saturating_sub_unsigned(margins.bottom)
+            .saturating_sub_unsigned(height);
     }
     if layout_gravity & 0x0000_0070 == 0x0000_0010 {
         y = centered_position(parent.y, parent.height, height, margins.top, margins.bottom);
@@ -728,24 +781,24 @@ pub(crate) fn measure_relative_child(
     {
         x = parent
             .x
-            .saturating_add(parent.width)
-            .saturating_sub(margins.right)
-            .saturating_sub(width);
+            .saturating_add_unsigned(parent.width)
+            .saturating_sub_unsigned(margins.right)
+            .saturating_sub_unsigned(width);
     }
 
     if bool_attribute(child, "layout_alignParentBottom") {
         y = parent
             .y
-            .saturating_add(parent.height)
-            .saturating_sub(margins.bottom)
-            .saturating_sub(height);
+            .saturating_add_unsigned(parent.height)
+            .saturating_sub_unsigned(margins.bottom)
+            .saturating_sub_unsigned(height);
     }
 
     // cite: frameworks-base RelativeLayout.java#LEFT_OF, RIGHT_OF
     if let Some(left) = right_of_anchor {
         x = left;
     } else if let Some(right) = left_of_anchor {
-        x = right.saturating_sub(width);
+        x = right.saturating_sub_unsigned(width);
     }
 
     // cite: frameworks-base RelativeLayout.java#ALIGN_LEFT, ALIGN_RIGHT, ALIGN_START, ALIGN_END
@@ -753,7 +806,7 @@ pub(crate) fn measure_relative_child(
         .or_else(|| reference_attribute(child, "layout_alignStart"))
     {
         if let Some(reference_frame) = id_frames.get(&reference) {
-            x = reference_frame.x.saturating_add(margins.left);
+            x = reference_frame.x.saturating_add_unsigned(margins.left);
         }
     }
 
@@ -763,16 +816,16 @@ pub(crate) fn measure_relative_child(
         if let Some(reference_frame) = id_frames.get(&reference) {
             x = reference_frame
                 .x
-                .saturating_add(reference_frame.width)
-                .saturating_sub(width)
-                .saturating_sub(margins.right);
+                .saturating_add_unsigned(reference_frame.width)
+                .saturating_sub_unsigned(width)
+                .saturating_sub_unsigned(margins.right);
         }
     }
 
     // cite: frameworks-base RelativeLayout.java#ALIGN_TOP, ALIGN_BOTTOM
     if let Some(reference) = reference_attribute(child, "layout_alignTop") {
         if let Some(reference_frame) = id_frames.get(&reference) {
-            y = reference_frame.y.saturating_add(margins.top);
+            y = reference_frame.y.saturating_add_unsigned(margins.top);
         }
     }
 
@@ -780,9 +833,9 @@ pub(crate) fn measure_relative_child(
         if let Some(reference_frame) = id_frames.get(&reference) {
             y = reference_frame
                 .y
-                .saturating_add(reference_frame.height)
-                .saturating_sub(height)
-                .saturating_sub(margins.bottom);
+                .saturating_add_unsigned(reference_frame.height)
+                .saturating_sub_unsigned(height)
+                .saturating_sub_unsigned(margins.bottom);
         }
     }
 
@@ -790,8 +843,8 @@ pub(crate) fn measure_relative_child(
         if let Some(reference_frame) = id_frames.get(&reference) {
             y = reference_frame
                 .y
-                .saturating_add(reference_frame.height)
-                .saturating_add(margins.top);
+                .saturating_add_unsigned(reference_frame.height)
+                .saturating_add_unsigned(margins.top);
         }
     }
 
@@ -799,8 +852,8 @@ pub(crate) fn measure_relative_child(
         if let Some(reference_frame) = id_frames.get(&reference) {
             y = reference_frame
                 .y
-                .saturating_sub(margins.bottom)
-                .saturating_sub(height);
+                .saturating_sub_unsigned(margins.bottom)
+                .saturating_sub_unsigned(height);
         }
     }
 
@@ -817,19 +870,19 @@ fn constraint_left(
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
     margins: Edges,
-) -> Option<u32> {
+) -> Option<i32> {
     if let Some(reference) = constraint_reference(node, "layout_constraintStart_toStartOf")
         .or_else(|| constraint_reference(node, "layout_constraintLeft_toLeftOf"))
     {
         return constraint_reference_left(reference, parent, id_frames)
-            .map(|position| position.saturating_add(margins.left));
+            .map(|position| position.saturating_add_unsigned(margins.left));
     }
 
     if let Some(reference) = constraint_reference(node, "layout_constraintStart_toEndOf")
         .or_else(|| constraint_reference(node, "layout_constraintLeft_toRightOf"))
     {
         return constraint_reference_right(reference, parent, id_frames)
-            .map(|position| position.saturating_add(margins.left));
+            .map(|position| position.saturating_add_unsigned(margins.left));
     }
 
     None
@@ -840,19 +893,19 @@ fn constraint_right(
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
     margins: Edges,
-) -> Option<u32> {
+) -> Option<i32> {
     if let Some(reference) = constraint_reference(node, "layout_constraintEnd_toEndOf")
         .or_else(|| constraint_reference(node, "layout_constraintRight_toRightOf"))
     {
         return constraint_reference_right(reference, parent, id_frames)
-            .map(|position| position.saturating_sub(margins.right));
+            .map(|position| position.saturating_sub_unsigned(margins.right));
     }
 
     if let Some(reference) = constraint_reference(node, "layout_constraintEnd_toStartOf")
         .or_else(|| constraint_reference(node, "layout_constraintRight_toLeftOf"))
     {
         return constraint_reference_left(reference, parent, id_frames)
-            .map(|position| position.saturating_sub(margins.right));
+            .map(|position| position.saturating_sub_unsigned(margins.right));
     }
 
     None
@@ -863,15 +916,15 @@ fn constraint_top(
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
     margins: Edges,
-) -> Option<u32> {
+) -> Option<i32> {
     if let Some(reference) = constraint_reference(node, "layout_constraintTop_toTopOf") {
         return constraint_reference_top(reference, parent, id_frames)
-            .map(|position| position.saturating_add(margins.top));
+            .map(|position| position.saturating_add_unsigned(margins.top));
     }
 
     if let Some(reference) = constraint_reference(node, "layout_constraintTop_toBottomOf") {
         return constraint_reference_bottom(reference, parent, id_frames)
-            .map(|position| position.saturating_add(margins.top));
+            .map(|position| position.saturating_add_unsigned(margins.top));
     }
 
     None
@@ -882,15 +935,15 @@ fn constraint_bottom(
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
     margins: Edges,
-) -> Option<u32> {
+) -> Option<i32> {
     if let Some(reference) = constraint_reference(node, "layout_constraintBottom_toBottomOf") {
         return constraint_reference_bottom(reference, parent, id_frames)
-            .map(|position| position.saturating_sub(margins.bottom));
+            .map(|position| position.saturating_sub_unsigned(margins.bottom));
     }
 
     if let Some(reference) = constraint_reference(node, "layout_constraintBottom_toTopOf") {
         return constraint_reference_top(reference, parent, id_frames)
-            .map(|position| position.saturating_sub(margins.bottom));
+            .map(|position| position.saturating_sub_unsigned(margins.bottom));
     }
 
     None
@@ -918,7 +971,7 @@ fn constraint_reference_left(
     reference: ConstraintReference,
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
-) -> Option<u32> {
+) -> Option<i32> {
     match reference {
         ConstraintReference::Parent => Some(parent.x),
         ConstraintReference::View(id) => id_frames.get(&id).map(|frame| frame.x),
@@ -929,12 +982,12 @@ fn constraint_reference_right(
     reference: ConstraintReference,
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
-) -> Option<u32> {
+) -> Option<i32> {
     match reference {
-        ConstraintReference::Parent => Some(parent.x.saturating_add(parent.width)),
+        ConstraintReference::Parent => Some(parent.x.saturating_add_unsigned(parent.width)),
         ConstraintReference::View(id) => id_frames
             .get(&id)
-            .map(|frame| frame.x.saturating_add(frame.width)),
+            .map(|frame| frame.x.saturating_add_unsigned(frame.width)),
     }
 }
 
@@ -942,7 +995,7 @@ fn constraint_reference_top(
     reference: ConstraintReference,
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
-) -> Option<u32> {
+) -> Option<i32> {
     match reference {
         ConstraintReference::Parent => Some(parent.y),
         ConstraintReference::View(id) => id_frames.get(&id).map(|frame| frame.y),
@@ -953,12 +1006,12 @@ fn constraint_reference_bottom(
     reference: ConstraintReference,
     parent: LayoutFrame,
     id_frames: &BTreeMap<u32, LayoutFrame>,
-) -> Option<u32> {
+) -> Option<i32> {
     match reference {
-        ConstraintReference::Parent => Some(parent.y.saturating_add(parent.height)),
+        ConstraintReference::Parent => Some(parent.y.saturating_add_unsigned(parent.height)),
         ConstraintReference::View(id) => id_frames
             .get(&id)
-            .map(|frame| frame.y.saturating_add(frame.height)),
+            .map(|frame| frame.y.saturating_add_unsigned(frame.height)),
     }
 }
 
@@ -1094,8 +1147,8 @@ fn margin_edges(node: &ViewNode) -> Edges {
 }
 
 fn inset_frame(frame: LayoutFrame, edges: Edges) -> LayoutFrame {
-    let x = frame.x.saturating_add(edges.left);
-    let y = frame.y.saturating_add(edges.top);
+    let x = frame.x.saturating_add_unsigned(edges.left);
+    let y = frame.y.saturating_add_unsigned(edges.top);
     let width = frame.width.saturating_sub(edges.horizontal());
     let height = frame.height.saturating_sub(edges.vertical());
 
@@ -1108,6 +1161,14 @@ fn inset_frame(frame: LayoutFrame, edges: Edges) -> LayoutFrame {
 }
 
 pub(crate) const ADAPTER_ROWS_HEIGHT_ATTR: &str = "aesopfenestraAdapterRowsHeight";
+pub(crate) const PLACED_BY_APP_ATTR: &str = "aesopfenestraPlacedByApp";
+pub(crate) const APP_BOUNDS_ATTRS: [&str; 4] = [
+    "aesopfenestraAppLeft",
+    "aesopfenestraAppTop",
+    "aesopfenestraAppRight",
+    "aesopfenestraAppBottom",
+];
+pub(crate) const CLICK_LISTENER_ATTR: &str = "aesopfenestraClickListener";
 pub(crate) const SURFACE_VIEW_ATTR: &str = "aesopfenestraSurfaceView";
 pub(crate) const INTRINSIC_IMAGE_WIDTH_ATTR: &str = "aesopfenestraIntrinsicImageWidth";
 pub(crate) const INTRINSIC_IMAGE_HEIGHT_ATTR: &str = "aesopfenestraIntrinsicImageHeight";
@@ -1346,7 +1407,7 @@ fn content_height(node: &ViewNode, available_height: u32, measured_width: u32) -
         return Some(child_max.saturating_add(padding.vertical()).max(min_height));
     }
 
-    if node.name.ends_with("FrameLayout") {
+    if node.name.ends_with("FrameLayout") || node.name.ends_with("CardView") {
         return frame_wrap_content_height(node, available_height, measured_width);
     }
 
@@ -1396,7 +1457,7 @@ fn relative_wrap_content_height(
     let children = measure_relative_children(node, frame);
     let max_bottom = children
         .iter()
-        .map(|(_, child_frame)| child_frame.y.saturating_add(child_frame.height))
+        .map(|(_, child_frame)| length_between(0, child_frame.bottom()))
         .max()
         .unwrap_or(0);
 
@@ -1418,28 +1479,12 @@ pub(crate) fn constraint_wrap_content_height(
         height: available_height,
     };
     let content = inset_frame(provisional, padding);
-    let mut id_frames = BTreeMap::new();
+    let (children, frames, id_frames) = solve_constraint_children(node, content);
     let mut needed = 0u32;
 
-    // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
-    // cite: androidx Guideline.java#Guideline
-    for child in node
-        .children
-        .iter()
-        .filter(|child| is_node_visible(child) || is_constraint_guideline(child))
-    {
+    for (child, frame) in children.into_iter().zip(frames) {
         if is_constraint_guideline(child) {
-            if let Some(frame) = measure_constraint_guideline(child, content) {
-                if let Some(view_id) = node_id(child) {
-                    id_frames.insert(view_id, frame);
-                }
-            }
             continue;
-        }
-
-        let frame = measure_constraint_child(child, content, &id_frames);
-        if let Some(view_id) = node_id(child) {
-            id_frames.insert(view_id, frame);
         }
 
         let margins = margin_edges(child);
@@ -1456,9 +1501,8 @@ pub(crate) fn constraint_wrap_content_height(
             Some(_) if top_is_parent && bottom_to_parent => {
                 frame.height.saturating_add(margins.vertical())
             }
-            Some(top_position) => top_position
+            Some(top_position) => length_between(content.y, top_position)
                 .saturating_add(frame.height)
-                .saturating_sub(content.y)
                 .saturating_add(margins.bottom),
             None => frame.height.saturating_add(margins.vertical()),
         };
@@ -1522,6 +1566,7 @@ pub(crate) fn horizontal_wrap_content_height(
         .min(available_height)
 }
 
+// cite: frameworks-base LinearLayout.java#measureVertical, useExcessSpace
 pub(crate) fn vertical_wrap_content_height(
     node: &ViewNode,
     available_height: u32,
@@ -1534,7 +1579,13 @@ pub(crate) fn vertical_wrap_content_height(
     for child in visible_children(node) {
         let margins = margin_edges(child);
         let child_width = measured_width_for_wrap_child(child, content_width, margins);
-        let child_height = at_most_height(child, available_height, child_width);
+        let uses_excess_space = signed_dimension_attribute(child, "layout_height") == Some(0)
+            && layout_weight(child) > 0.0;
+        let child_height = if uses_excess_space {
+            wrap_content_height(child, available_height, child_width)
+        } else {
+            at_most_height(child, available_height, child_width)
+        };
 
         height = height
             .saturating_add(margins.top)
@@ -1606,18 +1657,18 @@ pub(crate) fn measured_text_width(node: &ViewNode, text: &str) -> u32 {
 }
 
 pub(crate) fn centered_position(
-    parent_start: u32,
+    parent_start: i32,
     parent_size: u32,
     child_size: u32,
     leading_margin: u32,
     trailing_margin: u32,
-) -> u32 {
+) -> i32 {
     let available_size = parent_size.saturating_sub(leading_margin.saturating_add(trailing_margin));
     let offset = available_size.saturating_sub(child_size) / 2;
 
     parent_start
-        .saturating_add(leading_margin)
-        .saturating_add(offset)
+        .saturating_add_unsigned(leading_margin)
+        .saturating_add_unsigned(offset)
 }
 
 pub(crate) fn should_center_horizontally(node: &ViewNode, parent_gravity: i32) -> bool {

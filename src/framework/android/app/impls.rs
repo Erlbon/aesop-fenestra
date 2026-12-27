@@ -80,6 +80,10 @@ impl dyn FrameworkVm + '_ {
         };
         let view_state = self.framework().view.borrow();
         let app_state = self.framework().app.borrow();
+        let layout_managed_view_start = active_activity
+            .as_ref()
+            .map(|activity| activity.layout_managed_view_start)
+            .unwrap_or(0);
 
         DexViewSnapshot {
             content_layouts,
@@ -105,6 +109,9 @@ impl dyn FrameworkVm + '_ {
                 .keys()
                 .copied()
                 .collect(),
+            app_placed_children: self.app_placed_children_snapshot(
+                &view_state.layout_managed_views[layout_managed_view_start..],
+            ),
             window_wraps_content: false,
             surface_view_ids: self
                 .framework()

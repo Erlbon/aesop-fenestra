@@ -554,6 +554,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I)V",
                 handler: offset_left_and_right,
             },
+            // cite: frameworks-base View.java#sendAccessibilityEvent, sendAccessibilityEventInternal
+            MethodSpec {
+                name: "sendAccessibilityEvent",
+                proto: "(I)V",
+                handler: noop_void,
+            },
             MethodSpec {
                 name: "onScrollChanged",
                 proto: "(IIII)V",
