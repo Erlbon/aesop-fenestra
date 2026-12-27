@@ -162,6 +162,25 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: frameworks-base View.java#performClick
+    pub(crate) fn take_row_click_ids(&self, adapter_view_id: i32) -> HashMap<String, i32> {
+        let mut state = self.framework().view.borrow_mut();
+        let click_ids: Vec<i32> = state
+            .adapter_rows
+            .get(&adapter_view_id)
+            .into_iter()
+            .flat_map(|existing| &existing.rows)
+            .flat_map(|row| row.click_targets.values().copied().chain([row.click_id]))
+            .collect();
+        click_ids
+            .into_iter()
+            .filter_map(|click_id| {
+                let view = state.dynamic_view_click_targets.remove(&click_id)?;
+                Some((map_identity_key(&view), click_id))
+            })
+            .collect()
+    }
+
     // cite: frameworks-base View.java#setOnClickListener, performClick
     pub(crate) fn register_clicks_inside_row(
         &self,
@@ -180,7 +199,7 @@ impl dyn FrameworkVm + '_ {
             .collect();
         inner_views
             .into_iter()
-            .filter(|(_, view)| view != row && self.view_has_click_binding(view))
+            .filter(|(_, view)| view != row && self.view_takes_presses(view))
             .map(|(view_id, view)| {
                 let click_id = self.row_click_id(&view, previous_click_ids);
                 let mut state = self.framework().view.borrow_mut();

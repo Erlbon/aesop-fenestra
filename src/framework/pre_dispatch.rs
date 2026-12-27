@@ -372,8 +372,10 @@ impl dyn FrameworkVm + '_ {
         self.update_adapter_empty_status(adapter_view, count == 0);
         self.clear_view_group_children(adapter_view);
         let adapter_view_id = self.view_id_from_value(adapter_view);
+        let mut previous_click_ids = HashMap::new();
         if let Some(adapter_view_id) = adapter_view_id {
             self.clear_adapter_item_clicks(adapter_view_id);
+            previous_click_ids = self.take_row_click_ids(adapter_view_id);
         }
         let mut captured_rows = Vec::new();
         let mut item_layout_id = None;
@@ -397,6 +399,7 @@ impl dyn FrameworkVm + '_ {
                 if let Some(layout_id) = self.row_view_layout_id(&view) {
                     item_layout_id.get_or_insert(layout_id);
                     let mut row = self.capture_adapter_row(&view, layout_id);
+                    row.click_targets = self.register_clicks_inside_row(&view, &previous_click_ids);
                     if let Some(adapter_view_id) = adapter_view_id {
                         row.click_id = self.register_adapter_item_click(
                             adapter_view,
@@ -461,8 +464,10 @@ impl dyn FrameworkVm + '_ {
 
         self.clear_view_group_children(recycler_view);
         let adapter_view_id = self.view_id_from_value(recycler_view);
+        let mut previous_click_ids = HashMap::new();
         if let Some(adapter_view_id) = adapter_view_id {
             self.clear_adapter_item_clicks(adapter_view_id);
+            previous_click_ids = self.take_row_click_ids(adapter_view_id);
         }
 
         let item_view_field = DexFieldId {
@@ -536,6 +541,8 @@ impl dyn FrameworkVm + '_ {
                 if let Some(layout_id) = self.row_view_layout_id(&item_view) {
                     item_layout_id.get_or_insert(layout_id);
                     let mut row = self.capture_adapter_row(&item_view, layout_id);
+                    row.click_targets =
+                        self.register_clicks_inside_row(&item_view, &previous_click_ids);
                     if let Some(adapter_view_id) = adapter_view_id {
                         row.click_id = self.register_adapter_item_click(
                             recycler_view,

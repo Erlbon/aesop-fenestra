@@ -59,10 +59,6 @@ impl dyn FrameworkVm + '_ {
         if matches!(invocation.arguments[1], DexValue::Null | DexValue::Int(0)) {
             let mut view = self.framework().view.borrow_mut();
             view.view_click_listeners.remove(&view_key);
-            if let DexValue::Object(object) = &invocation.arguments[0] {
-                view.dynamic_view_click_targets
-                    .remove(&crate::framework::android::view::impls::dynamic_children::dynamic_view_click_id(object.id));
-            }
             return Some(());
         }
 
@@ -79,14 +75,6 @@ impl dyn FrameworkVm + '_ {
         let mut view = self.framework().view.borrow_mut();
         view.view_click_listeners
             .insert(view_key, invocation.arguments[1].clone());
-        if let DexValue::Object(object) = &invocation.arguments[0] {
-            view.dynamic_view_click_targets.insert(
-                crate::framework::android::view::impls::dynamic_children::dynamic_view_click_id(
-                    object.id,
-                ),
-                invocation.arguments[0].clone(),
-            );
-        }
 
         Some(())
     }
@@ -799,6 +787,15 @@ impl dyn FrameworkVm + '_ {
         };
 
         Some(i32::from((source & *requested_source) == *requested_source))
+    }
+
+    // cite: frameworks-base View.java#onTouchEvent, LONG_CLICKABLE
+    pub(crate) fn view_takes_presses(&self, view: &DexValue) -> bool {
+        self.view_has_click_binding(view)
+            || matches!(
+                self.read_stored_instance_field(view, &view_long_clickable_field()),
+                Some(DexValue::Int(value)) if value != 0
+            )
     }
 
     pub(crate) fn view_has_click_binding(&self, view: &DexValue) -> bool {

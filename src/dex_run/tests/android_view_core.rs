@@ -8490,6 +8490,47 @@ fn a_held_view_is_long_clicked_before_the_finger_lifts_and_is_not_clicked_then()
     assert_eq!((calls("holds"), calls("clicks")), (1, 1));
 }
 
+// cite: frameworks-base View.java#onTouchEvent, setOnLongClickListener, LONG_CLICKABLE
+#[test]
+fn a_view_inside_a_row_that_only_takes_holds_gets_the_hold_and_keeps_the_click_from_the_row() {
+    let (program, listener, _) = touched_group();
+    let reference = |value: &str| DexValue::Reference(std::rc::Rc::from(value));
+    let row = reference("Landroid/widget/LinearLayout;:layout/2131492982/inst/3");
+    let label = reference("Landroid/widget/TextView;:layout/2131492982/inst/3/id/2131296700");
+    let row_key = map_identity_key(&row);
+    let inner = [((row_key, 2131296700), label.clone())];
+    let state = &program.runtime.framework.view;
+    state.borrow_mut().inflated_view_children.extend(inner);
+    let added_row = program.allocate_object("Landroid/widget/LinearLayout;".to_owned());
+    let added_label = program.allocate_object("Landroid/widget/TextView;".to_owned());
+    let container =
+        layout_child_reference(0x7f04_0000, 0x7f03_0005, "Landroid/widget/LinearLayout;");
+    program.fw().append_view_child(&added_row, &added_label);
+    program.fw().append_view_child(&listener, &container);
+    program.fw().append_view_child(&container, &added_row);
+
+    let long_click = "setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V";
+    let click = "setOnClickListener(Landroid/view/View$OnClickListener;)V";
+    for view in [&label, &added_label] {
+        on(&program, view, long_click, &[listener.clone()]);
+    }
+    for view in [&row, &added_row] {
+        on(&program, view, click, &[listener.clone()]);
+    }
+
+    let fw = program.fw();
+    let inside_row = fw.register_clicks_inside_row(&row, &HashMap::new());
+    let added = fw.dynamic_container_children_snapshot();
+    let inside_added_row = added[0].children[0].children[0].click_id;
+    let targets = [inside_row[&2131296700], inside_added_row.expect("target")];
+    for (holds, target) in (1..).zip(targets) {
+        assert_eq!(fw.perform_view_click_by_id(target, 0).unwrap(), 0);
+        assert_eq!(fw.perform_view_long_click_by_id(target, 0).unwrap(), 1);
+        assert_eq!(calls_seen_by_group(&program, "holds"), holds);
+        assert_eq!(calls_seen_by_group(&program, "clicks"), 0);
+    }
+}
+
 // cite: frameworks-base GestureDetector.java#onTouchEvent, handleMessage, dispatchLongPress
 #[test]
 fn a_gesture_detector_reports_a_hold_while_the_finger_is_still_down() {

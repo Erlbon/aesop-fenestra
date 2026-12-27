@@ -3368,6 +3368,57 @@ pub(crate) mod tests {
             .eq([None, Some(0x6F00_0002), None, Some(0x6F00_0002)]));
     }
 
+    // cite: frameworks-base ViewGroup.java#addView, dispatchTouchEvent
+    // cite: frameworks-base View.java#onTouchEvent
+    #[test]
+    fn a_view_inside_an_added_row_lies_over_the_row_as_its_own_target() {
+        let view = |tag_name: &str, text: Option<&str>, click_id, children| {
+            crate::dex_run::DexDynamicView {
+                tag_name: tag_name.to_owned(),
+                text: text.map(str::to_owned),
+                background_color: None,
+                drawable_resource_id: None,
+                visibility: 0,
+                explicit_width: None,
+                explicit_height: None,
+                click_id,
+                children,
+            }
+        };
+        let name = view("TextView", Some("notes.txt"), None, Vec::new());
+        let size = view("TextView", Some("12 kB"), Some(0x6E00_0002), Vec::new());
+        let row = view("LinearLayout", None, Some(0x6E00_0001), vec![name, size]);
+        let container = crate::dex_run::DexDynamicViewGroup {
+            container_view_id: 0x7f03_0005,
+            container_tag_name: "LinearLayout".to_owned(),
+            children: vec![row],
+        };
+        let frame = LayoutFrame {
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 600,
+        };
+        let mut elements = Vec::new();
+        collect_dynamic_children_elements_cached(
+            &container,
+            frame,
+            None,
+            800,
+            None,
+            None,
+            &mut LayoutResolutionCache::default(),
+            &mut elements,
+        )
+        .expect("added rows should render");
+        let targets = elements.iter().map(|e| (e.text.as_str(), e.view_id));
+        assert!(targets.eq([
+            ("", Some(0x6E00_0001)),
+            ("notes.txt", None),
+            ("12 kB", Some(0x6E00_0002)),
+        ]));
+    }
+
     // cite: androidx RecyclerView.java#onLayout
     // cite: frameworks-base ViewGroup.java#drawChild, setClipChildren
     #[test]

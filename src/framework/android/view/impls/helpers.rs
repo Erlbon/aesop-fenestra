@@ -159,7 +159,6 @@ pub(crate) fn view_clickable_field() -> DexFieldId {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn view_long_clickable_field() -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/view/View;".to_owned(),
