@@ -3153,6 +3153,81 @@ pub(crate) mod tests {
         table
     }
 
+    // cite: androidx Flow.java#measureNoWrap, createConstraints, setHorizontalAlign
+    #[test]
+    fn a_vertical_flow_places_added_views_inside_its_margins() {
+        let flow = |id: u32, side: &str, edge: &str, align: i32| ViewNode {
+            name: "androidx.constraintlayout.helper.widget.Flow".to_owned(),
+            attributes: vec![
+                view_attribute("id", XmlValue::Reference(id)),
+                view_attribute("orientation", XmlValue::Integer(1)),
+                view_attribute("flow_horizontalAlign", XmlValue::Integer(align)),
+                view_attribute("flow_verticalGap", XmlValue::Integer(4)),
+                view_attribute(side, XmlValue::Integer(0)),
+                view_attribute(edge, XmlValue::Integer(0)),
+            ],
+            children: Vec::new(),
+        };
+        let container_node = ViewNode {
+            name: "androidx.constraintlayout.widget.ConstraintLayout".to_owned(),
+            attributes: Vec::new(),
+            children: vec![
+                flow(
+                    0x7f01_0001,
+                    "layout_constraintStart_toStartOf",
+                    "layout_constraintTop_toTopOf",
+                    0,
+                ),
+                flow(
+                    0x7f01_0002,
+                    "layout_constraintEnd_toEndOf",
+                    "layout_constraintBottom_toBottomOf",
+                    1,
+                ),
+            ],
+        };
+        let sized = |width, height| crate::dex_run::DexDynamicView {
+            tag_name: "View".to_owned(),
+            text: None,
+            background_color: None,
+            drawable_resource_id: None,
+            visibility: ANDROID_VIEW_VISIBLE,
+            explicit_width: Some(width),
+            explicit_height: Some(height),
+            click_id: None,
+            children: Vec::new(),
+        };
+        let container = crate::dex_run::DexDynamicViewGroup {
+            container_view_id: 0x7f01_0000,
+            container_tag_name: "ViewGroup".to_owned(),
+            flows: vec![
+                crate::dex_run::DexFlow {
+                    view_id: 0x7f01_0001,
+                    children: vec![0, 1],
+                    margins: [Some(32), Some(26), None, None],
+                },
+                crate::dex_run::DexFlow {
+                    view_id: 0x7f01_0002,
+                    children: vec![2, 3],
+                    margins: [None, None, Some(32), Some(26)],
+                },
+            ],
+            children: vec![sized(60, 20), sized(40, 10), sized(50, 20), sized(70, 10)],
+        };
+        let frame = LayoutFrame {
+            x: 0,
+            y: 0,
+            width: 960,
+            height: 540,
+        };
+        let places = measure_flow_children(&container, &container_node, frame);
+        let places = places.values().map(|place| {
+            let place = place.expect("every member is visible");
+            (place.x, place.y)
+        });
+        assert!(places.eq([(32, 26), (32, 50), (878, 480), (858, 504)]));
+    }
+
     fn view_attribute(name: &str, typed_value: XmlValue) -> ViewAttribute {
         ViewAttribute {
             name: name.to_owned(),
@@ -3391,6 +3466,7 @@ pub(crate) mod tests {
         let container = crate::dex_run::DexDynamicViewGroup {
             container_view_id: 0x7f03_0005,
             container_tag_name: "LinearLayout".to_owned(),
+            flows: Vec::new(),
             children: vec![row],
         };
         let frame = LayoutFrame {
@@ -3402,6 +3478,7 @@ pub(crate) mod tests {
         let mut elements = Vec::new();
         collect_dynamic_children_elements_cached(
             &container,
+            None,
             frame,
             None,
             800,

@@ -282,6 +282,7 @@ pub fn summarize_activity_layouts(
                 let mut child_elements = Vec::new();
                 collect_dynamic_children_elements_cached(
                     container,
+                    find_node(&tree, view_id),
                     list_frame,
                     dynamic_clips[&view_id].scroll,
                     window_height,

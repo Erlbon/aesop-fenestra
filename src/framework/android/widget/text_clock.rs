@@ -3,6 +3,7 @@ use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::text::date_format::format_epoch_millis;
 use crate::framework::android::view::impls::helpers::text_view_text_field;
+use crate::framework::java::util::time_zone::local_millis;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -78,11 +79,13 @@ fn chosen_format(call: &FrameworkCall<'_>, clock: &DexValue) -> String {
         .unwrap_or_else(|| DEFAULT_FORMAT_12_HOUR.to_owned())
 }
 
+// cite: frameworks-base TextClock.java#createTime, onTimeChanged
 fn update_text(call: &mut FrameworkCall<'_>, clock: &DexValue) {
     let now = call
         .vm()
         .boot_wall_clock_millis()
         .saturating_add(call.vm().main_thread_uptime_millis());
+    let now = local_millis(call, now).unwrap_or(now);
     let text = format_epoch_millis(&chosen_format(call, clock), now);
     call.write_field(
         clock,

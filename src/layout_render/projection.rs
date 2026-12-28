@@ -535,6 +535,7 @@ pub(crate) fn collect_adapter_rows_elements_cached(
 // cite: frameworks-base LinearLayout.java#VERTICAL
 pub(crate) fn collect_dynamic_children_elements_cached(
     container: &crate::dex_run::DexDynamicViewGroup,
+    container_node: Option<&ViewNode>,
     list_frame: LayoutFrame,
     scroll_clip: Option<LayoutFrame>,
     window_height: u32,
@@ -547,15 +548,19 @@ pub(crate) fn collect_dynamic_children_elements_cached(
         return Ok(());
     }
 
+    let in_flows = container_node
+        .map(|node| measure_flow_children(container, node, list_frame))
+        .unwrap_or_default();
     // cite: frameworks-base View.java#GONE, INVISIBLE
     let visible_rows: Vec<&crate::dex_run::DexDynamicView> = container
         .children
         .iter()
-        .filter(|row| row.visibility == ANDROID_VIEW_VISIBLE)
+        .enumerate()
+        .filter(|(index, row)| {
+            row.visibility == ANDROID_VIEW_VISIBLE && !in_flows.contains_key(index)
+        })
+        .map(|(_, row)| row)
         .collect();
-    if visible_rows.is_empty() {
-        return Ok(());
-    }
 
     let is_number_picker = container.container_tag_name == NUMBER_PICKER_TAG;
     let children = if is_number_picker {
@@ -585,7 +590,18 @@ pub(crate) fn collect_dynamic_children_elements_cached(
         height: window_height.max(4096),
     };
 
-    for (row_node, row_frame) in measure_child_frames(&wrapper, content_frame) {
+    let flowed: Vec<(ViewNode, LayoutFrame)> = in_flows
+        .iter()
+        .filter_map(|(index, frame)| {
+            Some((
+                dynamic_view_to_view_node(&container.children[*index]),
+                (*frame)?,
+            ))
+        })
+        .collect();
+    let stacked = measure_child_frames(&wrapper, content_frame);
+    let flowed = flowed.iter().map(|(node, frame)| (node, *frame));
+    for (row_node, row_frame) in stacked.into_iter().chain(flowed) {
         let start = elements.len();
         collect_text_elements_cached(row_node, 0, row_frame, resources, theme, cache, elements)?;
         if let Some(clip) = scroll_clip {
@@ -707,7 +723,7 @@ pub(crate) fn set_integer_attribute(node: &mut ViewNode, name: &str, value: i32)
     );
 }
 
-fn dynamic_view_to_view_node(view: &crate::dex_run::DexDynamicView) -> ViewNode {
+pub(crate) fn dynamic_view_to_view_node(view: &crate::dex_run::DexDynamicView) -> ViewNode {
     // cite: frameworks-base LinearLayout.java#generateDefaultLayoutParams
     let width_dimension = view
         .explicit_width
