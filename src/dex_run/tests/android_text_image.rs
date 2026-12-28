@@ -1,6 +1,33 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: frameworks-base TextClock.java#createTime, onTimeChanged
+#[test]
+fn text_clock_shows_the_time_in_the_default_zone() {
+    const CLOCK: &str = "Landroid/widget/TextClock;";
+    const TEXT: &str = "Ljava/lang/CharSequence;";
+    let program = DexProgram::new(Vec::new());
+    let minutes_of_day = |zone: &str| {
+        set_default_zone(&program, zone);
+        let clock = construct(
+            &program,
+            CLOCK,
+            &["Landroid/content/Context;"],
+            &[DexValue::Null],
+        );
+        let pattern = [string_value("H:mm")];
+        call(&program, &clock, "setFormat12Hour", &[TEXT], "V", &pattern);
+        let shown = call(&program, &clock, "getText", &[], TEXT, &[]);
+        let (hour, minute) = text(&program, &shown)
+            .split_once(':')
+            .map(|(hour, minute)| (hour.parse::<i32>(), minute.parse::<i32>()))
+            .unwrap();
+        hour.unwrap() * 60 + minute.unwrap()
+    };
+    let ahead = minutes_of_day("GMT+05:30") - minutes_of_day("GMT");
+    assert_eq!(ahead.rem_euclid(24 * 60), 330);
+}
+
 #[test]
 fn builtin_image_view_set_adjust_view_bounds_stores_flag() {
     // cite: frameworks-base ImageView.java#setAdjustViewBounds
