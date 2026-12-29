@@ -1981,6 +1981,13 @@ fn defaults_unstored_object_and_int_fields() {
 
     assert_eq!(default_field_value(&object_field), Some(DexValue::Null));
     assert_eq!(default_field_value(&int_field), Some(DexValue::Int(0)));
+    // cite: libcore Double.java#longBitsToDouble
+    let double_field = DexFieldId {
+        class_descriptor: "Lexample/Flags;".to_owned(),
+        type_descriptor: "D".to_owned(),
+        name: "scale".to_owned(),
+    };
+    assert_eq!(default_field_value(&double_field), Some(DexValue::Long(0)));
 }
 
 #[test]

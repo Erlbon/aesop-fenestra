@@ -306,7 +306,7 @@ pub(crate) fn normalize_array_value_for_descriptor(
 }
 
 pub(crate) fn default_primitive_field_value(field: &crate::dex::DexFieldId) -> Option<DexValue> {
-    if field.type_descriptor == "J" {
+    if matches!(field.type_descriptor.as_str(), "J" | "D") {
         return Some(DexValue::Long(0));
     }
 
