@@ -1,6 +1,56 @@
 use super::super::*;
 use super::helpers::*;
 
+// cite: frameworks-base TextClock.java#chooseFormat
+// cite: frameworks-base DateFormat.java#is24HourFormat
+#[test]
+fn text_clock_takes_the_format_the_system_setting_asks_for() {
+    const CLOCK: &str = "Landroid/widget/TextClock;";
+    const CONTEXT: &str = "Landroid/content/Context;";
+    const TEXT: &str = "Ljava/lang/CharSequence;";
+    let program = DexProgram::new(Vec::new());
+    let setting = call_static(
+        &program,
+        "Landroid/provider/Settings$System;",
+        "getString",
+        &["Landroid/content/ContentResolver;", "Ljava/lang/String;"],
+        "Ljava/lang/String;",
+        &[DexValue::Null, string_value("time_12_24")],
+    );
+    let is_24_hour = call_static(
+        &program,
+        "Landroid/text/format/DateFormat;",
+        "is24HourFormat",
+        &[CONTEXT],
+        "Z",
+        &[DexValue::Null],
+    );
+    let clock = construct(&program, CLOCK, &[CONTEXT], &[DexValue::Null]);
+    for (setter, pattern) in [
+        ("setFormat12Hour", "'twelve'"),
+        ("setFormat24Hour", "'twenty-four'"),
+    ] {
+        call(
+            &program,
+            &clock,
+            setter,
+            &[TEXT],
+            "V",
+            &[string_value(pattern)],
+        );
+    }
+    let shown = call(&program, &clock, "getText", &[], TEXT, &[]);
+    let expected = if is_24_hour == DexValue::Int(1) {
+        ("24", "twenty-four")
+    } else {
+        ("12", "twelve")
+    };
+    assert_eq!(
+        (text(&program, &setting), text(&program, &shown)),
+        (expected.0.into(), expected.1.into())
+    );
+}
+
 // cite: frameworks-base TextClock.java#createTime, onTimeChanged
 #[test]
 fn text_clock_shows_the_time_in_the_default_zone() {
