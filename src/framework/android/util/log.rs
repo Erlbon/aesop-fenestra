@@ -27,6 +27,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
             proto: "(Ljava/lang/Throwable;)Ljava/lang/String;",
             handler: get_stack_trace_string,
         },
+        // cite: frameworks-base Log.java#println
+        MethodSpec {
+            name: "println",
+            proto: "(ILjava/lang/String;Ljava/lang/String;)I",
+            handler: return_zero,
+        },
         // cite: frameworks-base Log.java#v
         MethodSpec {
             name: "v",

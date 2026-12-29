@@ -924,6 +924,14 @@ impl dyn FrameworkVm + '_ {
                             self.write_declared_on_click_handler(view_id, method_name)?;
                         }
                     }
+                    // cite: frameworks-base View.java#View_tag
+                    if let Some(tag) = self.xml_tag_attribute(&element)? {
+                        self.framework()
+                            .view
+                            .borrow_mut()
+                            .view_tags
+                            .insert((map_identity_key(&view), DEFAULT_VIEW_TAG_ID), tag);
+                    }
                     // cite: frameworks-base attrs.xml#saveEnabled
                     if let Some(save_enabled) = self.xml_boolean_attribute(&element, "saveEnabled")
                     {
@@ -1001,6 +1009,35 @@ impl dyn FrameworkVm + '_ {
         }
 
         Ok(())
+    }
+
+    // cite: frameworks-base TypedArray.java#getText
+    fn xml_tag_attribute(
+        &self,
+        element: &crate::binary_xml::XmlStartElement,
+    ) -> Result<Option<DexValue>> {
+        use crate::binary_xml::XmlValue;
+        use crate::resource_table::ResourcePrimitive;
+        let Some(attribute) = element.attributes.iter().find(|item| {
+            item.name == "tag"
+                && item.namespace.as_deref() == Some("http://schemas.android.com/apk/res/android")
+        }) else {
+            return Ok(None);
+        };
+        let primitive = match &attribute.value {
+            XmlValue::String(text) => Some(ResourcePrimitive::String(text.clone())),
+            XmlValue::Reference(id) if *id != 0 => {
+                self.resolve_resource_primitive_references(*id, None)?
+            }
+            XmlValue::AttributeReference(attr_id) if *attr_id != 0 => self
+                .active_activity_receiver()
+                .and_then(|activity| self.resolve_theme_attribute(&activity, *attr_id)),
+            _ => None,
+        };
+        Ok(match primitive {
+            Some(ResourcePrimitive::String(text)) => Some(DexValue::String(text.into())),
+            _ => None,
+        })
     }
 
     // cite: frameworks-base TypedArray.java#getBoolean

@@ -1973,8 +1973,7 @@ fn align_up(value: usize, align: usize) -> usize {
 
 fn direct_vertex_format(slot: &VertexAttribState) -> Option<(wgpu::VertexFormat, u64, usize)> {
     let (fmt, elem_bytes) = match (slot.size, slot.data_type, slot.normalized) {
-        (1, GL_FLOAT, _) => (wgpu::VertexFormat::Float32, 4usize),
-        (2, GL_FLOAT, _) => (wgpu::VertexFormat::Float32x2, 8),
+        (2, GL_FLOAT, _) => (wgpu::VertexFormat::Float32x2, 8usize),
         (3, GL_FLOAT, _) => (wgpu::VertexFormat::Float32x3, 12),
         (4, GL_FLOAT, _) => (wgpu::VertexFormat::Float32x4, 16),
         (4, GL_UNSIGNED_BYTE, true) => (wgpu::VertexFormat::Unorm8x4, 4),

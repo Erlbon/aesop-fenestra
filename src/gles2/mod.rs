@@ -110,6 +110,54 @@ mod tests {
         assert_eq!(&rgba[bottom_row + 12..bottom_row + 16], &[0, 255, 0, 255]);
     }
 
+    #[cfg(all(feature = "gpu", not(target_family = "wasm")))]
+    #[test]
+    fn swizzle_assignment_two_argument_atan_and_early_return_translate_to_valid_wgsl() {
+        use wgpu::naga;
+        // cite: frameworks-base android_opengl_GLES20.cpp#glCompileShader, glLinkProgram
+        let mut ctx = Gles2Context::new(4, 4);
+        let vs = ctx.create_shader(GL_VERTEX_SHADER);
+        ctx.shader_source(
+            vs,
+            "attribute vec4 a_pos;\nvoid main() {\n  gl_Position = a_pos;\n}".to_owned(),
+        );
+        ctx.compile_shader(vs);
+        let fs = ctx.create_shader(GL_FRAGMENT_SHADER);
+        ctx.shader_source(
+            fs,
+            "precision mediump float;\nvoid main() {\n  vec4 c = vec4(0.0);\n  c.rg = vec2(atan(1.0, 0.5), 0.5);\n  gl_FragColor = c;\n  if (c.r > 0.0) {\n    return;\n  }\n}".to_owned(),
+        );
+        ctx.compile_shader(fs);
+        let prog = ctx.create_program();
+        ctx.attach_shader(prog, vs);
+        ctx.attach_shader(prog, fs);
+        ctx.link_program(prog);
+
+        let wgsl = super::wgsl_codegen::compile_program_to_wgsl(&ctx.programs[&prog])
+            .expect("program translates")
+            .fragment_wgsl;
+        let module = naga::front::wgsl::parse_str(&wgsl).expect("WGSL parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("WGSL is valid");
+    }
+
+    #[test]
+    fn vertex_array_binding_keeps_its_own_attributes() {
+        // cite: frameworks-base android_opengl_GLES30.cpp#glGenVertexArrays, glBindVertexArray
+        let mut ctx = Gles2Context::new(4, 4);
+        let array = ctx.gen_vertex_arrays(1)[0];
+        ctx.bind_vertex_array(array);
+        ctx.enable_vertex_attrib_array(0, true);
+        ctx.bind_vertex_array(0);
+        assert!(!ctx.vertex_attribs[0].enabled);
+        ctx.bind_vertex_array(array);
+        assert!(ctx.vertex_attribs[0].enabled);
+    }
+
     #[test]
     fn gles2_alpha_blend_and_scissor_match_spec() {
         // cite: frameworks-base android_opengl_GLES20.cpp#glEnable, glBlendFunc, glScissor, glDrawElements

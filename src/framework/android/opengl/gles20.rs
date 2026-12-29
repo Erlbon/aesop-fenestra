@@ -6,6 +6,7 @@ use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC
 use crate::gles2::context::{MAX_TEXTURE_UNITS, MAX_VERTEX_ATTRIBS};
 use crate::gles2::glsl::GlslVal;
 
+const GL_FUNC_ADD: i32 = 0x8006;
 const GL_VENDOR: i32 = 0x1F00;
 const GL_RENDERER: i32 = 0x1F01;
 const GL_VERSION: i32 = 0x1F02;
@@ -18,348 +19,449 @@ const GL_MAX_VARYING_VECTORS: i32 = 0x8DFC;
 const GL_MAX_FRAGMENT_UNIFORM_VECTORS: i32 = 0x8DFD;
 
 // cite: frameworks-base android_opengl_GLES20.cpp#glGetString, glGetIntegerv, glGetError, glViewport, glScissor, glClearColor, glClearDepthf, glClear, glEnable, glDisable, glBlendFunc, glBlendFuncSeparate, glFrontFace, glCullFace, glDepthFunc, glDepthMask, glDepthRangef, glCreateShader, glShaderSource, glCompileShader, glDeleteShader, glGetShaderiv, glGetShaderInfoLog, glCreateProgram, glAttachShader, glBindAttribLocation, glLinkProgram, glDeleteProgram, glUseProgram, glGetProgramiv, glGetProgramInfoLog, glGetActiveAttrib, glGetActiveUniform, glGetAttribLocation, glGetUniformLocation, glUniform1i, glUniform1f, glUniform2f, glUniform3f, glUniform4f, glUniformMatrix4fv, glGenBuffers, glDeleteBuffers, glBindBuffer, glBufferData, glBufferSubData, glEnableVertexAttribArray, glDisableVertexAttribArray, glVertexAttribPointer, glGenTextures, glDeleteTextures, glActiveTexture, glBindTexture, glTexParameterf, glTexParameteri, glPixelStorei, glTexImage2D, glTexSubImage2D, glDrawArrays, glDrawElements, glFlush, glFinish
-pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
-    descriptor: "Landroid/opengl/GLES20;",
-    superclass: Some("Ljava/lang/Object;"),
-    interfaces: &[],
-    modifiers: ACC_PUBLIC,
-    new_instance: None,
-    enum_constants: &[],
-    static_fields: &[],
-    instance_fields: &[],
-    methods: &[
-        MethodSpec {
-            name: "glGetString",
-            proto: "(I)Ljava/lang/String;",
-            handler: gl_get_string,
-        },
-        MethodSpec {
-            name: "glGetIntegerv",
-            proto: "(I[II)V",
-            handler: gl_get_integerv,
-        },
-        MethodSpec {
-            name: "glGetError",
-            proto: "()I",
-            handler: gl_get_error,
-        },
-        MethodSpec {
-            name: "glViewport",
-            proto: "(IIII)V",
-            handler: gl_viewport,
-        },
-        MethodSpec {
-            name: "glScissor",
-            proto: "(IIII)V",
-            handler: gl_scissor,
-        },
-        MethodSpec {
-            name: "glClearColor",
-            proto: "(FFFF)V",
-            handler: gl_clear_color,
-        },
-        MethodSpec {
-            name: "glClearDepthf",
-            proto: "(F)V",
-            handler: gl_clear_depthf,
-        },
-        MethodSpec {
-            name: "glClear",
-            proto: "(I)V",
-            handler: gl_clear,
-        },
-        MethodSpec {
-            name: "glEnable",
-            proto: "(I)V",
-            handler: gl_enable,
-        },
-        MethodSpec {
-            name: "glDisable",
-            proto: "(I)V",
-            handler: gl_disable,
-        },
-        MethodSpec {
-            name: "glBlendFunc",
-            proto: "(II)V",
-            handler: gl_blend_func,
-        },
-        MethodSpec {
-            name: "glBlendFuncSeparate",
-            proto: "(IIII)V",
-            handler: gl_blend_func_separate,
-        },
-        MethodSpec {
-            name: "glDepthMask",
-            proto: "(Z)V",
-            handler: gl_depth_mask,
-        },
-        MethodSpec {
-            name: "glFrontFace",
-            proto: "(I)V",
-            handler: gl_front_face,
-        },
-        MethodSpec {
-            name: "glCullFace",
-            proto: "(I)V",
-            handler: gl_cull_face,
-        },
-        MethodSpec {
-            name: "glDepthFunc",
-            proto: "(I)V",
-            handler: gl_depth_func,
-        },
-        MethodSpec {
-            name: "glDepthRangef",
-            proto: "(FF)V",
-            handler: gl_depth_rangef,
-        },
-        MethodSpec {
-            name: "glLineWidth",
-            proto: "(F)V",
-            handler: noop_void,
-        },
-        MethodSpec {
-            name: "glFlush",
-            proto: "()V",
-            handler: noop_void,
-        },
-        MethodSpec {
-            name: "glFinish",
-            proto: "()V",
-            handler: noop_void,
-        },
-        MethodSpec {
-            name: "glCreateShader",
-            proto: "(I)I",
-            handler: gl_create_shader,
-        },
-        MethodSpec {
-            name: "glShaderSource",
-            proto: "(ILjava/lang/String;)V",
-            handler: gl_shader_source,
-        },
-        MethodSpec {
-            name: "glCompileShader",
-            proto: "(I)V",
-            handler: gl_compile_shader,
-        },
-        MethodSpec {
-            name: "glDeleteShader",
-            proto: "(I)V",
-            handler: gl_delete_shader,
-        },
-        MethodSpec {
-            name: "glGetShaderiv",
-            proto: "(II[II)V",
-            handler: gl_get_shader_iv,
-        },
-        MethodSpec {
-            name: "glGetShaderInfoLog",
-            proto: "(I)Ljava/lang/String;",
-            handler: gl_get_shader_info_log,
-        },
-        MethodSpec {
-            name: "glCreateProgram",
-            proto: "()I",
-            handler: gl_create_program,
-        },
-        MethodSpec {
-            name: "glAttachShader",
-            proto: "(II)V",
-            handler: gl_attach_shader,
-        },
-        MethodSpec {
-            name: "glBindAttribLocation",
-            proto: "(IILjava/lang/String;)V",
-            handler: gl_bind_attrib_location,
-        },
-        MethodSpec {
-            name: "glLinkProgram",
-            proto: "(I)V",
-            handler: gl_link_program,
-        },
-        MethodSpec {
-            name: "glDeleteProgram",
-            proto: "(I)V",
-            handler: gl_delete_program,
-        },
-        MethodSpec {
-            name: "glUseProgram",
-            proto: "(I)V",
-            handler: gl_use_program,
-        },
-        MethodSpec {
-            name: "glGetProgramiv",
-            proto: "(II[II)V",
-            handler: gl_get_program_iv,
-        },
-        MethodSpec {
-            name: "glGetProgramInfoLog",
-            proto: "(I)Ljava/lang/String;",
-            handler: gl_get_program_info_log,
-        },
-        MethodSpec {
-            name: "glGetActiveAttrib",
-            proto: "(III[II[II[II[BI)V",
-            handler: gl_get_active_attrib,
-        },
-        MethodSpec {
-            name: "glGetActiveUniform",
-            proto: "(III[II[II[II[BI)V",
-            handler: gl_get_active_uniform,
-        },
-        MethodSpec {
-            name: "glGetAttribLocation",
-            proto: "(ILjava/lang/String;)I",
-            handler: gl_get_attrib_location,
-        },
-        MethodSpec {
-            name: "glGetUniformLocation",
-            proto: "(ILjava/lang/String;)I",
-            handler: gl_get_uniform_location,
-        },
-        MethodSpec {
-            name: "glUniform1i",
-            proto: "(II)V",
-            handler: gl_uniform_1i,
-        },
-        MethodSpec {
-            name: "glUniform1f",
-            proto: "(IF)V",
-            handler: gl_uniform_1f,
-        },
-        MethodSpec {
-            name: "glUniform2f",
-            proto: "(IFF)V",
-            handler: gl_uniform_2f,
-        },
-        MethodSpec {
-            name: "glUniform3f",
-            proto: "(IFFF)V",
-            handler: gl_uniform_3f,
-        },
-        MethodSpec {
-            name: "glUniform4f",
-            proto: "(IFFFF)V",
-            handler: gl_uniform_4f,
-        },
-        MethodSpec {
-            name: "glUniform4fv",
-            proto: "(II[FI)V",
-            handler: gl_uniform_4fv,
-        },
-        MethodSpec {
-            name: "glUniformMatrix4fv",
-            proto: "(IIZ[FI)V",
-            handler: gl_uniform_matrix_4fv,
-        },
-        MethodSpec {
-            name: "glGenBuffers",
-            proto: "(I[II)V",
-            handler: gl_gen_buffers,
-        },
-        MethodSpec {
-            name: "glDeleteBuffers",
-            proto: "(I[II)V",
-            handler: gl_delete_buffers,
-        },
-        MethodSpec {
-            name: "glBindBuffer",
-            proto: "(II)V",
-            handler: gl_bind_buffer,
-        },
-        MethodSpec {
-            name: "glBufferData",
-            proto: "(IILjava/nio/Buffer;I)V",
-            handler: gl_buffer_data,
-        },
-        MethodSpec {
-            name: "glBufferSubData",
-            proto: "(IIILjava/nio/Buffer;)V",
-            handler: gl_buffer_sub_data,
-        },
-        MethodSpec {
-            name: "glEnableVertexAttribArray",
-            proto: "(I)V",
-            handler: gl_enable_vertex_attrib_array,
-        },
-        MethodSpec {
-            name: "glDisableVertexAttribArray",
-            proto: "(I)V",
-            handler: gl_disable_vertex_attrib_array,
-        },
-        MethodSpec {
-            name: "glVertexAttribPointer",
-            proto: "(IIIZII)V",
-            handler: gl_vertex_attrib_pointer_vbo,
-        },
-        MethodSpec {
-            name: "glVertexAttribPointer",
-            proto: "(IIIZILjava/nio/Buffer;)V",
-            handler: gl_vertex_attrib_pointer_buffer,
-        },
-        MethodSpec {
-            name: "glGenTextures",
-            proto: "(I[II)V",
-            handler: gl_gen_textures,
-        },
-        MethodSpec {
-            name: "glDeleteTextures",
-            proto: "(I[II)V",
-            handler: gl_delete_textures,
-        },
-        MethodSpec {
-            name: "glActiveTexture",
-            proto: "(I)V",
-            handler: gl_active_texture,
-        },
-        MethodSpec {
-            name: "glBindTexture",
-            proto: "(II)V",
-            handler: gl_bind_texture,
-        },
-        MethodSpec {
-            name: "glTexParameterf",
-            proto: "(IIF)V",
-            handler: gl_tex_parameter_f,
-        },
-        MethodSpec {
-            name: "glTexParameteri",
-            proto: "(III)V",
-            handler: gl_tex_parameter_i,
-        },
-        MethodSpec {
-            name: "glPixelStorei",
-            proto: "(II)V",
-            handler: gl_pixel_store_i,
-        },
-        MethodSpec {
-            name: "glTexImage2D",
-            proto: "(IIIIIIIILjava/nio/Buffer;)V",
-            handler: gl_tex_image_2d,
-        },
-        MethodSpec {
-            name: "glTexSubImage2D",
-            proto: "(IIIIIIIILjava/nio/Buffer;)V",
-            handler: gl_tex_sub_image_2d,
-        },
-        MethodSpec {
-            name: "glDrawArrays",
-            proto: "(III)V",
-            handler: gl_draw_arrays,
-        },
-        MethodSpec {
-            name: "glDrawElements",
-            proto: "(IIII)V",
-            handler: gl_draw_elements_vbo,
-        },
-        MethodSpec {
-            name: "glDrawElements",
-            proto: "(IIILjava/nio/Buffer;)V",
-            handler: gl_draw_elements_buffer,
-        },
-    ],
-}];
+pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
+    FrameworkClassSpec {
+        descriptor: "Landroid/opengl/GLES20;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "glGetString",
+                proto: "(I)Ljava/lang/String;",
+                handler: gl_get_string,
+            },
+            MethodSpec {
+                name: "glGetIntegerv",
+                proto: "(I[II)V",
+                handler: gl_get_integerv,
+            },
+            MethodSpec {
+                name: "glGetError",
+                proto: "()I",
+                handler: gl_get_error,
+            },
+            MethodSpec {
+                name: "glViewport",
+                proto: "(IIII)V",
+                handler: gl_viewport,
+            },
+            MethodSpec {
+                name: "glScissor",
+                proto: "(IIII)V",
+                handler: gl_scissor,
+            },
+            MethodSpec {
+                name: "glClearColor",
+                proto: "(FFFF)V",
+                handler: gl_clear_color,
+            },
+            MethodSpec {
+                name: "glClearDepthf",
+                proto: "(F)V",
+                handler: gl_clear_depthf,
+            },
+            MethodSpec {
+                name: "glClear",
+                proto: "(I)V",
+                handler: gl_clear,
+            },
+            MethodSpec {
+                name: "glEnable",
+                proto: "(I)V",
+                handler: gl_enable,
+            },
+            MethodSpec {
+                name: "glDisable",
+                proto: "(I)V",
+                handler: gl_disable,
+            },
+            MethodSpec {
+                name: "glBlendFunc",
+                proto: "(II)V",
+                handler: gl_blend_func,
+            },
+            MethodSpec {
+                name: "glBlendFuncSeparate",
+                proto: "(IIII)V",
+                handler: gl_blend_func_separate,
+            },
+            MethodSpec {
+                name: "glDepthMask",
+                proto: "(Z)V",
+                handler: gl_depth_mask,
+            },
+            MethodSpec {
+                name: "glFrontFace",
+                proto: "(I)V",
+                handler: gl_front_face,
+            },
+            MethodSpec {
+                name: "glCullFace",
+                proto: "(I)V",
+                handler: gl_cull_face,
+            },
+            MethodSpec {
+                name: "glDepthFunc",
+                proto: "(I)V",
+                handler: gl_depth_func,
+            },
+            MethodSpec {
+                name: "glDepthRangef",
+                proto: "(FF)V",
+                handler: gl_depth_rangef,
+            },
+            MethodSpec {
+                name: "glLineWidth",
+                proto: "(F)V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "glFlush",
+                proto: "()V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "glFinish",
+                proto: "()V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "glCreateShader",
+                proto: "(I)I",
+                handler: gl_create_shader,
+            },
+            MethodSpec {
+                name: "glShaderSource",
+                proto: "(ILjava/lang/String;)V",
+                handler: gl_shader_source,
+            },
+            MethodSpec {
+                name: "glCompileShader",
+                proto: "(I)V",
+                handler: gl_compile_shader,
+            },
+            MethodSpec {
+                name: "glDeleteShader",
+                proto: "(I)V",
+                handler: gl_delete_shader,
+            },
+            MethodSpec {
+                name: "glGetShaderiv",
+                proto: "(II[II)V",
+                handler: gl_get_shader_iv,
+            },
+            MethodSpec {
+                name: "glGetShaderInfoLog",
+                proto: "(I)Ljava/lang/String;",
+                handler: gl_get_shader_info_log,
+            },
+            MethodSpec {
+                name: "glCreateProgram",
+                proto: "()I",
+                handler: gl_create_program,
+            },
+            MethodSpec {
+                name: "glAttachShader",
+                proto: "(II)V",
+                handler: gl_attach_shader,
+            },
+            MethodSpec {
+                name: "glBindAttribLocation",
+                proto: "(IILjava/lang/String;)V",
+                handler: gl_bind_attrib_location,
+            },
+            MethodSpec {
+                name: "glLinkProgram",
+                proto: "(I)V",
+                handler: gl_link_program,
+            },
+            MethodSpec {
+                name: "glDeleteProgram",
+                proto: "(I)V",
+                handler: gl_delete_program,
+            },
+            MethodSpec {
+                name: "glUseProgram",
+                proto: "(I)V",
+                handler: gl_use_program,
+            },
+            MethodSpec {
+                name: "glGetProgramiv",
+                proto: "(II[II)V",
+                handler: gl_get_program_iv,
+            },
+            MethodSpec {
+                name: "glGetProgramInfoLog",
+                proto: "(I)Ljava/lang/String;",
+                handler: gl_get_program_info_log,
+            },
+            MethodSpec {
+                name: "glGetActiveAttrib",
+                proto: "(III[II[II[II[BI)V",
+                handler: gl_get_active_attrib,
+            },
+            MethodSpec {
+                name: "glGetActiveUniform",
+                proto: "(III[II[II[II[BI)V",
+                handler: gl_get_active_uniform,
+            },
+            MethodSpec {
+                name: "glGetAttribLocation",
+                proto: "(ILjava/lang/String;)I",
+                handler: gl_get_attrib_location,
+            },
+            MethodSpec {
+                name: "glGetUniformLocation",
+                proto: "(ILjava/lang/String;)I",
+                handler: gl_get_uniform_location,
+            },
+            MethodSpec {
+                name: "glUniform1i",
+                proto: "(II)V",
+                handler: gl_uniform_1i,
+            },
+            MethodSpec {
+                name: "glUniform1f",
+                proto: "(IF)V",
+                handler: gl_uniform_1f,
+            },
+            MethodSpec {
+                name: "glUniform2f",
+                proto: "(IFF)V",
+                handler: gl_uniform_2f,
+            },
+            MethodSpec {
+                name: "glUniform3f",
+                proto: "(IFFF)V",
+                handler: gl_uniform_3f,
+            },
+            MethodSpec {
+                name: "glUniform4f",
+                proto: "(IFFFF)V",
+                handler: gl_uniform_4f,
+            },
+            MethodSpec {
+                name: "glUniform4fv",
+                proto: "(II[FI)V",
+                handler: gl_uniform_4fv,
+            },
+            MethodSpec {
+                name: "glUniformMatrix4fv",
+                proto: "(IIZ[FI)V",
+                handler: gl_uniform_matrix_4fv,
+            },
+            MethodSpec {
+                name: "glGenBuffers",
+                proto: "(I[II)V",
+                handler: gl_gen_buffers,
+            },
+            MethodSpec {
+                name: "glDeleteBuffers",
+                proto: "(I[II)V",
+                handler: gl_delete_buffers,
+            },
+            MethodSpec {
+                name: "glBindBuffer",
+                proto: "(II)V",
+                handler: gl_bind_buffer,
+            },
+            MethodSpec {
+                name: "glBufferData",
+                proto: "(IILjava/nio/Buffer;I)V",
+                handler: gl_buffer_data,
+            },
+            MethodSpec {
+                name: "glBufferSubData",
+                proto: "(IIILjava/nio/Buffer;)V",
+                handler: gl_buffer_sub_data,
+            },
+            MethodSpec {
+                name: "glEnableVertexAttribArray",
+                proto: "(I)V",
+                handler: gl_enable_vertex_attrib_array,
+            },
+            MethodSpec {
+                name: "glDisableVertexAttribArray",
+                proto: "(I)V",
+                handler: gl_disable_vertex_attrib_array,
+            },
+            MethodSpec {
+                name: "glVertexAttribPointer",
+                proto: "(IIIZII)V",
+                handler: gl_vertex_attrib_pointer_vbo,
+            },
+            MethodSpec {
+                name: "glVertexAttribPointer",
+                proto: "(IIIZILjava/nio/Buffer;)V",
+                handler: gl_vertex_attrib_pointer_buffer,
+            },
+            MethodSpec {
+                name: "glGenTextures",
+                proto: "(I[II)V",
+                handler: gl_gen_textures,
+            },
+            MethodSpec {
+                name: "glDeleteTextures",
+                proto: "(I[II)V",
+                handler: gl_delete_textures,
+            },
+            MethodSpec {
+                name: "glActiveTexture",
+                proto: "(I)V",
+                handler: gl_active_texture,
+            },
+            MethodSpec {
+                name: "glBindTexture",
+                proto: "(II)V",
+                handler: gl_bind_texture,
+            },
+            MethodSpec {
+                name: "glTexParameterf",
+                proto: "(IIF)V",
+                handler: gl_tex_parameter_f,
+            },
+            MethodSpec {
+                name: "glTexParameteri",
+                proto: "(III)V",
+                handler: gl_tex_parameter_i,
+            },
+            MethodSpec {
+                name: "glPixelStorei",
+                proto: "(II)V",
+                handler: gl_pixel_store_i,
+            },
+            MethodSpec {
+                name: "glTexImage2D",
+                proto: "(IIIIIIIILjava/nio/Buffer;)V",
+                handler: gl_tex_image_2d,
+            },
+            MethodSpec {
+                name: "glTexSubImage2D",
+                proto: "(IIIIIIIILjava/nio/Buffer;)V",
+                handler: gl_tex_sub_image_2d,
+            },
+            MethodSpec {
+                name: "glDrawArrays",
+                proto: "(III)V",
+                handler: gl_draw_arrays,
+            },
+            MethodSpec {
+                name: "glDrawElements",
+                proto: "(IIII)V",
+                handler: gl_draw_elements_vbo,
+            },
+            MethodSpec {
+                name: "glDrawElements",
+                proto: "(IIILjava/nio/Buffer;)V",
+                handler: gl_draw_elements_buffer,
+            },
+            MethodSpec {
+                name: "glGetIntegerv",
+                proto: "(ILjava/nio/IntBuffer;)V",
+                handler: gl_get_integerv_buffer,
+            },
+            MethodSpec {
+                name: "glGetProgramiv",
+                proto: "(IILjava/nio/IntBuffer;)V",
+                handler: gl_get_program_iv_buffer,
+            },
+            MethodSpec {
+                name: "glGenTextures",
+                proto: "(ILjava/nio/IntBuffer;)V",
+                handler: gl_gen_textures_buffer,
+            },
+            MethodSpec {
+                name: "glDeleteTextures",
+                proto: "(ILjava/nio/IntBuffer;)V",
+                handler: gl_delete_textures_buffer,
+            },
+            // cite: frameworks-base android_opengl_GLES20.cpp#glGenerateMipmap
+            MethodSpec {
+                name: "glGenerateMipmap",
+                proto: "(I)V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "glUniform1fv",
+                proto: "(IILjava/nio/FloatBuffer;)V",
+                handler: gl_uniform_1fv_buffer,
+            },
+            MethodSpec {
+                name: "glUniform4fv",
+                proto: "(IILjava/nio/FloatBuffer;)V",
+                handler: gl_uniform_4fv_buffer,
+            },
+            MethodSpec {
+                name: "glUniformMatrix4fv",
+                proto: "(IIZLjava/nio/FloatBuffer;)V",
+                handler: gl_uniform_matrix_4fv_buffer,
+            },
+            MethodSpec {
+                name: "glBlendEquationSeparate",
+                proto: "(II)V",
+                handler: gl_blend_equation_separate,
+            },
+            MethodSpec {
+                name: "glGetShaderiv",
+                proto: "(IILjava/nio/IntBuffer;)V",
+                handler: gl_get_shader_iv_buffer,
+            },
+            MethodSpec {
+                name: "glGenBuffers",
+                proto: "(ILjava/nio/IntBuffer;)V",
+                handler: gl_gen_buffers_buffer,
+            },
+            MethodSpec {
+                name: "glBindFramebuffer",
+                proto: "(II)V",
+                handler: gl_bind_framebuffer,
+            },
+            MethodSpec {
+                name: "glColorMask",
+                proto: "(ZZZZ)V",
+                handler: gl_color_mask,
+            },
+            MethodSpec {
+                name: "glStencilMask",
+                proto: "(I)V",
+                handler: noop_void,
+            },
+            MethodSpec {
+                name: "glClearStencil",
+                proto: "(I)V",
+                handler: noop_void,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/opengl/GLES30;",
+        superclass: Some("Landroid/opengl/GLES20;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        // cite: frameworks-base android_opengl_GLES30.cpp#glGenVertexArrays, glBindVertexArray
+        methods: &[
+            MethodSpec {
+                name: "glGenVertexArrays",
+                proto: "(ILjava/nio/IntBuffer;)V",
+                handler: gl_gen_vertex_arrays_buffer,
+            },
+            MethodSpec {
+                name: "glBindVertexArray",
+                proto: "(I)V",
+                handler: gl_bind_vertex_array,
+            },
+        ],
+    },
+];
 
 fn noop_void(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
@@ -382,6 +484,7 @@ pub(crate) fn read_nio_bytes(
         return None;
     }
     let key = call.value_identity_key(buffer);
+    crate::framework::java::nio::buffer::sync_backing_in(call, &key);
     let nio = call.nio();
     let buf = nio.buffers.get(&key)?;
     Some(match max_len {
@@ -413,7 +516,15 @@ fn gl_get_integerv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
     let Ok(off) = usize::try_from(*offset) else {
         return Ok(None);
     };
-    let val = match *pname {
+    if call.vm().array_len(params).unwrap_or(0) > off {
+        call.vm()
+            .array_set(params, off, DexValue::Int(integer_value(*pname)));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn integer_value(pname: i32) -> i32 {
+    match pname {
         GL_MAX_TEXTURE_SIZE => 4096,
         GL_MAX_VERTEX_ATTRIBS => MAX_VERTEX_ATTRIBS as i32,
         GL_MAX_TEXTURE_IMAGE_UNITS => MAX_TEXTURE_UNITS as i32,
@@ -421,10 +532,118 @@ fn gl_get_integerv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         GL_MAX_VARYING_VECTORS => 16,
         GL_MAX_FRAGMENT_UNIFORM_VECTORS => 256,
         _ => 0,
-    };
-    if call.vm().array_len(params).unwrap_or(0) > off {
-        call.vm().array_set(params, off, DexValue::Int(val));
     }
+}
+
+// cite: frameworks-base android_opengl_GLES20.cpp#glGetIntegerv, glGetShaderiv, glGenBuffers
+fn write_nio_ints(call: &FrameworkCall<'_>, buffer: &DexValue, values: &[i32]) -> Option<()> {
+    let key = call.value_identity_key(buffer);
+    let nio = call.nio();
+    let buf = nio.buffers.get(&key)?;
+    for (index, value) in values.iter().take(buf.remaining()).enumerate() {
+        buf.write_element(buf.position + index, u64::from(*value as u32));
+    }
+    Some(())
+}
+
+fn gl_get_integerv_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(pname), params]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(write_nio_ints(call, params, &[integer_value(*pname)]).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_get_shader_iv_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(shader), DexValue::Int(pname), params]) = call.args() else {
+        return Ok(None);
+    };
+    let val = call
+        .gles()
+        .active_context()
+        .get_shader_iv(*shader as u32, *pname as u32);
+    Ok(write_nio_ints(call, params, &[val]).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_gen_buffers_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(n), buffers]) = call.args() else {
+        return Ok(None);
+    };
+    let Ok(count) = usize::try_from(*n) else {
+        return Ok(None);
+    };
+    let ids = call.gles_mut().active_context_mut().gen_buffers(count);
+    let ids: Vec<i32> = ids.into_iter().map(|id| id as i32).collect();
+    Ok(write_nio_ints(call, buffers, &ids).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_get_program_iv_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(program), DexValue::Int(pname), params]) = call.args() else {
+        return Ok(None);
+    };
+    let val = call
+        .gles()
+        .active_context()
+        .get_program_iv(*program as u32, *pname as u32);
+    Ok(write_nio_ints(call, params, &[val]).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_gen_textures_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(n), textures]) = call.args() else {
+        return Ok(None);
+    };
+    let Ok(count) = usize::try_from(*n) else {
+        return Ok(None);
+    };
+    let ids = call.gles_mut().active_context_mut().gen_textures(count);
+    let ids: Vec<i32> = ids.into_iter().map(|id| id as i32).collect();
+    Ok(write_nio_ints(call, textures, &ids).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_blend_equation_separate(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(GL_FUNC_ADD), DexValue::Int(GL_FUNC_ADD)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gl_gen_vertex_arrays_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(n), arrays]) = call.args() else {
+        return Ok(None);
+    };
+    let Ok(count) = usize::try_from(*n) else {
+        return Ok(None);
+    };
+    let ids = call
+        .gles_mut()
+        .active_context_mut()
+        .gen_vertex_arrays(count);
+    let ids: Vec<i32> = ids.into_iter().map(|id| id as i32).collect();
+    Ok(write_nio_ints(call, arrays, &ids).map(|()| DexExecutionResult::Void))
+}
+
+fn gl_bind_vertex_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(array)]) = call.args() else {
+        return Ok(None);
+    };
+    call.gles_mut()
+        .active_context_mut()
+        .bind_vertex_array(*array as u32);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gl_bind_framebuffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(_target), DexValue::Int(0)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gl_color_mask(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(1), DexValue::Int(1), DexValue::Int(1), DexValue::Int(1)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -979,7 +1198,71 @@ fn gl_uniform_matrix_4fv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
             .and_then(|val| arg_f32(&val))
             .unwrap_or(0.0);
     }
-    if *transpose != 0 {
+    Ok(Some(set_uniform_matrix(call, *loc, *transpose, m)))
+}
+
+fn gl_uniform_matrix_4fv_buffer(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(loc), DexValue::Int(_count), DexValue::Int(transpose), buffer]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let Some(m) = read_nio_floats(call, buffer) else {
+        return Ok(None);
+    };
+    Ok(Some(set_uniform_matrix(call, *loc, *transpose, m)))
+}
+
+// cite: frameworks-base android_opengl_GLES20.cpp#glUniform1fv, glUniform4fv
+fn read_nio_floats<const N: usize>(
+    call: &FrameworkCall<'_>,
+    buffer: &DexValue,
+) -> Option<[f32; N]> {
+    let key = call.value_identity_key(buffer);
+    let nio = call.nio();
+    let buf = nio.buffers.get(&key)?;
+    let mut values = [0.0f32; N];
+    for (i, slot) in values.iter_mut().enumerate() {
+        *slot = f32::from_bits(buf.read_element(buf.position + i)? as u32);
+    }
+    Some(values)
+}
+
+fn gl_uniform_1fv_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(loc), DexValue::Int(1), buffer]) = call.args() else {
+        return Ok(None);
+    };
+    let Some([x]) = read_nio_floats(call, buffer) else {
+        return Ok(None);
+    };
+    call.gles_mut()
+        .active_context_mut()
+        .set_uniform(*loc, GlslVal::Float(x));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gl_uniform_4fv_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(loc), DexValue::Int(1), buffer]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(v) = read_nio_floats(call, buffer) else {
+        return Ok(None);
+    };
+    call.gles_mut()
+        .active_context_mut()
+        .set_uniform(*loc, GlslVal::Vec4(v));
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn set_uniform_matrix(
+    call: &mut FrameworkCall<'_>,
+    loc: i32,
+    transpose: i32,
+    mut m: [f32; 16],
+) -> DexExecutionResult {
+    if transpose != 0 {
         let copy = m;
         for r in 0..4 {
             for c in 0..4 {
@@ -989,8 +1272,8 @@ fn gl_uniform_matrix_4fv(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
     }
     call.gles_mut()
         .active_context_mut()
-        .set_uniform(*loc, GlslVal::Mat4(m));
-    Ok(Some(DexExecutionResult::Void))
+        .set_uniform(loc, GlslVal::Mat4(m));
+    DexExecutionResult::Void
 }
 
 fn gl_gen_buffers(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -1171,6 +1454,25 @@ fn gl_delete_textures(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutio
             ids.push(id as u32);
         }
     }
+    call.gles_mut().active_context_mut().delete_textures(&ids);
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn gl_delete_textures_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([DexValue::Int(n), textures]) = call.args() else {
+        return Ok(None);
+    };
+    let key = call.value_identity_key(textures);
+    let ids = {
+        let nio = call.nio();
+        let Some(buf) = nio.buffers.get(&key) else {
+            return Ok(None);
+        };
+        (0..usize::try_from(*n).unwrap_or(0).min(buf.remaining()))
+            .filter_map(|i| buf.read_element(buf.position + i))
+            .map(|bits| bits as u32)
+            .collect::<Vec<_>>()
+    };
     call.gles_mut().active_context_mut().delete_textures(&ids);
     Ok(Some(DexExecutionResult::Void))
 }

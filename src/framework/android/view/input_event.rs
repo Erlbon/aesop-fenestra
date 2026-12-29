@@ -492,7 +492,49 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    FrameworkClassSpec {
+        descriptor: "Landroid/view/InputDevice;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &["Landroid/os/Parcelable;"],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        // cite: frameworks-base InputDevice.java#getDeviceIds
+        methods: &[MethodSpec {
+            name: "getDeviceIds",
+            proto: "()[I",
+            handler: input_device_ids,
+        }],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/view/MotionEvent$PointerCoords;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        // cite: frameworks-base MotionEvent.java#PointerCoords
+        methods: &[MethodSpec {
+            name: "<init>",
+            proto: "()V",
+            handler: pointer_coords_init,
+        }],
+    },
 ];
+
+fn input_device_ids(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(
+        call.alloc_filled_array("[I", Vec::new()),
+    )))
+}
+
+fn pointer_coords_init(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Void))
+}
 
 fn return_zero(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Int(0)))

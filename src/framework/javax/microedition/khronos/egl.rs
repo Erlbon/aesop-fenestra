@@ -14,7 +14,28 @@ const EGL_ALPHA_SIZE: i32 = 12321;
 const EGL_DEPTH_SIZE: i32 = 12325;
 const EGL_STENCIL_SIZE: i32 = 12326;
 const EGL_BUFFER_SIZE: i32 = 12320;
+const EGL_CONFIG_CAVEAT: i32 = 12327;
 const EGL_CONFIG_ID: i32 = 12328;
+const EGL_LEVEL: i32 = 0x3029;
+const EGL_MAX_PBUFFER_HEIGHT: i32 = 0x302A;
+const EGL_MAX_PBUFFER_PIXELS: i32 = 0x302B;
+const EGL_MAX_PBUFFER_WIDTH: i32 = 0x302C;
+const EGL_NATIVE_RENDERABLE: i32 = 0x302D;
+const EGL_NATIVE_VISUAL_ID: i32 = 0x302E;
+const EGL_NATIVE_VISUAL_TYPE: i32 = 0x302F;
+const EGL_TRANSPARENT_TYPE: i32 = 0x3034;
+const EGL_TRANSPARENT_BLUE_VALUE: i32 = 0x3035;
+const EGL_TRANSPARENT_GREEN_VALUE: i32 = 0x3036;
+const EGL_TRANSPARENT_RED_VALUE: i32 = 0x3037;
+const EGL_BIND_TO_TEXTURE_RGB: i32 = 0x3039;
+const EGL_BIND_TO_TEXTURE_RGBA: i32 = 0x303A;
+const EGL_MIN_SWAP_INTERVAL: i32 = 0x303B;
+const EGL_MAX_SWAP_INTERVAL: i32 = 0x303C;
+const EGL_LUMINANCE_SIZE: i32 = 0x303D;
+const EGL_ALPHA_MASK_SIZE: i32 = 0x303E;
+const EGL_COLOR_BUFFER_TYPE: i32 = 0x303F;
+const EGL_CONFORMANT: i32 = 0x3042;
+const EGL_RGB_BUFFER: i32 = 0x308E;
 const EGL_SAMPLES: i32 = 12337;
 const EGL_SAMPLE_BUFFERS: i32 = 12338;
 const EGL_SURFACE_TYPE: i32 = 12339;
@@ -251,8 +272,26 @@ fn egl_get_error(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRes
     Ok(Some(DexExecutionResult::Int(12288)))
 }
 
+// cite: frameworks-base GLHelper.java#EGL_CONFIG_CAVEAT
+// cite: frameworks-base PixelFormat.java#RGBA_8888
 fn default_config_attrib(attr: i32) -> Option<i32> {
     match attr {
+        EGL_CONFIG_CAVEAT | EGL_NATIVE_VISUAL_TYPE | EGL_TRANSPARENT_TYPE => Some(EGL_NONE),
+        EGL_LEVEL
+        | EGL_MAX_PBUFFER_HEIGHT
+        | EGL_MAX_PBUFFER_PIXELS
+        | EGL_MAX_PBUFFER_WIDTH
+        | EGL_NATIVE_RENDERABLE
+        | EGL_TRANSPARENT_BLUE_VALUE
+        | EGL_TRANSPARENT_GREEN_VALUE
+        | EGL_TRANSPARENT_RED_VALUE
+        | EGL_BIND_TO_TEXTURE_RGB
+        | EGL_BIND_TO_TEXTURE_RGBA
+        | EGL_LUMINANCE_SIZE
+        | EGL_ALPHA_MASK_SIZE => Some(0),
+        EGL_NATIVE_VISUAL_ID | EGL_MIN_SWAP_INTERVAL | EGL_MAX_SWAP_INTERVAL => Some(1),
+        EGL_COLOR_BUFFER_TYPE => Some(EGL_RGB_BUFFER),
+        EGL_CONFORMANT => Some(4),
         EGL_RED_SIZE => Some(8),
         EGL_GREEN_SIZE => Some(8),
         EGL_BLUE_SIZE => Some(8),
@@ -298,7 +337,7 @@ pub(crate) fn attrib_list_matches_default(
             continue;
         }
         if let Some(actual) = default_config_attrib(attr) {
-            if attr == EGL_RENDERABLE_TYPE {
+            if attr == EGL_RENDERABLE_TYPE || attr == EGL_CONFORMANT {
                 if (actual & req_val) != req_val {
                     return false;
                 }

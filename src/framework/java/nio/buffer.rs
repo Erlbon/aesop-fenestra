@@ -812,12 +812,12 @@ fn sync_range_out(call: &FrameworkCall<'_>, key: &str, bytes: Range<usize>) {
 
 // cite: libcore ByteBuffer.java#wrap, array, arrayOffset
 // cite: libcore LongBuffer.java#wrap, array, arrayOffset
-pub(super) fn sync_backing_in(call: &FrameworkCall<'_>, key: &str) {
+pub(crate) fn sync_backing_in(call: &FrameworkCall<'_>, key: &str) {
     sync_range_in(call, key, 0..usize::MAX);
 }
 
 // cite: libcore ByteBuffer.java#wrap, array, arrayOffset
-fn sync_backing_out(call: &FrameworkCall<'_>, key: &str) {
+pub(crate) fn sync_backing_out(call: &FrameworkCall<'_>, key: &str) {
     sync_range_out(call, key, 0..usize::MAX);
 }
 

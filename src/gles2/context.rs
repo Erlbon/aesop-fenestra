@@ -156,6 +156,8 @@ pub(crate) struct Gles2Context {
     pub(crate) active_texture_unit: usize,
     pub(crate) bound_textures: [u32; MAX_TEXTURE_UNITS],
     pub(crate) vertex_attribs: [VertexAttribState; MAX_VERTEX_ATTRIBS],
+    pub(crate) vertex_arrays: HashMap<u32, ([VertexAttribState; MAX_VERTEX_ATTRIBS], u32)>,
+    pub(crate) bound_vertex_array: u32,
     pub(crate) unpack_alignment: u32,
     pub(crate) last_error: u32,
     pub(crate) gles1: Gles1State,
@@ -202,6 +204,8 @@ impl Gles2Context {
             active_texture_unit: 0,
             bound_textures: [0; MAX_TEXTURE_UNITS],
             vertex_attribs: std::array::from_fn(|_| VertexAttribState::default()),
+            vertex_arrays: HashMap::new(),
+            bound_vertex_array: 0,
             unpack_alignment: 4,
             last_error: 0,
             gles1: Gles1State::default(),
@@ -551,6 +555,27 @@ impl Gles2Context {
             ids.push(id);
         }
         ids
+    }
+
+    pub(crate) fn gen_vertex_arrays(&mut self, count: usize) -> Vec<u32> {
+        (0..count).map(|_| self.alloc_id()).collect()
+    }
+
+    // cite: frameworks-base android_opengl_GLES30.cpp#glBindVertexArray
+    pub(crate) fn bind_vertex_array(&mut self, array: u32) {
+        if array == self.bound_vertex_array {
+            return;
+        }
+        let (attribs, element_buffer) = self
+            .vertex_arrays
+            .remove(&array)
+            .unwrap_or_else(|| (std::array::from_fn(|_| VertexAttribState::default()), 0));
+        let previous = (
+            std::mem::replace(&mut self.vertex_attribs, attribs),
+            std::mem::replace(&mut self.bound_element_buffer, element_buffer),
+        );
+        self.vertex_arrays.insert(self.bound_vertex_array, previous);
+        self.bound_vertex_array = array;
     }
 
     pub(crate) fn delete_buffers(&mut self, ids: &[u32]) {
