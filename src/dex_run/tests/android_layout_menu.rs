@@ -427,7 +427,11 @@ fn frameworks_layout_inflater_initializes_non_root_xml_children() {
         XmlEvent::Start(crate::binary_xml::XmlStartElement {
             name: "example.InflatedChild".to_owned(),
             namespace: None,
-            attributes: Vec::new(),
+            attributes: vec![crate::binary_xml::XmlAttribute {
+                name: "tag".to_owned(),
+                namespace: Some("http://schemas.android.com/apk/res/android".to_owned()),
+                value: crate::binary_xml::XmlValue::String("layout/child_0".to_owned()),
+            }],
         }),
         XmlEvent::End(crate::binary_xml::XmlEndElement {
             name: "example.InflatedChild".to_owned(),
@@ -454,6 +458,24 @@ fn frameworks_layout_inflater_initializes_non_root_xml_children() {
         .expect("layout event registration should initialize every inflated view");
 
     let child = layout_node_reference(layout_id, 1, "Lexample/InflatedChild;");
+    // cite: frameworks-base View.java#View_tag, getTag
+    assert_eq!(
+        program.invoke_method(
+            &DexMethodId {
+                class_descriptor: "Landroid/view/View;".to_owned(),
+                name: "getTag".to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: "L".to_owned(),
+                    return_type: "Ljava/lang/Object;".to_owned(),
+                    parameters: Vec::new(),
+                },
+            },
+            Some(&test_invocation(vec![child.clone()])),
+        ),
+        Some(DexExecutionResult::Value(DexValue::String(
+            "layout/child_0".into()
+        )))
+    );
     let initialized = DexFieldId {
         class_descriptor: "Lexample/InflatedChild;".to_owned(),
         type_descriptor: "I".to_owned(),
