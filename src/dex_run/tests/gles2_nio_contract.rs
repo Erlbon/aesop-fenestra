@@ -1125,9 +1125,9 @@ fn gl_surface_view_egl10_and_gles20_clear_produces_rgba_runtime_canvas_frame() {
                 ],
             ),
             Some(&test_invocation(vec![
-                egl,
-                display,
-                chosen_config,
+                egl.clone(),
+                display.clone(),
+                chosen_config.clone(),
                 DexValue::Int(0x3024),
                 attr_out.clone(),
             ])),
@@ -1135,6 +1135,34 @@ fn gl_surface_view_egl10_and_gles20_clear_produces_rgba_runtime_canvas_frame() {
         Some(DexExecutionResult::Int(1))
     );
     assert_eq!(program.fw().array_get(&attr_out, 0), Some(DexValue::Int(8)));
+    // cite: frameworks-base GLHelper.java#EGL_CONFIG_CAVEAT
+    assert_eq!(
+        program.invoke_method(
+            &contract_method(
+                "Ljavax/microedition/khronos/egl/EGL10;",
+                "eglGetConfigAttrib",
+                "Z",
+                &[
+                    "Ljavax/microedition/khronos/egl/EGLDisplay;",
+                    "Ljavax/microedition/khronos/egl/EGLConfig;",
+                    "I",
+                    "[I",
+                ],
+            ),
+            Some(&test_invocation(vec![
+                egl,
+                display,
+                chosen_config,
+                DexValue::Int(0x3027),
+                attr_out.clone(),
+            ])),
+        ),
+        Some(DexExecutionResult::Int(1))
+    );
+    assert_eq!(
+        program.fw().array_get(&attr_out, 0),
+        Some(DexValue::Int(0x3038))
+    );
 
     let key = map_identity_key(&gl_view);
     {
