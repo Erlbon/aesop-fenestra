@@ -579,6 +579,7 @@ fn copy_pixels_to_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         })
         .collect();
     let key = call.value_identity_key(buffer);
+    crate::framework::java::nio::buffer::sync_backing_in(call, &key);
     let mut nio = call.nio_mut();
     let Some(buf) = nio.buffers.get_mut(&key) else {
         return Ok(None);
@@ -595,6 +596,8 @@ fn copy_pixels_to_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
         None => return Ok(None),
     }
     buf.position += bytes.len() / size;
+    drop(nio);
+    crate::framework::java::nio::buffer::sync_backing_out(call, &key);
     Ok(Some(DexExecutionResult::Void))
 }
 

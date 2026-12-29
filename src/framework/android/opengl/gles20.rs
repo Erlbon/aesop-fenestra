@@ -484,6 +484,7 @@ pub(crate) fn read_nio_bytes(
         return None;
     }
     let key = call.value_identity_key(buffer);
+    crate::framework::java::nio::buffer::sync_backing_in(call, &key);
     let nio = call.nio();
     let buf = nio.buffers.get(&key)?;
     Some(match max_len {

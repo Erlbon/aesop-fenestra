@@ -1023,6 +1023,109 @@ fn hash_map_matches_constructed_byte_array_string_with_string_literal() {
 }
 
 #[test]
+fn gl_upload_reads_the_backing_array_of_a_heap_byte_buffer() {
+    // cite: frameworks-base android_opengl_GLES20.cpp#android_glBufferData__IILjava_nio_Buffer_2I
+    // cite: frameworks-base Bitmap.java#copyPixelsToBuffer
+    let program = DexProgram::new(Vec::new());
+    let bb_class = "Ljava/nio/ByteBuffer;";
+    let gl_class = "Landroid/opengl/GLES20;";
+    let bitmap_class = "Landroid/graphics/Bitmap;";
+    let buffer = nio_value(nio_call(
+        &program,
+        bb_class,
+        "allocate",
+        bb_class,
+        &["I"],
+        vec![DexValue::Int(4)],
+    ));
+    let array = nio_value(nio_call(
+        &program,
+        bb_class,
+        "array",
+        "[B",
+        &[],
+        vec![buffer.clone()],
+    ));
+    let upload = |id: i32| {
+        nio_call(
+            &program,
+            gl_class,
+            "glBindBuffer",
+            "V",
+            &["I", "I"],
+            vec![DexValue::Int(0x8892), DexValue::Int(id)],
+        );
+        nio_call(
+            &program,
+            gl_class,
+            "glBufferData",
+            "V",
+            &["I", "I", "Ljava/nio/Buffer;", "I"],
+            vec![
+                DexValue::Int(0x8892),
+                DexValue::Int(4),
+                buffer.clone(),
+                DexValue::Int(0x88E4),
+            ],
+        );
+        program
+            .runtime
+            .framework
+            .gles
+            .borrow()
+            .active_context()
+            .buffers[&(id as u32)]
+            .clone()
+    };
+
+    program.fw().array_set(&array, 1, DexValue::Int(7));
+    assert_eq!(upload(1), [0, 7, 0, 0]);
+
+    let bitmap = nio_value(nio_call(
+        &program,
+        bitmap_class,
+        "createBitmap",
+        bitmap_class,
+        &["I", "I", "Landroid/graphics/Bitmap$Config;"],
+        vec![
+            DexValue::Int(1),
+            DexValue::Int(1),
+            DexValue::Reference(Rc::from("Landroid/graphics/Bitmap$Config;:ARGB_8888")),
+        ],
+    ));
+    nio_call(
+        &program,
+        bitmap_class,
+        "setPixel",
+        "V",
+        &["I", "I", "I"],
+        vec![
+            bitmap.clone(),
+            DexValue::Int(0),
+            DexValue::Int(0),
+            DexValue::Int(0xFF11_2233_u32 as i32),
+        ],
+    );
+    nio_call(
+        &program,
+        bitmap_class,
+        "copyPixelsToBuffer",
+        "V",
+        &["Ljava/nio/Buffer;"],
+        vec![bitmap, buffer.clone()],
+    );
+    nio_call(
+        &program,
+        "Ljava/nio/Buffer;",
+        "rewind",
+        "Ljava/nio/Buffer;",
+        &[],
+        vec![buffer.clone()],
+    );
+    assert_eq!(upload(2), [0x11, 0x22, 0x33, 0xFF]);
+}
+
+#[test]
 fn gl_surface_view_egl10_and_gles20_clear_produces_rgba_runtime_canvas_frame() {
     // cite: cts GLSurfaceViewCtsActivity.java#GLSurfaceView, onResume, onPause
     // cite: frameworks-base com_google_android_gles_jni_EGLImpl.cpp#eglChooseConfig, eglGetConfigAttrib
