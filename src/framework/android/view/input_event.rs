@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::view::key_event::read_key_event_data;
@@ -399,6 +400,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "findPointerIndex",
                 proto: "(I)I",
                 handler: motion_event_find_pointer_index,
+            },
+            // cite: frameworks-base MotionEvent.java#getPointerCoords
+            MethodSpec {
+                name: "getPointerCoords",
+                proto: "(ILandroid/view/MotionEvent$PointerCoords;)V",
+                handler: motion_event_pointer_coords,
             },
             // cite: frameworks-base MotionEvent.java#getToolType
             MethodSpec {
@@ -1130,6 +1137,46 @@ fn motion_event_find_pointer_index(
         .map(|i| i as i32)
         .unwrap_or(INVALID_POINTER_ID);
     Ok(Some(DexExecutionResult::Int(idx)))
+}
+
+fn motion_event_pointer_coords(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([event, DexValue::Int(index), out]) = call.args() else {
+        return Ok(None);
+    };
+    let Some(data) = read_motion_event_data(call.vm(), event) else {
+        return Ok(None);
+    };
+    let out = out.clone();
+    let Some(pointer) = usize::try_from(*index)
+        .ok()
+        .and_then(|index| data.pointers.get(index))
+    else {
+        return Ok(Some(DexExecutionResult::Throw(
+            call.alloc_object("Ljava/lang/IllegalArgumentException;"),
+        )));
+    };
+    for (name, value) in [
+        ("x", pointer.x + data.x_offset),
+        ("y", pointer.y + data.y_offset),
+        ("pressure", pointer.pressure),
+        ("size", pointer.size),
+        ("touchMajor", 0.0),
+        ("touchMinor", 0.0),
+        ("toolMajor", 0.0),
+        ("toolMinor", 0.0),
+        ("orientation", 0.0),
+    ] {
+        call.write_field(&out, &pointer_coords_field(name), DexValue::Float(value));
+    }
+    Ok(Some(DexExecutionResult::Void))
+}
+
+fn pointer_coords_field(name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/view/MotionEvent$PointerCoords;".to_owned(),
+        type_descriptor: "F".to_owned(),
+        name: name.to_owned(),
+    }
 }
 
 fn motion_event_tool_type(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
