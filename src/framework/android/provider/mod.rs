@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::dex_interpreter::{DexExecutionResult, DexInvocation, DexValue};
 use crate::error::Result;
+use crate::framework::android::text::date_format::time_12_24;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 // cite: frameworks-base Settings.java#NameValueTable, Global
@@ -50,6 +51,24 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "getString",
                 proto: "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
                 handler: secure_get_string,
+            },
+        ],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/provider/Settings$System;",
+        superclass: Some("Landroid/provider/Settings$NameValueTable;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            // cite: frameworks-base Settings.java#getString, TIME_12_24
+            MethodSpec {
+                name: "getString",
+                proto: "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
+                handler: system_get_string,
             },
         ],
     },
@@ -119,6 +138,14 @@ fn secure_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecution
     };
     Ok((name.as_ref() == "enabled_notification_listeners")
         .then_some(DexExecutionResult::Value(DexValue::Null)))
+}
+
+fn system_get_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_resolver, DexValue::String(name)]) = call.args() else {
+        return Ok(None);
+    };
+    Ok((name.as_ref() == "time_12_24")
+        .then(|| DexExecutionResult::Value(DexValue::String(Rc::from(time_12_24())))))
 }
 
 fn global_get_float(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
