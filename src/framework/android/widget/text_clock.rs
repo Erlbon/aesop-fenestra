@@ -1,8 +1,9 @@
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
-use crate::framework::android::text::date_format::format_epoch_millis;
+use crate::framework::android::text::date_format::{format_epoch_millis, is_24_hour};
 use crate::framework::android::view::impls::helpers::text_view_text_field;
+use crate::framework::java::util::time_zone::local_millis;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
@@ -52,8 +53,6 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     },
 ];
 
-const DEFAULT_FORMAT_12_HOUR: &str = "h:mm a";
-
 fn field(name: &str, type_descriptor: &str) -> DexFieldId {
     DexFieldId {
         class_descriptor: "Landroid/widget/TextClock;".to_owned(),
@@ -69,20 +68,27 @@ fn format_field(name: &str) -> DexFieldId {
 // cite: frameworks-base TextClock.java#chooseFormat
 // cite: frameworks-base DateFormat.java#is24HourFormat
 fn chosen_format(call: &FrameworkCall<'_>, clock: &DexValue) -> String {
-    ["mFormat12", "mFormat24"]
+    let (names, default) = if is_24_hour() {
+        (["mFormat24", "mFormat12"], "HH:mm")
+    } else {
+        (["mFormat12", "mFormat24"], "h:mm a")
+    };
+    names
         .iter()
         .find_map(|name| {
             let value = call.read_field(clock, &format_field(name))?;
             call.char_sequence_text(&value)
         })
-        .unwrap_or_else(|| DEFAULT_FORMAT_12_HOUR.to_owned())
+        .unwrap_or_else(|| default.to_owned())
 }
 
+// cite: frameworks-base TextClock.java#createTime, onTimeChanged
 fn update_text(call: &mut FrameworkCall<'_>, clock: &DexValue) {
     let now = call
         .vm()
         .boot_wall_clock_millis()
         .saturating_add(call.vm().main_thread_uptime_millis());
+    let now = local_millis(call, now).unwrap_or(now);
     let text = format_epoch_millis(&chosen_format(call, clock), now);
     call.write_field(
         clock,

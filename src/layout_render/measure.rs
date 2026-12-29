@@ -66,6 +66,113 @@ pub(crate) fn measure_constraint_layout_children(
         .collect()
 }
 
+// cite: androidx Flow.java#VERTICAL, WRAP_NONE, HORIZONTAL_ALIGN_START, HORIZONTAL_ALIGN_END
+const FLOW_VERTICAL: i32 = 1;
+const FLOW_WRAP_NONE: i32 = 0;
+const FLOW_ALIGN_START: i32 = 0;
+const FLOW_ALIGN_END: i32 = 1;
+
+pub(crate) fn find_node(node: &ViewNode, view_id: u32) -> Option<&ViewNode> {
+    if node_id(node) == Some(view_id) {
+        return Some(node);
+    }
+    node.children
+        .iter()
+        .find_map(|child| find_node(child, view_id))
+}
+
+// cite: androidx Flow.java#measureNoWrap, createConstraints, setHorizontalAlign
+// cite: androidx ConstraintHelper.java#applyLayoutFeatures
+pub(crate) fn measure_flow_children(
+    container: &crate::dex_run::DexDynamicViewGroup,
+    node: &ViewNode,
+    frame: LayoutFrame,
+) -> BTreeMap<usize, Option<LayoutFrame>> {
+    let content = inset_frame(frame, padding_edges(node));
+    let (_, _, id_frames) = solve_constraint_children(node, content);
+    let mut frames = BTreeMap::new();
+
+    for flow in &container.flows {
+        let Some(flow_node) = node
+            .children
+            .iter()
+            .find(|child| node_id(child) == Some(flow.view_id))
+        else {
+            continue;
+        };
+        if !is_node_visible(flow_node) {
+            frames.extend(flow.children.iter().map(|index| (*index, None)));
+            continue;
+        }
+        let is_column = int_attribute(flow_node, "orientation") == Some(FLOW_VERTICAL)
+            && int_attribute(flow_node, "flow_wrapMode").unwrap_or(0) == FLOW_WRAP_NONE;
+        if !is_column {
+            crate::missing::record(
+                "androidx Flow",
+                "only a vertical unwrapped Flow is measured",
+            );
+            continue;
+        }
+
+        let members: Vec<(usize, ViewNode)> = flow
+            .children
+            .iter()
+            .map(|&index| (index, &container.children[index]))
+            .filter(|(_, view)| view.visibility != ANDROID_VIEW_GONE)
+            .map(|(index, view)| (index, dynamic_view_to_view_node(view)))
+            .collect();
+        let sizes: Vec<(u32, u32)> = members
+            .iter()
+            .map(|(_, member)| {
+                let size = measure_constraint_child(member, content, &BTreeMap::new());
+                (size.width, size.height)
+            })
+            .collect();
+        let gap = dimension_attribute(flow_node, "flow_verticalGap").unwrap_or(0);
+        let width = sizes.iter().map(|size| size.0).max().unwrap_or(0);
+        let height = sizes.iter().map(|size| size.1).sum::<u32>()
+            + gap * sizes.len().saturating_sub(1) as u32;
+
+        let mut sized = flow_node.clone();
+        set_integer_attribute(&mut sized, "layout_width", width as i32);
+        set_integer_attribute(&mut sized, "layout_height", height as i32);
+        let margin_names = [
+            "layout_marginLeft",
+            "layout_marginTop",
+            "layout_marginRight",
+            "layout_marginBottom",
+        ];
+        for (name, margin) in margin_names.into_iter().zip(flow.margins) {
+            if let Some(margin) = margin {
+                set_integer_attribute(&mut sized, name, margin);
+            }
+        }
+        let column = measure_constraint_child(&sized, content, &id_frames);
+
+        let align = int_attribute(flow_node, "flow_horizontalAlign");
+        let mut top = column.y;
+        for ((index, _), (member_width, member_height)) in members.iter().zip(sizes) {
+            let spare = width - member_width;
+            let left = match align {
+                Some(FLOW_ALIGN_START) => 0,
+                Some(FLOW_ALIGN_END) => spare,
+                _ => spare / 2,
+            };
+            let place = LayoutFrame {
+                x: column.x.saturating_add_unsigned(left),
+                y: top,
+                width: member_width,
+                height: member_height,
+            };
+            let shown = container.children[*index].visibility == ANDROID_VIEW_VISIBLE;
+            frames.insert(*index, shown.then_some(place));
+            top = top.saturating_add_unsigned(member_height + gap);
+        }
+    }
+
+    frames
+}
+
 // cite: androidx ConstraintLayout.java#onViewAdded, applyConstraintsFromLayoutParams, onLayout
 // cite: androidx Guideline.java#Guideline
 fn solve_constraint_children(

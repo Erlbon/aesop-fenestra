@@ -110,7 +110,16 @@ pub struct DexAdapterRows {
 pub struct DexDynamicViewGroup {
     pub container_view_id: u32,
     pub container_tag_name: String,
+    pub flows: Vec<DexFlow>,
     pub children: Vec<DexDynamicView>,
+}
+
+// cite: androidx ConstraintHelper.java#setReferencedIds, getReferencedIds
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DexFlow {
+    pub view_id: u32,
+    pub children: Vec<usize>,
+    pub margins: [Option<i32>; 4],
 }
 
 #[derive(Debug, Clone, PartialEq)]

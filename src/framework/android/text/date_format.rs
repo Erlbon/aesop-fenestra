@@ -41,7 +41,44 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[FrameworkClassSpec {
 }];
 
 fn is_24_hour_format(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    Ok(Some(DexExecutionResult::Int(0)))
+    Ok(Some(DexExecutionResult::Int(i32::from(is_24_hour()))))
+}
+
+// cite: frameworks-base DateFormat.java#is24HourFormat
+// cite: frameworks-base Settings.java#TIME_12_24
+pub(crate) fn time_12_24() -> &'static str {
+    if is_24_hour() {
+        "24"
+    } else {
+        "12"
+    }
+}
+
+pub(crate) fn is_24_hour() -> bool {
+    host_short_time_pattern().is_some_and(|pattern| pattern.contains('H'))
+}
+
+#[cfg(windows)]
+fn host_short_time_pattern() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
+
+    let mut buffer = [0_u16; 80];
+    // SAFETY: a null name means the user's locale, and the length is the buffer's.
+    let length = unsafe {
+        GetLocaleInfoEx(
+            std::ptr::null(),
+            LOCALE_SSHORTTIME,
+            buffer.as_mut_ptr(),
+            buffer.len() as i32,
+        )
+    };
+    let text = buffer.get(..usize::try_from(length).ok()?.checked_sub(1)?)?;
+    Some(String::from_utf16_lossy(text))
+}
+
+#[cfg(not(windows))]
+fn host_short_time_pattern() -> Option<String> {
+    None
 }
 
 // cite: frameworks-base DateFormat.java#getBestDateTimePattern
