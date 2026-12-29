@@ -7,8 +7,8 @@ use crate::framework::android::graphics::impls::{
 };
 use crate::framework::android::os::locale_list::{default_locale_list, first_locale};
 use crate::framework::android::view::impls::helpers::{
-    canvas_float_argument, paint_color_filter_field, paint_flags_field, paint_style_field,
-    paint_text_locale_field,
+    canvas_float_argument, paint_color_filter_field, paint_flags_field, paint_shader_field,
+    paint_style_field, paint_text_locale_field,
 };
 use crate::framework::java::text::impls::paint_font_metrics_int_field;
 use crate::framework::{
@@ -213,6 +213,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 name: "setStrokeJoin",
                 proto: "(Landroid/graphics/Paint$Join;)V",
                 handler: set_stroke_join,
+            },
+            // cite: frameworks-base Paint.java#getShader
+            MethodSpec {
+                name: "getShader",
+                proto: "()Landroid/graphics/Shader;",
+                handler: get_shader,
             },
             // cite: frameworks-base Paint.java#setShader
             MethodSpec {
@@ -1080,6 +1086,16 @@ fn set_stroke_join(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionRe
         .vm()
         .paint_set_stroke_join(invocation)
         .map(|()| DexExecutionResult::Void))
+}
+
+fn get_shader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([paint]) = call.args() else {
+        return Ok(None);
+    };
+    Ok(Some(DexExecutionResult::Value(
+        call.read_field(paint, &paint_shader_field())
+            .unwrap_or(DexValue::Null),
+    )))
 }
 
 fn set_shader(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

@@ -375,7 +375,7 @@ impl<'a> EmitCtx<'a> {
     }
 
     fn emit_call(&self, name: &str, args: &[Expr]) -> String {
-        if name == "texture2D" && args.len() >= 2 {
+        if matches!(name, "texture2D" | "texture") && args.len() >= 2 {
             let sampler_safe = match &args[0] {
                 Expr::Ident(s_name) => self.sampler_names.get(s_name).cloned(),
                 _ => None,
@@ -404,6 +404,7 @@ impl<'a> EmitCtx<'a> {
             "mat3" => "mat3x3<f32>".to_owned(),
             "mat4" => "mat4x4<f32>".to_owned(),
             "inversesqrt" => "inverseSqrt".to_owned(),
+            "atan" if args.len() == 2 => "atan2".to_owned(),
             "mix" | "clamp" | "min" | "max" | "abs" | "floor" | "ceil" | "fract" | "sin"
             | "cos" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "pow" | "exp" | "exp2"
             | "log" | "log2" | "dot" | "cross" | "length" | "distance" | "normalize"
@@ -456,6 +457,29 @@ impl<'a> EmitCtx<'a> {
         let pad = " ".repeat(indent);
         for stmt in stmts {
             match stmt {
+                Stmt::Assign {
+                    target,
+                    swizzle: Some(mask),
+                    op,
+                    value,
+                } if mask.len() > 1 => {
+                    let lhs = self.emit_ident(target);
+                    let mask = map_swizzle(mask);
+                    let value = self.emit_expr(value);
+                    let value = match op {
+                        AssignOp::Set => value,
+                        AssignOp::Add => format!("{lhs}.{mask} + ({value})"),
+                        AssignOp::Sub => format!("{lhs}.{mask} - ({value})"),
+                        AssignOp::Mul => format!("{lhs}.{mask} * ({value})"),
+                        AssignOp::Div => format!("{lhs}.{mask} / ({value})"),
+                    };
+                    let _ = writeln!(out, "{pad}{{");
+                    let _ = writeln!(out, "{pad}  let _wd_swizzle = {value};");
+                    for (from, to) in "xyzw".chars().zip(mask.chars()) {
+                        let _ = writeln!(out, "{pad}  {lhs}.{to} = _wd_swizzle.{from};");
+                    }
+                    let _ = writeln!(out, "{pad}}}");
+                }
                 Stmt::VarDecl { .. } | Stmt::Assign { .. } => {
                     let _ = writeln!(out, "{pad}{};", self.emit_stmt_inline(stmt));
                 }
@@ -510,6 +534,14 @@ impl<'a> EmitCtx<'a> {
                 }
             }
         }
+    }
+
+    fn emit_main(&self, ast: &ShaderAst, out: &mut String) {
+        out.push_str("fn _wd_main() {\n");
+        if let Some(main_fn) = ast.functions.get("main") {
+            self.emit_stmts(&main_fn.body, out, 2);
+        }
+        out.push_str("}\n");
     }
 
     fn emit_helper_functions(&self, ast: &ShaderAst, out: &mut String) {
@@ -632,6 +664,7 @@ fn emit_vertex_wgsl(
         is_fragment: false,
     };
     ctx.emit_helper_functions(vs_ast, &mut out);
+    ctx.emit_main(vs_ast, &mut out);
 
     if active_attribs.is_empty() {
         out.push_str("@vertex\nfn vs_main() -> _WdVertOut {\n");
@@ -654,9 +687,7 @@ fn emit_vertex_wgsl(
             let _ = writeln!(out, "  {safe} = {};", ctx.emit_expr(init_e));
         }
     }
-    if let Some(main_fn) = vs_ast.functions.get("main") {
-        ctx.emit_stmts(&main_fn.body, &mut out, 2);
-    }
+    out.push_str("  _wd_main();\n");
     // cite: frameworks-base android_opengl_GLES20.cpp#glViewport, glDepthRangef
     out.push_str(
         "  var _out: _WdVertOut;\n  _out._pos = vec4<f32>(_wd_gl_pos.x, _wd_gl_pos.y, _wd_gl_pos.z * 0.5 + _wd_gl_pos.w * 0.5, _wd_gl_pos.w);\n",
@@ -708,6 +739,7 @@ fn emit_fragment_wgsl(
         is_fragment: true,
     };
     ctx.emit_helper_functions(fs_ast, &mut out);
+    ctx.emit_main(fs_ast, &mut out);
 
     out.push_str("@fragment\nfn fs_main(_in: _WdFragIn) -> @location(0) vec4<f32> {\n");
     out.push_str("  _wd_frag_pos = _in._pos;\n");
@@ -723,9 +755,7 @@ fn emit_fragment_wgsl(
             let _ = writeln!(out, "  {safe} = {};", ctx.emit_expr(init_e));
         }
     }
-    if let Some(main_fn) = fs_ast.functions.get("main") {
-        ctx.emit_stmts(&main_fn.body, &mut out, 2);
-    }
+    out.push_str("  _wd_main();\n");
     // cite: frameworks-base com_google_android_gles_jni_GLImpl.cpp#glAlphaFunc
     out.push_str(
         "  let _am = _wd_u._wd_alpha_cfg.x;\n\

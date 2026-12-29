@@ -89,6 +89,18 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "()Z",
                 handler: is_recycled,
             },
+            // cite: frameworks-base Bitmap.java#copyPixelsToBuffer
+            MethodSpec {
+                name: "copyPixelsToBuffer",
+                proto: "(Ljava/nio/Buffer;)V",
+                handler: copy_pixels_to_buffer,
+            },
+            // cite: frameworks-base Bitmap.java#isPremultiplied
+            MethodSpec {
+                name: "isPremultiplied",
+                proto: "()Z",
+                handler: is_premultiplied,
+            },
             MethodSpec {
                 name: "hasAlpha",
                 proto: "()Z",
@@ -550,6 +562,42 @@ fn get_pixels(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     Ok(Some(DexExecutionResult::Void))
 }
 
+// cite: frameworks-base Bitmap.java#copyPixelsToBuffer
+fn copy_pixels_to_buffer(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([bitmap, buffer]) = call.args() else {
+        return Ok(None);
+    };
+    let Some((_, _, argb)) = ensure_bitmap_pixels(call, bitmap) else {
+        return Ok(None);
+    };
+    let bytes: Vec<u8> = argb
+        .iter()
+        .flat_map(|pixel| {
+            let [a, r, g, b] = pixel.to_be_bytes();
+            let premultiply = |c: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
+            [premultiply(r), premultiply(g), premultiply(b), a]
+        })
+        .collect();
+    let key = call.value_identity_key(buffer);
+    let mut nio = call.nio_mut();
+    let Some(buf) = nio.buffers.get_mut(&key) else {
+        return Ok(None);
+    };
+    let size = buf.kind.element_size();
+    if buf.remaining() * size < bytes.len() {
+        drop(nio);
+        let ex = call.alloc_object("Ljava/lang/RuntimeException;");
+        return Ok(Some(DexExecutionResult::Throw(ex)));
+    }
+    let start = buf.byte_offset + buf.position * size;
+    match buf.storage.borrow_mut().get_mut(start..start + bytes.len()) {
+        Some(target) => target.copy_from_slice(&bytes),
+        None => return Ok(None),
+    }
+    buf.position += bytes.len() / size;
+    Ok(Some(DexExecutionResult::Void))
+}
+
 // cite: frameworks-base Bitmap.java#getPixel
 fn get_pixel(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([bitmap, DexValue::Int(x), DexValue::Int(y)]) = call.args() else {
@@ -678,6 +726,10 @@ fn is_recycled(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
 }
 
 // cite: frameworks-base Bitmap.java#hasAlpha
+fn is_premultiplied(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Int(1)))
+}
+
 fn has_alpha(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     let Some([bitmap]) = call.args() else {
         return Ok(None);

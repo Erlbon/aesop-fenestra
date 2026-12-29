@@ -11,6 +11,7 @@ const DISPLAY: &str = "Landroid/opengl/EGLDisplay;";
 const CONFIG: &str = "Landroid/opengl/EGLConfig;";
 const CONTEXT: &str = "Landroid/opengl/EGLContext;";
 const SURFACE: &str = "Landroid/opengl/EGLSurface;";
+const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
 
 const fn handle_class(descriptor: &'static str, superclass: &'static str) -> FrameworkClassSpec {
     FrameworkClassSpec {
@@ -110,6 +111,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 "(Landroid/opengl/EGLDisplay;Landroid/opengl/EGLContext;)Z",
                 succeed
             ),
+            // cite: frameworks-base android_opengl_EGL14.cpp#eglGetCurrentDisplay, eglGetCurrentContext, eglQueryContext
+            method!(
+                "eglGetCurrentDisplay",
+                "()Landroid/opengl/EGLDisplay;",
+                current_display
+            ),
+            method!(
+                "eglGetCurrentContext",
+                "()Landroid/opengl/EGLContext;",
+                current_context
+            ),
+            method!(
+                "eglQueryContext",
+                "(Landroid/opengl/EGLDisplay;Landroid/opengl/EGLContext;I[II)Z",
+                query_context
+            ),
             method!("eglReleaseThread", "()Z", succeed),
             method!("eglTerminate", "(Landroid/opengl/EGLDisplay;)Z", succeed),
         ],
@@ -142,6 +159,27 @@ fn get_display(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     };
     let name = if *display_id == 0 { "default" } else { "none" };
     Ok(Some(DexExecutionResult::Value(handle(DISPLAY, name))))
+}
+
+fn current_display(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(handle(DISPLAY, "default"))))
+}
+
+fn current_context(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(Some(DexExecutionResult::Value(handle(CONTEXT, "current"))))
+}
+
+fn query_context(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, _, DexValue::Int(EGL_CONTEXT_CLIENT_VERSION), values, DexValue::Int(offset)]) =
+        call.args()
+    else {
+        return Ok(None);
+    };
+    let Some(offset) = index_in(call, values, *offset) else {
+        return Ok(Some(illegal_argument(call)));
+    };
+    call.vm().array_set(values, offset, DexValue::Int(2));
+    Ok(Some(DexExecutionResult::Int(1)))
 }
 
 fn initialize(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

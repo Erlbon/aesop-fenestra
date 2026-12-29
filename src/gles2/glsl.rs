@@ -1165,7 +1165,7 @@ impl<'a> EvalEnv<'a> {
             "vec2" => construct_vec(args, 2),
             "vec3" => construct_vec(args, 3),
             "vec4" => construct_vec(args, 4),
-            "texture2D" => {
+            "texture2D" | "texture" => {
                 let unit = args.first().copied().map(GlslVal::as_i32).unwrap_or(0);
                 let uv = match args.get(1).copied() {
                     Some(GlslVal::Vec2(v)) => v,
@@ -1447,7 +1447,7 @@ pub(crate) fn detect_fast_frag(ast: &ShaderAst) -> Option<FastFragProgram> {
     let is_uniform = |n: &str| ast.uniforms.iter().any(|u| u.name == n);
     let extract_tex = |expr: &Expr| -> Option<(String, String)> {
         if let Expr::Call { name, args } = expr {
-            if name == "texture2D" && args.len() == 2 {
+            if matches!(name.as_str(), "texture2D" | "texture") && args.len() == 2 {
                 if let (Expr::Ident(samp), Expr::Ident(uv)) = (&args[0], &args[1]) {
                     if is_uniform(samp) && is_varying(uv) {
                         return Some((samp.clone(), uv.clone()));
