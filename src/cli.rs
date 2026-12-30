@@ -457,6 +457,8 @@ fn run_uninstall(program: &OsStr, mut args: Vec<OsString>) -> Result<()> {
         install::uninstall(&prefix, package_name)?;
         println!("uninstalled {package_name}");
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    crate::app_box::forget(&prefix, package_name)?;
 
     Ok(())
 }

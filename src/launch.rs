@@ -234,6 +234,21 @@ fn run_installed(
         )));
     }
 
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let config = {
+        if crate::app_box::needed(&installed_app) {
+            return crate::app_box::run(
+                prefix,
+                &installed_app,
+                config.display_size(),
+                fullscreen,
+                docked,
+                dream,
+            );
+        }
+        crate::app_box::displayed(config)?
+    };
+
     print_session_header(
         &installed_app.package_name,
         metadata.version_name.as_deref(),

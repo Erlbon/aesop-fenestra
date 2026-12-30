@@ -35,6 +35,9 @@ pub(crate) struct NativeLibrary {
 impl NativeLibrary {
     // cite: art java_vm_ext.cc#LoadNativeLibrary
     pub(crate) fn load(file: &[u8]) -> Result<Self, String> {
+        if !(cfg!(test) || crate::app_box::inside()) {
+            return Err("native code runs only inside the app's box".to_owned());
+        }
         let image = loader::load(file, bionic::symbol)?;
         if image.symbol("JNI_OnLoad").is_some() {
             return Err("JNI_OnLoad is not supported".to_owned());

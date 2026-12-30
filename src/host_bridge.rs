@@ -21,6 +21,13 @@ pub fn run_host_actions(actions: &[DexHostAction]) -> Result<()> {
 }
 
 fn run_host_action(action: &DexHostAction) -> Result<()> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if crate::app_box::send(match action {
+        DexHostAction::OpenBrowser { url } => serde_json::json!({ "url": url }),
+        DexHostAction::LaunchPackage { package_name } => serde_json::json!({ "app": package_name }),
+    }) {
+        return Ok(());
+    }
     match action {
         DexHostAction::OpenBrowser { url } => open_browser_url(url),
         DexHostAction::LaunchPackage { package_name } => launch_package(package_name),
