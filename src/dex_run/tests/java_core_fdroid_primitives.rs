@@ -79,7 +79,8 @@ fn a_key_without_a_character_is_a_control_character_so_text_fields_do_not_type_i
     // cite: libcore Character.java#isISOControl
     // cite: frameworks-base KeyEvent.java#getUnicodeChar
     use crate::framework::android::view::key_event::{
-        key_code_unicode_char, KEYCODE_A, KEYCODE_MOVE_END, KEYCODE_SHIFT_LEFT, META_SHIFT_ON,
+        key_code_unicode_char, KEYCODE_A, KEYCODE_MOVE_END, KEYCODE_SHIFT_LEFT, META_CTRL_ON,
+        META_SHIFT_ON,
     };
     let program = DexProgram::new(Vec::new());
     let method = test_method("Ljava/lang/Character;", "isISOControl", "Z", &["I"]);
@@ -87,6 +88,7 @@ fn a_key_without_a_character_is_a_control_character_so_text_fields_do_not_type_i
         (key_code_unicode_char(KEYCODE_SHIFT_LEFT, META_SHIFT_ON), 1),
         (key_code_unicode_char(KEYCODE_MOVE_END, 0), 1),
         (key_code_unicode_char(KEYCODE_A, META_SHIFT_ON), 0),
+        (key_code_unicode_char(KEYCODE_A, META_CTRL_ON), 1),
         (0x9f, 1),
         (0xa0, 0),
     ] {
