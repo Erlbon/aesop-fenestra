@@ -1966,6 +1966,78 @@ fn art_class_linker_initializeclass_seeds_static_values_by_dex_field_order() {
     );
 }
 
+#[cfg(all(feature = "jit", not(target_family = "wasm")))]
+#[test]
+fn compiled_code_does_not_cache_a_final_static_read_while_its_class_initializes() {
+    // cite: art class_linker.cc#ClassLinker::InitializeClass
+    // cite: art nterp.cc#NterpGetStaticField
+    use crate::dex_run::jit_trampolines::{jit_rt_sget_int, JitObjectEnv};
+
+    let dex_file = crate::dex::parse_dex_file("classes.dex", minimal_static_fields_class_dex())
+        .expect("DEX should parse");
+    let program = DexProgram::new(vec![dex_file]);
+    let count = program
+        .resolved_static_field(0, 0)
+        .expect("field should resolve")
+        .expect("static field should have metadata");
+    let code = crate::dex::DexCodeItem {
+        registers_size: 1,
+        ins_size: 0,
+        outs_size: 0,
+        tries_size: 0,
+        debug_info_offset: 0,
+        instructions: Vec::new(),
+        try_blocks: Vec::new(),
+    };
+    let mut meta = crate::jit::CompiledMeta::new(Default::default(), Vec::new(), 1);
+    meta.set_field_cache_count(1);
+    let empty = crate::vm_abi::JitFieldCacheSlot::default().layout;
+    let read = || {
+        let mut frame = DexFrame::new_zeroed(1);
+        let mut handler = DexRunInvocationHandler {
+            program: &program,
+            current_dex_file_index: 0,
+            current_class_descriptor: None,
+            depth: 0,
+        };
+        let mut env = JitObjectEnv {
+            invoked: 0,
+            is_direct: 0,
+            direct_depth: 0,
+            _pad: 0,
+            frame: &mut frame,
+            handler: &mut handler,
+            invokes: &meta.invokes,
+            invoke_caches: &meta.invoke_caches,
+            invoke_targets: &meta.invoke_targets,
+            field_caches: &meta.field_caches,
+            outcome: None,
+            last_result: None,
+            resume_pc: None,
+            stop_result: None,
+            stop_pc: 0,
+            hard_error: None,
+            direct_boxed_return: None,
+            direct_stop_result: None,
+            code: &code,
+        };
+        let env = &mut env as *mut JitObjectEnv as *mut std::ffi::c_void;
+        assert_eq!(jit_rt_sget_int(env, 0, 0, 0, 0), 0);
+        let cached = unsafe { (*meta.field_caches[0].get()).layout };
+        (frame.read_return_primitive(0), cached)
+    };
+
+    program.begin_class_initialization("Lcom/example/Statics;");
+    assert!(program.write_stored_static_field_resolved(&count, DexValue::Int(0)));
+    assert_eq!(read(), (Some(DexExecutionResult::Int(0)), empty));
+
+    assert!(program.write_stored_static_field_resolved(&count, DexValue::Int(32)));
+    program.finish_class_initialization("Lcom/example/Statics;");
+    let (value, cached) = read();
+    assert_eq!(value, Some(DexExecutionResult::Int(32)));
+    assert_ne!(cached, empty);
+}
+
 #[test]
 fn defaults_unstored_object_and_int_fields() {
     let object_field = DexFieldId {

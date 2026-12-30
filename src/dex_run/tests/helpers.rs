@@ -679,7 +679,8 @@ pub(super) fn minimal_static_fields_class_dex() -> Vec<u8> {
     write_test_uleb128(&mut data, 0);
     for index in 0..field_type_indices.len() {
         write_test_uleb128(&mut data, if index == 0 { 0 } else { 1 });
-        write_test_uleb128(&mut data, JAVA_ACC_PUBLIC | DEX_ACC_STATIC);
+        let final_flag = if index == 0 { DEX_ACC_FINAL } else { 0 };
+        write_test_uleb128(&mut data, JAVA_ACC_PUBLIC | DEX_ACC_STATIC | final_flag);
     }
 
     let static_values_off = data.len() as u32;
