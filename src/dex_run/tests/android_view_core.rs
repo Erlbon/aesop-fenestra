@@ -9972,6 +9972,27 @@ fn motion_event_multi_touch_axes_and_coordinate_transforms_match_aosp() {
         invoke("getX", "F", vec![], vec![basic_ev.clone()]),
         Some(DexExecutionResult::Value(DexValue::Float(12.0)))
     );
+    let coords_class = "Landroid/view/MotionEvent$PointerCoords;";
+    let coords = program.allocate_object(coords_class.to_owned());
+    invoke(
+        "getPointerCoords",
+        "V",
+        vec!["I", coords_class],
+        vec![basic_ev.clone(), DexValue::Int(0), coords.clone()],
+    );
+    for (name, expected) in [("x", 12.0), ("y", 34.0)] {
+        assert_eq!(
+            program.read_stored_instance_field(
+                &coords,
+                &crate::dex::DexFieldId {
+                    class_descriptor: coords_class.to_owned(),
+                    type_descriptor: "F".to_owned(),
+                    name: name.to_owned(),
+                },
+            ),
+            Some(DexValue::Float(expected))
+        );
+    }
     invoke("recycle", "V", vec![], vec![basic_ev]);
 }
 
