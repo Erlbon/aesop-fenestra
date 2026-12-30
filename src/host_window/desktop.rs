@@ -1198,7 +1198,10 @@ impl DesktopApp {
                 .as_deref()
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned);
-            if key_code != 0 || characters.is_some() {
+            let composed = characters
+                .as_deref()
+                .is_some_and(|text| text.chars().nth(1).is_some());
+            if !composed && (key_code != 0 || characters.is_some()) {
                 match session_dispatch_host_input(
                     &host,
                     HostInputEvent::KeyDown {

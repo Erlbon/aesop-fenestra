@@ -101,6 +101,41 @@ fn a_key_without_a_character_is_a_control_character_so_text_fields_do_not_type_i
 }
 
 #[test]
+fn a_key_event_gives_the_character_the_host_keyboard_produced() {
+    // cite: frameworks-base KeyEvent.java#getUnicodeChar
+    use crate::framework::android::view::key_event::*;
+    let pressed = |key_code, meta_state, characters: &str| crate::framework::state::KeyEventData {
+        action: KEY_ACTION_DOWN,
+        key_code,
+        repeat_count: 0,
+        meta_state,
+        device_id: -1,
+        scan_code: 0,
+        flags: 0,
+        source: 0,
+        down_time: 0,
+        event_time: 0,
+        characters: Some(characters.to_owned()),
+    };
+    for (event, character) in [
+        (pressed(KEYCODE_SLASH, META_SHIFT_ON, "/"), '/'),
+        (pressed(KEYCODE_2, 0, "@"), '@'),
+        (pressed(KEYCODE_ENTER, 0, "\r"), '\n'),
+    ] {
+        assert_eq!(
+            key_event_unicode_char(&event, event.meta_state),
+            character as i32
+        );
+    }
+    let shifted = pressed(KEYCODE_SLASH, META_SHIFT_ON, "/");
+    assert_eq!(key_event_unicode_char(&shifted, 0), '/' as i32);
+    assert_eq!(
+        key_event_unicode_char(&pressed(KEYCODE_A, META_CTRL_ON, "a"), META_CTRL_ON),
+        0
+    );
+}
+
+#[test]
 fn libcore_character_to_lower_case_uses_the_simple_case_mapping() {
     // cite: libcore Character.java#toLowerCase
     let program = DexProgram::new(Vec::new());

@@ -1459,15 +1459,26 @@ fn key_event_get_unicode_char(call: &mut FrameworkCall<'_>) -> Result<Option<Dex
         Some(DexValue::Int(m)) => *m,
         _ => data.meta_state,
     };
-    if let Some(ch) = data.characters.as_deref().and_then(|s| s.chars().next()) {
-        if data.key_code == KEYCODE_UNKNOWN {
-            return Ok(Some(DexExecutionResult::Int(ch as i32)));
+    Ok(Some(DexExecutionResult::Int(key_event_unicode_char(
+        &data, meta,
+    ))))
+}
+
+// cite: frameworks-base KeyEvent.java#getUnicodeChar, getCharacters
+pub(crate) fn key_event_unicode_char(data: &KeyEventData, meta_state: i32) -> i32 {
+    let as_pressed =
+        meta_state == data.meta_state && meta_state & (META_CTRL_MASK | META_META_MASK) == 0;
+    if let Some(text) = data.characters.as_deref() {
+        let mut chars = text.chars();
+        if let Some(first) = chars.next() {
+            if data.key_code == KEYCODE_UNKNOWN
+                || as_pressed && chars.next().is_none() && !first.is_control()
+            {
+                return first as i32;
+            }
         }
     }
-    Ok(Some(DexExecutionResult::Int(key_code_unicode_char(
-        data.key_code,
-        meta,
-    ))))
+    key_code_unicode_char(data.key_code, meta_state)
 }
 
 fn key_event_get_display_label(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
