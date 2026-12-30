@@ -494,6 +494,9 @@ fn system_load_library(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
         return Ok(None);
     };
     let libname = call.vm().string_text(arg).unwrap_or_default();
+    let Err(reason) = call.vm().load_native_library(&libname) else {
+        return Ok(Some(DexExecutionResult::Void));
+    };
     let exception = call.alloc_object("Ljava/lang/UnsatisfiedLinkError;");
     let detail_field = crate::dex::DexFieldId {
         class_descriptor: "Ljava/lang/Throwable;".to_owned(),
@@ -503,9 +506,7 @@ fn system_load_library(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecuti
     call.vm().write_stored_instance_field(
         &exception,
         &detail_field,
-        DexValue::String(std::rc::Rc::from(format!(
-            "couldn't find \"lib{libname}.so\""
-        ))),
+        DexValue::String(std::rc::Rc::from(reason)),
     );
     Ok(Some(DexExecutionResult::Throw(exception)))
 }

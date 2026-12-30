@@ -4,6 +4,7 @@ const DEX_HEADER_SIZE: usize = 0x70;
 const ACC_PUBLIC: u32 = 0x1;
 const ACC_STATIC: u32 = 0x8;
 const ACC_VOLATILE: u32 = 0x40;
+const ACC_NATIVE: u32 = 0x100;
 const ACC_ENUM: u32 = 0x4000;
 const ACC_CONSTRUCTOR: u32 = 0x10000;
 const ENUM: &str = "Ljava/lang/Enum;";
@@ -340,6 +341,10 @@ pub(super) fn build_dex_with_instance_fields(
         while data.len() % 4 != 0 {
             data.push(0);
         }
+        if method.code.is_empty() {
+            code_offsets.push(0);
+            continue;
+        }
         code_offsets.push(data.len() as u32);
         let mut code = Vec::new();
         for op in &method.code {
@@ -394,7 +399,12 @@ pub(super) fn build_dex_with_instance_fields(
             } else {
                 ACC_PUBLIC
             };
-            write_test_uleb128(&mut data, flags);
+            let native = if method.code.is_empty() {
+                ACC_NATIVE
+            } else {
+                0
+            };
+            write_test_uleb128(&mut data, flags | native);
             write_test_uleb128(&mut data, code_offsets[*position]);
             previous = index;
         }

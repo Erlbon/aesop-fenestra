@@ -11,6 +11,7 @@ pub(crate) mod impls;
 pub(crate) mod locale_list;
 pub(crate) mod message_pool;
 pub(crate) mod parcel;
+pub(crate) mod parcel_file_descriptor;
 mod parcel_value;
 pub(crate) mod power;
 pub(crate) mod print_stream;

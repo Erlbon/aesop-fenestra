@@ -55,6 +55,7 @@ use vm_heap::{
 mod method_filters;
 mod missing_support;
 mod model;
+mod native_methods;
 mod runtime;
 mod vm;
 mod vm_heap;
@@ -610,6 +611,7 @@ struct DexProgram {
     manifest_receivers: Vec<crate::manifest::Service>,
     manifest_application_meta_data: Vec<crate::manifest::MetaDataEntry>,
     apk: Option<std::sync::Arc<CachedApk>>,
+    native_libraries: native_methods::NativeLibraries,
     #[cfg(test)]
     _test_app_data_dir: Option<PathBuf>,
     #[cfg(test)]
@@ -873,6 +875,7 @@ impl DexProgram {
             dex_files,
             package_name,
             installed_packages: Vec::new(),
+            native_libraries: Default::default(),
             shared_self: RefCell::new(std::rc::Weak::new()),
             target_sdk_version: BOOTSTRAP_ANDROID_SDK_INT,
             external_storage_policy: ExternalStoragePolicy::restricted(BOOTSTRAP_ANDROID_SDK_INT),
@@ -3034,6 +3037,12 @@ impl DexProgram {
         }
 
         if resolved.encoded_method.code_offset == 0 {
+            if let Some(result) =
+                self.call_native_method(resolved, initial_arguments.unwrap_or_default())?
+            {
+                trace_method_result(depth, resolved, &result);
+                return Ok(result);
+            }
             let invocation = DexInvocation {
                 kind: DexInvokeKind::Direct,
                 range: false,

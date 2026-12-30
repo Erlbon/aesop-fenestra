@@ -65,6 +65,7 @@ mod media;
 mod method_metrics;
 mod missing;
 mod native_deps;
+mod native_library;
 mod native_runtime;
 mod package_info;
 mod parcel_script;

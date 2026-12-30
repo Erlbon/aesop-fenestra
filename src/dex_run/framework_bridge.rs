@@ -882,6 +882,10 @@ impl crate::framework::vm::FrameworkVm for DexProgram {
         self.pump_pending_started_threads(depth)
     }
 
+    fn load_native_library(&self, name: &str) -> std::result::Result<(), String> {
+        DexProgram::load_native_library(self, name)
+    }
+
     fn dispatch_pending_main_loop(&self, width: u32, height: u32, depth: usize) -> Result<usize> {
         DexProgram::dispatch_pending_main_loop(self, width, height, depth)
     }
