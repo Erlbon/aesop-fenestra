@@ -7,7 +7,7 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::android::app::impls::VERSION_CODES_P;
-use crate::framework::android::graphics::bitmap::bitmap_has_alpha;
+use crate::framework::android::graphics::bitmap::{bitmap_has_alpha, ensure_bitmap_pixels};
 use crate::framework::android::graphics::color_filter::blend_mode_of_porter_duff;
 use crate::framework::android::graphics::matrix::{matrix_of, store_matrix};
 use crate::framework::android::util::display_metrics::BOOTSTRAP_DISPLAY_DENSITY_DPI;
@@ -662,10 +662,20 @@ fn init_empty(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     Ok(Some(DexExecutionResult::Void))
 }
 
+// the previous canvas's drawing reaches the pixels only while that canvas still owns the bitmap
+fn paint_previous_canvas(call: &FrameworkCall<'_>, bitmap: &DexValue) {
+    let key = call.value_identity_key(bitmap);
+    let has_owner = call.graphics().bitmap_canvas_owners.contains_key(&key);
+    if has_owner {
+        ensure_bitmap_pixels(call, bitmap);
+    }
+}
+
 fn init_with_bitmap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
-    let Some(invocation) = call.invocation() else {
+    let (Some(invocation), Some([_, bitmap])) = (call.invocation(), call.args()) else {
         return Ok(None);
     };
+    paint_previous_canvas(call, bitmap);
     Ok(call
         .vm()
         .canvas_init_with_bitmap(invocation)
@@ -1239,6 +1249,7 @@ fn set_bitmap(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>
     if is_bound || has_drawn {
         return Ok(None);
     }
+    paint_previous_canvas(call, bitmap);
     Ok(call
         .vm()
         .canvas_init_with_bitmap(invocation)

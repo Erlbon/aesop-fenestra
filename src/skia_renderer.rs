@@ -2324,6 +2324,37 @@ fn runtime_canvas_color_filter(
     )
 }
 
+pub(crate) fn paint_runtime_canvas_ops_on_argb(
+    (width, height): (u32, u32),
+    argb: &mut [u32],
+    ops: &[ActivityRuntimeCanvasOp],
+) -> Option<()> {
+    let info = |alpha| {
+        ImageInfo::new(
+            (width as i32, height as i32),
+            ColorType::BGRA8888,
+            alpha,
+            None,
+        )
+    };
+    let mut surface = surfaces::raster(&info(AlphaType::Premul), None, None)?;
+    let canvas = surface.canvas();
+    let row_bytes = width as usize * 4;
+    let mut bytes: Vec<u8> = argb.iter().flat_map(|pixel| pixel.to_le_bytes()).collect();
+    if !canvas.write_pixels(&info(AlphaType::Unpremul), &bytes, row_bytes, (0, 0)) {
+        return None;
+    }
+    draw_runtime_canvas_ops(canvas, ops);
+    canvas.restore_to_count(1);
+    if !canvas.read_pixels(&info(AlphaType::Unpremul), &mut bytes, row_bytes, (0, 0)) {
+        return None;
+    }
+    for (pixel, chunk) in argb.iter_mut().zip(bytes.chunks_exact(4)) {
+        *pixel = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    }
+    Some(())
+}
+
 pub(crate) fn runtime_canvas_state<R>(
     width: i32,
     height: i32,
