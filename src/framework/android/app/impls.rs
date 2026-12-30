@@ -3689,25 +3689,52 @@ impl dyn FrameworkVm + '_ {
             .get_value(canvas)
             .into_iter()
             .flatten()
-            .filter(|op| {
-                matches!(
-                    op,
-                    CanvasDrawOp::Save
-                        | CanvasDrawOp::SaveLayer { .. }
-                        | CanvasDrawOp::Restore
-                        | CanvasDrawOp::Translate { .. }
-                        | CanvasDrawOp::Scale { .. }
-                        | CanvasDrawOp::Rotate { .. }
-                        | CanvasDrawOp::ConcatMatrix { .. }
-                        | CanvasDrawOp::ClipRect { .. }
-                        | CanvasDrawOp::ClipPath { .. }
-                )
-            })
+            .filter(|op| changes_canvas_state(op))
             .filter_map(|op| runtime_canvas_op_snapshot(self, &graphics, op, 0))
             .collect::<Vec<_>>();
 
         crate::skia_renderer::runtime_canvas_state(width, height, &ops, read)
     }
+}
+
+fn changes_canvas_state(op: &CanvasDrawOp) -> bool {
+    matches!(
+        op,
+        CanvasDrawOp::Save
+            | CanvasDrawOp::SaveLayer { .. }
+            | CanvasDrawOp::Restore
+            | CanvasDrawOp::Translate { .. }
+            | CanvasDrawOp::Scale { .. }
+            | CanvasDrawOp::Rotate { .. }
+            | CanvasDrawOp::ConcatMatrix { .. }
+            | CanvasDrawOp::ClipRect { .. }
+            | CanvasDrawOp::ClipPath { .. }
+    )
+}
+
+// cite: frameworks-base Canvas.java#Canvas
+pub(crate) fn runtime_bitmap_unpainted_canvas_ops(
+    runtime: &dyn FrameworkVm,
+    graphics: &GraphicsState,
+    bitmap: &DexValue,
+    painted: Option<&(String, usize)>,
+) -> Option<((String, usize), Vec<DexRuntimeCanvasOp>)> {
+    let canvas_key = runtime_bitmap_canvas_key(runtime, graphics, bitmap)?;
+    let ops = graphics.canvas_draw_ops.get(&canvas_key)?;
+    let from = match painted {
+        Some((key, count)) if *key == canvas_key => *count,
+        _ => 0,
+    };
+    if from >= ops.len() {
+        return None;
+    }
+    let pending = ops
+        .iter()
+        .enumerate()
+        .filter(|(index, op)| *index >= from || changes_canvas_state(op))
+        .filter_map(|(_, op)| runtime_canvas_op_snapshot(runtime, graphics, op, 0))
+        .collect();
+    Some(((canvas_key, ops.len()), pending))
 }
 
 fn runtime_canvas_ops_from_slice(

@@ -6263,6 +6263,68 @@ fn canvas_keeps_the_rect_and_matrix_of_a_bitmap_as_they_were_when_it_was_drawn()
     );
 }
 
+// cite: frameworks-base Canvas.java#Canvas
+#[test]
+fn drawing_on_a_bitmaps_canvas_reaches_its_pixels() {
+    let program = DexProgram::new(Vec::new());
+    let bitmap = program.allocate_object("Landroid/graphics/Bitmap;".to_owned());
+    for name in ["width", "height"] {
+        program.write_stored_instance_field(&bitmap, &bitmap_int_field(name), DexValue::Int(8));
+    }
+    let new_canvas = || {
+        construct(
+            &program,
+            CANVAS,
+            &["Landroid/graphics/Bitmap;"],
+            std::slice::from_ref(&bitmap),
+        )
+    };
+    let paint = construct(&program, PAINT, &[], &[]);
+    let blue = 0xff33_6699_u32 as i32;
+    on(&program, &paint, "setColor(I)V", &[DexValue::Int(blue)]);
+    let fill = |canvas: &DexValue, left: f32, right: f32| {
+        let mut arguments = floats(&[left, 0.0, right, 8.0]);
+        arguments.push(paint.clone());
+        on(
+            &program,
+            canvas,
+            "drawRect(FFFFLandroid/graphics/Paint;)V",
+            &arguments,
+        )
+    };
+    let pixel = |x: i32| {
+        on(
+            &program,
+            &bitmap,
+            "getPixel(II)I",
+            &[DexValue::Int(x), DexValue::Int(4)],
+        )
+    };
+    let color = |value: i32| Some(DexExecutionResult::Int(value));
+
+    let first = new_canvas();
+    fill(&first, 0.0, 2.0);
+    assert_eq!(pixel(1), color(blue));
+    assert_eq!(pixel(5), color(0));
+
+    let red = 0xffff_0000_u32 as i32;
+    on(
+        &program,
+        &bitmap,
+        "setPixel(III)V",
+        &[DexValue::Int(1), DexValue::Int(4), DexValue::Int(red)],
+    );
+    fill(&first, 4.0, 6.0);
+    assert_eq!(pixel(1), color(red));
+    assert_eq!(pixel(5), color(blue));
+
+    fill(&first, 2.0, 4.0);
+    let second = new_canvas();
+    fill(&second, 6.0, 8.0);
+    assert_eq!(pixel(3), color(blue));
+    assert_eq!(pixel(7), color(blue));
+}
+
 // cite: frameworks-base BaseCanvas.java#drawText, drawTextRun, drawPosText
 #[test]
 fn canvas_text_ranges_draw_the_named_characters_and_reject_ranges_outside_the_text() {

@@ -50,6 +50,7 @@ pub(crate) struct DecodedBitmapPixels {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) argb: Vec<u32>,
+    pub(crate) painted: Option<(String, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

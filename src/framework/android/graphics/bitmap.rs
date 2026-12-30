@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::android::app::impls::runtime_bitmap_unpainted_canvas_ops;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 // cite: frameworks-base Bitmap.java#Bitmap, Config, createBitmap, prepareToDraw, getWidth, getHeight, getConfig, getPixels, getPixel, setPixel, setPixels, recycle, isRecycled, hasAlpha, getByteCount, getRowBytes
@@ -247,19 +248,13 @@ fn erase_color(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult
     };
     let bitmap = bitmap.clone();
     let argb_val = *color as u32;
-    let Some((width, height, mut pixels)) = ensure_bitmap_pixels(call, &bitmap) else {
+    if ensure_bitmap_pixels(call, &bitmap).is_none() {
         return Ok(Some(DexExecutionResult::Void));
-    };
-    pixels.fill(argb_val);
+    }
     let key = call.value_identity_key(&bitmap);
-    call.graphics_mut().bitmap_pixels.insert(
-        key,
-        crate::framework::state::DecodedBitmapPixels {
-            width,
-            height,
-            argb: pixels,
-        },
-    );
+    if let Some(decoded) = call.graphics_mut().bitmap_pixels.get_mut(&key) {
+        decoded.argb.fill(argb_val);
+    }
     Ok(Some(DexExecutionResult::Void))
 }
 
@@ -339,6 +334,7 @@ pub(crate) fn scaled_bitmap_copy(
             width: dst_w,
             height: dst_h,
             argb: scaled,
+            painted: None,
         },
     );
     drop(graphics);
@@ -470,6 +466,27 @@ pub(crate) fn ensure_bitmap_pixels(
     call: &FrameworkCall<'_>,
     bitmap: &DexValue,
 ) -> Option<(u32, u32, Vec<u32>)> {
+    let (width, height, mut argb) = load_bitmap_pixels(call, bitmap)?;
+    let key = call.value_identity_key(bitmap);
+    let pending = {
+        let graphics = call.graphics();
+        let painted = graphics
+            .bitmap_pixels
+            .get(&key)
+            .and_then(|decoded| decoded.painted.as_ref());
+        runtime_bitmap_unpainted_canvas_ops(call.vm(), &graphics, bitmap, painted)
+    };
+    if let Some((painted, ops)) = pending {
+        crate::skia_renderer::paint_runtime_canvas_ops_on_argb((width, height), &mut argb, &ops)?;
+        if let Some(decoded) = call.graphics_mut().bitmap_pixels.get_mut(&key) {
+            decoded.argb.clone_from(&argb);
+            decoded.painted = Some(painted);
+        }
+    }
+    Some((width, height, argb))
+}
+
+fn load_bitmap_pixels(call: &FrameworkCall<'_>, bitmap: &DexValue) -> Option<(u32, u32, Vec<u32>)> {
     let key = call.value_identity_key(bitmap);
     if let Some(decoded) = call.graphics().bitmap_pixels.get(&key) {
         return Some((decoded.width, decoded.height, decoded.argb.clone()));
@@ -483,6 +500,7 @@ pub(crate) fn ensure_bitmap_pixels(
                     width,
                     height,
                     argb: argb.clone(),
+                    painted: None,
                 },
             );
             return Some((width, height, argb));
@@ -504,6 +522,7 @@ pub(crate) fn ensure_bitmap_pixels(
             width,
             height,
             argb: argb.clone(),
+            painted: None,
         },
     );
     Some((width, height, argb))

@@ -308,6 +308,7 @@ pub(super) fn decode_bytes_into_bitmap(
                 width,
                 height,
                 argb,
+                painted: None,
             },
         );
     }
