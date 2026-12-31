@@ -3073,7 +3073,8 @@ impl DexProgram {
                 return Ok(result);
             }
 
-            return self.missing_code_method(&resolved.method);
+            let native = resolved.encoded_method.access_flags & native_methods::DEX_ACC_NATIVE != 0;
+            return self.missing_code_method(&resolved.method, native);
         }
 
         let code = self.code_item(resolved)?;
@@ -3194,7 +3195,8 @@ impl DexProgram {
             )));
         }
         if resolved.encoded_method.code_offset == 0 {
-            return self.missing_code_method(&resolved.method);
+            let native = resolved.encoded_method.access_flags & native_methods::DEX_ACC_NATIVE != 0;
+            return self.missing_code_method(&resolved.method, native);
         }
 
         let code = self.code_item(resolved)?;
@@ -3441,9 +3443,14 @@ impl DexProgram {
             DexExecutionResult::Parked(execution) => {
                 self.discard_parked_execution(execution);
             }
-            DexExecutionResult::Int(_)
-            | DexExecutionResult::Value(_)
-            | DexExecutionResult::Throw(_) => {}
+            DexExecutionResult::Throw(exception) => {
+                return Err(FenestraError::new(format!(
+                    "Application method threw uncaught {}\nclass: {class_descriptor}\nmethod: {}",
+                    self.describe_uncaught_throw(exception),
+                    resolved.method.display_signature()
+                )));
+            }
+            DexExecutionResult::Int(_) | DexExecutionResult::Value(_) => {}
         }
 
         Err(FenestraError::new(format!(

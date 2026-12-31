@@ -1,7 +1,17 @@
 use super::*;
+use crate::framework::vm::FrameworkVm;
+
+// cite: libcore NoSuchMethodError.java#NoSuchMethodError
+const NO_SUCH_METHOD_ERROR: &str = "Ljava/lang/NoSuchMethodError;";
+// cite: libcore UnsatisfiedLinkError.java#UnsatisfiedLinkError
+const UNSATISFIED_LINK_ERROR: &str = "Ljava/lang/UnsatisfiedLinkError;";
 
 impl DexProgram {
-    pub(super) fn missing_code_method(&self, method: &DexMethodId) -> Result<DexExecutionResult> {
+    pub(super) fn missing_code_method(
+        &self,
+        method: &DexMethodId,
+        native: bool,
+    ) -> Result<DexExecutionResult> {
         let error = FenestraError::new(format!(
             "DEX method has no code item\nnext missing primitive: method {}.{}",
             method.class_descriptor,
@@ -10,19 +20,22 @@ impl DexProgram {
         if self.strict_missing {
             return Err(error);
         }
-        match self.handle_missing_call(method, None, error)? {
-            DexInvocationResult::Void => Ok(DexExecutionResult::Void),
-            DexInvocationResult::Value(value) => Ok(DexExecutionResult::Value(value)),
-            _ => Err(FenestraError::new("invalid diagnostic execution result")),
-        }
+        let error_class = if native {
+            UNSATISFIED_LINK_ERROR
+        } else {
+            NO_SUCH_METHOD_ERROR
+        };
+        self.handle_missing_call(error_class, method, None, error)
+            .map(DexExecutionResult::Throw)
     }
 
-    pub(super) fn handle_missing_call(
+    fn handle_missing_call(
         &self,
+        error_class: &str,
         method: &DexMethodId,
         caller: Option<&str>,
         error: FenestraError,
-    ) -> Result<DexInvocationResult> {
+    ) -> Result<DexValue> {
         let signature = format!("{}.{}", method.class_descriptor, method.display_signature());
         let primitive = format!("method {signature}");
         let caller = caller.unwrap_or("<runtime entrypoint>");
@@ -40,33 +53,32 @@ impl DexProgram {
             )));
         }
 
-        let result = diagnostic_return_value(&method.proto.return_type)?;
         let detail = format!(
-            "abandoned call: {signature}\ncaller class: {caller}\npolicy: best-effort; call abandoned, side effects may be incomplete\nsubstitute: {result:?}\nreason: {reason}"
+            "abandoned call: {signature}\ncaller class: {caller}\npolicy: best-effort; call abandoned, side effects may be incomplete\nthrown: {error_class}\nreason: {reason}"
         );
         if error.missing_primitive() == Some(primitive.as_str()) {
             crate::missing::annotate(&primitive, &detail);
         } else if let Some(cause) = error.missing_primitive() {
             crate::missing::record_abandoned_call(cause, &signature, &detail);
         }
-        Ok(result)
+        let cause = error.missing_primitive().unwrap_or(&primitive);
+        let thrown = self.allocate_object(error_class.to_owned());
+        self.write_stored_instance_field(
+            &thrown,
+            &DexFieldId {
+                class_descriptor: "Ljava/lang/Throwable;".to_owned(),
+                name: "detailMessage".to_owned(),
+                type_descriptor: "Ljava/lang/String;".to_owned(),
+            },
+            DexValue::String(Rc::from(cause)),
+        );
+        self.framework()
+            .window
+            .borrow_mut()
+            .note_missing_function(crate::missing::short_name(cause));
+        self.framework().view.borrow_mut().request_draw_traversal();
+        Ok(thrown)
     }
-}
-
-fn diagnostic_return_value(descriptor: &str) -> Result<DexInvocationResult> {
-    let value = match descriptor {
-        "V" => return Ok(DexInvocationResult::Void),
-        "Z" | "B" | "C" | "S" | "I" => DexValue::Int(0),
-        "J" | "D" => DexValue::Long(0),
-        "F" => DexValue::Float(0.0),
-        descriptor if descriptor.starts_with('L') || descriptor.starts_with('[') => DexValue::Null,
-        _ => {
-            return Err(FenestraError::new(format!(
-                "invalid return descriptor for missing call: {descriptor}"
-            )));
-        }
-    };
-    Ok(DexInvocationResult::Value(value))
 }
 
 impl DexRunInvocationHandler<'_> {
@@ -80,11 +92,14 @@ impl DexRunInvocationHandler<'_> {
                 let method = self
                     .program
                     .method_id(self.current_dex_file_index, method_index)?;
-                self.program.handle_missing_call(
-                    &method,
-                    self.current_class_descriptor.as_deref(),
-                    error,
-                )
+                self.program
+                    .handle_missing_call(
+                        NO_SUCH_METHOD_ERROR,
+                        &method,
+                        self.current_class_descriptor.as_deref(),
+                        error,
+                    )
+                    .map(DexInvocationResult::Throw)
             }
             result => result,
         }

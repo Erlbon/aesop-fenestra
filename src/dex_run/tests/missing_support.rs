@@ -46,23 +46,43 @@ fn run_two_missing_calls(program: &DexProgram) -> Result<DexExecutionResult> {
     dex_interpreter::interpret_code_with_initial_arguments_in_context(&code, None, &mut handler, 0)
 }
 
-#[test]
-fn diagnostic_policy_continues_bytecode_after_two_missing_calls() {
-    let program = diagnostic_program("Ldiagnostic/Continue;", &["I", "I"], false);
-    assert_eq!(
-        run_two_missing_calls(&program).unwrap(),
-        DexExecutionResult::Int(42)
-    );
-    let entries = crate::missing::recorded_entries();
-    for index in 0..2 {
-        let signature = format!("Ldiagnostic/Continue;.missing{index}()I");
-        let entry = entries
-            .iter()
-            .find(|entry| entry.primitive.contains(&signature))
-            .unwrap();
-        assert!(entry.first_detail.contains("Ldiagnostic/Caller;"));
-        assert!(entry.first_detail.contains("best-effort"));
+fn thrown_class(result: DexExecutionResult) -> String {
+    match result {
+        DexExecutionResult::Throw(exception) => value_class_descriptor(&exception)
+            .unwrap_or_default()
+            .to_owned(),
+        other => panic!("expected a thrown error, got {other:?}"),
     }
+}
+
+#[test]
+fn a_missing_function_throws_into_the_app_and_is_noted_once() {
+    let program = diagnostic_program("Ldiagnostic/Continue;", &["I", "I"], false);
+    for _ in 0..2 {
+        assert_eq!(
+            thrown_class(run_two_missing_calls(&program).unwrap()),
+            "Ljava/lang/NoSuchMethodError;"
+        );
+    }
+    let entries = crate::missing::recorded_entries();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.primitive == "method Ldiagnostic/Continue;.missing0()I")
+        .unwrap();
+    assert!(entry.first_detail.contains("Ldiagnostic/Caller;"));
+    assert_eq!(
+        program.framework().window.borrow().missing_functions,
+        ["Continue.missing0"]
+    );
+
+    let mut window = program.framework().window.borrow_mut();
+    window.set_display_size(400, 800);
+    window.show_missing_note(1_000_000_000);
+    let shown = window.snapshot_windows();
+    assert_eq!(
+        shown[0].toast_text.as_deref(),
+        Some("Missing in Aesop Fenestra\nContinue.missing0")
+    );
 }
 
 #[test]
@@ -118,49 +138,6 @@ fn diagnostic_policy_does_not_swallow_unrelated_runtime_errors() {
 }
 
 #[test]
-fn diagnostic_policy_returns_declared_types_without_allocating_fake_objects() {
-    let returns = [
-        "V",
-        "Z",
-        "B",
-        "C",
-        "S",
-        "I",
-        "J",
-        "D",
-        "F",
-        "Ljava/lang/Object;",
-        "[I",
-    ];
-    let program = diagnostic_program("Ldiagnostic/ReturnTypes;", &returns, false);
-    let mut handler = DexRunInvocationHandler {
-        program: &program,
-        current_dex_file_index: 0,
-        current_class_descriptor: None,
-        depth: 0,
-    };
-    for (index, descriptor) in returns.iter().enumerate() {
-        let result = handler
-            .invoke(DexInvocation {
-                kind: DexInvokeKind::Static,
-                range: false,
-                method_index: index as u32,
-                argument_registers: Default::default(),
-                arguments: Default::default(),
-            })
-            .unwrap();
-        let expected = match *descriptor {
-            "V" => DexInvocationResult::Void,
-            "J" | "D" => DexInvocationResult::Value(DexValue::Long(0)),
-            "F" => DexInvocationResult::Value(DexValue::Float(0.0)),
-            "Ljava/lang/Object;" | "[I" => DexInvocationResult::Value(DexValue::Null),
-            _ => DexInvocationResult::Value(DexValue::Int(0)),
-        };
-        assert_eq!(result, expected, "{descriptor}");
-    }
-}
-
-#[test]
 fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
     let program = diagnostic_program("Ldiagnostic/Wrapped;", &["V"], false);
     let handler = DexRunInvocationHandler {
@@ -173,10 +150,10 @@ fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
         "while executing a callback",
         FenestraError::new("next missing primitive: diagnostic wrapped callback"),
     );
-    assert_eq!(
+    assert!(matches!(
         handler.finish_invocation(0, Err(error)).unwrap(),
-        DexInvocationResult::Void
-    );
+        DexInvocationResult::Throw(_)
+    ));
     let entries = crate::missing::recorded_entries();
     assert!(!entries
         .iter()
@@ -189,7 +166,9 @@ fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
     let caller = &cause.abandoned_calls["Ldiagnostic/Wrapped;.missing0()V"];
     assert_eq!(caller.count, 1);
     assert!(caller.first_detail.contains("while executing a callback"));
-    assert!(caller.first_detail.contains("substitute: Void"));
+    assert!(caller
+        .first_detail
+        .contains("thrown: Ljava/lang/NoSuchMethodError;"));
 }
 
 #[test]
@@ -197,13 +176,13 @@ fn diagnostic_policy_handles_methods_without_code_in_both_modes() {
     for strict in [false, true] {
         let program = diagnostic_program("Ldiagnostic/Native;", &["J"], strict);
         let method = program.method_id(0, 0).unwrap();
-        let result = program.missing_code_method(&method);
+        let result = program.missing_code_method(&method, true);
         if strict {
             assert!(result.is_err());
         } else {
             assert_eq!(
-                result.unwrap(),
-                DexExecutionResult::Value(DexValue::Long(0))
+                thrown_class(result.unwrap()),
+                "Ljava/lang/UnsatisfiedLinkError;"
             );
         }
     }

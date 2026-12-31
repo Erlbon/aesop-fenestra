@@ -46,7 +46,8 @@ pub fn toast_pill_frame(
     text: &str,
 ) -> ActivityRect {
     let max_width = surface_width.saturating_sub(32).max(120);
-    let est_width = ((text.chars().count() as u32)
+    let longest = text.lines().map(|line| line.chars().count()).max();
+    let est_width = ((longest.unwrap_or_default() as u32)
         .saturating_mul(9)
         .saturating_add(40))
     .max(requested.width)

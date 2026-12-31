@@ -25,8 +25,8 @@ Coding rules
   flow, and smart shortcuts that save lines but obscure behavior.
 - Missing support must be visible, with the exact method or primitive and
   execution context. At guest call boundaries, best-effort execution logs a
-  FIXME and substitutes void, numeric zero, or null according to the declared
-  return type. These results are diagnostic substitutions, not Android behavior.
+  FIXME, throws NoSuchMethodError (UnsatisfiedLinkError for a native method)
+  into the app and puts a note with the function's name on screen.
   Guest exceptions, invalid data, and execution failures remain failures.
 - Do not add broad fallback stacks to hide missing core behavior. Strengthen
   the core path instead.

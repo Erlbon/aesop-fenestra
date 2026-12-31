@@ -121,6 +121,8 @@ pub(crate) const GRAVITY_END: i32 = GRAVITY_RELATIVE_LAYOUT_DIRECTION | GRAVITY_
 // cite: frameworks-base Toast.java#LENGTH_SHORT, LENGTH_LONG
 pub(crate) const TOAST_SHORT_DURATION_MS: u64 = 2_000;
 pub(crate) const TOAST_LONG_DURATION_MS: u64 = 3_500;
+const MISSING_NOTE_DURATION_MS: u64 = 10_000;
+const MISSING_NOTE_KEY: &str = "aesopfenestra:missing-function";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WindowRegistration {
@@ -349,6 +351,62 @@ impl WindowManagerState {
         self.display_width = width;
         self.display_height = height;
         self.relayout_all_windows();
+    }
+
+    pub(crate) fn note_missing_function(&mut self, name: String) {
+        if !self.missing_functions.contains(&name) {
+            self.missing_functions.push(name);
+            self.missing_note_due = true;
+        }
+    }
+
+    // cite: frameworks-base Toast.java#show
+    pub(crate) fn show_missing_note(&mut self, now_nanos: i64) {
+        if !std::mem::take(&mut self.missing_note_due) {
+            return;
+        }
+        let Some(latest) = self.missing_functions.last() else {
+            return;
+        };
+        let text = match self.missing_functions.len() - 1 {
+            0 => format!("Missing in Aesop Fenestra\n{latest}"),
+            earlier => format!("Missing in Aesop Fenestra (+{earlier} more)\n{latest}"),
+        };
+        let params = WindowLayoutParams {
+            window_type: TYPE_TOAST,
+            flags: FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE,
+            width: LAYOUT_PARAMS_WRAP_CONTENT,
+            height: LAYOUT_PARAMS_WRAP_CONTENT,
+            gravity: GRAVITY_BOTTOM | GRAVITY_CENTER_HORIZONTAL,
+            y: 64,
+            ..WindowLayoutParams::default()
+        };
+        let longest = text.lines().map(|line| line.chars().count()).max();
+        let width = ((longest.unwrap_or_default() as u32) * 9 + 40)
+            .min(self.display_width.saturating_sub(32))
+            .max(120);
+        self.add_or_update_window(WindowRegistration {
+            key: MISSING_NOTE_KEY.to_owned(),
+            token_key: MISSING_NOTE_KEY.to_owned(),
+            parent_token_key: None,
+            owner_activity_key: None,
+            kind: WindowKind::Toast,
+            layout_params: params,
+            measured_size: Some((width, 60)),
+            root_view: None,
+            root_view_key: None,
+            root_class_descriptor: None,
+            dialog_obj: None,
+            popup_obj: None,
+            popup_anchor: None,
+            toast_content: Some(WindowToastContent {
+                text,
+                duration_ms: MISSING_NOTE_DURATION_MS,
+                shown_at_nanos: now_nanos,
+            }),
+            cancel_on_touch_outside: false,
+            cancelable: false,
+        });
     }
 
     pub(crate) fn relayout_all_windows(&mut self) {

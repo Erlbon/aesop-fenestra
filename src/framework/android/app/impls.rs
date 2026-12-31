@@ -76,6 +76,7 @@ impl dyn FrameworkVm + '_ {
             let mut window_state = self.framework().window.borrow_mut();
             window_state.set_display_size(display_size.width(), display_size.height());
             window_state.prune_expired_toasts(self.current_monotonic_time_nanos());
+            window_state.show_missing_note(self.current_monotonic_time_nanos());
             window_state.snapshot_windows()
         };
         let view_state = self.framework().view.borrow();
@@ -318,6 +319,14 @@ impl dyn FrameworkVm + '_ {
             DexExecutionResult::Void => {}
             DexExecutionResult::Parked(ref execution) => {
                 self.complete_parked_current_thread(execution.clone(), depth)?;
+            }
+            DexExecutionResult::Throw(exception) => {
+                return Err(FenestraError::new(format!(
+                    "Activity onCreate threw uncaught {}\nclass: {}\nmethod: {}",
+                    self.describe_uncaught_throw(&exception),
+                    resolved.class_descriptor,
+                    method_signature
+                )));
             }
             result => {
                 return Err(FenestraError::new(format!(

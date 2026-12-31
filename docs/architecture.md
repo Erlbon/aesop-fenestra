@@ -42,9 +42,9 @@ modules.
   patches.
 - Do not replace implemented paths with stubs during refactors.
 - Unsupported Android behavior must be explicit. Best-effort execution logs
-  missing calls and substitutes diagnostic return values at the call boundary;
-  AESOP_FENESTRA_STRICT=1 rejects them. Neither mode treats substitutes as implemented
-  behavior. Runtime errors and guest exceptions still propagate.
+  missing calls, throws the Java error for them into the app and shows a note;
+  AESOP_FENESTRA_STRICT=1 stops instead. Runtime errors and guest exceptions
+  still propagate.
 - No app-specific rendering hacks. Compatibility work must become a generic
   Android/runtime primitive.
 - Rendering reads UI state and draws pixels. It must not mutate runtime state.

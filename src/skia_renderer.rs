@@ -928,18 +928,23 @@ fn draw_top_window_layers(
             let radius = (pill.height as f32 * 0.5).min(22.0);
             canvas.draw_round_rect(pill_rect, radius, radius, &fill_paint(TOAST_PILL_FILL));
             let font = ui_font(14.0, false);
-            let (_, bounds) = font.measure_str(text, None);
-            let text_x =
-                pill_rect.left + ((pill_rect.width() - text_width(text, &font)).max(0.0) * 0.5);
-            let text_y = pill_rect.top + ((pill_rect.height() - bounds.height()).max(0.0) * 0.5)
-                - bounds.top;
-            draw_text(
-                canvas,
-                text,
-                Point::new(text_x, text_y),
-                &font,
-                &fill_paint(TOAST_PILL_TEXT),
-            );
+            let line_height = pill_rect.height() / text.lines().count() as f32;
+            for (index, line) in text.lines().enumerate() {
+                let (_, bounds) = font.measure_str(line, None);
+                let text_x =
+                    pill_rect.left + ((pill_rect.width() - text_width(line, &font)).max(0.0) * 0.5);
+                let text_y = pill_rect.top
+                    + line_height * index as f32
+                    + ((line_height - bounds.height()).max(0.0) * 0.5)
+                    - bounds.top;
+                draw_text(
+                    canvas,
+                    line,
+                    Point::new(text_x, text_y),
+                    &font,
+                    &fill_paint(TOAST_PILL_TEXT),
+                );
+            }
             if apply_alpha {
                 canvas.restore();
             }
