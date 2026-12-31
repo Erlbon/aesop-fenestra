@@ -3,7 +3,9 @@ use crate::dex::DexFieldId;
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
 use crate::framework::java_calls::export;
+use crate::framework::prelude::{boxed_double_reference_value, boxed_float_reference_value};
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_PUBLIC};
+use json_impl::json_coerce_to_string;
 
 const JSON_OBJECT_METHODS: &[MethodSpec] = &[
     MethodSpec {
@@ -50,6 +52,12 @@ const JSON_OBJECT_METHODS: &[MethodSpec] = &[
         name: "toString",
         proto: "()Ljava/lang/String;",
         handler: json_object_to_string,
+    },
+    // cite: libcore JSONObject.java#getJSONObject
+    MethodSpec {
+        name: "getJSONObject",
+        proto: "(Ljava/lang/String;)Lorg/json/JSONObject;",
+        handler: json_object_get_json_object,
     },
     MethodSpec {
         name: "getJSONArray",
@@ -111,6 +119,17 @@ const JSON_OBJECT_METHODS: &[MethodSpec] = &[
         name: "optLong",
         proto: "(Ljava/lang/String;J)J",
         handler: json_object_opt_long_default,
+    },
+    // cite: libcore JSONObject.java#optDouble
+    MethodSpec {
+        name: "optDouble",
+        proto: "(Ljava/lang/String;)D",
+        handler: json_object_opt_double,
+    },
+    MethodSpec {
+        name: "optDouble",
+        proto: "(Ljava/lang/String;D)D",
+        handler: json_object_opt_double_default,
     },
 ];
 
@@ -294,24 +313,30 @@ fn json_object_to_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecu
 
 fn json_object_get_json_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     // cite: libcore JSONObject.java#getJSONArray
-    Ok(json_object_json_array(call, false))
+    Ok(json_object_child(call, "Lorg/json/JSONArray;", false))
 }
 
 fn json_object_opt_json_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     // cite: libcore JSONObject.java#optJSONArray
-    Ok(json_object_json_array(call, true))
+    Ok(json_object_child(call, "Lorg/json/JSONArray;", true))
 }
 
-fn json_object_json_array(call: &FrameworkCall<'_>, optional: bool) -> Option<DexExecutionResult> {
+fn json_object_get_json_object(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(json_object_child(call, "Lorg/json/JSONObject;", false))
+}
+
+fn json_object_child(
+    call: &FrameworkCall<'_>,
+    class_descriptor: &str,
+    optional: bool,
+) -> Option<DexExecutionResult> {
     let invocation = call.invocation()?;
     let DexValue::String(entry_key) = invocation.arguments.get(1)? else {
         return None;
     };
     let entry_key = entry_key.clone();
     match call.vm().json_object_get_value(invocation) {
-        Some(DexValue::Object(object))
-            if object.class_descriptor == std::rc::Rc::from("Lorg/json/JSONArray;") =>
-        {
+        Some(DexValue::Object(object)) if object.class_descriptor.as_ref() == class_descriptor => {
             Some(DexExecutionResult::Value(DexValue::Object(object)))
         }
         _ if optional => Some(DexExecutionResult::Value(DexValue::Null)),
@@ -610,6 +635,36 @@ fn json_object_long(call: &FrameworkCall<'_>, fallback: Option<i64>) -> Option<D
     }
 }
 
+fn json_object_opt_double(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    Ok(json_object_double(call, f64::NAN))
+}
+
+fn json_object_opt_double_default(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let fallback = match call.arg(2) {
+        Some(DexValue::Long(bits)) => f64::from_bits(*bits as u64),
+        Some(DexValue::Int(0)) => 0.0,
+        _ => return Ok(None),
+    };
+    Ok(json_object_double(call, fallback))
+}
+
+// cite: libcore JSON.java#toDouble
+fn json_object_double(call: &FrameworkCall<'_>, fallback: f64) -> Option<DexExecutionResult> {
+    let invocation = call.invocation()?;
+    let number = match call.vm().json_object_get_value(invocation) {
+        Some(DexValue::Int(value)) => Some(f64::from(value)),
+        Some(DexValue::Long(value)) => Some(value as f64),
+        Some(DexValue::Float(value)) => Some(f64::from(value)),
+        Some(DexValue::String(text)) => text.trim().parse().ok(),
+        Some(DexValue::Reference(reference)) => json_reference_number_f64(&reference),
+        _ => None,
+    };
+    let bits = number.unwrap_or(fallback).to_bits() as i64;
+    Some(DexExecutionResult::Value(DexValue::Long(bits)))
+}
+
 fn parse_java_finite_f64(text: &str) -> Option<f64> {
     let trimmed = text.trim();
     let v = trimmed.parse::<f64>().ok()?;
@@ -629,13 +684,9 @@ fn json_reference_number_f64(reference: &str) -> Option<f64> {
     if let Some(s) = reference.strip_prefix("Ljava/lang/Byte;:") {
         return s.parse::<i8>().ok().map(f64::from);
     }
-    if let Some(s) = reference.strip_prefix("Ljava/lang/Float;:") {
-        return s.parse::<f32>().ok().map(f64::from);
-    }
-    if let Some(s) = reference.strip_prefix("Ljava/lang/Double;:") {
-        return s.parse::<f64>().ok();
-    }
-    None
+    boxed_double_reference_value(reference)
+        .map(|bits| f64::from_bits(bits as u64))
+        .or_else(|| boxed_float_reference_value(reference).map(f64::from))
 }
 
 // cite: libcore JSON.java#toInteger
@@ -805,24 +856,6 @@ fn json_coerce_to_i64(call: &FrameworkCall<'_>, value: &DexValue) -> Option<i64>
             _ => None,
         },
         DexValue::Null | DexValue::Uninitialized => None,
-    }
-}
-
-fn json_coerce_to_string(value: &DexValue) -> Option<String> {
-    match value {
-        DexValue::String(text) => Some(text.clone().to_string()),
-        DexValue::Int(value) => Some(value.to_string()),
-        DexValue::Long(value) => Some(value.to_string()),
-        DexValue::Float(value) => Some(value.to_string()),
-        DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Boolean;:true" => {
-            Some("true".to_owned())
-        }
-        DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Boolean;:false" => {
-            Some("false".to_owned())
-        }
-        DexValue::Null | DexValue::Object(_) | DexValue::Reference(_) | DexValue::Uninitialized => {
-            None
-        }
     }
 }
 

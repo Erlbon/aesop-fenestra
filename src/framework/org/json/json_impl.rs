@@ -572,7 +572,10 @@ fn parse_json_number(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Op
         }
     }
 
-    text.parse::<f32>().ok().map(DexValue::Float)
+    let bits = text.parse::<f64>().ok()?.to_bits();
+    Some(DexValue::Reference(std::rc::Rc::from(format!(
+        "Ljava/lang/Double;:{bits:016x}"
+    ))))
 }
 
 fn parse_json_literal(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<DexValue> {
@@ -598,15 +601,8 @@ pub(crate) fn json_coerce_to_string(value: &DexValue) -> Option<String> {
         DexValue::Int(value) => Some(value.to_string()),
         DexValue::Long(value) => Some(value.to_string()),
         DexValue::Float(value) => Some(value.to_string()),
-        DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Boolean;:true" => {
-            Some("true".to_owned())
-        }
-        DexValue::Reference(reference) if reference.as_ref() == "Ljava/lang/Boolean;:false" => {
-            Some("false".to_owned())
-        }
-        DexValue::Null | DexValue::Object(_) | DexValue::Reference(_) | DexValue::Uninitialized => {
-            None
-        }
+        DexValue::Reference(reference) => boxed_reference_display_value(reference),
+        DexValue::Null | DexValue::Object(_) | DexValue::Uninitialized => None,
     }
 }
 
