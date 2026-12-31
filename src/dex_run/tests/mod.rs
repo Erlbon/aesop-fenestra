@@ -54,6 +54,8 @@ mod java_sets_collections;
 mod java_streams;
 mod java_string_text;
 mod java_xml;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod native_library;
 mod runtime_core;
 mod sqlite_security;
 mod static_bootstrap;

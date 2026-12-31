@@ -12,6 +12,8 @@ mod activity_runtime;
 mod android_framework;
 mod apk;
 mod apk_signature;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod app_box;
 mod app_icon;
 mod app_identity;
 mod audio;
@@ -65,6 +67,7 @@ mod media;
 mod method_metrics;
 mod missing;
 mod native_deps;
+mod native_library;
 mod native_runtime;
 mod package_info;
 mod parcel_script;
@@ -83,6 +86,16 @@ mod window_manager;
 pub use error::{FenestraError, Result};
 
 pub fn run_cli() -> Result<()> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        app_box::open_channel();
+        let result = cli::run();
+        if result.as_ref().is_err_and(app_box::report_error) {
+            std::process::exit(1);
+        }
+        result
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     cli::run()
 }
 
