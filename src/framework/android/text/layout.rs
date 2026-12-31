@@ -1,5 +1,6 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_FINAL, ACC_PUBLIC,
 };
@@ -192,12 +193,19 @@ fn return_zero(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
 }
 
 fn get_desired_width(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([text, DexValue::Int(start), DexValue::Int(end), _]) = call.args() else {
+        return Ok(None);
+    };
+    let depth = call.depth() + 1;
+    let margins = export!(call
+        .vm()
+        .paragraph_leading_margins(text, *start, *end, depth));
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
     Ok(call
         .vm()
-        .text_layout_get_desired_width(invocation)
+        .text_layout_get_desired_width(invocation, &margins)
         .map(|v| DexExecutionResult::Value(DexValue::Float(v))))
 }
 
@@ -374,6 +382,12 @@ fn get_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> 
 }
 
 fn draw(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if let Some([layout, canvas]) = call.args() {
+        let depth = call.depth() + 1;
+        export!(call
+            .vm()
+            .text_layout_draw_leading_margins(layout, canvas, depth));
+    }
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };

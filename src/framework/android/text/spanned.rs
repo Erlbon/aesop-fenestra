@@ -1,6 +1,9 @@
 use crate::dex_interpreter::{DexExecutionResult, DexValue};
 use crate::error::Result;
+use crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value;
+use crate::framework::prelude::{map_identity_key, value_class_descriptor};
 use crate::framework::state::SpannableSpanState;
+use crate::framework::vm::FrameworkVm;
 use crate::framework::{
     FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_ABSTRACT, ACC_INTERFACE, ACC_PUBLIC,
 };
@@ -221,22 +224,41 @@ pub(crate) fn spannable_set_span(
     Ok(Some(DexExecutionResult::Void))
 }
 
-fn span_matches_type(call: &FrameworkCall<'_>, span: &DexValue, type_arg: &DexValue) -> bool {
-    if matches!(type_arg, DexValue::Null) {
-        return true;
-    }
-    let Some(target_desc) =
-        crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value(type_arg)
-    else {
+fn span_matches_type(vm: &dyn FrameworkVm, span: &DexValue, target: Option<&str>) -> bool {
+    let Some(target) = target.filter(|target| *target != "Ljava/lang/Object;") else {
         return true;
     };
-    if target_desc == "Ljava/lang/Object;" {
-        return true;
+    value_class_descriptor(span).is_some_and(|span| vm.descriptor_matches_type(span, target))
+}
+
+impl dyn FrameworkVm + '_ {
+    // cite: frameworks-base SpannableStringInternal.java#getSpans
+    /// The spans of `text` that overlap `start..end` and are a `target`; `None` takes every span.
+    pub(crate) fn spans_overlapping(
+        &self,
+        text: &DexValue,
+        start: i32,
+        end: i32,
+        target: Option<&str>,
+    ) -> Vec<DexValue> {
+        let spans = self
+            .framework()
+            .text
+            .borrow()
+            .spannable_spans
+            .get(&map_identity_key(text))
+            .cloned()
+            .unwrap_or_default();
+        spans
+            .into_iter()
+            .filter(|span| span.start <= end && span.end >= start)
+            .filter(|span| {
+                span.start == span.end || start == end || (span.start != end && span.end != start)
+            })
+            .map(|span| span.value)
+            .filter(|span| span_matches_type(self, span, target))
+            .collect()
     }
-    let Some(span_desc) = call.value_class_descriptor(span) else {
-        return false;
-    };
-    call.vm().descriptor_matches_type(span_desc, target_desc)
 }
 
 pub(crate) fn spanned_length(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
@@ -318,34 +340,13 @@ pub(crate) fn spanned_get_spans(
     let (DexValue::Int(query_start), DexValue::Int(query_end)) = (&args[1], &args[2]) else {
         return Ok(None);
     };
-    let query_start = *query_start;
-    let query_end = *query_end;
-    let key = call.value_identity_key(&args[0]);
-    let spans = call
-        .text()
-        .spannable_spans
-        .get(&key)
-        .cloned()
-        .unwrap_or_default();
-    let mut matched = Vec::new();
-    for span in spans {
-        if span.start > query_end || span.end < query_start {
-            continue;
-        }
-        if span.start != span.end
-            && query_start != query_end
-            && (span.start == query_end || span.end == query_start)
-        {
-            continue;
-        }
-        if span_matches_type(call, &span.value, &args[3]) {
-            matched.push(span.value);
-        }
-    }
-    let array_desc =
-        crate::framework::java::lang::reflect_impl::class_reference_descriptor_from_value(&args[3])
-            .map(|desc| format!("[{desc}"))
-            .unwrap_or_else(|| "[Ljava/lang/Object;".to_owned());
+    let target = class_reference_descriptor_from_value(&args[3]);
+    let matched = call
+        .vm()
+        .spans_overlapping(&args[0], *query_start, *query_end, target);
+    let array_desc = target
+        .map(|desc| format!("[{desc}"))
+        .unwrap_or_else(|| "[Ljava/lang/Object;".to_owned());
     Ok(Some(DexExecutionResult::Value(
         call.alloc_filled_array(&array_desc, matched),
     )))
@@ -451,9 +452,10 @@ pub(crate) fn spanned_next_span_transition(
         .get(&key)
         .cloned()
         .unwrap_or_default();
+    let target = class_reference_descriptor_from_value(&args[3]);
     let mut next = limit;
     for span in spans {
-        if !span_matches_type(call, &span.value, &args[3]) {
+        if !span_matches_type(call.vm(), &span.value, target) {
             continue;
         }
         if span.start > start && span.start < next {
