@@ -70,18 +70,42 @@ fn a_missing_function_throws_into_the_app_and_is_noted_once() {
         .find(|entry| entry.primitive == "method Ldiagnostic/Continue;.missing0()I")
         .unwrap();
     assert!(entry.first_detail.contains("Ldiagnostic/Caller;"));
-    assert_eq!(
-        program.framework().window.borrow().missing_functions,
-        ["Continue.missing0"]
-    );
 
     let mut window = program.framework().window.borrow_mut();
+    assert_eq!(window.missing_functions, ["Continue.missing0"]);
     window.set_display_size(400, 800);
     window.show_missing_note(1_000_000_000);
-    let shown = window.snapshot_windows();
     assert_eq!(
-        shown[0].toast_text.as_deref(),
+        window.snapshot_windows()[0].toast_text.as_deref(),
         Some("Missing in Aesop Fenestra\nContinue.missing0")
+    );
+}
+
+#[test]
+fn a_class_that_does_not_exist_throws_no_class_def_found_without_a_note() {
+    let program = diagnostic_program("Ldiagnostic/Present;", &["V"], false);
+    let mut absent = (*program.method_id(0, 0).unwrap()).clone();
+    absent.class_descriptor = "Landroidx/window/sidecar/SidecarProvider;".to_owned();
+    assert_eq!(
+        thrown_class(program.missing_code_method(&absent, false).unwrap()),
+        "Ljava/lang/NoClassDefFoundError;"
+    );
+    assert!(program
+        .framework()
+        .window
+        .borrow()
+        .missing_functions
+        .is_empty());
+}
+
+#[test]
+fn a_function_the_engine_has_but_cannot_finish_gets_a_substitute() {
+    let program = diagnostic_program("Ljava/lang/Class;", &["Z"], false);
+    let mut half_done = (*program.method_id(0, 0).unwrap()).clone();
+    half_done.name = "isSynthetic".to_owned();
+    assert_eq!(
+        program.missing_code_method(&half_done, false).unwrap(),
+        DexExecutionResult::Value(DexValue::Int(0))
     );
 }
 
@@ -138,6 +162,42 @@ fn diagnostic_policy_does_not_swallow_unrelated_runtime_errors() {
 }
 
 #[test]
+fn diagnostic_policy_returns_declared_types_without_allocating_fake_objects() {
+    let returns = [
+        "V",
+        "Z",
+        "B",
+        "C",
+        "S",
+        "I",
+        "J",
+        "D",
+        "F",
+        "Ljava/lang/Object;",
+        "[I",
+    ];
+    let program = diagnostic_program("Ldiagnostic/ReturnTypes;", &returns, false);
+    let handler = DexRunInvocationHandler {
+        program: &program,
+        current_dex_file_index: 0,
+        current_class_descriptor: None,
+        depth: 0,
+    };
+    for (index, descriptor) in returns.iter().enumerate() {
+        let error = FenestraError::new("next missing primitive: diagnostic detail");
+        let result = handler.finish_invocation(index as u32, Err(error)).unwrap();
+        let expected = match *descriptor {
+            "V" => DexInvocationResult::Void,
+            "J" | "D" => DexInvocationResult::Value(DexValue::Long(0)),
+            "F" => DexInvocationResult::Value(DexValue::Float(0.0)),
+            "Ljava/lang/Object;" | "[I" => DexInvocationResult::Value(DexValue::Null),
+            _ => DexInvocationResult::Value(DexValue::Int(0)),
+        };
+        assert_eq!(result, expected, "{descriptor}");
+    }
+}
+
+#[test]
 fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
     let program = diagnostic_program("Ldiagnostic/Wrapped;", &["V"], false);
     let handler = DexRunInvocationHandler {
@@ -150,10 +210,10 @@ fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
         "while executing a callback",
         FenestraError::new("next missing primitive: diagnostic wrapped callback"),
     );
-    assert!(matches!(
+    assert_eq!(
         handler.finish_invocation(0, Err(error)).unwrap(),
-        DexInvocationResult::Throw(_)
-    ));
+        DexInvocationResult::Void
+    );
     let entries = crate::missing::recorded_entries();
     assert!(!entries
         .iter()
@@ -166,9 +226,7 @@ fn diagnostic_policy_recognizes_missing_support_inside_execution_context() {
     let caller = &cause.abandoned_calls["Ldiagnostic/Wrapped;.missing0()V"];
     assert_eq!(caller.count, 1);
     assert!(caller.first_detail.contains("while executing a callback"));
-    assert!(caller
-        .first_detail
-        .contains("thrown: Ljava/lang/NoSuchMethodError;"));
+    assert!(caller.first_detail.contains("substitute: Void"));
 }
 
 #[test]

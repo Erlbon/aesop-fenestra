@@ -1419,6 +1419,25 @@ impl dyn FrameworkVm + '_ {
         }
     }
 
+    // cite: frameworks-base AssetManager.java#getResourceBagText
+    // cite: frameworks-base ResourcesImpl.java#getQuantityText
+    pub(crate) fn resolve_quantity_text(
+        &self,
+        resource_id: u32,
+        quantity: i32,
+    ) -> Result<Option<String>> {
+        let Some(resource) = self.resolve_array_resource_value_references(resource_id)? else {
+            return Ok(None);
+        };
+        let resource_table::ResourcePrimitive::Bag(bag) = resource.value else {
+            return Ok(None);
+        };
+        match quantity_value(&bag, quantity) {
+            Some(value) => self.resource_primitive_text(value.clone()),
+            None => Ok(None),
+        }
+    }
+
     fn resource_primitive_text(
         &self,
         value: resource_table::ResourcePrimitive,
@@ -3884,6 +3903,50 @@ impl dyn FrameworkVm + '_ {
 
     fn styleable_entries(&self, styleable: &DexValue) -> Option<Vec<DexValue>> {
         self.array_to_vec(styleable)
+    }
+}
+
+// cite: frameworks-base ResourceTypes.h#ResTable_map
+const ATTR_OTHER: u32 = 0x0100_0004;
+// cite: frameworks-base ResourceTypes.h#ResTable_map
+const ATTR_ONE: u32 = 0x0100_0006;
+
+// cite: icu plurals.txt#locales
+fn quantity_value(
+    bag: &resource_table::ResourceBag,
+    quantity: i32,
+) -> Option<&resource_table::ResourcePrimitive> {
+    let wanted = if quantity.unsigned_abs() == 1 {
+        ATTR_ONE
+    } else {
+        ATTR_OTHER
+    };
+    [wanted, ATTR_OTHER]
+        .iter()
+        .find_map(|name| bag.entries.iter().find(|entry| entry.name == *name))
+        .map(|entry| &entry.value)
+}
+
+#[cfg(test)]
+mod quantity_tests {
+    use super::*;
+    use resource_table::{ResourceBag, ResourceBagEntry, ResourcePrimitive};
+
+    #[test]
+    fn a_plural_text_is_picked_by_number_and_falls_back_to_other() {
+        let entry = |name, text: &str| ResourceBagEntry {
+            name,
+            value: ResourcePrimitive::String(text.to_owned()),
+        };
+        let mut bag = ResourceBag {
+            parent: None,
+            entries: vec![entry(ATTR_OTHER, "apps"), entry(ATTR_ONE, "app")],
+        };
+        let text = |value: &str| Some(ResourcePrimitive::String(value.to_owned()));
+        assert_eq!(quantity_value(&bag, 1).cloned(), text("app"));
+        assert_eq!(quantity_value(&bag, 0).cloned(), text("apps"));
+        bag.entries.pop();
+        assert_eq!(quantity_value(&bag, 1).cloned(), text("apps"));
     }
 }
 

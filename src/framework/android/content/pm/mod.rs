@@ -225,6 +225,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(Ljava/lang/String;)Ljava/lang/String;",
                 handler: return_null,
             },
+            // cite: frameworks-base ApplicationPackageManager.java#getInstallSourceInfo
+            MethodSpec {
+                name: "getInstallSourceInfo",
+                proto: "(Ljava/lang/String;)Landroid/content/pm/InstallSourceInfo;",
+                handler: get_install_source_info,
+            },
             // cite: frameworks-base ApplicationPackageManager.java#getLaunchIntentForPackage
             MethodSpec {
                 name: "getLaunchIntentForPackage",
@@ -277,6 +283,39 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         static_fields: &[],
         instance_fields: &[],
         methods: THROWABLE_INIT_METHODS,
+    },
+    // cite: frameworks-base InstallSourceInfo.java#InstallSourceInfo
+    FrameworkClassSpec {
+        descriptor: "Landroid/content/pm/InstallSourceInfo;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_FINAL,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "getInstallingPackageName",
+                proto: "()Ljava/lang/String;",
+                handler: return_null,
+            },
+            MethodSpec {
+                name: "getInitiatingPackageName",
+                proto: "()Ljava/lang/String;",
+                handler: return_null,
+            },
+            MethodSpec {
+                name: "getOriginatingPackageName",
+                proto: "()Ljava/lang/String;",
+                handler: return_null,
+            },
+            MethodSpec {
+                name: "getUpdateOwnerPackageName",
+                proto: "()Ljava/lang/String;",
+                handler: return_null,
+            },
+        ],
     },
     // cite: frameworks-base PackageManager.java#PackageInfoFlags, of
     FrameworkClassSpec {
@@ -529,6 +568,27 @@ fn is_default_application_icon(call: &mut FrameworkCall<'_>) -> Result<Option<De
 // cite: frameworks-base PackageManager.java#resolveActivity
 fn resolve_activity(_call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Value(DexValue::Null)))
+}
+
+// cite: frameworks-base ApplicationPackageManager.java#getInstallSourceInfo
+fn get_install_source_info(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some(pkg_arg) = call.arg(1) else {
+        return Ok(None);
+    };
+    let pkg_name = call.vm().string_text(pkg_arg);
+    let known = pkg_name.is_some_and(|pkg_name| {
+        call.vm().package_name() == Some(pkg_name.as_str())
+            || installed_packages_now(call)
+                .iter()
+                .any(|artifact| artifact.package_name == pkg_name)
+    });
+    Ok(Some(if known {
+        DexExecutionResult::Value(call.alloc_object("Landroid/content/pm/InstallSourceInfo;"))
+    } else {
+        DexExecutionResult::Throw(
+            call.alloc_object("Landroid/content/pm/PackageManager$NameNotFoundException;"),
+        )
+    }))
 }
 
 // cite: frameworks-base PackageManager.java#getPackageInfo

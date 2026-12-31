@@ -115,6 +115,22 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
                 proto: "(I[Ljava/lang/Object;)Ljava/lang/String;",
                 handler: get_formatted_string,
             },
+            // cite: frameworks-base Resources.java#getQuantityText, getQuantityString
+            MethodSpec {
+                name: "getQuantityText",
+                proto: "(II)Ljava/lang/CharSequence;",
+                handler: get_quantity_text,
+            },
+            MethodSpec {
+                name: "getQuantityString",
+                proto: "(II)Ljava/lang/String;",
+                handler: get_quantity_text,
+            },
+            MethodSpec {
+                name: "getQuantityString",
+                proto: "(II[Ljava/lang/Object;)Ljava/lang/String;",
+                handler: get_formatted_quantity_string,
+            },
             // cite: frameworks-base Resources.java#getStringArray
             MethodSpec {
                 name: "getStringArray",
@@ -528,6 +544,52 @@ fn get_formatted_string(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecut
             call.vm().resource_not_found_exception(error),
         ))),
     }
+}
+
+fn get_quantity_text(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::Int(resource_id), DexValue::Int(quantity)]) = call.args() else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    Ok(Some(
+        match vm.resolve_quantity_text(*resource_id as u32, *quantity) {
+            Ok(Some(text)) => DexExecutionResult::Value(DexValue::String(Rc::from(text))),
+            Ok(None) => DexExecutionResult::Throw(vm.resource_not_found_exception(format!(
+                "Plural resource ID #0x{resource_id:x} quantity={quantity}"
+            ))),
+            Err(error) => DexExecutionResult::Throw(vm.resource_not_found_exception(error)),
+        },
+    ))
+}
+
+// cite: frameworks-base Resources.java#getQuantityString
+fn get_formatted_quantity_string(
+    call: &mut FrameworkCall<'_>,
+) -> Result<Option<DexExecutionResult>> {
+    let Some([_, DexValue::Int(resource_id), DexValue::Int(quantity), arguments]) = call.args()
+    else {
+        return Ok(None);
+    };
+    let vm = call.vm();
+    let format = match vm.resolve_quantity_text(*resource_id as u32, *quantity) {
+        Ok(Some(text)) => DexValue::String(Rc::from(text)),
+        Ok(None) => {
+            return Ok(Some(DexExecutionResult::Throw(
+                vm.resource_not_found_exception(format!(
+                    "Plural resource ID #0x{resource_id:x} quantity={quantity}"
+                )),
+            )))
+        }
+        Err(error) => {
+            return Ok(Some(DexExecutionResult::Throw(
+                vm.resource_not_found_exception(error),
+            )))
+        }
+    };
+    let formatted = vm.format_java_string(None, &format, arguments, call.depth() + 1)?;
+    Ok(Some(
+        formatted.map_or_else(|thrown| thrown, DexExecutionResult::Value),
+    ))
 }
 
 fn get_string_array(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {

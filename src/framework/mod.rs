@@ -637,5 +637,8 @@ mod tests {
             "Landroid/database/sqlite/SQLiteCursor;",
             "Ljava/io/Closeable;"
         ));
+        assert!(FrameworkRegistry::global()
+            .resolve_method_owner("Landroid/database/sqlite/SQLiteCursor;", "close", "()V")
+            .is_some());
     }
 }
