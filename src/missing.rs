@@ -43,6 +43,20 @@ pub(crate) fn primitive_from_message(message: &str) -> Option<&str> {
     Some(primitive)
 }
 
+pub(crate) fn short_name(primitive: &str) -> String {
+    let Some((class, method)) = primitive
+        .strip_prefix("method ")
+        .and_then(|signature| signature.split_once(";."))
+    else {
+        return primitive.to_owned();
+    };
+    let class = class.rsplit('/').next().unwrap_or(class).replace('$', ".");
+    match method.split('(').next() {
+        Some("<init>") => format!("new {class}"),
+        name => format!("{class}.{}", name.unwrap_or(method)),
+    }
+}
+
 pub fn record_from_error_message(message: &str) {
     let Some(primitive) = primitive_from_message(message) else {
         return;

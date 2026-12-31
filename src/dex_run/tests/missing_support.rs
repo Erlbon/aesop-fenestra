@@ -46,23 +46,67 @@ fn run_two_missing_calls(program: &DexProgram) -> Result<DexExecutionResult> {
     dex_interpreter::interpret_code_with_initial_arguments_in_context(&code, None, &mut handler, 0)
 }
 
-#[test]
-fn diagnostic_policy_continues_bytecode_after_two_missing_calls() {
-    let program = diagnostic_program("Ldiagnostic/Continue;", &["I", "I"], false);
-    assert_eq!(
-        run_two_missing_calls(&program).unwrap(),
-        DexExecutionResult::Int(42)
-    );
-    let entries = crate::missing::recorded_entries();
-    for index in 0..2 {
-        let signature = format!("Ldiagnostic/Continue;.missing{index}()I");
-        let entry = entries
-            .iter()
-            .find(|entry| entry.primitive.contains(&signature))
-            .unwrap();
-        assert!(entry.first_detail.contains("Ldiagnostic/Caller;"));
-        assert!(entry.first_detail.contains("best-effort"));
+fn thrown_class(result: DexExecutionResult) -> String {
+    match result {
+        DexExecutionResult::Throw(exception) => value_class_descriptor(&exception)
+            .unwrap_or_default()
+            .to_owned(),
+        other => panic!("expected a thrown error, got {other:?}"),
     }
+}
+
+#[test]
+fn a_missing_function_throws_into_the_app_and_is_noted_once() {
+    let program = diagnostic_program("Ldiagnostic/Continue;", &["I", "I"], false);
+    for _ in 0..2 {
+        assert_eq!(
+            thrown_class(run_two_missing_calls(&program).unwrap()),
+            "Ljava/lang/NoSuchMethodError;"
+        );
+    }
+    let entries = crate::missing::recorded_entries();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.primitive == "method Ldiagnostic/Continue;.missing0()I")
+        .unwrap();
+    assert!(entry.first_detail.contains("Ldiagnostic/Caller;"));
+
+    let mut window = program.framework().window.borrow_mut();
+    assert_eq!(window.missing_functions, ["Continue.missing0"]);
+    window.set_display_size(400, 800);
+    window.show_missing_note(1_000_000_000);
+    assert_eq!(
+        window.snapshot_windows()[0].toast_text.as_deref(),
+        Some("Missing in Aesop Fenestra\nContinue.missing0")
+    );
+}
+
+#[test]
+fn a_class_that_does_not_exist_throws_no_class_def_found_without_a_note() {
+    let program = diagnostic_program("Ldiagnostic/Present;", &["V"], false);
+    let mut absent = (*program.method_id(0, 0).unwrap()).clone();
+    absent.class_descriptor = "Landroidx/window/sidecar/SidecarProvider;".to_owned();
+    assert_eq!(
+        thrown_class(program.missing_code_method(&absent, false).unwrap()),
+        "Ljava/lang/NoClassDefFoundError;"
+    );
+    assert!(program
+        .framework()
+        .window
+        .borrow()
+        .missing_functions
+        .is_empty());
+}
+
+#[test]
+fn a_function_the_engine_has_but_cannot_finish_gets_a_substitute() {
+    let program = diagnostic_program("Ljava/lang/Class;", &["Z"], false);
+    let mut half_done = (*program.method_id(0, 0).unwrap()).clone();
+    half_done.name = "isSynthetic".to_owned();
+    assert_eq!(
+        program.missing_code_method(&half_done, false).unwrap(),
+        DexExecutionResult::Value(DexValue::Int(0))
+    );
 }
 
 #[test]
@@ -133,22 +177,15 @@ fn diagnostic_policy_returns_declared_types_without_allocating_fake_objects() {
         "[I",
     ];
     let program = diagnostic_program("Ldiagnostic/ReturnTypes;", &returns, false);
-    let mut handler = DexRunInvocationHandler {
+    let handler = DexRunInvocationHandler {
         program: &program,
         current_dex_file_index: 0,
         current_class_descriptor: None,
         depth: 0,
     };
     for (index, descriptor) in returns.iter().enumerate() {
-        let result = handler
-            .invoke(DexInvocation {
-                kind: DexInvokeKind::Static,
-                range: false,
-                method_index: index as u32,
-                argument_registers: Default::default(),
-                arguments: Default::default(),
-            })
-            .unwrap();
+        let error = FenestraError::new("next missing primitive: diagnostic detail");
+        let result = handler.finish_invocation(index as u32, Err(error)).unwrap();
         let expected = match *descriptor {
             "V" => DexInvocationResult::Void,
             "J" | "D" => DexInvocationResult::Value(DexValue::Long(0)),
@@ -197,13 +234,13 @@ fn diagnostic_policy_handles_methods_without_code_in_both_modes() {
     for strict in [false, true] {
         let program = diagnostic_program("Ldiagnostic/Native;", &["J"], strict);
         let method = program.method_id(0, 0).unwrap();
-        let result = program.missing_code_method(&method);
+        let result = program.missing_code_method(&method, true);
         if strict {
             assert!(result.is_err());
         } else {
             assert_eq!(
-                result.unwrap(),
-                DexExecutionResult::Value(DexValue::Long(0))
+                thrown_class(result.unwrap()),
+                "Ljava/lang/UnsatisfiedLinkError;"
             );
         }
     }

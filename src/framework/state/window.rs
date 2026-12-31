@@ -156,6 +156,8 @@ pub(crate) struct WindowManagerState {
     pub(crate) status_bar_color: i32,
     pub(crate) navigation_bar_color: i32,
     pub(crate) decor_fits_system_windows: bool,
+    pub(crate) missing_functions: Vec<String>,
+    pub(crate) missing_note_due: bool,
 }
 
 impl WindowManagerState {
@@ -171,6 +173,8 @@ impl WindowManagerState {
             status_bar_color: 0,
             navigation_bar_color: 0,
             decor_fits_system_windows: true,
+            missing_functions: Vec::new(),
+            missing_note_due: false,
         }
     }
 }
@@ -197,6 +201,8 @@ impl WindowManagerState {
             status_bar_color: _,
             navigation_bar_color: _,
             decor_fits_system_windows: _,
+            missing_functions: _,
+            missing_note_due: _,
         } = self;
         pass.roots(windows);
         for window in windows {

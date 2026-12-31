@@ -110,7 +110,12 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
         enum_constants: &[],
         static_fields: &[],
         instance_fields: &[],
-        methods: &[],
+        // cite: frameworks-base AbstractCursor.java#close
+        methods: &[MethodSpec {
+            name: "close",
+            proto: "()V",
+            handler: close,
+        }],
     },
     FrameworkClassSpec {
         descriptor: "Landroid/database/AbstractWindowedCursor;",

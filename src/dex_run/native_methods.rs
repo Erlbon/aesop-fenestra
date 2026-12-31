@@ -3,7 +3,7 @@ use crate::native_library::NativeLibrary;
 #[cfg(all(windows, target_arch = "x86_64"))]
 use crate::native_library::{NativeOutcome, NativeParameter, APK_DIRECTORY};
 
-const DEX_ACC_NATIVE: u32 = 0x100;
+pub(super) const DEX_ACC_NATIVE: u32 = 0x100;
 
 pub(super) type NativeLibraries = RefCell<Vec<(String, Rc<NativeLibrary>)>>;
 
