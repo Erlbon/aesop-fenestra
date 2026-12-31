@@ -828,3 +828,54 @@ fn objects_equals_json_numbers_deque_nulls_and_byte_buffer_overflow_contracts() 
         Some(DexExecutionResult::Throw(_))
     ));
 }
+
+#[test]
+fn json_decimals_are_doubles() {
+    const JSON: &str = "Lorg/json/JSONObject;";
+    let program = DexProgram::new(Vec::new());
+    let json = construct(
+        &program,
+        JSON,
+        &[STRING],
+        &[string_value(
+            r#"{"lat":59.913891,"count":3,"text":"2.5","flag":true,"main":{"temp":-4.5}}"#,
+        )],
+    );
+    let bits = |number: f64| DexValue::Long(number.to_bits() as i64);
+    let opt = |name: &str, fallback: f64| {
+        call(
+            &program,
+            &json,
+            "optDouble",
+            &[STRING, "D"],
+            "D",
+            &[string_value(name), bits(fallback)],
+        )
+    };
+    assert_eq!(opt("lat", 0.0), bits(59.913891));
+    assert_eq!(opt("count", 0.0), bits(3.0));
+    assert_eq!(opt("text", 0.0), bits(2.5));
+    assert_eq!(opt("flag", 7.5), bits(7.5));
+    assert_eq!(opt("absent", 7.5), bits(7.5));
+    assert_eq!(
+        call(
+            &program,
+            &json,
+            "optString",
+            &[STRING],
+            STRING,
+            &[string_value("lat")]
+        ),
+        string_value("59.913891")
+    );
+    assert!(text(&program, &json).contains(r#""lat":59.913891"#));
+    let main = call(
+        &program,
+        &json,
+        "getJSONObject",
+        &[STRING],
+        JSON,
+        &[string_value("main")],
+    );
+    assert_eq!(text(&program, &main), r#"{"temp":-4.5}"#);
+}
