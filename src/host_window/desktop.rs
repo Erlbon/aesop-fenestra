@@ -1198,7 +1198,10 @@ impl DesktopApp {
                 .as_deref()
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned);
-            if key_code != 0 || characters.is_some() {
+            let composed = characters
+                .as_deref()
+                .is_some_and(|text| text.chars().nth(1).is_some());
+            if !composed && (key_code != 0 || characters.is_some()) {
                 match session_dispatch_host_input(
                     &host,
                     HostInputEvent::KeyDown {
@@ -1227,7 +1230,7 @@ impl DesktopApp {
                     }
                 }
             }
-            if let Some((chars, key)) = desktop_input_key(event) {
+            if let Some((chars, key)) = desktop_input_key(event, self.modifiers) {
                 if let Err(error) = session_key_input(&host, &chars, key) {
                     self.set_error(error);
                 }
@@ -2088,11 +2091,16 @@ fn desktop_android_key_code(event: &KeyEvent) -> i32 {
     }
 }
 
-fn desktop_input_key(event: &KeyEvent) -> Option<(String, InputKey)> {
-    desktop_input_key_parts(&event.logical_key, event.text.as_deref())
+fn desktop_input_key(event: &KeyEvent, modifiers: ModifiersState) -> Option<(String, InputKey)> {
+    desktop_input_key_parts(&event.logical_key, event.text.as_deref(), modifiers)
 }
 
-fn desktop_input_key_parts(key: &Key, text: Option<&str>) -> Option<(String, InputKey)> {
+fn desktop_input_key_parts(
+    key: &Key,
+    text: Option<&str>,
+    modifiers: ModifiersState,
+) -> Option<(String, InputKey)> {
+    let shortcut = modifiers.super_key() || modifiers.control_key() && !modifiers.alt_key();
     match key {
         Key::Named(NamedKey::Enter) => Some((String::new(), InputKey::Enter)),
         Key::Named(NamedKey::Backspace) => Some((String::new(), InputKey::DeleteBackward)),
@@ -2101,7 +2109,7 @@ fn desktop_input_key_parts(key: &Key, text: Option<&str>) -> Option<(String, Inp
         Key::Named(NamedKey::ArrowRight) => Some((String::new(), InputKey::Right)),
         Key::Named(NamedKey::Home) => Some((String::new(), InputKey::Home)),
         Key::Named(NamedKey::End) => Some((String::new(), InputKey::End)),
-        Key::Character(_) => text.map(|text| (text.to_owned(), InputKey::Text)),
+        Key::Character(_) if !shortcut => text.map(|text| (text.to_owned(), InputKey::Text)),
         _ => None,
     }
 }
@@ -2162,14 +2170,34 @@ mod tests {
         let logical_key = Key::Character("e".into());
 
         assert_eq!(
-            desktop_input_key_parts(&logical_key, Some("é")),
+            desktop_input_key_parts(&logical_key, Some("é"), ModifiersState::empty()),
             Some(("é".to_owned(), InputKey::Text))
         );
     }
 
     #[test]
+    fn a_shortcut_types_nothing_but_control_alt_still_types_its_character() {
+        let key = Key::Character("v".into());
+
+        for held in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+            assert_eq!(desktop_input_key_parts(&key, Some("v"), held), None);
+        }
+        assert_eq!(
+            desktop_input_key_parts(
+                &key,
+                Some("@"),
+                ModifiersState::CONTROL | ModifiersState::ALT
+            ),
+            Some(("@".to_owned(), InputKey::Text))
+        );
+    }
+
+    #[test]
     fn winit_dead_key_waits_for_ime_commit() {
-        assert_eq!(desktop_input_key_parts(&Key::Dead(Some('`')), None), None);
+        assert_eq!(
+            desktop_input_key_parts(&Key::Dead(Some('`')), None, ModifiersState::empty()),
+            None
+        );
     }
 
     // Truth origin: REPORT.md 7b asks for "a key to switch" but names none; F11

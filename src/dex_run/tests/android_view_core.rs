@@ -10836,6 +10836,16 @@ fn key_event_constants_unicode_modifiers_and_dispatcher_state_match_aosp() {
             vec![],
             vec![ev.clone()]
         ),
+        Some(DexExecutionResult::Int(0))
+    );
+    assert_eq!(
+        invoke(
+            "Landroid/view/KeyEvent;",
+            "getUnicodeChar",
+            "I",
+            vec!["I"],
+            vec![ev.clone(), DexValue::Int(META_SHIFT_ON)]
+        ),
         Some(DexExecutionResult::Int(i32::from(b'A')))
     );
     assert_eq!(
