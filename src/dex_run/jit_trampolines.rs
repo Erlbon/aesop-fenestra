@@ -1119,6 +1119,18 @@ pub(super) fn jit_seed_static_final_cache(
     if resolved.access_flags & DEX_ACC_FINAL == 0 {
         return;
     }
+    // cite: art class_linker.cc#ClassLinker::InitializeClass
+    if !env
+        .handler
+        .program
+        .runtime
+        .vm
+        .borrow()
+        .initialized_classes
+        .contains(&resolved.field.class_descriptor)
+    {
+        return;
+    }
     match value {
         DexValue::Null => jit_update_field_cache_u64(env, site, u32::from(FIELD_TAG_NULL), 0),
         DexValue::Int(v) => {
