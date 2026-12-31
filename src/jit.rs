@@ -3852,6 +3852,8 @@ fn aot_mode_hash() -> u64 {
     let graph_jit = !flat_jit;
     mix(&[u8::from(graph_jit)]);
     mix(&[u8::from(flat_jit)]);
+    // cite: art oat_file_assistant.cc#OatFileAssistant
+    mix(env!("CARGO_PKG_VERSION").as_bytes());
     hash
 }
 
