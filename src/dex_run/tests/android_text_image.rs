@@ -4755,3 +4755,115 @@ fn aosp_image_view_set_image_bitmap_null_replaces_the_shown_image() {
         DexValue::Null
     );
 }
+
+#[test]
+fn a_leading_margin_span_indents_the_lines_of_its_paragraph() {
+    const SPAN: &str = "Landroid/text/style/LeadingMarginSpan$Standard;";
+    const CHARS: &str = "Ljava/lang/CharSequence;";
+    const PAINT: &str = "Landroid/text/TextPaint;";
+    const BUILDER: &str = "Landroid/text/StaticLayout$Builder;";
+    const LAYOUT: &str = "Landroid/text/StaticLayout;";
+    let program = DexProgram::new(Vec::new());
+    let paint = construct(&program, PAINT, &["I"], &[DexValue::Int(1)]);
+    let text = construct(
+        &program,
+        "Landroid/text/SpannableString;",
+        &[CHARS],
+        &[string_value("aaaa aaaa aaaa\nbb")],
+    );
+    let desired_width = |end: i32| {
+        call_static(
+            &program,
+            "Landroid/text/Layout;",
+            "getDesiredWidth",
+            &[CHARS, "I", "I", PAINT],
+            "F",
+            &[
+                text.clone(),
+                DexValue::Int(0),
+                DexValue::Int(end),
+                paint.clone(),
+            ],
+        )
+    };
+    let DexValue::Float(unindented) = desired_width(14) else {
+        panic!("no width");
+    };
+
+    let span = construct(
+        &program,
+        SPAN,
+        &["I", "I"],
+        &[DexValue::Int(10), DexValue::Int(20)],
+    );
+    call(
+        &program,
+        &text,
+        "setSpan",
+        &["Ljava/lang/Object;", "I", "I", "I"],
+        "V",
+        &[span, DexValue::Int(0), DexValue::Int(14), DexValue::Int(0)],
+    );
+    assert_eq!(desired_width(14), DexValue::Float(unindented + 10.0));
+
+    // Wide enough for the first paragraph without its indent, so only the indent wraps it.
+    let builder = call_static(
+        &program,
+        BUILDER,
+        "obtain",
+        &[CHARS, "I", "I", PAINT, "I"],
+        BUILDER,
+        &[
+            text.clone(),
+            DexValue::Int(0),
+            DexValue::Int(17),
+            paint,
+            DexValue::Int(unindented.ceil() as i32),
+        ],
+    );
+    let layout = call(&program, &builder, "build", &[], LAYOUT, &[]);
+    let int = |name: &str, argument: i32| {
+        call(
+            &program,
+            &layout,
+            name,
+            &["I"],
+            "I",
+            &[DexValue::Int(argument)],
+        )
+    };
+    let x = |offset: i32| {
+        call(
+            &program,
+            &layout,
+            "getPrimaryHorizontal",
+            &["I"],
+            "F",
+            &[DexValue::Int(offset)],
+        )
+    };
+    assert_eq!(int("getLineStart", 1), DexValue::Int(10));
+    assert_eq!(int("getLineStart", 2), DexValue::Int(15));
+    assert_eq!(x(0), DexValue::Float(10.0));
+    assert_eq!(x(10), DexValue::Float(20.0));
+    assert_eq!(x(15), DexValue::Float(0.0));
+
+    let canvas = construct(&program, "Landroid/graphics/Canvas;", &[], &[]);
+    call(
+        &program,
+        &layout,
+        "draw",
+        &["Landroid/graphics/Canvas;"],
+        "V",
+        std::slice::from_ref(&canvas),
+    );
+    let drawn: Vec<f32> = program.runtime.framework.graphics.borrow().canvas_draw_ops
+        [&map_identity_key(&canvas)]
+        .iter()
+        .filter_map(|op| match op {
+            CanvasDrawOp::Text { x, .. } => Some(*x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn, [10.0, 20.0, 0.0]);
+}

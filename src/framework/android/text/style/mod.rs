@@ -12,6 +12,8 @@ use crate::framework::{
 // cite: frameworks-base ReplacementSpan.java#ReplacementSpan
 // cite: frameworks-base ForegroundColorSpan.java#ForegroundColorSpan, getForegroundColor, updateDrawState
 // cite: frameworks-base BackgroundColorSpan.java#BackgroundColorSpan, getBackgroundColor, updateDrawState
+// cite: frameworks-base ParagraphStyle.java#ParagraphStyle
+// cite: frameworks-base LeadingMarginSpan.java#LeadingMarginSpan, Standard
 pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
     FrameworkClassSpec {
         descriptor: "Landroid/text/style/UpdateAppearance;",
@@ -140,10 +142,97 @@ pub(crate) const CLASSES: &[FrameworkClassSpec] = &[
             },
         ],
     },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/style/ParagraphStyle;",
+        superclass: None,
+        interfaces: &[],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/style/LeadingMarginSpan;",
+        superclass: None,
+        interfaces: &["Landroid/text/style/ParagraphStyle;"],
+        modifiers: ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[],
+    },
+    FrameworkClassSpec {
+        descriptor: "Landroid/text/style/LeadingMarginSpan$Standard;",
+        superclass: Some("Ljava/lang/Object;"),
+        interfaces: &[
+            "Landroid/text/style/LeadingMarginSpan;",
+            "Landroid/text/ParcelableSpan;",
+        ],
+        modifiers: ACC_PUBLIC,
+        new_instance: None,
+        enum_constants: &[],
+        static_fields: &[],
+        instance_fields: &[],
+        methods: &[
+            MethodSpec {
+                name: "<init>",
+                proto: "(I)V",
+                handler: margin_init,
+            },
+            MethodSpec {
+                name: "<init>",
+                proto: "(II)V",
+                handler: margin_init,
+            },
+            MethodSpec {
+                name: "getLeadingMargin",
+                proto: "(Z)I",
+                handler: margin_get,
+            },
+            MethodSpec {
+                name: "drawLeadingMargin",
+                proto: "(Landroid/graphics/Canvas;Landroid/graphics/Paint;IIIIILjava/lang/CharSequence;IIZLandroid/text/Layout;)V",
+                handler: noop_init,
+            },
+        ],
+    },
 ];
 
 fn noop_init(_: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
     Ok(Some(DexExecutionResult::Void))
+}
+
+fn margin_field(name: &str) -> DexFieldId {
+    DexFieldId {
+        class_descriptor: "Landroid/text/style/LeadingMarginSpan$Standard;".to_owned(),
+        type_descriptor: "I".to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn margin_init(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let (span, first, rest) = match call.args() {
+        Some([span, DexValue::Int(every)]) => (span, *every, *every),
+        Some([span, DexValue::Int(first), DexValue::Int(rest)]) => (span, *first, *rest),
+        _ => return Ok(None),
+    };
+    let written = call.write_field(span, &margin_field("mFirst"), DexValue::Int(first))
+        && call.write_field(span, &margin_field("mRest"), DexValue::Int(rest));
+    Ok(written.then_some(DexExecutionResult::Void))
+}
+
+fn margin_get(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    let Some([span, DexValue::Int(first)]) = call.args() else {
+        return Ok(None);
+    };
+    let field = margin_field(if *first == 0 { "mRest" } else { "mFirst" });
+    match call.read_field(span, &field) {
+        Some(DexValue::Int(margin)) => Ok(Some(DexExecutionResult::Int(margin))),
+        _ => Ok(None),
+    }
 }
 
 fn foreground_color_field() -> DexFieldId {

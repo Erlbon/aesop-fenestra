@@ -2,6 +2,10 @@ use crate::framework::java_calls::{guest, GuestFlow};
 use crate::framework::prelude::*;
 use crate::icu;
 
+const CHAR_SEQUENCE: &str = "Ljava/lang/CharSequence;";
+const LEADING_MARGIN_SPAN: &str = "Landroid/text/style/LeadingMarginSpan;";
+const PARAGRAPH_STYLE: &str = "Landroid/text/style/ParagraphStyle;";
+
 // cite: libcore Pattern.java#compile
 thread_local! {
     static REGEX_CACHE: std::cell::RefCell<std::collections::HashMap<String, Option<std::rc::Rc<fancy_regex::Regex>>>> =
@@ -512,7 +516,11 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
         let text = self.char_sequence_text(&invocation.arguments[0])?;
-        if text.contains('\n') || text.contains('\t') {
+        let length = i32::try_from(text.encode_utf16().count()).ok()?;
+        let paragraph_styled = !self
+            .spans_overlapping(&invocation.arguments[0], 0, length, Some(PARAGRAPH_STYLE))
+            .is_empty();
+        if text.contains('\n') || text.contains('\t') || paragraph_styled {
             return Some(DexValue::Null);
         }
 
@@ -740,8 +748,206 @@ impl dyn FrameworkVm + '_ {
             invocation.arguments[3].clone(),
         )
         .then_some(())?;
+        self.write_stored_instance_field(
+            &builder,
+            &static_layout_builder_object_field("source", CHAR_SEQUENCE),
+            invocation.arguments[0].clone(),
+        )
+        .then_some(())?;
 
         Some(builder)
+    }
+
+    pub(crate) fn static_layout_builder_set_leading_margins(
+        &self,
+        builder: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<()>> {
+        let int_field = |name| match self
+            .read_stored_instance_field(builder, &static_layout_builder_int_field(name))
+        {
+            Some(DexValue::Int(value)) => value,
+            _ => 0,
+        };
+        let Some(source) = self.read_stored_instance_field(
+            builder,
+            &static_layout_builder_object_field("source", CHAR_SEQUENCE),
+        ) else {
+            return Ok(Ok(()));
+        };
+        let margins = guest!(self.paragraph_leading_margins(
+            &source,
+            int_field("start"),
+            int_field("end"),
+            depth
+        ));
+        if !margins.is_empty() {
+            let margins = margins.into_iter().map(DexValue::Int).collect();
+            self.write_stored_instance_field(
+                builder,
+                &static_layout_builder_object_field("leadingMargins", "[I"),
+                self.allocate_filled_array("[I".to_owned(), margins),
+            );
+        }
+        Ok(Ok(()))
+    }
+
+    // cite: frameworks-base StaticLayout.java#generate
+    // cite: frameworks-base Layout.java#getParagraphSpans, getDesiredWidthWithLimit
+    /// The first line's and the other lines' left margin of each paragraph of `start..end`, in
+    /// pairs; empty when no margin span is there.
+    pub(crate) fn paragraph_leading_margins(
+        &self,
+        text: &DexValue,
+        start: i32,
+        end: i32,
+        depth: usize,
+    ) -> Result<GuestFlow<Vec<i32>>> {
+        let spans_in =
+            |start, end| self.spans_overlapping(text, start, end, Some(LEADING_MARGIN_SPAN));
+        let mut margins = Vec::new();
+        if spans_in(start, end).is_empty() {
+            return Ok(Ok(margins));
+        }
+        let units: Vec<u16> = self
+            .char_sequence_text(text)
+            .unwrap_or_default()
+            .encode_utf16()
+            .collect();
+        let range = usize::try_from(start)
+            .ok()
+            .zip(usize::try_from(end).ok())
+            .and_then(|(start, end)| units.get(start..end));
+        let mut paragraph_start = start;
+        for paragraph in range
+            .unwrap_or_default()
+            .split_inclusive(|unit| *unit == 10)
+        {
+            let paragraph_end = paragraph_start + paragraph.len() as i32;
+            let spans = spans_in(paragraph_start, paragraph_end);
+            for first in [1, 0] {
+                let mut margin = 0;
+                for span in &spans {
+                    margin += guest!(self.leading_margin(span, first, depth));
+                }
+                margins.push(margin);
+            }
+            paragraph_start = paragraph_end;
+        }
+        Ok(Ok(margins))
+    }
+
+    fn leading_margin(&self, span: &DexValue, first: i32, depth: usize) -> Result<GuestFlow<i32>> {
+        let margin = guest!(self.try_java_method(
+            span,
+            "getLeadingMargin",
+            &["Z"],
+            "I",
+            &[DexValue::Int(first)],
+            depth
+        ));
+        Ok(Ok(match margin {
+            DexValue::Int(margin) => margin,
+            _ => 0,
+        }))
+    }
+
+    // cite: frameworks-base Layout.java#drawText
+    pub(crate) fn text_layout_draw_leading_margins(
+        &self,
+        layout: &DexValue,
+        canvas: &DexValue,
+        depth: usize,
+    ) -> Result<GuestFlow<()>> {
+        if self
+            .read_stored_instance_field(layout, &text_layout_object_field("leadingMargins", "[I"))
+            .is_none()
+        {
+            return Ok(Ok(()));
+        }
+        let offset = match self.read_stored_instance_field(layout, &text_layout_int_field("start"))
+        {
+            Some(DexValue::Int(offset)) => offset,
+            _ => 0,
+        };
+        let (Some(source), Some(text), Some(lines), Some(paint)) = (
+            self.read_stored_instance_field(
+                layout,
+                &text_layout_object_field("source", CHAR_SEQUENCE),
+            ),
+            self.text_layout_text(layout),
+            self.text_layout_lines(layout),
+            self.read_stored_instance_field(layout, &text_layout_paint_field()),
+        ) else {
+            return Ok(Ok(()));
+        };
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let line_height = self
+            .text_layout_line_height(layout, lines.len() as i32)
+            .unwrap_or(0);
+        // The baseline `text_layout_draw` puts each line's text on.
+        let baseline = self.paint_text_size(&paint).unwrap_or(16.0).round() as i32;
+        for (index, line) in lines.iter().enumerate() {
+            let start = line.start as usize;
+            let paragraph_start = units[..start]
+                .iter()
+                .rposition(|unit| *unit == 10)
+                .map_or(0, |newline| newline + 1);
+            let paragraph_end = units[start..]
+                .iter()
+                .position(|unit| *unit == 10)
+                .map_or(units.len(), |newline| start + newline + 1);
+            if paragraph_start == paragraph_end {
+                continue;
+            }
+            let spans = self.spans_overlapping(
+                &source,
+                offset + paragraph_start as i32,
+                offset + paragraph_end as i32,
+                Some(LEADING_MARGIN_SPAN),
+            );
+            let first = i32::from(start == paragraph_start);
+            let top = index as i32 * line_height;
+            let mut x = 0;
+            for span in spans {
+                guest!(self.try_java_method(
+                    &span,
+                    "drawLeadingMargin",
+                    &[
+                        "Landroid/graphics/Canvas;",
+                        "Landroid/graphics/Paint;",
+                        "I",
+                        "I",
+                        "I",
+                        "I",
+                        "I",
+                        CHAR_SEQUENCE,
+                        "I",
+                        "I",
+                        "Z",
+                        "Landroid/text/Layout;",
+                    ],
+                    "V",
+                    &[
+                        canvas.clone(),
+                        paint.clone(),
+                        DexValue::Int(x),
+                        DexValue::Int(1),
+                        DexValue::Int(top),
+                        DexValue::Int(top + baseline),
+                        DexValue::Int(top + line_height),
+                        source.clone(),
+                        DexValue::Int(offset + line.start),
+                        DexValue::Int(offset + line.end),
+                        DexValue::Int(first),
+                        layout.clone(),
+                    ],
+                    depth
+                ));
+                x += guest!(self.leading_margin(&span, first, depth));
+            }
+        }
+        Ok(Ok(()))
     }
 
     pub(crate) fn static_layout_builder_set_object(
@@ -1013,6 +1219,7 @@ impl dyn FrameworkVm + '_ {
         }
 
         for field_name in [
+            "start",
             "maxLines",
             "breakStrategy",
             "hyphenationFrequency",
@@ -1036,6 +1243,8 @@ impl dyn FrameworkVm + '_ {
             ("leftIndents", "[I"),
             ("rightIndents", "[I"),
             ("lineBreakConfig", "Landroid/graphics/text/LineBreakConfig;"),
+            ("leadingMargins", "[I"),
+            ("source", CHAR_SEQUENCE),
         ] {
             if let Some(value) = self.read_stored_instance_field(
                 builder,
@@ -1198,7 +1407,11 @@ impl dyn FrameworkVm + '_ {
         self.text_layout_line_count_for_layout(&invocation.arguments[0])
     }
 
-    pub(crate) fn text_layout_get_desired_width(&self, invocation: &DexInvocation) -> Option<f32> {
+    pub(crate) fn text_layout_get_desired_width(
+        &self,
+        invocation: &DexInvocation,
+        margins: &[i32],
+    ) -> Option<f32> {
         if invocation.arguments.len() != 4 {
             return None;
         }
@@ -1217,8 +1430,18 @@ impl dyn FrameworkVm + '_ {
             return None;
         };
         let text = utf16_string_slice(&text, start, end)?;
+        let paint = &invocation.arguments[3];
+        if margins.is_empty() {
+            return self.text_layout_measure_desired_width(&text, paint);
+        }
 
-        self.text_layout_measure_desired_width(&text, &invocation.arguments[3])
+        text.split_terminator('\n').zip(margins.chunks(2)).try_fold(
+            0.0_f32,
+            |widest, (paragraph, margin)| {
+                let width = self.text_layout_measure_desired_width(paragraph, paint)?;
+                Some(widest.max(width + margin[0] as f32))
+            },
+        )
     }
 
     pub(crate) fn text_layout_get_line_start(&self, invocation: &DexInvocation) -> Option<i32> {
@@ -1428,15 +1651,13 @@ impl dyn FrameworkVm + '_ {
         }
 
         let line = self.text_layout_line_for_offset(&invocation.arguments[0], offset)?;
-        let line_start = self
-            .text_layout_lines(&invocation.arguments[0])?
-            .get(line)?
-            .start;
-        let text = utf16_string_slice(&text, line_start, offset)?;
+        let lines = self.text_layout_lines(&invocation.arguments[0])?;
+        let line = lines.get(line)?;
+        let text = utf16_string_slice(&text, line.start, offset)?;
         let paint =
             self.read_stored_instance_field(&invocation.arguments[0], &text_layout_paint_field())?;
 
-        self.text_layout_measure_desired_width(&text, &paint)
+        Some(line.margin as f32 + self.text_layout_measure_desired_width(&text, &paint)?)
     }
 
     pub(crate) fn text_layout_get_offset_for_horizontal(
@@ -1463,6 +1684,7 @@ impl dyn FrameworkVm + '_ {
         let text = self.text_layout_text(&invocation.arguments[0])?;
         let lines = self.text_layout_lines(&invocation.arguments[0])?;
         let layout_line = lines.get(usize::try_from(line).ok()?)?;
+        let horizontal = horizontal - layout_line.margin as f32;
         let line_start = layout_line.start;
         let line_end = text_layout_line_visible_end(&text, line_start, layout_line.end)?;
         if horizontal <= 0.0 || line_start >= line_end {
@@ -1650,7 +1872,8 @@ impl dyn FrameworkVm + '_ {
             let visible_end = text_layout_line_visible_end(&text, line.start, line.end)?;
             let x_of = |offset: i32| {
                 let before = utf16_string_slice(&text, line.start, offset)?;
-                self.text_layout_measure_desired_width(&before, &paint)
+                let width = self.text_layout_measure_desired_width(&before, &paint)?;
+                Some(line.margin as f32 + width)
             };
             let from = start.max(line.start);
             let to = end.min(visible_end);
@@ -1736,7 +1959,8 @@ impl dyn FrameworkVm + '_ {
             self.read_stored_instance_field(&invocation.arguments[0], &text_layout_paint_field())?;
         let lines = self.text_layout_lines(&invocation.arguments[0])?;
         let canvas_key = self.text_layout_canvas_key(&invocation.arguments[1]);
-        let new_ops = if lines.len() == 1 && lines[0].ellipsis_count == 0 {
+        let plain = lines.len() == 1 && lines[0].ellipsis_count == 0 && lines[0].margin == 0;
+        let new_ops = if plain {
             vec![CanvasDrawOp::TextLayout {
                 text,
                 paint,
@@ -1752,7 +1976,7 @@ impl dyn FrameworkVm + '_ {
                 .enumerate()
                 .map(|(index, line)| CanvasDrawOp::Text {
                     text: text_layout_line_visible_text(&units, line),
-                    x: 0.0,
+                    x: line.margin as f32,
                     y: text_size + (index as f32) * (line_height as f32),
                     paint: paint.clone(),
                 })
@@ -1837,10 +2061,20 @@ impl dyn FrameworkVm + '_ {
             let slice = String::from_utf16_lossy(&units[start..end]);
             self.text_layout_measure_desired_width(&slice, paint.as_ref()?)
         };
-        let width_limit = width as f32;
+        let margins: Vec<i32> = self
+            .read_stored_instance_field(layout, &text_layout_object_field("leadingMargins", "[I"))
+            .and_then(|array| self.array_slice_values(&array, 0, self.array_len(&array)?))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| match value {
+                DexValue::Int(margin) => margin,
+                _ => 0,
+            })
+            .collect();
 
         let mut lines: Vec<TextLayoutLine> = Vec::new();
         let mut position = 0_usize;
+        let mut paragraph = 0_usize;
         loop {
             let newline = units[position..].iter().position(|unit| *unit == 10);
             let paragraph_end = newline.map_or(units.len(), |index| position + index + 1);
@@ -1852,6 +2086,11 @@ impl dyn FrameworkVm + '_ {
             let mut line_start = position;
             loop {
                 let mut line_end = visible_end;
+                let margin = margins
+                    .get(paragraph * 2 + usize::from(line_start != position))
+                    .copied()
+                    .unwrap_or(0);
+                let width_limit = width.saturating_sub(margin) as f32;
                 if wraps && measure(line_start, visible_end)? > width_limit {
                     let mut fit_end = line_start;
                     let mut last_break = line_start;
@@ -1888,6 +2127,7 @@ impl dyn FrameworkVm + '_ {
                     end: i32::try_from(end).ok()?,
                     ellipsis_start: 0,
                     ellipsis_count: 0,
+                    margin,
                 });
                 if last_in_paragraph {
                     break;
@@ -1898,6 +2138,7 @@ impl dyn FrameworkVm + '_ {
                 break;
             }
             position = paragraph_end;
+            paragraph += 1;
             if position == units.len() {
                 let offset = i32::try_from(position).ok()?;
                 lines.push(TextLayoutLine {
@@ -1905,6 +2146,7 @@ impl dyn FrameworkVm + '_ {
                     end: offset,
                     ellipsis_start: 0,
                     ellipsis_count: 0,
+                    margin: 0,
                 });
                 break;
             }
@@ -1920,7 +2162,8 @@ impl dyn FrameworkVm + '_ {
                 let start = usize::try_from(last.start).ok()?;
                 let ellipsis_width =
                     self.text_layout_measure_desired_width("\u{2026}", paint.as_ref()?)?;
-                let available = ellipsized_width as f32 - ellipsis_width;
+                let margin = last.margin;
+                let available = (ellipsized_width - margin) as f32 - ellipsis_width;
                 // cite: frameworks-base StaticLayout.java#generate, calculateEllipsis
                 let end = units[start..]
                     .iter()
@@ -3488,6 +3731,7 @@ struct TextLayoutLine {
     end: i32,
     ellipsis_start: i32,
     ellipsis_count: i32,
+    margin: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

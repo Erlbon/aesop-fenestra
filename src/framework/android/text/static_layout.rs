@@ -1,5 +1,6 @@
 use crate::dex_interpreter::DexExecutionResult;
 use crate::error::Result;
+use crate::framework::java_calls::export;
 use crate::framework::{FrameworkCall, FrameworkClassSpec, MethodSpec, ACC_FINAL, ACC_PUBLIC};
 
 // cite: frameworks-base StaticLayout.java#StaticLayout, Builder, obtain, build, isFallbackLineSpacingEnabled
@@ -304,6 +305,12 @@ fn builder_set_use_bounds_for_width(
 }
 
 fn builder_build(call: &mut FrameworkCall<'_>) -> Result<Option<DexExecutionResult>> {
+    if let Some([builder]) = call.args() {
+        let depth = call.depth() + 1;
+        export!(call
+            .vm()
+            .static_layout_builder_set_leading_margins(builder, depth));
+    }
     let Some(invocation) = call.invocation() else {
         return Ok(None);
     };
