@@ -836,18 +836,7 @@ fn install_runtime_artifacts(
                 error,
             )
         })?;
-        let parsed = dex::parse_dex_file(&dex_file, data)?;
-        let cache = dex::encode_dex_metadata_cache(&parsed)?;
-        let cache_destination = runtime_dex_cache_path(layout, &dex_file)?;
-        fs::write(&cache_destination, cache).map_err(|error| {
-            FenestraError::with_source(
-                format!(
-                    "failed to write DEX metadata cache for `{dex_file}` to `{}`",
-                    cache_destination.display()
-                ),
-                error,
-            )
-        })?;
+        dex::parse_dex_file(&dex_file, data)?;
     }
 
     if let Some(resources) = apk.read_optional_file("resources.arsc")? {
@@ -877,16 +866,6 @@ fn runtime_dex_path(layout: &AppLayout, dex_file: &str) -> Result<PathBuf> {
     }
 
     Ok(layout.dex_dir.join(file_name))
-}
-
-fn runtime_dex_cache_path(layout: &AppLayout, dex_file: &str) -> Result<PathBuf> {
-    Ok(layout.dex_dir.join(format!(
-        "{}.wdidx",
-        runtime_dex_path(layout, dex_file)?
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| FenestraError::new(format!("invalid DEX file name `{dex_file}`")))?
-    )))
 }
 
 fn install_native_libraries(
