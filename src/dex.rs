@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use crate::error::{FenestraError, Result};
 
@@ -12,9 +13,6 @@ const PROTO_ID_SIZE: usize = 12;
 const FIELD_ID_SIZE: usize = 8;
 const METHOD_ID_SIZE: usize = 8;
 const CLASS_DEF_SIZE: usize = 32;
-const DEX_METADATA_CACHE_MAGIC: &[u8; 12] = b"WDDEXIDX0001";
-const DEX_METADATA_CACHE_FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const DEX_METADATA_CACHE_FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DexSummary {
@@ -32,11 +30,12 @@ pub struct DexSummary {
 pub struct DexFile {
     source_name: String,
     data: Vec<u8>,
-    strings: Vec<String>,
+    header: DexHeader,
+    strings: Vec<OnceLock<Box<str>>>,
     type_descriptors: Vec<String>,
-    protos: Vec<DexProto>,
-    fields: Vec<DexFieldId>,
-    methods: Vec<DexMethodId>,
+    protos: Vec<OnceLock<Box<DexProto>>>,
+    fields: Vec<OnceLock<Box<DexFieldId>>>,
+    methods: Vec<OnceLock<Box<DexMethodId>>>,
     classes: Vec<DexClassDef>,
     class_by_descriptor: BTreeMap<String, usize>,
 }
@@ -56,30 +55,92 @@ impl DexFile {
     }
 
     pub fn method(&self, method_index: u32) -> Result<&DexMethodId> {
-        self.methods.get(method_index as usize).ok_or_else(|| {
-            FenestraError::new(format!(
-                "DEX method index {method_index} is outside the method table"
-            ))
+        decoded_on_first_use(&self.methods, method_index, "method", || {
+            self.read_method(method_index).map(Box::new)
         })
     }
 
     pub fn field(&self, field_index: u32) -> Result<&DexFieldId> {
-        self.fields.get(field_index as usize).ok_or_else(|| {
-            FenestraError::new(format!(
-                "DEX field index {field_index} is outside the field table"
-            ))
+        decoded_on_first_use(&self.fields, field_index, "field", || {
+            self.read_field(field_index).map(Box::new)
         })
     }
 
     pub fn string(&self, string_index: u32) -> Result<&str> {
-        self.strings
-            .get(string_index as usize)
-            .map(String::as_str)
-            .ok_or_else(|| {
-                FenestraError::new(format!(
-                    "DEX string index {string_index} is outside the string table"
-                ))
-            })
+        decoded_on_first_use(&self.strings, string_index, "string", || {
+            read_string(&self.data, &self.header, string_index).map(String::into_boxed_str)
+        })
+    }
+
+    fn proto(&self, proto_index: u32) -> Result<&DexProto> {
+        decoded_on_first_use(&self.protos, proto_index, "proto", || {
+            self.read_proto(proto_index).map(Box::new)
+        })
+    }
+
+    fn read_method(&self, method_index: u32) -> Result<DexMethodId> {
+        let method_offset = checked_table_item_offset(
+            self.header.method_ids_off,
+            method_index,
+            METHOD_ID_SIZE,
+            "method id",
+        )?;
+        require_range(&self.data, method_offset, METHOD_ID_SIZE, "method id")?;
+
+        let class_index = u32::from(read_u16(&self.data, method_offset)?);
+        let proto_index = u32::from(read_u16(&self.data, method_offset + 2)?);
+        let name_index = read_u32(&self.data, method_offset + 4)?;
+
+        Ok(DexMethodId {
+            class_descriptor: self.type_descriptor(class_index)?.to_owned(),
+            name: self.string(name_index)?.to_owned(),
+            proto: self.proto(proto_index)?.clone(),
+        })
+    }
+
+    fn read_field(&self, field_index: u32) -> Result<DexFieldId> {
+        let field_offset = checked_table_item_offset(
+            self.header.field_ids_off,
+            field_index,
+            FIELD_ID_SIZE,
+            "field id",
+        )?;
+        require_range(&self.data, field_offset, FIELD_ID_SIZE, "field id")?;
+
+        let class_index = u32::from(read_u16(&self.data, field_offset)?);
+        let type_index = u32::from(read_u16(&self.data, field_offset + 2)?);
+        let name_index = read_u32(&self.data, field_offset + 4)?;
+
+        Ok(DexFieldId {
+            class_descriptor: self.type_descriptor(class_index)?.to_owned(),
+            type_descriptor: self.type_descriptor(type_index)?.to_owned(),
+            name: self.string(name_index)?.to_owned(),
+        })
+    }
+
+    fn read_proto(&self, proto_index: u32) -> Result<DexProto> {
+        let proto_offset = checked_table_item_offset(
+            self.header.proto_ids_off,
+            proto_index,
+            PROTO_ID_SIZE,
+            "proto id",
+        )?;
+        require_range(&self.data, proto_offset, PROTO_ID_SIZE, "proto id")?;
+
+        let shorty_index = read_u32(&self.data, proto_offset)?;
+        let return_type_index = read_u32(&self.data, proto_offset + 4)?;
+        let parameters_offset = read_u32(&self.data, proto_offset + 8)?;
+
+        Ok(DexProto {
+            shorty: self.string(shorty_index)?.to_owned(),
+            return_type: self.type_descriptor(return_type_index)?.to_owned(),
+            parameters: read_type_list(
+                &self.data,
+                &self.type_descriptors,
+                parameters_offset,
+                "proto parameter",
+            )?,
+        })
     }
 
     pub fn type_descriptor(&self, type_index: u32) -> Result<&str> {
@@ -244,15 +305,7 @@ impl DexFile {
         let mut elements = Vec::with_capacity(element_count as usize);
         for _ in 0..element_count {
             let (name_index, next_offset) = read_uleb128(&self.data, offset)?;
-            let name = self
-                .strings
-                .get(name_index as usize)
-                .ok_or_else(|| {
-                    FenestraError::new(format!(
-                        "annotation element name index {name_index} is outside the string table"
-                    ))
-                })?
-                .clone();
+            let name = self.string(name_index)?.to_owned();
             let (value, next_offset) = self.read_encoded_value(next_offset)?;
             offset = next_offset;
 
@@ -612,12 +665,10 @@ pub enum DexAnnotationValue {
 
 pub fn parse_dex_file(source_name: impl Into<String>, data: Vec<u8>) -> Result<DexFile> {
     let header = DexHeader::parse(&data)?;
-    let strings = read_strings(&data, &header)?;
-    let type_descriptors = read_type_descriptors(&data, &header, &strings)?;
-    let protos = read_protos(&data, &header, &strings, &type_descriptors)?;
-    let fields = read_fields(&data, &header, &type_descriptors, &strings)?;
-    let methods = read_methods(&data, &header, &type_descriptors, &strings, &protos)?;
-    let classes = read_class_defs(&data, &header, &type_descriptors, &strings)?;
+    let type_descriptors = (0..header.type_ids_size)
+        .map(|index| read_type_descriptor(&data, &header, index))
+        .collect::<Result<Vec<_>>>()?;
+    let classes = read_class_defs(&data, &header, &type_descriptors)?;
     let mut class_by_descriptor = BTreeMap::new();
     for (index, class_def) in classes.iter().enumerate() {
         class_by_descriptor
@@ -627,101 +678,15 @@ pub fn parse_dex_file(source_name: impl Into<String>, data: Vec<u8>) -> Result<D
 
     Ok(DexFile {
         source_name: source_name.into(),
-        data,
-        strings,
+        strings: vec![OnceLock::new(); header.string_ids_size as usize],
         type_descriptors,
-        protos,
-        fields,
-        methods,
+        protos: vec![OnceLock::new(); header.proto_ids_size as usize],
+        fields: vec![OnceLock::new(); header.field_ids_size as usize],
+        methods: vec![OnceLock::new(); header.method_ids_size as usize],
         classes,
         class_by_descriptor,
-    })
-}
-
-pub fn encode_dex_metadata_cache(file: &DexFile) -> Result<Vec<u8>> {
-    let header = DexHeader::parse(&file.data)?;
-    let mut payload = Vec::new();
-    write_cache_string(&mut payload, &header.version)?;
-    write_cache_u32(&mut payload, header.checksum);
-    write_cache_u32(&mut payload, header.file_size);
-    write_cache_string_vec(&mut payload, &file.strings)?;
-    write_cache_string_vec(&mut payload, &file.type_descriptors)?;
-    write_cache_protos(&mut payload, &file.protos)?;
-    write_cache_fields(&mut payload, &file.fields)?;
-    write_cache_methods(&mut payload, &file.methods)?;
-    write_cache_classes(&mut payload, &file.classes)?;
-
-    let mut cache = Vec::with_capacity(DEX_METADATA_CACHE_MAGIC.len() + 8 + payload.len());
-    cache.extend_from_slice(DEX_METADATA_CACHE_MAGIC);
-    write_cache_u64(&mut cache, dex_metadata_cache_checksum(&payload));
-    cache.extend_from_slice(&payload);
-
-    Ok(cache)
-}
-
-pub fn parse_dex_file_with_metadata_cache(
-    source_name: impl Into<String>,
-    data: Vec<u8>,
-    cache: &[u8],
-) -> Result<DexFile> {
-    let source_name = source_name.into();
-    let header = DexHeader::parse(&data)?;
-    let mut reader = DexMetadataCacheReader::new(cache)?;
-    let version = reader.read_string()?;
-    let checksum = reader.read_u32()?;
-    let file_size = reader.read_u32()?;
-    if version != header.version || checksum != header.checksum || file_size != header.file_size {
-        return Err(FenestraError::new(format!(
-            "DEX metadata cache for `{source_name}` does not match the DEX header"
-        )));
-    }
-
-    let strings = reader.read_string_vec()?;
-    require_cache_count(
-        &source_name,
-        "string",
-        strings.len(),
-        header.string_ids_size,
-    )?;
-    let type_descriptors = reader.read_string_vec()?;
-    require_cache_count(
-        &source_name,
-        "type",
-        type_descriptors.len(),
-        header.type_ids_size,
-    )?;
-    let protos = reader.read_protos()?;
-    require_cache_count(&source_name, "proto", protos.len(), header.proto_ids_size)?;
-    let fields = reader.read_fields()?;
-    require_cache_count(&source_name, "field", fields.len(), header.field_ids_size)?;
-    let methods = reader.read_methods()?;
-    require_cache_count(
-        &source_name,
-        "method",
-        methods.len(),
-        header.method_ids_size,
-    )?;
-    let classes = reader.read_classes()?;
-    require_cache_count(&source_name, "class", classes.len(), header.class_defs_size)?;
-    reader.require_finished()?;
-
-    let mut class_by_descriptor = BTreeMap::new();
-    for (index, class_def) in classes.iter().enumerate() {
-        class_by_descriptor
-            .entry(class_def.descriptor.clone())
-            .or_insert(index);
-    }
-
-    Ok(DexFile {
-        source_name,
+        header,
         data,
-        strings,
-        type_descriptors,
-        protos,
-        fields,
-        methods,
-        classes,
-        class_by_descriptor,
     })
 }
 
@@ -787,70 +752,6 @@ fn read_type_descriptor(data: &[u8], header: &DexHeader, type_index: u32) -> Res
     read_string(data, header, descriptor_index)
 }
 
-fn read_strings(data: &[u8], header: &DexHeader) -> Result<Vec<String>> {
-    let mut strings = Vec::with_capacity(header.string_ids_size as usize);
-
-    for index in 0..header.string_ids_size {
-        strings.push(read_string(data, header, index)?);
-    }
-
-    Ok(strings)
-}
-
-fn read_type_descriptors(
-    data: &[u8],
-    header: &DexHeader,
-    strings: &[String],
-) -> Result<Vec<String>> {
-    let mut descriptors = Vec::with_capacity(header.type_ids_size as usize);
-
-    for index in 0..header.type_ids_size {
-        let type_offset =
-            checked_table_item_offset(header.type_ids_off, index, TYPE_ID_SIZE, "type id")?;
-        require_range(data, type_offset, TYPE_ID_SIZE, "type id")?;
-
-        let descriptor_index = read_u32(data, type_offset)?;
-        descriptors.push(string_at(strings, descriptor_index)?.to_owned());
-    }
-
-    Ok(descriptors)
-}
-
-fn read_protos(
-    data: &[u8],
-    header: &DexHeader,
-    strings: &[String],
-    type_descriptors: &[String],
-) -> Result<Vec<DexProto>> {
-    let mut protos = Vec::with_capacity(header.proto_ids_size as usize);
-
-    for index in 0..header.proto_ids_size {
-        let proto_offset =
-            checked_table_item_offset(header.proto_ids_off, index, PROTO_ID_SIZE, "proto id")?;
-        require_range(data, proto_offset, PROTO_ID_SIZE, "proto id")?;
-
-        let shorty_index = read_u32(data, proto_offset)?;
-        let return_type_index = read_u32(data, proto_offset + 4)?;
-        let parameters_offset = read_u32(data, proto_offset + 8)?;
-
-        protos.push(DexProto {
-            shorty: string_at(strings, shorty_index)?.to_owned(),
-            return_type: type_descriptor_at(type_descriptors, return_type_index)?.to_owned(),
-            parameters: read_proto_parameters(data, type_descriptors, parameters_offset)?,
-        });
-    }
-
-    Ok(protos)
-}
-
-fn read_proto_parameters(
-    data: &[u8],
-    type_descriptors: &[String],
-    parameters_offset: u32,
-) -> Result<Vec<String>> {
-    read_type_list(data, type_descriptors, parameters_offset, "proto parameter")
-}
-
 fn read_type_list(
     data: &[u8],
     type_descriptors: &[String],
@@ -877,66 +778,10 @@ fn read_type_list(
     Ok(type_list)
 }
 
-fn read_methods(
-    data: &[u8],
-    header: &DexHeader,
-    type_descriptors: &[String],
-    strings: &[String],
-    protos: &[DexProto],
-) -> Result<Vec<DexMethodId>> {
-    let mut methods = Vec::with_capacity(header.method_ids_size as usize);
-
-    for index in 0..header.method_ids_size {
-        let method_offset =
-            checked_table_item_offset(header.method_ids_off, index, METHOD_ID_SIZE, "method id")?;
-        require_range(data, method_offset, METHOD_ID_SIZE, "method id")?;
-
-        let class_index = u32::from(read_u16(data, method_offset)?);
-        let proto_index = u32::from(read_u16(data, method_offset + 2)?);
-        let name_index = read_u32(data, method_offset + 4)?;
-
-        methods.push(DexMethodId {
-            class_descriptor: type_descriptor_at(type_descriptors, class_index)?.to_owned(),
-            name: string_at(strings, name_index)?.to_owned(),
-            proto: proto_at(protos, proto_index)?.clone(),
-        });
-    }
-
-    Ok(methods)
-}
-
-fn read_fields(
-    data: &[u8],
-    header: &DexHeader,
-    type_descriptors: &[String],
-    strings: &[String],
-) -> Result<Vec<DexFieldId>> {
-    let mut fields = Vec::with_capacity(header.field_ids_size as usize);
-
-    for index in 0..header.field_ids_size {
-        let field_offset =
-            checked_table_item_offset(header.field_ids_off, index, FIELD_ID_SIZE, "field id")?;
-        require_range(data, field_offset, FIELD_ID_SIZE, "field id")?;
-
-        let class_index = u32::from(read_u16(data, field_offset)?);
-        let type_index = u32::from(read_u16(data, field_offset + 2)?);
-        let name_index = read_u32(data, field_offset + 4)?;
-
-        fields.push(DexFieldId {
-            class_descriptor: type_descriptor_at(type_descriptors, class_index)?.to_owned(),
-            type_descriptor: type_descriptor_at(type_descriptors, type_index)?.to_owned(),
-            name: string_at(strings, name_index)?.to_owned(),
-        });
-    }
-
-    Ok(fields)
-}
-
 fn read_class_defs(
     data: &[u8],
     header: &DexHeader,
     type_descriptors: &[String],
-    strings: &[String],
 ) -> Result<Vec<DexClassDef>> {
     let mut classes = Vec::with_capacity(header.class_defs_size as usize);
 
@@ -957,7 +802,7 @@ fn read_class_defs(
         let annotations_offset = read_u32(data, class_def_offset + 20)?;
         let class_data_offset = read_u32(data, class_def_offset + 24)?;
         let static_values_offset = read_u32(data, class_def_offset + 28)?;
-        let static_values = read_encoded_static_values(data, static_values_offset, strings)?;
+        let static_values = read_encoded_static_values(data, header, static_values_offset)?;
         let class_data = read_class_data(
             data,
             header.field_ids_size,
@@ -996,8 +841,8 @@ fn read_class_defs(
 // cite: art dex_file.h#kDexAnnotationByte, kDexAnnotationValueTypeMask, kDexAnnotationValueArgShift
 fn read_encoded_static_values(
     data: &[u8],
+    header: &DexHeader,
     static_values_offset: u32,
-    strings: &[String],
 ) -> Result<Vec<DexStaticValue>> {
     if static_values_offset == 0 {
         return Ok(Vec::new());
@@ -1006,7 +851,7 @@ fn read_encoded_static_values(
     let (size, mut offset) = read_uleb128(data, static_values_offset as usize)?;
     let mut values = Vec::with_capacity(size as usize);
     for _ in 0..size {
-        let (value, next_offset) = read_encoded_value(data, offset, strings)?;
+        let (value, next_offset) = read_encoded_value(data, header, offset)?;
         values.push(value);
         offset = next_offset;
     }
@@ -1016,14 +861,14 @@ fn read_encoded_static_values(
 
 fn read_encoded_value(
     data: &[u8],
+    header: &DexHeader,
     offset: usize,
-    strings: &[String],
 ) -> Result<(DexStaticValue, usize)> {
-    let header = *data.get(offset).ok_or_else(|| {
+    let value_header = *data.get(offset).ok_or_else(|| {
         FenestraError::new("encoded value header extends past end of DEX data".to_owned())
     })?;
-    let value_type = header & 0x1f;
-    let value_arg = (header >> 5) as usize;
+    let value_type = value_header & 0x1f;
+    let value_arg = (value_header >> 5) as usize;
     let offset = offset + 1;
 
     let payload = |size: usize| -> Result<&[u8]> {
@@ -1061,14 +906,14 @@ fn read_encoded_value(
         }
         0x17 => {
             let string_index = unsigned(size)? as u32;
-            let value = string_at(strings, string_index)?.to_owned();
+            let value = read_string(data, header, string_index)?;
             Ok((DexStaticValue::String(value), offset + size))
         }
         0x15 | 0x16 | 0x18 | 0x19 | 0x1a | 0x1b => Ok((DexStaticValue::Unsupported, offset + size)),
         0x1c => {
             let (count, mut next_offset) = read_uleb128(data, offset)?;
             for _ in 0..count {
-                let (_, after_value) = read_encoded_value(data, next_offset, strings)?;
+                let (_, after_value) = read_encoded_value(data, header, next_offset)?;
                 next_offset = after_value;
             }
             Ok((DexStaticValue::Unsupported, next_offset))
@@ -1078,7 +923,7 @@ fn read_encoded_value(
             let (count, mut next_offset) = read_uleb128(data, after_type)?;
             for _ in 0..count {
                 let (_name_index, after_name) = read_uleb128(data, next_offset)?;
-                let (_, after_value) = read_encoded_value(data, after_name, strings)?;
+                let (_, after_value) = read_encoded_value(data, header, after_name)?;
                 next_offset = after_value;
             }
             Ok((DexStaticValue::Unsupported, next_offset))
@@ -1380,15 +1225,22 @@ fn read_encoded_catch_handler_list(
     Ok(handlers)
 }
 
-fn string_at(strings: &[String], index: u32) -> Result<&str> {
-    strings
-        .get(index as usize)
-        .map(String::as_str)
-        .ok_or_else(|| {
-            FenestraError::new(format!(
-                "DEX string index {index} is outside the string table"
-            ))
-        })
+fn decoded_on_first_use<'a, T: ?Sized>(
+    table: &'a [OnceLock<Box<T>>],
+    index: u32,
+    label: &str,
+    decode: impl FnOnce() -> Result<Box<T>>,
+) -> Result<&'a T> {
+    let slot = table.get(index as usize).ok_or_else(|| {
+        FenestraError::new(format!(
+            "DEX {label} index {index} is outside the {label} table"
+        ))
+    })?;
+    if let Some(value) = slot.get() {
+        return Ok(value);
+    }
+    let value = decode()?;
+    Ok(slot.get_or_init(|| value))
 }
 
 fn type_descriptor_at(type_descriptors: &[String], index: u32) -> Result<&str> {
@@ -1398,14 +1250,6 @@ fn type_descriptor_at(type_descriptors: &[String], index: u32) -> Result<&str> {
         .ok_or_else(|| {
             FenestraError::new(format!("DEX type index {index} is outside the type table"))
         })
-}
-
-fn proto_at(protos: &[DexProto], index: u32) -> Result<&DexProto> {
-    protos.get(index as usize).ok_or_else(|| {
-        FenestraError::new(format!(
-            "DEX proto index {index} is outside the proto table"
-        ))
-    })
 }
 
 fn read_string(data: &[u8], header: &DexHeader, string_index: u32) -> Result<String> {
@@ -1519,7 +1363,7 @@ fn find_null_byte(data: &[u8], offset: usize) -> Result<usize> {
     )))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct DexHeader {
     version: String,
     checksum: u32,
@@ -1765,506 +1609,6 @@ fn read_u32(data: &[u8], offset: usize) -> Result<u32> {
     ]))
 }
 
-fn write_cache_u8(data: &mut Vec<u8>, value: u8) {
-    data.push(value);
-}
-
-fn write_cache_u32(data: &mut Vec<u8>, value: u32) {
-    data.extend_from_slice(&value.to_le_bytes());
-}
-
-fn write_cache_i32(data: &mut Vec<u8>, value: i32) {
-    data.extend_from_slice(&value.to_le_bytes());
-}
-
-fn write_cache_i64(data: &mut Vec<u8>, value: i64) {
-    data.extend_from_slice(&value.to_le_bytes());
-}
-
-fn write_cache_u64(data: &mut Vec<u8>, value: u64) {
-    data.extend_from_slice(&value.to_le_bytes());
-}
-
-fn write_cache_bool(data: &mut Vec<u8>, value: bool) {
-    write_cache_u8(data, u8::from(value));
-}
-
-fn write_cache_len(data: &mut Vec<u8>, len: usize) -> Result<()> {
-    let len = u32::try_from(len)
-        .map_err(|_| FenestraError::new("DEX metadata cache length exceeds u32"))?;
-    write_cache_u32(data, len);
-
-    Ok(())
-}
-
-fn write_cache_string(data: &mut Vec<u8>, value: &str) -> Result<()> {
-    write_cache_len(data, value.len())?;
-    data.extend_from_slice(value.as_bytes());
-
-    Ok(())
-}
-
-fn write_cache_string_option(data: &mut Vec<u8>, value: &Option<String>) -> Result<()> {
-    write_cache_bool(data, value.is_some());
-    if let Some(value) = value {
-        write_cache_string(data, value)?;
-    }
-
-    Ok(())
-}
-
-fn write_cache_string_vec(data: &mut Vec<u8>, values: &[String]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_string(data, value)?;
-    }
-
-    Ok(())
-}
-
-fn write_cache_protos(data: &mut Vec<u8>, values: &[DexProto]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_string(data, &value.shorty)?;
-        write_cache_string(data, &value.return_type)?;
-        write_cache_string_vec(data, &value.parameters)?;
-    }
-
-    Ok(())
-}
-
-fn write_cache_fields(data: &mut Vec<u8>, values: &[DexFieldId]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_string(data, &value.class_descriptor)?;
-        write_cache_string(data, &value.type_descriptor)?;
-        write_cache_string(data, &value.name)?;
-    }
-
-    Ok(())
-}
-
-fn write_cache_methods(data: &mut Vec<u8>, values: &[DexMethodId]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_string(data, &value.class_descriptor)?;
-        write_cache_string(data, &value.name)?;
-        write_cache_string(data, &value.proto.shorty)?;
-        write_cache_string(data, &value.proto.return_type)?;
-        write_cache_string_vec(data, &value.proto.parameters)?;
-    }
-
-    Ok(())
-}
-
-fn write_cache_field_kind(data: &mut Vec<u8>, value: DexFieldKind) {
-    write_cache_u8(
-        data,
-        match value {
-            DexFieldKind::Static => 0,
-            DexFieldKind::Instance => 1,
-        },
-    );
-}
-
-fn write_cache_method_kind(data: &mut Vec<u8>, value: DexMethodKind) {
-    write_cache_u8(
-        data,
-        match value {
-            DexMethodKind::Direct => 0,
-            DexMethodKind::Virtual => 1,
-        },
-    );
-}
-
-fn write_cache_encoded_fields(data: &mut Vec<u8>, values: &[DexEncodedField]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_u32(data, value.field_index);
-        write_cache_u32(data, value.access_flags);
-        write_cache_field_kind(data, value.kind);
-    }
-
-    Ok(())
-}
-
-fn write_cache_encoded_methods(data: &mut Vec<u8>, values: &[DexEncodedMethod]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_u32(data, value.method_index);
-        write_cache_u32(data, value.access_flags);
-        write_cache_u32(data, value.code_offset);
-        write_cache_method_kind(data, value.kind);
-    }
-
-    Ok(())
-}
-
-fn write_cache_static_values(data: &mut Vec<u8>, values: &[DexStaticValue]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        match value {
-            DexStaticValue::Int(value) => {
-                write_cache_u8(data, 0);
-                write_cache_i32(data, *value);
-            }
-            DexStaticValue::Long(value) => {
-                write_cache_u8(data, 1);
-                write_cache_i64(data, *value);
-            }
-            DexStaticValue::FloatBits(value) => {
-                write_cache_u8(data, 2);
-                write_cache_u32(data, *value);
-            }
-            DexStaticValue::DoubleBits(value) => {
-                write_cache_u8(data, 3);
-                write_cache_u64(data, *value);
-            }
-            DexStaticValue::String(value) => {
-                write_cache_u8(data, 4);
-                write_cache_string(data, value)?;
-            }
-            DexStaticValue::Null => write_cache_u8(data, 5),
-            DexStaticValue::Boolean(value) => {
-                write_cache_u8(data, 6);
-                write_cache_bool(data, *value);
-            }
-            DexStaticValue::Unsupported => write_cache_u8(data, 7),
-        }
-    }
-
-    Ok(())
-}
-
-fn write_cache_classes(data: &mut Vec<u8>, values: &[DexClassDef]) -> Result<()> {
-    write_cache_len(data, values.len())?;
-    for value in values {
-        write_cache_string(data, &value.descriptor)?;
-        write_cache_string_option(data, &value.superclass_descriptor)?;
-        write_cache_string_vec(data, &value.interface_descriptors)?;
-        write_cache_u32(data, value.access_flags);
-        write_cache_u32(data, value.annotations_offset);
-        write_cache_u32(data, value.class_data_offset);
-        write_cache_encoded_fields(data, &value.static_fields)?;
-        write_cache_encoded_fields(data, &value.instance_fields)?;
-        write_cache_encoded_methods(data, &value.direct_methods)?;
-        write_cache_encoded_methods(data, &value.virtual_methods)?;
-        write_cache_static_values(data, &value.static_values)?;
-    }
-
-    Ok(())
-}
-
-fn dex_metadata_cache_checksum(data: &[u8]) -> u64 {
-    let mut hash = DEX_METADATA_CACHE_FNV_OFFSET;
-    for byte in data {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(DEX_METADATA_CACHE_FNV_PRIME);
-    }
-
-    hash
-}
-
-fn require_cache_count(source_name: &str, label: &str, actual: usize, expected: u32) -> Result<()> {
-    if actual == expected as usize {
-        return Ok(());
-    }
-
-    Err(FenestraError::new(format!(
-        "DEX metadata cache for `{source_name}` has {actual} {label} record(s), expected {expected}"
-    )))
-}
-
-struct DexMetadataCacheReader<'a> {
-    data: &'a [u8],
-    offset: usize,
-}
-
-impl<'a> DexMetadataCacheReader<'a> {
-    fn new(data: &'a [u8]) -> Result<Self> {
-        require_range(
-            data,
-            0,
-            DEX_METADATA_CACHE_MAGIC.len() + 8,
-            "DEX metadata cache header",
-        )?;
-        if &data[..DEX_METADATA_CACHE_MAGIC.len()] != DEX_METADATA_CACHE_MAGIC {
-            return Err(FenestraError::new(
-                "DEX metadata cache has an unsupported magic header",
-            ));
-        }
-        let checksum_offset = DEX_METADATA_CACHE_MAGIC.len();
-        let expected = u64::from_le_bytes([
-            data[checksum_offset],
-            data[checksum_offset + 1],
-            data[checksum_offset + 2],
-            data[checksum_offset + 3],
-            data[checksum_offset + 4],
-            data[checksum_offset + 5],
-            data[checksum_offset + 6],
-            data[checksum_offset + 7],
-        ]);
-        let payload_offset = checksum_offset + 8;
-        let actual = dex_metadata_cache_checksum(&data[payload_offset..]);
-        if actual != expected {
-            return Err(FenestraError::new(
-                "DEX metadata cache checksum does not match its payload",
-            ));
-        }
-
-        Ok(Self {
-            data,
-            offset: payload_offset,
-        })
-    }
-
-    fn read_exact(&mut self, length: usize, label: &str) -> Result<&'a [u8]> {
-        let end = self
-            .offset
-            .checked_add(length)
-            .ok_or_else(|| FenestraError::new(format!("{label} offset overflow")))?;
-        let slice = self.data.get(self.offset..end).ok_or_else(|| {
-            FenestraError::new(format!("DEX metadata cache {label} extends past end"))
-        })?;
-        self.offset = end;
-
-        Ok(slice)
-    }
-
-    fn read_u8(&mut self) -> Result<u8> {
-        Ok(self.read_exact(1, "u8")?[0])
-    }
-
-    fn read_bool(&mut self) -> Result<bool> {
-        match self.read_u8()? {
-            0 => Ok(false),
-            1 => Ok(true),
-            other => Err(FenestraError::new(format!(
-                "DEX metadata cache boolean tag {other} is invalid"
-            ))),
-        }
-    }
-
-    fn read_u32(&mut self) -> Result<u32> {
-        let bytes = self.read_exact(4, "u32")?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn read_i32(&mut self) -> Result<i32> {
-        let bytes = self.read_exact(4, "i32")?;
-        Ok(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn read_i64(&mut self) -> Result<i64> {
-        let bytes = self.read_exact(8, "i64")?;
-        Ok(i64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]))
-    }
-
-    fn read_u64(&mut self) -> Result<u64> {
-        let bytes = self.read_exact(8, "u64")?;
-        Ok(u64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]))
-    }
-
-    fn read_len(&mut self) -> Result<usize> {
-        Ok(self.read_u32()? as usize)
-    }
-
-    fn read_string(&mut self) -> Result<String> {
-        let len = self.read_len()?;
-        let bytes = self.read_exact(len, "string")?;
-        String::from_utf8(bytes.to_vec()).map_err(|error| {
-            FenestraError::with_source("DEX metadata cache string is not valid UTF-8", error)
-        })
-    }
-
-    fn read_string_option(&mut self) -> Result<Option<String>> {
-        if self.read_bool()? {
-            Ok(Some(self.read_string()?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn read_string_vec(&mut self) -> Result<Vec<String>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(self.read_string()?);
-        }
-
-        Ok(values)
-    }
-
-    fn read_protos(&mut self) -> Result<Vec<DexProto>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(DexProto {
-                shorty: self.read_string()?,
-                return_type: self.read_string()?,
-                parameters: self.read_string_vec()?,
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_fields(&mut self) -> Result<Vec<DexFieldId>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(DexFieldId {
-                class_descriptor: self.read_string()?,
-                type_descriptor: self.read_string()?,
-                name: self.read_string()?,
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_methods(&mut self) -> Result<Vec<DexMethodId>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            let class_descriptor = self.read_string()?;
-            let name = self.read_string()?;
-            let shorty = self.read_string()?;
-            let return_type = self.read_string()?;
-            let parameters = self.read_string_vec()?;
-            values.push(DexMethodId {
-                class_descriptor,
-                name,
-                proto: DexProto {
-                    shorty,
-                    return_type,
-                    parameters,
-                },
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_field_kind(&mut self) -> Result<DexFieldKind> {
-        match self.read_u8()? {
-            0 => Ok(DexFieldKind::Static),
-            1 => Ok(DexFieldKind::Instance),
-            other => Err(FenestraError::new(format!(
-                "DEX metadata cache field kind tag {other} is invalid"
-            ))),
-        }
-    }
-
-    fn read_method_kind(&mut self) -> Result<DexMethodKind> {
-        match self.read_u8()? {
-            0 => Ok(DexMethodKind::Direct),
-            1 => Ok(DexMethodKind::Virtual),
-            other => Err(FenestraError::new(format!(
-                "DEX metadata cache method kind tag {other} is invalid"
-            ))),
-        }
-    }
-
-    fn read_encoded_fields(&mut self) -> Result<Vec<DexEncodedField>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            let field_index = self.read_u32()?;
-            let access_flags = self.read_u32()?;
-            let kind = self.read_field_kind()?;
-            values.push(DexEncodedField {
-                field_index,
-                access_flags,
-                kind,
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_encoded_methods(&mut self) -> Result<Vec<DexEncodedMethod>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            let method_index = self.read_u32()?;
-            let access_flags = self.read_u32()?;
-            let code_offset = self.read_u32()?;
-            let kind = self.read_method_kind()?;
-            values.push(DexEncodedMethod {
-                method_index,
-                access_flags,
-                code_offset,
-                kind,
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_static_values(&mut self) -> Result<Vec<DexStaticValue>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            let tag = self.read_u8()?;
-            values.push(match tag {
-                0 => DexStaticValue::Int(self.read_i32()?),
-                1 => DexStaticValue::Long(self.read_i64()?),
-                2 => DexStaticValue::FloatBits(self.read_u32()?),
-                3 => DexStaticValue::DoubleBits(self.read_u64()?),
-                4 => DexStaticValue::String(self.read_string()?),
-                5 => DexStaticValue::Null,
-                6 => DexStaticValue::Boolean(self.read_bool()?),
-                7 => DexStaticValue::Unsupported,
-                other => {
-                    return Err(FenestraError::new(format!(
-                        "DEX metadata cache static value tag {other} is invalid"
-                    )));
-                }
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn read_classes(&mut self) -> Result<Vec<DexClassDef>> {
-        let len = self.read_len()?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(DexClassDef {
-                descriptor: self.read_string()?,
-                superclass_descriptor: self.read_string_option()?,
-                interface_descriptors: self.read_string_vec()?,
-                access_flags: self.read_u32()?,
-                annotations_offset: self.read_u32()?,
-                class_data_offset: self.read_u32()?,
-                static_fields: self.read_encoded_fields()?,
-                instance_fields: self.read_encoded_fields()?,
-                direct_methods: self.read_encoded_methods()?,
-                virtual_methods: self.read_encoded_methods()?,
-                static_values: self.read_static_values()?,
-            });
-        }
-
-        Ok(values)
-    }
-
-    fn require_finished(&self) -> Result<()> {
-        if self.offset == self.data.len() {
-            return Ok(());
-        }
-
-        Err(FenestraError::new(format!(
-            "DEX metadata cache has {} trailing byte(s)",
-            self.data.len() - self.offset
-        )))
-    }
-}
-
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
     let end = offset
         .checked_add(length)
@@ -2311,44 +1655,48 @@ mod tests {
 
         let (value, next) = dex.read_encoded_value(offset).expect("method value");
 
-        assert_eq!(value, DexAnnotationValue::Method(dex.methods[1].clone()));
+        let method = dex.method(1).expect("method").clone();
+        assert_eq!(value, DexAnnotationValue::Method(method));
         assert_eq!(next, offset + 2);
     }
 
     #[test]
     fn parses_encoded_values_per_dex_format_value_types() {
         // cite: art dex_file.h#kDexAnnotationByte, kDexAnnotationValueTypeMask, kDexAnnotationValueArgShift
-        let strings = vec!["hello".to_owned()];
+        let mut data = minimal_method_dex();
+        let header = DexHeader::parse(&data).expect("header");
+        let string_value = data.len();
+        data.extend_from_slice(&[0x17, 0x02]);
 
-        let (value, next) = read_encoded_value(&[0x04, 0x2a], 0, &strings).expect("int");
+        let (value, next) = read_encoded_value(&[0x04, 0x2a], &header, 0).expect("int");
         assert_eq!(value, DexStaticValue::Int(42));
         assert_eq!(next, 2);
 
-        let (value, _) = read_encoded_value(&[0x24, 0xff, 0xff], 0, &strings).expect("int");
+        let (value, _) = read_encoded_value(&[0x24, 0xff, 0xff], &header, 0).expect("int");
         assert_eq!(value, DexStaticValue::Int(-1));
 
-        let (value, _) = read_encoded_value(&[0x00, 0x80], 0, &strings).expect("byte");
+        let (value, _) = read_encoded_value(&[0x00, 0x80], &header, 0).expect("byte");
         assert_eq!(value, DexStaticValue::Int(-128));
 
-        let (value, _) = read_encoded_value(&[0x06, 0xfe], 0, &strings).expect("long");
+        let (value, _) = read_encoded_value(&[0x06, 0xfe], &header, 0).expect("long");
         assert_eq!(value, DexStaticValue::Long(-2));
 
-        let (value, _) = read_encoded_value(&[0x30, 0x40, 0x49], 0, &strings).expect("float");
+        let (value, _) = read_encoded_value(&[0x30, 0x40, 0x49], &header, 0).expect("float");
         assert_eq!(value, DexStaticValue::FloatBits(0x4940_0000));
 
-        let (value, _) = read_encoded_value(&[0x17, 0x00], 0, &strings).expect("string");
-        assert_eq!(value, DexStaticValue::String("hello".to_owned()));
+        let (value, _) = read_encoded_value(&data, &header, string_value).expect("string");
+        assert_eq!(value, DexStaticValue::String("answer".to_owned()));
 
-        let (value, next) = read_encoded_value(&[0x1e], 0, &strings).expect("null");
+        let (value, next) = read_encoded_value(&[0x1e], &header, 0).expect("null");
         assert_eq!(value, DexStaticValue::Null);
         assert_eq!(next, 1);
 
-        let (value, next) = read_encoded_value(&[0x3f], 0, &strings).expect("boolean");
+        let (value, next) = read_encoded_value(&[0x3f], &header, 0).expect("boolean");
         assert_eq!(value, DexStaticValue::Boolean(true));
         assert_eq!(next, 1);
 
         let (value, next) =
-            read_encoded_value(&[0x1c, 0x02, 0x04, 0x01, 0x1e], 0, &strings).expect("array");
+            read_encoded_value(&[0x1c, 0x02, 0x04, 0x01, 0x1e], &header, 0).expect("array");
         assert_eq!(value, DexStaticValue::Unsupported);
         assert_eq!(next, 5);
     }
@@ -2417,74 +1765,13 @@ mod tests {
     }
 
     #[test]
-    fn dex_metadata_cache_roundtrips_parsed_tables_and_raw_code() {
-        let dex = minimal_method_dex();
-        let parsed = parse_dex_file("classes.dex", dex.clone()).expect("DEX should parse");
-        let cache = encode_dex_metadata_cache(&parsed).expect("cache should encode");
+    fn reports_method_index_outside_the_method_table() {
+        let file = parse_dex_file("classes.dex", minimal_method_dex()).expect("DEX should parse");
 
-        let cached = parse_dex_file_with_metadata_cache("classes.dex", dex, &cache)
-            .expect("cache should decode");
-        let class_def = cached
-            .find_class("Lcom/example/Test;")
-            .expect("class should exist");
-        let code = cached
-            .parse_code_item(class_def.direct_methods[0].code_offset)
-            .expect("code item should parse");
-
-        assert_eq!(cached, parsed);
-        assert_eq!(code.instructions, vec![0x7012, 0x000f]);
-    }
-
-    #[test]
-    fn dex_metadata_cache_preserves_raw_annotation_reads() {
-        let dex = minimal_annotated_class_dex();
-        let parsed = parse_dex_file("classes.dex", dex.clone()).expect("DEX should parse");
-        let cache = encode_dex_metadata_cache(&parsed).expect("cache should encode");
-        let cached = parse_dex_file_with_metadata_cache("classes.dex", dex, &cache)
-            .expect("cache should decode");
-        let class_def = cached
-            .find_class("Lcom/example/Test;")
-            .expect("class should exist");
-        let annotations = cached
-            .class_annotations(class_def)
-            .expect("annotations should parse");
-
-        assert_eq!(annotations[0].type_descriptor, "Lcom/example/Name;");
-        assert_eq!(
-            annotations[0].elements[0].value,
-            DexAnnotationValue::String("hello".to_owned())
-        );
-    }
-
-    #[test]
-    fn dex_metadata_cache_rejects_stale_dex_header() {
-        let mut dex = minimal_method_dex();
-        let parsed = parse_dex_file("classes.dex", dex.clone()).expect("DEX should parse");
-        let cache = encode_dex_metadata_cache(&parsed).expect("cache should encode");
-        dex[8] = 1;
-
-        let error = parse_dex_file_with_metadata_cache("classes.dex", dex, &cache)
-            .expect_err("stale cache should fail");
+        let error = file.method(9).expect_err("index should be rejected");
 
         assert!(
-            error.to_string().contains("does not match"),
-            "unexpected error: {error}"
-        );
-    }
-
-    #[test]
-    fn dex_metadata_cache_rejects_payload_corruption() {
-        let dex = minimal_method_dex();
-        let parsed = parse_dex_file("classes.dex", dex.clone()).expect("DEX should parse");
-        let mut cache = encode_dex_metadata_cache(&parsed).expect("cache should encode");
-        let last = cache.last_mut().expect("cache payload");
-        *last ^= 1;
-
-        let error = parse_dex_file_with_metadata_cache("classes.dex", dex, &cache)
-            .expect_err("corrupt cache should fail");
-
-        assert!(
-            error.to_string().contains("checksum"),
+            error.to_string().contains("outside the method table"),
             "unexpected error: {error}"
         );
     }

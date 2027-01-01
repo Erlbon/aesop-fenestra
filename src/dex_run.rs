@@ -7757,40 +7757,13 @@ fn load_installed_dex_files(runtime_dir: Option<&Path>) -> Result<Option<Vec<Dex
             })?
         };
         let file = {
-            let cache_path = installed_dex_metadata_cache_path(&path)?;
-            if cache_path.exists() {
-                let cache = {
-                    let _span =
-                        trace::stat_span("perf", "runtime read installed dex metadata cache");
-                    fs::read(&cache_path).map_err(|error| {
-                        FenestraError::with_source(
-                            format!(
-                                "failed to read installed DEX metadata cache `{}`",
-                                cache_path.display()
-                            ),
-                            error,
-                        )
-                    })?
-                };
-                let _span = trace::stat_span("perf", "runtime load installed dex metadata cache");
-                dex::parse_dex_file_with_metadata_cache(source_name, data, &cache)?
-            } else {
-                let _span = trace::stat_span("perf", "runtime parse installed dex file");
-                dex::parse_dex_file(source_name, data)?
-            }
+            let _span = trace::stat_span("perf", "runtime parse installed dex file");
+            dex::parse_dex_file(source_name, data)?
         };
         files.push(file);
     }
 
     Ok(Some(files))
-}
-
-fn installed_dex_metadata_cache_path(dex_path: &Path) -> Result<PathBuf> {
-    let file_name = dex_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| FenestraError::new(format!("invalid DEX path `{}`", dex_path.display())))?;
-    Ok(dex_path.with_file_name(format!("{file_name}.wdidx")))
 }
 
 fn load_dex_files_from_apk(apk_path: &Path) -> Result<Vec<DexFile>> {
